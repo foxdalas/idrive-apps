@@ -153,3 +153,7 @@ metal-test: build/metal-replay sim-video video-test
 .PHONY: navigation-package
 navigation-package: package
 	python3 tools/navigation_package.py
+
+.PHONY: oap-link
+oap-link: navigation-package
+	python3 tools/link_dashboard.py "$(OAP_IMAGE)" "$(MGU_STORE)" "$(NODE8)"

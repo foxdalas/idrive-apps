@@ -16,6 +16,11 @@ def main(directory):
         evidence = entry['alternate']
         assert evidence['operations'] == ['GetDisplaySource', 'ShowUI', 'StopUI', 'ForceKeyframe']
         older = build == '030_016_002'
+        for key in ('phoneCapability', 'clusterVariant', 'routeStart', 'routeStop', 'videoStop'):
+            assert entry['lifecycle'][key], (build, key)
+        for key in ('nativeGuidance', 'nativeContextClose', 'decoderTimeout',
+                    'keyFrameTimeout', 'recoveryLimit'):
+            assert entry['lifecycle'][key] != older, (build, key)
         for key in ('repositoryUrl', 'safeResolution'):
             assert evidence[key] == older
         for key in ('memberUrl', 'areaProvider', 'rightHandConfig', 'showUiOptions'):

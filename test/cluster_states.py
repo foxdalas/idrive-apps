@@ -5,6 +5,8 @@ import sys
 
 states = json.loads(Path(sys.argv[1]).read_text())
 assert not states['vehicleVerified']
+assert states['navigationOn']==['Both','Map','Timeline']
+assert states['assistanceLock']==['Lock','Unlock']
 assert states['map']==['RMMiddle_Navi_Timeline','RMMiddle_Navi_WithoutTimeline']
 assert states['timelineLock']==['Locked','Unlocked']
 assert states['lanes']==['Extended','Reduced']

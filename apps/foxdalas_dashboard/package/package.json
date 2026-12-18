@@ -5,6 +5,7 @@
   "private": true,
   "author": "Maxim Pogozhiy",
   "main": "javascript/runner.js",
+  "files": ["package.json", "manifest.json", "permissions.json", "config", "rhmiData", "fonts", "javascript"],
   "mguHmi": ["ID7"],
   "mguLocalOnly": true,
   "engines": {"node": ">=8.16.2"},

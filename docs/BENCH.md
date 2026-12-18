@@ -243,3 +243,19 @@ Run `make metal-test` on a Mac with Metal, the macOS SDK, FFmpeg, librsvg, Node 
 5. The generated review contains only the synthetic HEVC cases. It is published after all three paths pass. The local MP4 slows playback to two frames per second and flattens transparency to black. Inspect the lossless frames in the simulator for transparency.
 
 The test submits a new state at each decision point. It does not implement a continuously running display service, a wall-clock watchdog, live CarPlay capture or a vehicle GPU backend. The Metal code is specific to the Mac. The presentation policy remains portable C++.
+
+## Private OAP link check
+
+The [Store build contract](https://github.com/robertnisipeanu/mgu-store/blob/5b6de4dc96ea51f6e6898bab046284d0e3b05aec/docs/PUBLISHING.md#3-repo-tree) distinguishes repository sources from flat OAP packages. The [linker](https://github.com/robertnisipeanu/mgu-store/blob/5b6de4dc96ea51f6e6898bab046284d0e3b05aec/tools/oap_link.js) supplies the SDK closure and an entry point. The [packer](https://github.com/robertnisipeanu/mgu-store/blob/5b6de4dc96ea51f6e6898bab046284d0e3b05aec/tools/oap_pack.js) enumerates package.json files. Omitting that list caused packaging to fail after successful linking. It now includes javascript, both manifests for access and permissions, RHMI resources, config, fonts and package metadata.
+
+Use a trusted local checkout at the linked revision, Python with tarfile data filtering, a current host Node and an isolated Node 8.16.2 executable for compatibility checks. The command accepts the verified offline 000056EE 036_010_004 file. No head unit connection is used.
+
+```sh
+make oap-link OAP_IMAGE="$SWFL_DIR/swfl_000056ee.bin.036_010_004" MGU_STORE="$STORE_CHECKOUT" NODE8="$NODE8_BIN"
+```
+
+The build pins the two external scripts by SHA-256. It tests all three local donors declaring SDK 24.10.2 independently. Both profiles linked against x_call 4.25.3 and ts_diagnostic_service 4.20.2. The ts_battery_guard 4.22.1 bundle did not resolve the required OnlineApp import. A matching SDK version alone is insufficient.
+
+The retained packages in build/oap use x_call. Each has 556 linked modules, a donor runner, runnerConfig.json and an app bundle. The linker adds the Certification wildcard to the manifest. The verifier checks the other declarations and original resource bytes. The manual profile still requests only five navigation fields for reading. Keep linked packages local because they include BMW software. Only sources and tests are published. The fixed build timestamp enables repeatable comparisons.
+
+Node 8.16.2 syntax-checks the runner and full bundle. The smoke test checks the entry ID and module dependencies against the linked output, runs the matched Dashboard source modules and substitutes SDK objects. It exercises RHMI startup, the manual button and shutdown. It never executes the BMW runner or service code. The resulting evidence covers packaging and the app-side lifecycle only. The runner, authorizations, native modules, resource rendering and cleanup on a real unit remain untested.

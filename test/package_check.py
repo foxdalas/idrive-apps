@@ -21,6 +21,9 @@ font_hashes = {
 for name, digest in font_hashes.items():
     path = package / 'fonts' / name
     assert hashlib.sha256(path.read_bytes()).hexdigest() == digest, f'Unexpected font release file: {path}'
+assert set(meta['files']) == {'package.json','manifest.json','permissions.json','config',
+                              'rhmiData','fonts','javascript'}
+assert all((package / key).exists() for key in meta['files'] if key != 'javascript')
 rhmi = package / 'rhmiData'
 desc = load(rhmi / 'application.json')['application']
 assert component['id'] == manifest['id'] == meta['name'] == desc['name']

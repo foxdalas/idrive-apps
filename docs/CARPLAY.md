@@ -179,3 +179,19 @@ Reproduce with the [catalogue checks](SCENE.md#which-component-handles-projected
 make layout-audit MGU_DIR="$MGU_DIR"
 python3 test/check_display_options.py "$MGU_DIR"
 ```
+
+## Separating a route stop from a display stop
+
+The 030 and 036 programs both contain RouteGuidanceService start and stop update signatures, a separate AlternateDisplays stopStream signature and capability diagnostics for the phone and cluster variant. In 036 the alternate display diagnostics also mention native guidance, closure in a NATIVE graphical context, decoder and keyframe timeouts, and disabling alternate displays after failed recovery. These exact markers are checked by test/check_display_options.py. Their absence in 030 gives no guarantee of different behavior.
+
+The native context diagnostic does not establish that pressing Home always triggers it. A useful comparison holds the phone route active across a main-screen change, then ends the route with the main screen held fixed. Record the center image separately at each transition. A vanished arrow with a remaining map differs from loss of the complete image. A delayed loss alone cannot diagnose a decoder timeout.
+
+The G4.1 exports independently name Both, Map and Timeline in the middle navigation branch. The map branch has variants with and without a timeline. Separate assistance and timeline locks, junction lock and right content events occur in the same exports. These are names of possible states. They do not prove that Both takes CarPlay pixels or that a third-party application can select any state.
+
+| Layer | Evidence to compare | Dashboard boundary |
+|---|---|---|
+| Phone | Map, integrated turn and ETA vary in the paired Apple test | Treat cues already baked into video as part of the picture |
+| MGU | Alternate display identity, URL, video area and recovery diagnostics | Confirm actual content and visible crop independently |
+| KOMBI | Map mask, timeline, lanes, assistance and right panel branches | Preserve the stock layout until observed ownership is available |
+
+The five-field status action supplies no decoder status, actual context, display grant or widget identity. Keep these questions open when interpreting its output.

@@ -17,3 +17,24 @@ Start with no active BMW route. If a map view is available on the cluster, use i
 | 7 | Disconnect CarPlay normally and restore the original view. | Does the baseline return? |
 
 If a map remains through disconnect, its presence alone cannot identify the phone as its source. A phone maneuver on a BMW map is a separate outcome from a phone-rendered map. Record uncertain attribution explicitly. An absent map cannot distinguish missing hardware support from an inactive feature. This comparison cannot validate an application display grant or a runtime modification.
+
+## Dashboard read-only check
+
+This is a separate acceptance test for a compatible, authorized bench or a parked vehicle where the app has already been provisioned. The comparison above requires no installation. No provisioning or vehicle changes are part of the offline build.
+
+Use only **navigation.tgz** from build/oap for the manual read. Check its SHA-256 against the navigation x_call record in report.json. The standard profile shares the same ID and version and only runs the self-test. A page showing Run self-test cannot perform this check.
+
+1. With the vehicle stationary in P, confirm Dashboard opens and shows Read navigation status. No reading should occur at startup. Stop on a warning, unexpected screen behavior or restart.
+2. Select the action once per row below. Record the center and widget **before** opening Dashboard, while on the page and after leaving. Opening an RHMI page can change graphical context. Do not treat the page as a simultaneous observation of the previous CarPlay main screen.
+3. End the test by leaving Dashboard, ending the test route and returning to the original view. Verify ordinary navigation and widget selection still work. Do not initiate driving, assistance activation or a forced service failure.
+
+| Condition | Provider / state | Phone / metadata / non-navi | Center before / during / after | Turn / ETA / right widget |
+|---|---|---|---|---|
+| Phone disconnected | | | | |
+| Phone connected, no route | | | | |
+| Phone guidance active | | | | |
+| Same guidance after visiting BMW Home | | | | |
+| Phone route ended, still connected | | | | |
+| Disconnected again | | | | |
+
+A launch passes if the page opens, responds, closes and can reopen normally. A service passes only for fields returning actual values. Record question marks as unknown, including when another field works. A missing page or a service error stops that part of the test. Do not broaden permissions to force a result. Compare independent observations before attributing any map to the phone. This test cannot validate a graphics change.

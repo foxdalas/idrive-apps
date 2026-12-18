@@ -48,6 +48,23 @@ def alternate_evidence(program):
                 showUiOptions=b'SHOW_UI_OPTIONS' in program)
 
 
+def lifecycle(program):
+    # Keep route updates separate from alternate video, even on a single phone.
+    markers = {
+        'phoneCapability': 'Alternate Displays feature not supported by Mobile Device.',
+        'clusterVariant': 'The provided IC variant does not support 2nd video screen',
+        'routeStart': 'RouteGuidanceService::startRouteGuidanceUpdate(',
+        'routeStop': 'RouteGuidanceService::stopRouteGuidanceUpdate(',
+        'videoStop': 'AlternateDisplays::stopStream(',
+        'nativeGuidance': 'AlternateDisplays::onNativeGuidance(',
+        'nativeContextClose': 'Closing Alternate Displays: Graphical Context= NATIVE',
+        'decoderTimeout': 'AlternateDisplays::onDecoderTimeout(',
+        'keyFrameTimeout': 'AlternateDisplays::onKeyFrameTimeout(',
+        'recoveryLimit': 'Exceeded max. attempts to recover stream. Alternate Displays disabled.',
+    }
+    return {key: value.encode() in program for key, value in markers.items()}
+
+
 def measure(directory):
     layouts = {}
     diagnostics = {}
@@ -64,7 +81,7 @@ def measure(directory):
         observer = record('/usr/bin/sdip-ar')
         markers = ['SichtAbsichtDataCollector','ActualDistance','DesiredDistanceSteps','AssistViewSize','DISPLAY_REDUCED']
         diagnostics[build] = dict(
-            alternate=alternate_evidence(program),
+            alternate=alternate_evidence(program), lifecycle=lifecycle(program),
             widgetMarkers={label:label.encode() in program for label in (
                 'Get CurrentICWidget','Get CurrentICGraphicalContext','HMIContext2Proxy',
                 'VisualContext2','LT_State_IC_Widget','RightContentWidgetBBM')},

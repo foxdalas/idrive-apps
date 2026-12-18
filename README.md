@@ -8,6 +8,10 @@ An independent iDrive 7 application for the central instrument-cluster map area.
 
 See the [iDrive 7 feasibility report](docs/FEASIBILITY.md) for per-element decisions, catalogue evidence and hardware limits.
 
+## Read-only MGU integration
+
+Run `make navigation-package` for the [optional navigation status source package](docs/SCENE.md#optional-read-only-oap-build). It adds a manual five-field read to the same Dashboard app. It has been tested with SDK doubles and checked against offline BMW catalogues. Access on an MGU remains unverified.
+
 ## Interactive simulator
 
 On macOS, run `make metal-test` to include the [GPU replay](docs/SIMULATOR.md#gpu-replay) in the simulator. The test compares decoded frames with the native composite on the development Mac.

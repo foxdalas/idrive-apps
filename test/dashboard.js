@@ -157,6 +157,7 @@ async function lifecycle() {
   const entryModule = {};
   let statusLoads = 0;
   vm.runInNewContext(source,{module:entryModule,require:name => {
+    if(name==='./navigation_profile.js') return require(root+'src/navigation_profile');
     if(name==='./navigation_status.js') {
       statusLoads++;
       return require(root+'src/navigation_status');

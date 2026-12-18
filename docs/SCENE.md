@@ -63,7 +63,7 @@ Run the following offline check with the same verified 000056EE image. It rebuil
 make oap-audit IMAGE="$SWFL_DIR/swfl_000056ee.bin.036_010_004"
 ```
 
-All nine Dashboard proxy names and its AppStatus service name appear in this catalogue. Its manifest has no CarPlayManager, ProjectedModeGuiding, KombiIF or FASuS proxy. Matching a name does not verify the runner, access decision, actual notifications or display ownership.
+All nine standard Dashboard proxy names and its AppStatus service name appear in this catalogue. The standard manifest has no CarPlayManager, ProjectedModeGuiding, KombiIF or FASuS proxy. Matching a name does not verify the runner, access decision, actual notifications or display ownership.
 
 | Stock package | CarPlayManager and FASuS | ProjectedModeGuiding | Selected KombiIF fields |
 |---|---|---|---|
@@ -129,3 +129,24 @@ python3 test/check_navigation_status.py "$SWFL_DIR/swfl_000056ee.bin.036_010_004
 ```
 
 Actual SDK return shapes, runtime authorization and timing remain unverified. Unknown shapes stay unknown.
+
+### Optional read-only OAP build
+
+Run `make navigation-package` to stage the same app ID with a manual RHMI action in place of Run self-test. The archive is `build/dashboard-navigation-source.tar.gz`. The stage replaces the inert navigation profile, adds the SDK builder dependency and requests five read-only attributes. It leaves the original source tree and default manifest intact. This is source for a compatible authorized runner. No BMW SDK, installed runtime, vehicle access or display permission is bundled.
+
+| Interface | Instance in both CDC bundles | Fields requested with r |
+|---|---|---|
+| Guidance | Main_Instance | guidanceState, guidingProvider, visualizationInKombiNonNaviEnabled |
+| CarPlayManager | CarPlayManagerInst1 | projectedGuidanceActive, projectedGuidanceMetadataAvailable |
+
+The action **Read navigation status** captures one snapshot. The top line shows provider and guidance state. Phone denotes projected guidance activity, Metadata denotes availability and Non-navi denotes the BMW visualization preference. A question mark means no usable value. The last snapshot stays on the page until another request or shutdown. No continuous monitoring occurs. A preference or active guidance cannot confirm a visible phone map.
+
+Only an explicit action loads the proxy builder. Each proxy has a 1200 ms local budget covering creation, initialization, availability and reads. Duplicate taps during a request share the pending work. Timeout, failure and shutdown trigger best-effort cleanup. Underlying SDK calls may finish later. Raw values and error messages are not saved. No route, location, display switch, method invocation on the navigation services or setter is requested. The settings page uses the existing RHMI controls. Neither snapshot line feeds the layer policy.
+
+The package test uses simulated SDK responses. Independently compare the staged manifest with the verified offline stock packages and catalogue using the following command.
+
+```sh
+python3 test/check_navigation_status.py "$SWFL_DIR/swfl_000056ee.bin.036_010_004" build/dashboard-navigation-source.tar.gz
+```
+
+The stock references confirm names and getter declarations. Only a compatible runner can establish actual access, payload shape and timing. ProjectedModeGuiding.videoStatus is omitted by the two CDC proxy definitions and no matching SichtAbsicht instance was verified in those definitions. Neither is requested here.

@@ -149,3 +149,7 @@ build/metal-replay: tools/mac/render.mm tools/mac/compose.metal native/src/prese
 
 metal-test: build/metal-replay sim-video video-test
 	FFMPEG="$(FFMPEG)" python3 test/metal.py
+
+.PHONY: navigation-package
+navigation-package: package
+	python3 tools/navigation_package.py

@@ -6,6 +6,8 @@ const Dashboard = require('./controller.js').Dashboard;
 const entry = '9dd69532-24c1-43cc-a2c7-bc5f8eeafdea';
 const app = new OnlineApp();
 const model = new Dashboard();
+const profile = require('./navigation_profile.js');
+let reader, snapshot, reading = false;
 let display = null;
 
 // Bound explicitly by the host. A missing provider keeps the page offline.
@@ -52,10 +54,33 @@ function open() {
   pending = true;
 }
 
+async function sampleNavigation() {
+  if (reading || closed) return;
+  reading = true;
+  snapshot = null;
+  refresh();
+  try {
+    if (!reader) reader = profile.open();
+    const result = await reader.sample();
+    if (!closed && result) snapshot = profile.rows(result);
+  } catch (_) {
+    snapshot = {result: 'Navigation reader unavailable'};
+  } finally {
+    reading = false;
+    if (!closed) refresh();
+  }
+}
+
 function refresh() {
   updates = updates.then(async () => {
     if (closed) return;
     const rows = model.rows();
+    if (profile) {
+      rows.sourceStatus = 'Navigation snapshot  /  Read only';
+      rows.check = 'Read navigation status';
+      rows.result = reading ? 'Reading...' : 'No snapshot';
+      if (snapshot) Object.assign(rows, snapshot);
+    }
     if (display) rows.sourceStatus = 'Display provider  /  ' + (display.last || 'Waiting');
     for (const key of Object.keys(rows)) {
       if (closed) return;
@@ -74,6 +99,7 @@ async function start() {
   app.on('shutdown', () => {
     if (closed) return;
     closed = true;
+    if (reader) reader.close();
     try {
       if (display) display.close();
     } catch (error) {
@@ -89,6 +115,7 @@ async function start() {
   for (const name of ['guidance', 'palette', 'layout', 'sample', 'check']) {
     ui.getByName(name).on('action', () => {
       if (closed) return;
+      if (profile && name === 'check') return sampleNavigation();
       model.action(name);
       refresh();
     });

@@ -85,7 +85,9 @@ def stock_clients(data):
                 definition = single(re.findall('class ' + short + r'Definition\{(.*?)this.proxyType=', js))
                 if '"' + interface + '"' not in definition:
                     raise ValueError('Unexpected proxy definition')
-                clients[name][short] = dict(
+                instance = single(re.findall(
+                    r'getNewProxy\(new \w+\.' + short + r'Definition,"([^"]+)"\)', js))
+                clients[name][short] = dict(instance=instance,
                     methods=json.loads(single(re.findall(r'this.functionNames=(\[.*?\])', definition))),
                     events=json.loads(single(re.findall(r'this.broadcastNames=(\[.*?\])', definition))),
                     optional=re.findall(r'(\w+):!0', definition.split('this.optionalAre=')[1]))

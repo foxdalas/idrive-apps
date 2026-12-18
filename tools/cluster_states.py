@@ -41,6 +41,8 @@ def summarize(directory):
         right[name]=children(16,'RightContent'+name+'__')
     return dict(
         components=components,rightProperties=right,
+        widgetMarkers={name:any(name in label for label in labels['both']) for name in (
+            'AppletID','StateID','currentICWidget','LT_State_IC_Widget','RightContentWidgetBBM')},
         logic={name:{axis:children('both',f'Logic_DCSM_{name}.r.Logic.{axis}.DCSM_{name}_Logic_')
                      for axis in ('Allowed','Unlocked','Shown')} for name in ('Map','Timeline','SA')},
         middleChoices=[x for x in children(17,middle+'R.RMMiddle_') if '.' not in x],

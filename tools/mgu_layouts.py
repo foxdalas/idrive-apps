@@ -35,6 +35,9 @@ def measure(directory):
         observer = record('/usr/bin/sdip-ar')
         markers = ['SichtAbsichtDataCollector','ActualDistance','DesiredDistanceSteps','AssistViewSize','DISPLAY_REDUCED']
         diagnostics[build] = dict(
+            widgetMarkers={label:label.encode() in program for label in (
+                'Get CurrentICWidget','Get CurrentICGraphicalContext','HMIContext2Proxy',
+                'VisualContext2','LT_State_IC_Widget','RightContentWidgetBBM')},
             assistanceLabels=[label for label in markers if label.encode() in observer],
             ignoreResize=b'Ignoring resize stream command...' in program,
             nonMResize=b'Not a BMW M. Ignoring resize.' in program,

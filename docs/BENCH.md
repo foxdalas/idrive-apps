@@ -165,3 +165,40 @@ Run `make bench` and open `build/observed-review.md`. At 80 ms the synthetic sam
 - `map` and `assistance` summarize eligible slot rows as foreground, background, both or none. Both means two mapping statuses within the same slot. A malformed record yields a null mapping.
 - `occupiedMatches` counts occupied map entries matching the expected scene and tag. `mapCheck` retains the map and cue verdict before the assistance veto.
 - A mapping is a property of the supplied list. Check timestamps, session identity and independent optical observations before interpreting it. The fixture provides no vehicle evidence.
+
+### Widget identity and visible content
+
+Use Python 3 and `protoc` with the verified local images. Set HMI_IMAGE to the path of `swfl_000056a7.bin.001_034_044`, MGU_DIR to the directory containing both 000056E8 builds and RESOURCE_DIR to the G4.1 export directory.
+
+```sh
+make widget-audit HMI_IMAGE="$HMI_IMAGE" MGU_DIR="$MGU_DIR" RESOURCE_DIR="$RESOURCE_DIR"
+python3 test/widget_observations.py
+```
+
+The audit checks `build/widget-templates.json`, `build/mgu-layouts.json` and `build/cluster-states.json`. It uses the legacy template records only for structural comparisons. No private image is needed to run the synthetic observation test.
+
+Run `python3 tools/widget_observations.py trace.json` on normalized, independently synchronized observations. This example uses invented identifiers.
+
+```json
+{
+  "software": "036_010_004",
+  "samples": [
+    {
+      "at": 100, "epoch": 1,
+      "widget": {"at": 100, "epoch": 1, "AppletID": 1, "StateID": 2},
+      "visual": {"at": 100, "epoch": 1, "AppletID": 1, "StateID": 2},
+      "occupant": "widget", "label": "media"
+    },
+    {
+      "at": 200, "epoch": 1,
+      "widget": {"at": 200, "epoch": 1, "AppletID": 1, "StateID": 2},
+      "visual": {"at": 200, "epoch": 1, "AppletID": 1, "StateID": 3},
+      "occupant": "call"
+    }
+  ]
+}
+```
+
+Use a strictly increasing host time in milliseconds and a new positive epoch on reconnect. Supply the selected pair from currentICWidget and the visual pair from currentICGraphicalContext.VisualContext. Annotate occupant independently as widget, call, list, message or blank. Record a consistent content category for each visible widget. Do not copy previous readings into gaps.
+
+The report groups samples by epoch and both signed identifiers. It counts missing or conflicting contexts and records interruptions and distinct visible labels. Multiple labels challenge a one-to-one interpretation. A match never grants visibility, permission or a target container. The tool has no connection to the renderer or the vehicle.

@@ -181,3 +181,17 @@ The MGU 036 catalogue has three distinct interfaces of interest. Run the OAP aud
 The two CDC packages declare wildcard access to both HMIContext versions. Dashboard declares only currentDisplayLanguage on the original HMIContext. Its manifest was left unchanged. No read, selection or replacement of a real cluster widget has been demonstrated.
 
 A useful read-only comparison would record the widget identity, graphical context, active panel occupant and an optical observation on the same clock. Compare a stable widget, a call, a changed selection while the call is visible and the first unobstructed frame after the call. If the selected identity persists during the call, it cannot serve as a visibility check. The simulator tests this distinction with synthetic inputs.
+
+### Do the widget identifiers match a graphics container?
+
+No direct mapping was established. The three sources below have different versions and roles. Keep their identifiers separate.
+
+| Source | Finding | Limit |
+|---|---|---|
+| MGU HMI data 000056A7, 001_034_044 | Of 174 application PBA paths, one has zero declared length. The other 173 contain six records with the exact LT_State_IC_Widget label in two packages. | A schema-free decode identifies numeric fields by nesting. Their runtime meaning is unverified. |
+| MGU CarPlay 000056E8, 036_010_004 | The program contains Get CurrentICWidget, Get CurrentICGraphicalContext, HMIContext2Proxy and VisualContext2. These four markers were absent in 030_016_002. | Static labels provide no evidence of when the program reads a value, how it interprets a particular pair or whether an OAP app can read it. |
+| KOMBI G4.1, 00005C58, 160_002_002 | Exports 16 and 17 contain RightContentWidgetBBM and StateID strings. The literal AppletID, currentICWidget and LT_State_IC_Widget strings were absent. | A StateID string alone does not identify a widget. A missing string cannot exclude a compiled numeric association. |
+
+The legacy media record has outer field 2 equal to 50095 and a nested value of 50096. Drive information, efficiency and consumption history use separate records. The two G-force records share a table label but have different outer values (49492 and 49503). This rules out using that label as a unique record key. None of these numbers is treated as an AppletID or a runtime StateID. The audit found no literal RightContentWidgetBBM, currentICWidget or AppletID in the 173 decoded application payloads.
+
+For design work, retain a separate compact presentation for each widget type. Keep a call or message in control until independent observations confirm that the selected widget has returned. See [the offline checks](BENCH.md#widget-identity-and-visible-content).

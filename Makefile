@@ -16,6 +16,7 @@ test: build/map.png build/layers build/sim-layers build/slots
 	python3 test/package_check.py
 	python3 test/inventory.py
 	python3 test/acc_observations.py
+	python3 test/widget_observations.py
 
 build/map.png: test/fixtures/map.svg
 	mkdir -p build
@@ -116,3 +117,9 @@ scene-geometry:
 	python3 tools/scene_geometry.py "$(RESOURCE_DIR)/7.raw" > build/scene-geometry.tmp
 	python3 test/scene_geometry.py build/scene-geometry.tmp
 	mv build/scene-geometry.tmp build/scene-geometry.json
+
+.PHONY: widget-audit
+widget-audit: layout-audit cluster-audit
+	python3 tools/widget_templates.py "$(HMI_IMAGE)" > build/widget-templates.tmp
+	python3 test/widget_templates.py build/widget-templates.tmp build/mgu-layouts.json build/cluster-states.json
+	mv build/widget-templates.tmp build/widget-templates.json

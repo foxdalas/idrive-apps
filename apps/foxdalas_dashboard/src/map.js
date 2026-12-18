@@ -92,7 +92,7 @@ function compose(input, settings) {
       input.assistView !== false || !validFrame(input.png)) return null;
   const night = settings.night !== false;
   const overlay = settings.guidance === true && input.phoneGuiding === true &&
-    input.turnFresh === true && input.stockCue === false && input.bandClear === true &&
+    input.turnFresh === true && input.stockCue === false && input.sourceCue === false && input.bandClear === true &&
     fitsVisibleArea(input.safeArea)
     ? cue(input.turn, night) : '';
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1088" height="480" viewBox="0 0 1088 480">

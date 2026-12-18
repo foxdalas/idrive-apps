@@ -19,7 +19,7 @@ assert(frame.svg.includes('translate(544 106)'));
 for (const key of ['fresh', 'mapLive', 'slotLocked', 'bmwGuiding', 'assistView']) {
   for (const value of [undefined, null, !normal[key], 1]) assert.strictEqual(render({[key]:value}), null);
 }
-for (const key of ['turnFresh', 'phoneGuiding', 'stockCue', 'bandClear']) {
+for (const key of ['turnFresh', 'phoneGuiding', 'stockCue', 'sourceCue', 'bandClear']) {
   for (const value of [undefined, null, !normal[key]]) assert.strictEqual(render({[key]:value}).guidance, false);
 }
 // Simulator guard ends at cluster y=160, or map y=40. Require 16 px of clearance.

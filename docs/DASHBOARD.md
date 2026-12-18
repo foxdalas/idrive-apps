@@ -24,11 +24,11 @@ The illustrative map, icon, paths and labels are original. No firmware textures 
 | slotLocked, bmwGuiding, assistView | All must explicitly be false. Missing data withdraws the layer. |
 | phoneGuiding, turnFresh, bandClear | All must be true for a maneuver. The provider must confirm that the next bend and important labels lie outside the maneuver band. |
 | safeArea | A confirmed unobstructed rectangle in map pixels with integer x, y, width and height. The provider must exclude the sensor housing. A missing, invalid or too-small rectangle suppresses the maneuver. |
-| stockCue | Must be false for a maneuver. Unknown means map only. |
+| stockCue, sourceCue | Both must be false. A BMW cue, an arrow in the phone image or unknown ownership suppresses the added maneuver. |
 | turn | kind is left, right, straight, exit or roundabout. meters is an integer from 0 to 999000. road is optional. Only the sample right-lane pattern is supported. |
 | guidance, night | Optional host settings. Both default to true. |
 
-The frame must be dropped on a timeout or interrupted source. There is no live watchdog here. A live implementation requires a verified source of display state, a decoder, actual frame timing and an authorized display adapter. A finished map image alone cannot establish clear space for the cue. Do not infer availability from an empty-looking panel.
+The frame must be dropped on a timeout or interrupted source. The optional DisplaySession module schedules expiry with a supplied clock. The RHMI entry point has no live adapter. A live implementation requires a verified source of display state, a decoder, actual frame timing and an authorized display adapter. A finished map image alone cannot establish clear space for the cue. Do not infer availability from an empty-looking panel.
 
 ## Interface review
 

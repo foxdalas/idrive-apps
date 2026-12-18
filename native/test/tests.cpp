@@ -49,7 +49,7 @@ static void video() {
     send(rtp(0, 1, true, {0x7c, 0x45, 3}));
     const Bytes want = {0, 0, 0, 1, 0x67, 0xaa, 0, 0, 0, 1, 0x68, 0xbb, 0, 0, 0, 1, 0x65, 1, 2, 3};
     check("parameter sets and a fragmented keyframe, across the sequence wrap",
-          out.size() == 1 && out[0].annexB == want && out[0].keyframe);
+          out.size() == 1 && out[0].annexB == want && out[0].keyframe && out[0].restart);
     send(rtp(0, 1, true, {0x41, 9}));
     check("a repeated packet is ignored", out.size() == 1 && rx.lostPackets() == 0);
 
@@ -68,7 +68,19 @@ static void video() {
     out.clear();
     for (const Bytes &b : {Bytes{}, Bytes{0x80}, Bytes(12, 0x80), Bytes(13, 0xff), rtp(7, 6, true, {24, 0xff, 0xff, 1})})
         rx.push(b.data(), b.size());
+    uint16_t seq = 8;
+    for (const Bytes &b : {Bytes{24,0,2,0x65,1,0,0}, Bytes{24,0,2,0x65,1,0,3},
+                           Bytes{24,0,1,24}, Bytes{0xe5,1}, Bytes{0x7c,0xc5,1}, Bytes{0x7c,0x98,1}})
+        send(rtp(seq++, 17, true, b));
+    for (const Bytes &end : {Bytes{0x5c,0x45,2}, Bytes{0x7c,0x41,2}}) {
+        send(rtp(seq++, 19, false, {0x7c,0x85,1}));
+        send(rtp(seq++, 19, true, end));
+    }
     check("malformed packets give no frame", out.empty());
+    send(rtp(seq++, 20, false, {0x7c,0x85}));
+    send(rtp(seq++, 20, true, {0x7c,0x45,3}));
+    check("empty FU payload is allowed, bare IDR cannot restart",
+          out.size() == 1 && out[0].keyframe && !out[0].restart);
 }
 
 static void policy() {

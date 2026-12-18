@@ -7,6 +7,7 @@
   "phoneGuiding": true,
   "turnFresh": true,
   "stockCue": false,
+  "sourceCue": false,
   "bandClear": true,
   "safeArea": {"x":0, "y":40, "width":1088, "height":440},
   "turn": {"kind":"exit", "meters":850, "road":"Exit 12 · C-31", "lanes":"right"}

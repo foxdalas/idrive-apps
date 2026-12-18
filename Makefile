@@ -4,6 +4,7 @@ test: build/map.png
 	$(CXX) -std=c++14 -Wall -Wextra -Werror native/src/view_policy.cpp test/policy.cpp -o build/policy
 	$(MAKE) -C native test
 	node test/dashboard.js
+	node test/session.js
 	python3 test/package_check.py
 
 build/map.png: test/fixtures/map.svg
@@ -17,3 +18,16 @@ preview: build/map.png
 package: test
 	mkdir -p build
 	COPYFILE_DISABLE=1 tar -czf build/dashboard-source.tar.gz mgu-repo.json $(APP)
+
+.PHONY: probe video-test
+probe:
+	mkdir -p build/clang
+	xcrun --sdk iphoneos clang -target arm64-apple-ios15.4 -fmodules -fmodules-cache-path="$(CURDIR)/build/clang" -fobjc-arc -Werror -fsyntax-only tools/CarPlayCapabilities.m
+
+build/replay: native/src/rtp_h264.cpp native/src/rtp_h264.h tools/replay.cpp
+	mkdir -p build
+	$(CXX) -std=c++14 -Wall -Wextra -Werror native/src/rtp_h264.cpp tools/replay.cpp -o $@
+
+FFMPEG ?= ffmpeg
+video-test: build/map.png build/replay
+	FFMPEG="$(FFMPEG)" python3 test/video.py

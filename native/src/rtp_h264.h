@@ -13,6 +13,8 @@ public:
         std::vector<uint8_t> annexB;
         uint32_t timestamp;
         bool keyframe;
+        bool sps = false, pps = false;
+        bool restart = false;  // In-band SPS, PPS and IDR in order. Decoder validates contents.
     };
     using Sink = std::function<void(const AccessUnit &)>;
 
@@ -36,6 +38,7 @@ private:
     bool open_ = false;       // packets of the current frame were seen
     bool broken_ = false;     // the current frame is incomplete
     bool inFragment_ = false;
+    uint8_t fragmentHeader_ = 0;
     uint16_t next_ = 0;
     uint64_t lost_ = 0, damaged_ = 0;
 };

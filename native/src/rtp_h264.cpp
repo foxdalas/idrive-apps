@@ -50,6 +50,7 @@ void RtpH264::push(const uint8_t *data, size_t size) {
 
 void RtpH264::payload(const uint8_t *p, size_t n) {
     const uint8_t type = p[0] & 0x1f;
+    if (p[0] & 0x80) broken_ = true;
     if (type != kFuA && inFragment_) {
         broken_ = true;
         inFragment_ = false;
@@ -62,16 +63,28 @@ void RtpH264::payload(const uint8_t *p, size_t n) {
         while (at + 2 <= n) {
             const size_t len = (size_t(p[at]) << 8) | p[at + 1];
             at += 2;
-            if (len == 0 || len > n - at) break;
+            if (len == 0 || len > n - at) {
+                broken_ = true;
+                return;
+            }
+            const unsigned inner = p[at] & 31;
+            if ((p[at] & 0x80) || inner == 0 || inner > 23) broken_ = true;
             startNal(p[at]);
             append(p + at + 1, len - 1);
             at += len;
         }
-        if (at != n) broken_ = true;
-    } else if (type == kFuA && n > 2) {
+        if (at == 1 || at != n) broken_ = true;
+    } else if (type == kFuA && n >= 2) {
         const bool first = p[1] & 0x80, last = p[1] & 0x40;
         if (first == inFragment_) broken_ = true;  // a start inside a fragment, or a middle without a start
-        if (first) startNal(static_cast<uint8_t>((p[0] & 0xe0) | (p[1] & 0x1f)));
+        const unsigned nal = p[1] & 31;
+        const uint8_t header = (p[0] & 0xe0) | nal;
+        if ((first && last) || !nal || nal > 23 || (!first && header != fragmentHeader_))
+            broken_ = true;
+        if (first) {
+            fragmentHeader_ = header;
+            startNal(header);
+        }
         append(p + 2, n - 2);
         inFragment_ = !last;
     } else {
@@ -82,7 +95,14 @@ void RtpH264::payload(const uint8_t *p, size_t n) {
 void RtpH264::startNal(uint8_t header) {
     const uint8_t start[] = {0, 0, 0, 1, header};
     append(start, sizeof start);
-    if ((header & 0x1f) == kIdr) unit_.keyframe = true;
+    switch (header & 31) {
+        case 7: unit_.sps = true; break;
+        case 8: unit_.pps = unit_.sps; break;
+        case kIdr:
+            if (!unit_.keyframe) unit_.restart = unit_.pps;
+            unit_.keyframe = true;
+            break;
+    }
 }
 
 void RtpH264::append(const uint8_t *data, size_t n) {
@@ -99,7 +119,7 @@ void RtpH264::finish() {
     if (broken_) ++damaged_;
     else if (!unit_.annexB.empty()) sink_(unit_);
     unit_.annexB.clear();
-    unit_.keyframe = false;
+    unit_.keyframe = unit_.sps = unit_.pps = unit_.restart = false;
     open_ = broken_ = inFragment_ = false;
 }
 

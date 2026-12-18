@@ -16,7 +16,7 @@ is written from a description of the interface, not from their implementation, a
 |---|---|---|
 | Second-screen enabler | makes the car's CarPlay ask the phone for its cluster map | live capability unverified |
 | `rtp_h264` | RTP packets to H.264 frames, damaged frames dropped | written, host-tested |
-| Decoder | H.264 to pictures on the Intel GPU | not started |
+| Decoder | H.264 and HEVC to host snapshots | FFmpeg replay tested, target GPU unverified |
 | `dcsm_codec` | messages to the cluster's display manager | written, host-tested |
 | Display link | fetch, map and heartbeat over SOME/IP | not started |
 | Renderer | map with an optional maneuver | host SVG snapshots implemented |
@@ -37,6 +37,8 @@ The stock cluster, extended. The rules are in [DESIGN.md](DESIGN.md).
 We draw under the gauges. Replacing the gauges is technically possible in another display slot, but no
 source of cruise control data is known, so a redrawn cluster could hide or misstate it. That stays out until the car
 shows otherwise.
+
+See [CarPlay capability checks and replay](CARPLAY.md) for the evidence and remaining bench work.
 
 ## Order of work
 

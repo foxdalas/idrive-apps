@@ -1,0 +1,56 @@
+// One ordered, trusted H.264 RTP track with RFC 4571 framing. No sockets.
+#include "../native/src/rtp_h264.h"
+#include <iostream>
+#include <memory>
+
+int main() {
+    using Receiver = dashboard::RtpH264;
+    std::unique_ptr<Receiver> rx;
+    uint32_t source = 0;
+    int payloadType = -1;
+    bool ready = false, complete = false;
+    size_t frames = 0, restarts = 0;
+    uint64_t lost = 0, damaged = 0;
+    auto sync = [&] {
+        if (rx->lostPackets() != lost || rx->damagedFrames() != damaged) ready = false;
+        lost = rx->lostPackets();
+        damaged = rx->damagedFrames();
+    };
+    auto emit = [&](const Receiver::AccessUnit &unit) {
+        sync();
+        if (!ready && unit.restart) {
+            ready = true;
+            ++restarts;
+        }
+        if (!ready) return;
+        ++frames;
+        std::cout.write(reinterpret_cast<const char *>(unit.annexB.data()), unit.annexB.size());
+    };
+    while (true) {
+        const int hi = std::cin.get();
+        if (hi < 0 && std::cin.eof()) break;
+        const int lo = std::cin.get();
+        if (hi < 0 || lo < 0) return 1;
+        const size_t size = hi * 256 + lo;
+        if (!size) continue;
+        std::vector<uint8_t> p(size);
+        if (!std::cin.read(reinterpret_cast<char *>(p.data()), size) || size <= 12 ||
+            p[0] >> 6 != 2 || (p[1] & 127) < 96) return 1;
+        const uint32_t id = uint32_t(p[8]) << 24 | uint32_t(p[9]) << 16 | p[10] << 8 | p[11];
+        if (!rx || id != source) {
+            rx.reset(new Receiver(emit));
+            source = id;
+            payloadType = p[1] & 127;
+            ready = false;
+            lost = damaged = 0;
+        }
+        if ((p[1] & 127) != payloadType) return 1;
+        const size_t before = frames;
+        rx->push(p.data(), size);
+        sync();
+        complete = (p[1] & 128) && frames > before && ready;
+    }
+    std::cerr << "frames=" << frames << " restarts=" << restarts << '\n';
+    if (!std::cout.flush()) return 1;
+    return complete ? 0 : 2;
+}

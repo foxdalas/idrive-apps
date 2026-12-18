@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -11,6 +12,15 @@ app = Path(component['path'])
 manifest = load(app / 'mgu-app.json')
 package = app / manifest['tree']
 meta = load(package / 'package.json')
+# Keep both unmodified font files and their license tied to the same 2.1.5 release.
+font_hashes = {
+    'LiberationSans-Regular.ttf': '76d04c18ea243f426b7de1f3ad208e927008f961dc5945e5aad352d0dfde8ee8',
+    'LiberationSans-Bold.ttf': '788abee4c806d660e8aee46689dd8540cd4bb98da03dcc9d171ce3efd99a9173',
+    'LICENSE_LIBERATION': '93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b',
+}
+for name, digest in font_hashes.items():
+    path = package / 'fonts' / name
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == digest, f'Unexpected font release file: {path}'
 rhmi = package / 'rhmiData'
 desc = load(rhmi / 'application.json')['application']
 assert component['id'] == manifest['id'] == meta['name'] == desc['name']

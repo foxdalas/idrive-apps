@@ -12,7 +12,7 @@ The C++ receiver, codec and display policy remain independent host-tested compon
 
 The design uses a single 1088 × 480 area. Separate PHEV and combustion resource geometry gave matching local vertex spans for map (1088 × 480), junction (506 × 420) and assistance (704 × 480). These spans do not establish pixel placement or runtime access. The nominal maneuver bounds are x=314…774, y=58…154 in map coordinates. Gauge, widget, warning and ACC graphics are deliberately out of scope for this renderer.
 
-The illustrative map, icon, paths and labels are original. No firmware textures or phone screenshots are bundled. The source package includes Liberation Sans Regular and Bold with their SIL OFL 1.1 license in package/fonts. The bench selects these files through tools/fonts.conf. A vehicle renderer must load the packaged files explicitly. Validate text fallback, long names, international scripts, actual clipping and day/night contrast before choosing a vehicle renderer.
+The illustrative map, icon, paths and labels are original. No firmware textures or phone screenshots are bundled. The source package includes [Liberation Sans 2.1.5](https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5) Regular and Bold with their SIL OFL 1.1 license in package/fonts. The bench selects these files through tools/fonts.conf. A vehicle renderer must load the packaged files explicitly. Validate text fallback, long names, international scripts, actual clipping and day/night contrast before choosing a vehicle renderer.
 
 ## Input and output
 
@@ -63,3 +63,7 @@ DisplaySession accepts optional guidanceData inside a snapshot. This is a normal
 - lanes requires matching index, forTurn and rows. Its rows follow the lane format above. Reject partial data at the provider boundary.
 
 When guidanceData is supplied it takes precedence over a stale legacy turn in the same snapshot. A mismatched route suppresses the maneuver. A mismatched lane update suppresses the lane diagram. If linked guidance expires between video frames, the host reverts to a map-only frame until a fresh update or the original map deadline. Freshness deadlines are supplied by the provider. No time in this contract was derived from BMW firmware.
+
+## Font provenance
+
+The [upstream TTF archive](https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz) has SHA-256 `7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0`. Both files report version 2.1.5 in name ID 5 and SIL Open Font License 1.1 in name ID 13. The archive's LICENSE is stored unchanged as LICENSE_LIBERATION. The package check pins all three file hashes. When updating, verify the embedded license fields against the new archive, update the hashes and regenerate the metrics before running `make typography package`.

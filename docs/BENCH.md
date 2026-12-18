@@ -117,7 +117,7 @@ The strict switch rejects legacy arrays. A version 1 object contains `schema: 1`
 - Each item has increasing positive `at` in monotonic milliseconds, a Dashboard `state` snapshot and a separate `evidence` object. See the generated JSON for a complete example.
 - Evidence includes `observed` on the same clock, `epoch` starting at 1, `track` equal to `carplay-cluster`, `stockMap: false`, and independent positive `video`, `granted` and `visible` flags. Without `maneuver: true` only the map is eligible. The tool reads these claims from the trace. It has no connection to a vehicle.
 - Optional `event` values reconnect and resize advance the epoch. A resize blocks output until confirmed. The observation must follow the previous accepted observation or withdrawal and cannot predate the current connection or confirmation. The 200 ms lifetime is a bench setting measured from observation time.
-- Supply the expected numeric `scene` and `tag` independently of `slots`, a hex string containing one complete length-prefixed slot list. The [community slot model](https://github.com/robertnisipeanu/idrive-apps/blob/f726a238ff0fd5933f6be4c9b9d73b533b4a7c73/native/cluster-render/dcsm/DCSM.md#slots-one-shown-the-rest-parked) is a test profile. The bench requires a unique occupied mapping in 256, suppresses the extra cue for a mapped 259 or 261, and withdraws for mapped assistance in 273. Actual assignments require separate validation.
+- Supply the expected `scene` and numeric `tag` independently of `slots`, a hex string containing one complete length-prefixed slot list. The [community slot model](https://github.com/robertnisipeanu/idrive-apps/blob/f726a238ff0fd5933f6be4c9b9d73b533b4a7c73/native/cluster-render/dcsm/DCSM.md#slots-one-shown-the-rest-parked) is a test profile. The bench requires a unique occupied mapping in 256, suppresses the extra cue for a mapped 259 or 261, and withdraws for mapped assistance in 273. Actual assignments require separate validation.
 - In `report.json`, `slots` describes the decoded list, `reason` describes the evidence check and `output` records the final renderer decision. A mapped slot alone cannot establish visibility. Hidden means Dashboard contributes no layer. It says nothing about the underlying BMW screen.
 
 For the optional turn card, the strict replay now also requires positive `evidence.guidanceActive` and `evidence.metadataAvailable`, plus `state.guidanceData` with a linked route and maneuver. The two flags are normalized bench inputs inspired by [stock field names](SCENE.md#projected-guidance-and-display-status). Their wire representation and accessibility remain unknown. Neither flag establishes video, permission or a specific turn.
@@ -155,3 +155,13 @@ Run `make bench` to generate `build/middle-{h264,hevc}.json` and matching report
 - Record `timelineMode` for comparison. In the example it stays at `ReducedView` while frame 0 has a stock cue, frame 3 has a latency warning, and frame 7 has room for Dashboard guidance.
 
 These fields are synthetic observations defined by the bench. See [the resource findings](FEASIBILITY.md#what-reducedview-tells-us).
+
+### Simultaneous slot assignments
+
+For scene identifiers above the JSON safe integer range, supply a decimal string without leading zeroes, up to 18446744073709551615. The reader rejects unsafe numeric values. Scene zero is invalid as the expected map identity.
+
+Run `make bench` and open `build/observed-review.md`. At 80 ms the synthetic sample assigns the expected map to the background and assistance to the foreground. Both codecs must withdraw Dashboard. The JSON reports retain `mapping` even when another check rejects a frame.
+
+- `map` and `assistance` summarize eligible slot rows as foreground, background, both or none. Both means two mapping statuses within the same slot. A malformed record yields a null mapping.
+- `occupiedMatches` counts occupied map entries matching the expected scene and tag. `mapCheck` retains the map and cue verdict before the assistance veto.
+- A mapping is a property of the supplied list. Check timestamps, session identity and independent optical observations before interpreting it. The fixture provides no vehicle evidence.

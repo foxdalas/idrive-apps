@@ -12,8 +12,11 @@ const {recordedClear}=require('./sim/layouts');
 const {Projection} = require('../apps/foxdalas_dashboard/src/projection');
 
 function slotLine(e) {
-  if (!e || !Number.isSafeInteger(e.scene) || e.scene<=0 ||
-      !Number.isInteger(e.tag) || e.tag<0 || e.tag>0xffffffff ||
+  const id=e && e.scene;
+  // JSON numbers cannot preserve the entire unsigned 64-bit scene range.
+  const valid=typeof id==='string' ? /^[1-9][0-9]{0,19}$/.test(id) &&
+    BigInt(id)<=0xffffffffffffffffn : Number.isSafeInteger(id) && id>0;
+  if (!valid || !Number.isInteger(e.tag) || e.tag<0 || e.tag>0xffffffff ||
       typeof e.slots!=='string' || e.slots.length>65544 || !/^[0-9a-f]+$/i.test(e.slots))
     return '0 0 -';
   return e.scene+' '+e.tag+' '+e.slots.toLowerCase();
@@ -30,9 +33,9 @@ function review(records) {
   const sourceGeometry=records.some(row=>row.evidence && Object.hasOwn(row.evidence,'sourceCrop'));
   const projection=records.some(row=>Object.hasOwn(row,'projectionEvents')) ? new Projection() : null;
   let epoch=1, start=0, changing=false, previous=0, latest=-1;
-  const rows = execFileSync(path.join(__dirname,'../build/slots'),{
+  const rows = execFileSync(path.join(__dirname,'../build/slots'),['--details'],{
     input:records.map(row=>slotLine(row.evidence)).join('\n')+'\n', encoding:'utf8',
-    maxBuffer:Math.max(1024,records.length*32)
+    maxBuffer:Math.max(1024,records.length*48)
   }).trim().split('\n');
   if (rows.length!==records.length) throw Error('Slot report mismatch');
   return records.map(({at,state,event,evidence:e},i)=>{
@@ -61,10 +64,13 @@ function review(records) {
         projection.observe(observation);
       }
     }
-    const slots=rows[i];
+    const [slots,map,assistMask,matches,mapCheck]=rows[i].split(' ');
+    const planes=['none','foreground','background','both'];
+    const mapping=slots==='invalid' ? null : {map:planes[map],assistance:planes[assistMask],
+      mapCheck,occupiedMatches:Number(matches)};
     const reject=reason=>{
       latest=at;
-      return {at,event,captured:latest,state:null,reason,slots};
+      return {at,event,captured:latest,state:null,reason,slots,mapping};
     };
     if (changing) return reject('resize');
     if (!e || e.epoch!==epoch || !Number.isSafeInteger(e.observed) ||
@@ -85,9 +91,9 @@ function review(records) {
     if (!snapshot) return reject('state');
     latest=e.observed;
     // A positive conflict overrides a negative flag. Silence never grants clearance.
-    if (slots==='cue-busy') return {at,event,captured:latest,state:{...snapshot,stockCue:true},reason:slots,slots};
+    if (slots==='cue-busy') return {at,event,captured:latest,state:{...snapshot,stockCue:true},reason:slots,slots,mapping};
     const reason=snapshot.bandClear!==true ? 'clearance' : snapshot.guidanceData ? 'ready' : 'map';
-    return {at,event,captured:latest,state:snapshot,reason,slots};
+    return {at,event,captured:latest,state:snapshot,reason,slots,mapping};
   });
 }
 

@@ -186,14 +186,19 @@ for codec in ('h264','hevc'):
 print('Clip-bound synthetic observations passed for H.264 and HEVC')
 
 assert reviews['h264'] == reviews['hevc']
+coexist=reviews['h264'][4]
+assert coexist['mapping']==dict(map='background',assistance='foreground',mapCheck='mapped',occupiedMatches=1)
+assert coexist['output']=='Hidden' and coexist['reason']=='assistance'
 scenarios = ['Fresh map and maneuver', 'Main display video', 'Mapped but invisible',
-             'BMW cue active', 'Full assistance view', 'Previous connection',
+             'BMW cue active', 'Both slots mapped', 'Previous connection',
              'Observation predates reconnect', 'Fresh replacement']
 summary = ['# Dashboard replay', '', 'Synthetic inputs. H.264 and HEVC produced the same decisions.',
            'Hidden means the Dashboard layer was withdrawn.', '',
-           '| Time (ms) | Scenario | Slot check | Evidence | Output |', '|---:|---|---|---|---|']
+           'Slot assignments alone cannot establish optical visibility.', '',
+           '| Time (ms) | Scenario | Map | Assistance | Map check | Decision | Output |',
+           '|---:|---|---|---|---|---|---|']
 for label, item in zip(scenarios, reviews['h264']):
-    summary.append('| {at} | ' + label + ' | {slots} | {reason} | {output} |')
+    summary.append('| {at} | ' + label + ' | {mapping[map]} | {mapping[assistance]} | {mapping[mapCheck]} | {reason} | {output} |')
     summary[-1] = summary[-1].format(**item)
 summary.extend(['', '## Dashboard cue', '', '![Map with exit cue](observed-0.svg)', '',
                 '## BMW cue active', '', '![Map layer alone](observed-3.svg)', '',

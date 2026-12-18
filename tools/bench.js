@@ -106,7 +106,7 @@ async function run(...args) {
   const report = {codec,frames:count,outputs,clears,closed:frame===null,
     wallMs:elapsed,nodeCpuMs:(usage.user+usage.system)/1000,
     composeP95Ms:samples[Math.ceil(count*.95)-1],nodePeakKiB:process.resourceUsage().maxRSS};
-  if (observed) report.review = records.map(({at,reason,slots},i)=>({at,reason,slots,output:outputs[i]}));
+  if (observed) report.review = records.map(({at,reason,slots,mapping},i)=>({at,reason,slots,mapping,output:outputs[i]}));
   fs.writeFileSync(path.join(directory,'report.json'),JSON.stringify(report,null,2));
   console.log(JSON.stringify(report));
 }

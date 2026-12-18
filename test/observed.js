@@ -88,9 +88,36 @@ after.state.guidanceData.lanes.epoch=1;
 const [clean]=review([after]);
 assert.equal(clean.reason,'ready');
 assert.equal(clean.state.guidanceData.lanes,null);
+// The assistance veto must not erase a conflicting or absent map assignment.
+const checks=[];
+for (const state of [0,1,2]) for (const plane of [0,1,2,3])
+  for (const assist of [0,1,2,3]) for (const reverse of [false,true]) {
+    const pair=[row(256,77,9,state,plane),row(273,123,1,2,assist)];
+    const name=['none','foreground','background','none'];
+    const map=state===0?'none':name[plane];
+    const mapCheck=state!==2?'blocked':map==='none'?'unconfirmed':'mapped';
+    checks.push({record:sample(1+checks.length,{slots:list(...(reverse?pair.reverse():pair))}),
+      expected:{map,assistance:name[assist],mapCheck,occupiedMatches:Number(mapCheck==='mapped')}});
+  }
+review(checks.map(c=>c.record)).forEach((item,i)=>{
+  assert.deepEqual(item.mapping,checks[i].expected);
+  if (item.mapping.assistance!=='none') {
+    assert.equal(item.reason,'assistance');
+    assert.equal(item.state,null);
+  }
+});
+const dual=review([sample(1,{slots:list(row(),row(256,78,9,2,2),row(273),row(273,123,1,2,2))})])[0];
+assert.deepEqual(dual.mapping,{map:'both',assistance:'both',mapCheck:'conflict',occupiedMatches:1});
+assert.equal(dual.reason,'assistance');
+const max='18446744073709551615';
+const exact=scene=>sample(1,{scene,slots:list(row(256,max))});
+assert.equal(review([exact(max)])[0].reason,'ready');
+assert.equal(review([exact('18446744073709551614')])[0].reason,'conflict');
+for (const invalid of ['18446744073709551616','00','-1','1e3','1 2',Number(max),null])
+  assert.equal(review([exact(invalid)])[0].mapping,null);
 const rows=[
   sample(1), sample(20,{track:'primary'}), sample(40,{visible:false}),
-  sample(60,{slots:list(row(),row(259))}), sample(80,{slots:list(row(),row(273))}),
+  sample(60,{slots:list(row(),row(259))}), sample(80,{slots:list(row(256,77,9,2,2),row(273,123))}),
   sample(100,{},'reconnect'), sample(120,{epoch:2,observed:99}), sample(140,{epoch:2})
 ];
 for (const item of Object.values(rows[7].state.guidanceData)) item.epoch=2;

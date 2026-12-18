@@ -135,3 +135,16 @@ The G4.1 audit joins verified exports 16 and 17 before checking the logic labels
 | SA has SceneNormal, SceneDegraded and SlotLockedPermanent, plus a separate latency error image | Test scene condition and error visibility independently. No recovery interval is known. |
 
 The labels describe structure. No trigger from SA to ReducedView, exact pixel rectangle, event ordering or supported subscription was established. To test that relationship, keep a maneuver active and record timeline mode, actual cue bounds, middle owner and SA visibility through entry and exit. Repeat with a junction view. A change of owner without a change of mode would rule out mode alone as an ownership signal.
+
+### Can the existing card move around the assistance view?
+
+Under a translation-only model, no. The six verified main scenes agree on the mesh bounds and local vectors. The audit checks both parent branches for the same zero vector record, treats omitted translations as zero, adds the mask parent offset to its children and subtracts the translated map minimum. The map and mask bounds then coincide. The model assumes one Dashboard unit per scene unit and reserves each obstacle's entire rectangle. It ignores clipping, transparency, camera projection and runtime changes.
+
+| Obstacle | X interval relative to map | Z interval relative to map | Widest side strip | Tallest end strip |
+|---|---|---|---:|---:|
+| Assistance | 186 to 890 | −6 to 474 | 198 | 6 |
+| Junction | 291 to 797 | 5 to 425 | 291 | 55 |
+
+The audit reads the card dimensions from Dashboard. The 460 × 96 card with 16 units of clearance on each edge requires 492 × 128. For two axis-aligned rectangles to avoid overlap, their horizontal or vertical intervals must separate. Neither strip fits that card, even before accounting for gauges or the sensor. Reversing the vertical axis still leaves the entire guard inside the assistance rectangle and at least 492 × 115 inside the junction rectangle.
+
+These are upper bounds for a hypothetical layout. A side cue next to assistance would have at most 166 units of content width at the same clearance. There is no evidence that either strip is visible or safe for text. Dashboard continues to withdraw on a conflicting view. The next useful evidence is a synchronized observation of both slot assignments and actual screen pixels during a transition. A background map assignment by itself cannot establish what the driver sees.

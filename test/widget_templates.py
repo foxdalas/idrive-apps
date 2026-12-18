@@ -36,3 +36,13 @@ assert {'GForceVisible','GraphicPower_Small','GraphicBoost_Small'}<=set(props[ro
 for suffix in ('Small','Big'):
     assert props['LT_Table_MediaWidget'+suffix]!=props[media]
 print('Widget offsets and separate cluster media, trip, consumption and sport property names verified')
+
+offsets=legacy['offsetTemplates']
+assert len(offsets)==len(set(offsets))==32
+assert sorted(t.removeprefix('LT_State_IC_') for t in offsets if t.startswith('LT_State_IC_'))==[
+    'Call','Detail','Popup','SourceBar','Speech','Widget','XOffroad']
+assert props['LT_State_IC_Overlay']==['BackgroundOverlayVisible']
+assert props['LT_Label_Nav_LaneGuidance']==['Graphic','GraphicVisible']
+assert {'FontSize','IndentLeft','LaneGuidanceVisible'}<=set(props['LT_Label_Nav_MainMap_CurrentRoad_And_LaneGuidance'])
+assert not any('Roadbook' in t or 'LaneGuidance' in t for t in offsets)
+print('Legacy offsets distinguished from lane guidance and IC overlay properties')

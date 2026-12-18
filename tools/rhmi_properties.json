@@ -1,0 +1,10 @@
+{
+  "sdk": "24.10.2",
+  "componentProperties": {
+    "Enabled": 1, "Visible": 2, "Focusable": 3, "Preview": 4,
+    "Bookmark": 5, "Speedlockable": 6, "UUID": 7, "ShowWaitingAnimation": 8,
+    "ParentState": 9, "ChildState": 10, "PopupPriority": 11, "PopupFlags": 12,
+    "Timeout": 13, "ResultList": 14, "FocusWraparound": 15, "OptionComponents": 16,
+    "icPriority": 20
+  }
+}

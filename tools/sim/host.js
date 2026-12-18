@@ -10,6 +10,18 @@ const vm = require('node:vm');
 const app = join(__dirname, '../../apps/foxdalas_dashboard');
 const read = file => fs.readFileSync(join(app, file), 'utf8');
 const json = file => JSON.parse(read(file));
+const rhmi=require('../rhmi_properties.json');
+function validateScreen(screen,sdk) {
+  if (sdk!==rhmi.sdk) throw Error('Unsupported RHMI property profile for '+sdk);
+  for (const container of Object.values(screen.containers)) {
+    for (const node of [container,...Object.values(container.components)]) {
+      for (const name of Object.keys(node.properties || {})) {
+        if (!Object.hasOwn(rhmi.componentProperties,name))
+          throw Error('Unknown RHMI property '+name+' on '+node.name);
+      }
+    }
+  }
+}
 const actions = ['guidance','palette','layout','sample','check'];
 const situations = {
   route: {}, free: {phoneGuiding:false}, car: {}, gap: {},
@@ -71,6 +83,7 @@ function createHost(publish, streams) {
   const descriptor = json('package/rhmiData/application.json').application;
   const entry = descriptor.entryPoints[0].uuid;
   const screen = json('package/rhmiData/' + descriptor.uiDescriptions[0].uiDescriptionFilePath);
+  validateScreen(screen,json('package/package.json').dependencies['oap-sdk']);
   const rows = {}, components = {}, modules = {};
   let sdk, opened = false, image = 0, scene = 'route', codec = 'h264';
   let paused = false, inset = 40, rootProfile = false, display, token, last = -1, closed = false;
@@ -229,4 +242,4 @@ function createHost(publish, streams) {
   return {command, close() { closed = true; output.close(); clearInterval(timer); sdk.emit('shutdown'); }};
 }
 
-module.exports = {createHost};
+module.exports = {createHost,validateScreen};

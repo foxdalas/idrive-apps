@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const {setTimeout: delay} = require('node:timers/promises');
-const {createHost} = require('../tools/sim/host');
+const {createHost,validateScreen} = require('../tools/sim/host');
 const {presenter} = require('../tools/sim/presenter');
 const {band} = require('../apps/foxdalas_dashboard/src/map');
 const fixture = require('./fixtures/exit.json');
@@ -19,6 +19,14 @@ async function until(get, name) {
 }
 
 async function run() {
+  const component={name:'Preview',properties:{Visible:{value:1}}};
+  const screen={containers:{1:{name:'Home',components:{2:component}}}};
+  validateScreen(screen,'24.10.2');
+  assert.throws(()=>validateScreen(screen,'50.23.1'),/Unsupported RHMI/);
+  for (const name of ['PositionOffsetX','PositionOffsetY','Invalid','FullScreenMode','constructor']) {
+    component.properties={[name]:{value:1}};
+    assert.throws(()=>validateScreen(screen,'24.10.2'),/Unknown RHMI property/);
+  }
   const {prepare} = require('../apps/foxdalas_dashboard/src/provider');
   const ready = {stockMap:false,granted:true,visible:true,video:true,maneuver:true};
   for (const key of ['stockMap','granted','visible','video']) {

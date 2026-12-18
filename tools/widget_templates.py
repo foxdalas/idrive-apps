@@ -24,16 +24,22 @@ def mappings(data):
             'LT_Table_IC_DriveInfoWidget','LT_Table_IC_EfficiencyConsumptionWidget',
             'LT_Table_IC_SportInstruments_GForce','LT_Table_MediaWidgetSmall','LT_Table_MediaWidgetBig'}
     result={}
+    offsets=[]
     for block in re.split(rb'\n(?=\d+ \{)',text):
         match=re.search(rb'^  3 \{\n    2: "(\w+)"\n  \}',block,re.M)
-        if not match or match[1].decode() not in wanted:
+        if not match:
             continue
         name=match[1].decode()
+        labels={x.decode() for x in re.findall(rb'^      2: "(\w+)"$',block,re.M)}
+        if {'PositionOffsetX','PositionOffsetY'}<=labels:
+            offsets.append(name)
+        if name not in wanted and not name.startswith(('LT_State_IC_', 'LT_State_HUDH_')) and not any(
+                term in name for term in ('Roadbook','LaneGuidance','GuidingPanel')):
+            continue
         if name in result:
             raise ValueError('Duplicate template '+name)
-        labels=re.findall(rb'^      2: "(\w+)"$',block,re.M)
-        result[name]=sorted({x.decode() for x in labels})
-    return result
+        result[name]=sorted(labels)
+    return result,sorted(offsets)
 
 
 def audit(image):
@@ -68,7 +74,8 @@ def audit(image):
                 raise ValueError('Unrecognized widget hierarchy')
             templates.append(dict(package=Path(path[1].decode()).name,record=int(parent),
                                   children=list(map(int,children)),labels=labels))
-    return dict(build='001_034_044',properties=mappings(data),nonempty=scanned,empty=empty,literalMatches=sorted(hits),
+    properties,offsets=mappings(data)
+    return dict(build='001_034_044',properties=properties,offsetTemplates=offsets,nonempty=scanned,empty=empty,literalMatches=sorted(hits),
                 templates=sorted(templates,key=lambda t:t['record']),runtimeMapping=None)
 
 

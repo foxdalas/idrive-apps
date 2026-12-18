@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import io
 import json
+import re
 from pathlib import Path
 import tarfile
 import zlib
@@ -40,6 +41,22 @@ def describe(package, prefix):
     return (meta['name'] + '@' + meta['version'], meta['dependencies']['oap-sdk'], declaration)
 
 
+def property_support(package):
+    """Check named RHMI properties in the bundled SDK, independently of the HMI templates."""
+    scripts=[package.extractfile(f).read() for f in package if f.isfile() and f.name.endswith('.js')]
+    script,=[s for s in scripts if b'RhmiPropertyNames={' in s]
+    names,=re.findall(rb'RhmiPropertyNames=\{([^}]+)\}',script)
+    ids={key.decode():int(value) for key,value in
+         re.findall(rb'PropertyIds\[PropertyIds\.(\w+)=(\d+)\]',script)}
+    if set(ids)!={key.decode() for key in re.findall(rb'(\w+):',names)}:
+        raise ValueError('RHMI name and property ID tables disagree')
+    del ids['Invalid']
+    checked=bool(re.search(rb'rhmiBehaviorMixin::setProperty.{0,220}?propertyName in PropertyIds',script))
+    offsets=[name for name in ('PositionOffsetX','PositionOffsetY','LT_State_IC_Widget')
+             if any(name.encode() in s for s in scripts)]
+    return dict(componentProperties=ids,checksName=checked,legacyLabels=offsets)
+
+
 def shape(types, ref):
     record = types.get(ref, {})
     return dict(kind=record.get('type', ref), members={
@@ -52,9 +69,11 @@ def audit(image, archive):
     catalog = json.loads(raw)
     interfaces, types = catalog['interfaces'], catalog['datatypes']
     apps = []
+    properties = {}
     for offset in STOCK:
         with tarfile.open(fileobj=io.BytesIO(zlib.decompress(data[offset:])), mode='r:gz') as package:
             apps.append(describe(package, 'package/' if offset == 17216617 else ''))
+            properties[apps[-1][0]]=property_support(package)
     with tarfile.open(archive, mode='r:gz') as package:
         dashboard = describe(package, 'apps/foxdalas_dashboard/package/')
         apps.append(dashboard)
@@ -163,7 +182,7 @@ def audit(image, archive):
                 for kind in ('proxies','services')}
     return dict(catalogSHA256=hashlib.sha256(raw).hexdigest(),
                 archiveSHA256=hashlib.sha256(archive.read_bytes()).hexdigest(),
-                sdk={name:sdk for name,sdk,_ in apps}, dashboardNamesInCatalog=declared,
+                sdk={name:sdk for name,sdk,_ in apps},rhmiProperties=properties, dashboardNamesInCatalog=declared,
                 fields=details, command=shape(types, command_type), config=shape(types,config),
                 safeArea=shape(types,area), polygon=shape(types,member(area,'polygon')),
                 lane=shape(types,lane), directions=sorted(types[member(lane,'directionToFollow')]['items']),

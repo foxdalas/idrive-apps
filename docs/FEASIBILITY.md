@@ -207,3 +207,24 @@ The **036_010_004 personalization schema** describes a widget array with a numer
 In the two **030 and 036 AVB samples**, both source lists and both diagnostic records name CarPlay, MapViewer and JunctionView cluster sources. No AVB_MGU_ label containing Widget was found. Other source names, shared textures and different transports remain possible. The evidence cannot distinguish local composition in KOMBI from an already composed MGU surface.
 
 **Design decision.** Keep separate controls for eligibility, layout size and content. For example, hiding a secondary text row can preserve the main text size, while scaling the entire texture shrinks both. Test this in the existing comparison model only. Dashboard has no verified write path for BMW widget properties. A useful next observation would correlate a title change, a progress-only change and a transition to a call with the same widget identity and independently observed panel pixels.
+
+### Can Dashboard move a stock widget through RHMI setProperty?
+
+The four inspected SDK versions reject the names `PositionOffsetX` and `PositionOffsetY` in the checked setter. Dashboard cannot request those offsets through this method. Whether the vehicle exposes another layout interface remains unknown.
+
+The 036_010_004 catalogue (000056EE) contains six bundled applications with an SDK check for property names in PropertyIds. The following counts exclude Invalid.
+
+| SDK | Applications | Named properties | Offset pair |
+| --- | ---: | ---: | --- |
+| 24.10.2 | 3 | 17 | Absent |
+| 26.23.1 | 1 | 21 | Absent |
+| 50.23.1 | 1 | 23 | Absent |
+| 50.24.2 | 1 | 23 | Absent |
+
+Width, Height and BackgroundVisible are also absent. The presence of icPriority establishes neither ownership nor access to another application's components. The runner version on the target MGU is unknown.
+
+The older HMI Core image 000056A7 (001_034_044) provides a separate observation. In hmimappings/mappings.pbm, 32 decoded template names have both offsets. Seven have the LT_State_IC_ prefix, covering Call, Detail, Popup, SourceBar, Speech, Widget and XOffroad. Overlay exposes only BackgroundOverlayVisible. No decoded Roadbook or LaneGuidance name has both offsets. The lane guidance label has Graphic and GraphicVisible. The combined road and lane label includes FontSize, IndentLeft and LaneGuidanceVisible. These mappings alone cannot identify the active cluster layout or show that an OAP application can change it.
+
+The available PSdZData Full 4.62.12 archive contains 000056A7 binaries for 001_032_079 and 001_034_044. The later samples lack a matching HMI Core image. The [literal survey](BENCH.md#widget-offset-survey) therefore cannot establish whether later HMI implementations retained the offsets.
+
+Keep compact layout experiments confined to Dashboard's own content in the simulator. Reserve space for the stock widget and withdraw Dashboard layers when display ownership or cluster state is uncertain. A successful simulation gives no evidence of vehicle display access.

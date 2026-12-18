@@ -213,3 +213,15 @@ make widget-content HMI_IMAGE="$HMI_IMAGE" MGU_DIR="$MGU_DIR" RESOURCE_DIR="$RES
 ```
 
 Check the properties in `build/widget-templates.json`, the media structure in `build/oap-audit.json` under widgetContracts, the schema in `build/widget-preferences.json` and the selected AVB labels in `build/cluster-sources.json`. These reports describe independent observations. The checks do not join identifiers across builds or export graphics. See [the evidence and limits](FEASIBILITY.md#where-does-media-widget-content-come-from).
+
+### Widget offset survey
+
+Run the widget-content command above for the decoded mappings and SDK checks. For the independent literal survey, place the 19 files listed in `tools/widget_samples.json` across the parent directories of HMI_IMAGE and IMAGE and the directory MGU_DIR. Each filename must resolve to one file with the recorded SHA-256 digest.
+
+```sh
+make widget-survey HMI_IMAGE="$HMI_IMAGE" MGU_DIR="$MGU_DIR" IMAGE="$IMAGE"
+```
+
+The report in `build/widget-survey.json` counts records containing each ASCII string in a path or directly inflated payload. It skips nested archive decoding and numeric references. The 406-record legacy control must match all six search strings. Four 030_016_002 images (1,837 records) and fourteen 036_010_004 images (4,868 records) have zero matches. Neither later set includes 000056A7.
+
+The simulator checks declared container and component property names against the pinned 24.10.2 profile in `tools/rhmi_properties.json`. The package check also compares XML identifiers and values with JSON. These checks do not model runtime permissions, component-specific restrictions or the vehicle's installed SDK. See [the SDK comparison](FEASIBILITY.md#can-dashboard-move-a-stock-widget-through-rhmi-setproperty).

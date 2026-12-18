@@ -131,3 +131,10 @@ widget-content: widget-audit oap-audit
 	python3 test/widget_preferences.py build/widget-preferences.tmp build/cluster-sources.tmp
 	mv build/cluster-sources.tmp build/cluster-sources.json
 	mv build/widget-preferences.tmp build/widget-preferences.json
+
+.PHONY: widget-survey
+widget-survey:
+	mkdir -p build
+	python3 tools/widget_survey.py "$$(dirname "$(HMI_IMAGE)")" "$(MGU_DIR)" "$$(dirname "$(IMAGE)")" > build/widget-survey.tmp
+	python3 test/widget_survey.py build/widget-survey.tmp
+	mv build/widget-survey.tmp build/widget-survey.json

@@ -117,3 +117,19 @@ assert media['embedsBasic'] and media['sharedWithList'] and not media['sharedWit
 for name in ['RICService2018','RICServiceList','RICServiceGuidance']:
     assert not report['roles'][name]['dashboardDeclared'] and not report['roles'][name]['stockDeclarations']
 print('Remote cluster media payloads and sample proxy declarations verified')
+
+reference=json.loads(Path('tools/rhmi_properties.json').read_text())
+assert report['sdk'][dashboard]==reference['sdk']
+support=report['rhmiProperties']
+assert set(support)==set(report['sdk'])-{dashboard}
+counts={'24.10.2':17,'26.23.1':21,'50.23.1':23,'50.24.2':23}
+assert {report['sdk'][app] for app in support}==set(counts)
+for app,info in support.items():
+    sdk=report['sdk'][app]
+    props=info['componentProperties']
+    assert info['checksName'] and not info['legacyLabels']
+    assert len(props)==counts[sdk] and len(set(props.values()))==len(props)
+    assert not {'PositionOffsetX','PositionOffsetY','Width','Height','BackgroundVisible'} & set(props)
+    if sdk==reference['sdk']:
+        assert props==reference['componentProperties']
+print('Six RHMI property guards and four SDK versions checked against Dashboard')

@@ -36,6 +36,15 @@ screen, = desc['uiDescriptions']
 nodes = load(rhmi / screen['uiDescriptionFilePath'])['containers']['1']['components']
 xml = ET.parse(rhmi / screen['applicationFilePath'])
 assert {c.get('id'): c.get('type') for c in xml.iter('component')} == {i:v['type'] for i,v in nodes.items()}
+profile=load('tools/rhmi_properties.json')
+assert profile['sdk']==meta['dependencies']['oap-sdk']
+ids=profile['componentProperties']
+for element in xml.iter('component'):
+    properties=nodes[element.get('id')]['properties']
+    assert set(properties)<=set(ids), f'Unsupported RHMI property on component {element.get("id")}'
+    expected={str(ids[key]):str(prop['value']) for key,prop in properties.items()}
+    actual=element.findall('property')
+    assert len(actual)==len(expected) and {e.get('id'):e.get('value') for e in actual}==expected
 allowed = set(manifest['sdk']) | {'./'+Path(m).name for m in manifest['modules']}
 for module in manifest['modules']:
     body = (app / module).read_text()

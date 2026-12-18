@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "id": "foxdalas_dashboard",
+  "version": "0.1.1",
+  "tree": "package",
+  "modules": [
+    "src/dashboard.js",
+    "src/controller.js",
+    "src/map.js",
+    "src/session.js",
+    "src/display.js",
+    "src/guidance.js",
+    "src/metrics.js",
+    "src/provider.js",
+    "src/clearance.js",
+    "src/projection.js",
+    "src/assistance.js",
+    "src/navigation_status.js",
+    "src/navigation_profile.js"
+  ],
+  "sdk": [
+    "oap-sdk/src/core/OnlineApp.js",
+    "oap-sdk/src/someip/someipBuilders"
+  ],
+  "mguHmi": [
+    "ID7"
+  ]
+}

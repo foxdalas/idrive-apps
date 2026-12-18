@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "components": [{
+    "id": "foxdalas_dashboard",
+    "kind": "app",
+    "title": "Dashboard",
+    "description": "Read navigation status on demand for BMW iDrive 7. No cluster output or vehicle controls.",
+    "path": "apps/foxdalas_dashboard",
+    "build": "unit",
+    "mguHmi": ["ID7"]
+  }]
+}

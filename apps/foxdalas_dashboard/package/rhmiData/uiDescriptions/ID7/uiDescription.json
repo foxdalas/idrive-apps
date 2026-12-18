@@ -1,0 +1,183 @@
+{
+  "schemaVersion": "1.3.0",
+  "containers": {
+    "1": {
+      "type": "state",
+      "name": "DashboardHome",
+      "components": {
+        "10": {
+          "name": "heading",
+          "type": "title",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "SID_DASHBOARD",
+                "type": "StringId"
+              }
+            }
+          ]
+        },
+        "11": {
+          "name": "sourceStatus",
+          "type": "label",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 0,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "Offline preview",
+                "type": "Text"
+              }
+            }
+          ]
+        },
+        "12": {
+          "name": "guidance",
+          "type": "label",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 3,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "Maneuver guidance",
+                "type": "Text"
+              }
+            }
+          ]
+        },
+        "13": {
+          "name": "palette",
+          "type": "label",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 3,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "Night",
+                "type": "Text"
+              }
+            }
+          ]
+        },
+        "17": {
+          "name": "layout",
+          "type": "label",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 3,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "Guidance layout",
+                "type": "Text"
+              }
+            }
+          ]
+        },
+        "14": {
+          "name": "sample",
+          "type": "label",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 3,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "Motorway exit",
+                "type": "Text"
+              }
+            }
+          ]
+        },
+        "15": {
+          "name": "check",
+          "type": "label",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 3,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "Run self-test",
+                "type": "Text"
+              }
+            }
+          ]
+        },
+        "16": {
+          "name": "result",
+          "type": "label",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 0,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "No vehicle connection",
+                "type": "Text"
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

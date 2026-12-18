@@ -12,8 +12,14 @@
  <g stroke="#8293a5" stroke-linecap="round" fill="none">
   <path stroke-width="6" d="M110 450L935 83M237 60L413 470M581-10L769 470M505 290L827 176M556 270L623 446M391 19L469 206M325 236L200 174"/>
   <path stroke-width="15" d="M424 501Q508 316 386 292T449 232L936 151M150 432L793 208"/>
+  <g id="routeLine">
   <path stroke-width="26" stroke="#142b44" d="M450 482V337Q450 278 504 266L845 198"/>
   <path stroke-width="15" stroke="#34bafe" d="M450 482V337Q450 278 504 266L845 198"/>
+  </g>
+ </g>
+ <g id="positionDot" display="none">
+  <circle cx="450" cy="384" r="31" fill="#418cff" opacity=".25"/>
+  <circle cx="450" cy="384" r="17" stroke="white" stroke-width="5" fill="#167afa"/>
  </g>
  <g id="streetLabels" fill="#e1e9ed" font-family="sans-serif" font-size="16" letter-spacing="2">
   <text transform="translate(273 203) rotate(-23)">PARC</text>

@@ -70,6 +70,35 @@ async function run() {
       await page.click('#zoomSafe');
       await page.uncheck('#stack');
     }
+
+    await page.check('#stack');
+    await page.selectOption('#mapSource','vector');
+    for (const codec of ['hevc','h264']) {
+      await page.selectOption('#codec',codec);
+      await page.locator('#events button').nth(0).click();
+      await status('Map only');
+      await page.waitForFunction(c=>document.querySelector('#surface image')?.href.baseVal==='/frames/'+c+'/free',codec);
+      assert(await page.isVisible('#positionDot'));
+      assert.equal(await page.locator('#studyRoute,#routeLine,#vehicleMarker,#plot-guidance').count(),0);
+      const pixels=await page.evaluate(async()=>{
+        const img=new Image();
+        img.src=document.querySelector('#surface image').href.baseVal;
+        await img.decode();
+        const canvas=document.createElement('canvas');
+        canvas.width=1088;canvas.height=480;
+        const ctx=canvas.getContext('2d');
+        ctx.drawImage(img,0,0);
+        const pixel=(x,y)=>Array.from(ctx.getImageData(x,y,1,1).data);
+        return [pixel(450,384),pixel(450,315)];
+      });
+      assert(pixels[0][2]>180 && pixels[0][0]<90 && pixels[1][2]<180,JSON.stringify(pixels));
+      await page.locator('#events button').nth(1).click();
+      await cue('850 m');
+      await page.waitForSelector('#studyRoute');
+      assert(await page.isVisible('#vehicleMarker'));
+    }
+    await page.selectOption('#mapSource','video');
+    await page.uncheck('#stack');
     await page.click('#geometry summary');
     const shell = await page.locator('#compare').isVisible();
     await page.click('#inspector summary');

@@ -145,3 +145,9 @@ The Navigation inspector reported a maneuver list and fields for current guidanc
 These are visible results on a paired phone and Apple simulator. The window dimensions describe selected view areas. The experiment did not inspect encoded frame dimensions, identify a transport command, prove a URI-to-mode mapping, or establish which controls BMW exposes. No live location, destination, route points or screenshots are included.
 
 In Widescreen Navigation the inspector identified Maps and reported Visible in App true, Lane Guidance Visible false and Source Supports Route Guidance true while Map had no maneuver card. Visible in App cannot be used as evidence of a cue in the cluster image. Compass and Speed Limit toggles accepted both values, but their visual effect was inconclusive in this stationary sample. All three options were returned to off.
+
+### Free drive on the same connection
+
+After the driver ended guidance, Navigation reported no active navigation and Route Sharing showed an inactive route. Widescreen Navigation remained connected. The 1920 × 720 Map view still displayed roads and a position dot without the highlighted route. Navigation App also displayed a map without a turn. Instruction Card showed category suggestions in this sample. Setting None cleared the display. Selecting Map again restored the map without a new route.
+
+With Automaker UI on the main screen the second display still showed the map and responded to a view change to 800 × 480 and back to 1920 × 720. The main screen was restored to CarPlay. This establishes that a visible main CarPlay map and active guidance were both unnecessary for this simulator configuration. Whether BMW requests and retains that stream in free drive is unresolved. The result does not grant Dashboard access to the stream.

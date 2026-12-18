@@ -83,7 +83,7 @@ const profiles = {
 };
 
 // One isolated instance of the source modules and RHMI components per browser tab.
-function createHost(publish, streams) {
+function createHost(publish, streams, freeFrames={}) {
   const descriptor = json('package/rhmiData/application.json').application;
   const entry = descriptor.entryPoints[0].uuid;
   const screen = json('package/rhmiData/' + descriptor.uiDescriptions[0].uiDescriptionFilePath);
@@ -176,7 +176,7 @@ function createHost(publish, streams) {
     last = stamp;
     const frames = streams[codec];
     if (advance && !paused) image = (image+1)%frames.length;
-    const input = {...fixture,...situations[scene],turn:main.currentSample(),png:frames[image],
+    const input = {...fixture,...situations[scene],turn:main.currentSample(),png:scene==='free'?freeFrames[codec]:frames[image],
       safeArea:{x:0,y:inset,width:1088,height:480-inset}};
     if (rootProfile) delete input.sourceCue;
     received++;
@@ -193,6 +193,11 @@ function createHost(publish, streams) {
     if (assistanceProfiles.includes(profile)) link.assistance=assistance(profile,epoch,stamp);
     const assistanceInfo=link.assistance ? inspect(link) : null;
     input.guidanceData = guidanceData(input.turn,epoch,stamp);
+    if (scene==='free') {
+      input.guidanceData.route.active=false;
+      link.maneuver=false;
+      link.metadataAvailable=false;
+    }
     if (profile==='decay') {
       input.guidanceData.lanes.expires=stamp+200;
       input.guidanceData.maneuver.expires=stamp+430;

@@ -12,6 +12,11 @@ for i in range(20):
              f'stroke-dasharray="30 70" stroke-linecap="round" stroke-dashoffset="{-5*i}"/>')
     svg = source.replace('</svg>', pulse+'</svg>')
     frames.append(subprocess.check_output(['rsvg-convert'], input=svg.encode()))
+# The terminal sample is separate from the animated route loop.
+free = source.replace('id="routeLine"', 'id="routeLine" display="none"').replace(
+    'id="vehicleMarker"', 'id="vehicleMarker" display="none"').replace(
+    'id="positionDot" display="none"', 'id="positionDot"')
+frames.append(subprocess.check_output(['rsvg-convert'], input=free.encode()))
 for fmt, encoder in [('h264','libx264'), ('hevc','libx265')]:
     extra = ['-x265-params', 'pools=none:frame-threads=1:log-level=error'] if fmt == 'hevc' else []
     subprocess.run([ffmpeg, '-v', 'error', '-y', '-f', 'image2pipe', '-framerate', '5',

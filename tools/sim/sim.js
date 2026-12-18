@@ -167,6 +167,9 @@ el('resetScene').onclick=()=>{
   input('profile','ready');
   select(1);
 };
+function frameUrl(data) {
+  return '/frames/'+data.codec+'/'+(data.scene==='free'?'free':data.index);
+}
 function draw(data) {
   const box=el('cluster');
   const [,title,i]=events[current];
@@ -231,7 +234,7 @@ function draw(data) {
     const picture=layer.querySelector('image');
     const template=data.svg?.replace(/\/frames\/\w+\/\d+/, '@frame');
     if (picture && layer.template===template)
-      picture.setAttributeNS('http://www.w3.org/1999/xlink','href','/frames/'+data.codec+'/'+data.index);
+      picture.setAttributeNS('http://www.w3.org/1999/xlink','href',frameUrl(data));
     else {
       layer.innerHTML=data.svg || '';
       layer.template=template;
@@ -338,7 +341,7 @@ fetch('/layouts.json').then(response=>response.json()).then(layouts=>{
   const source=el('mapSource');
   let candidate, fixture;
   // This is a separate, authored route fixture. No text is extracted from video.
-  function renderStudy(scale) {
+  function renderStudy(scale,free) {
     const map=fixture.cloneNode(true);
     map.id='studyMap';
     const labels=map.querySelector('#streetLabels');
@@ -355,6 +358,14 @@ fetch('/layouts.json').then(response=>response.json()).then(layouts=>{
     labels.setAttribute('paint-order','stroke');
     const marker=map.querySelector('#vehicleMarker');
     marker.setAttribute('transform','translate(450 384) scale('+(54/(94*scale))+') translate(-450 -384)');
+    if (free) {
+      marker.remove();
+      map.querySelector('#routeLine').remove();
+      const dot=map.querySelector('#positionDot');
+      dot.removeAttribute('display');
+      dot.setAttribute('transform','translate(450 384) scale('+(0.75/scale)+') translate(-450 -384)');
+      return map;
+    }
     const pulse=document.createElementNS(map.namespaceURI,'path');
     pulse.id='studyRoute';
     pulse.setAttribute('d','M450 337Q450 278 504 266L845 198');
@@ -383,11 +394,11 @@ fetch('/layouts.json').then(response=>response.json()).then(layouts=>{
       turn.replaceChildren();
       const art=mirror.querySelector('#plot-guidance');
       if (art) turn.append(art);
-      if (study) mirror.replaceChildren(renderStudy(candidate.scale));
+      if (study) mirror.replaceChildren(renderStudy(candidate.scale,data.scene==='free'));
       mirror.template=template;
     }
-    if (study) mirror.querySelector('#studyRoute').setAttribute('stroke-dashoffset',-5*(data.index-1));
-    else mirror.querySelector('image').setAttributeNS('http://www.w3.org/1999/xlink','href','/frames/'+data.codec+'/'+data.index);
+    if (study) mirror.querySelector('#studyRoute')?.setAttribute('stroke-dashoffset',-5*(data.index-1));
+    else mirror.querySelector('image').setAttributeNS('http://www.w3.org/1999/xlink','href',frameUrl(data));
     turn.style.display=cue?'':'none';
   };
   function update() {

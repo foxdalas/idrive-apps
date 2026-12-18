@@ -25,7 +25,7 @@ for (const style of ['Regular','Bold'])
 function decode(codec) {
   const bytes = execFileSync(process.env.FFMPEG || 'ffmpeg',
     ['-v','error','-xerror','-f',codec,'-i',file('build/drive.'+codec),
-     '-frames:v','20','-threads','1','-f','image2pipe','-c:v','png','-'],
+     '-frames:v','21','-threads','1','-f','image2pipe','-c:v','png','-'],
     {maxBuffer:32*1024*1024});
   const frames = [];
   for (let start=0; start<bytes.length;) {
@@ -40,14 +40,18 @@ function decode(codec) {
     frames.push(bytes.subarray(start,pos));
     start = pos;
   }
-  if (frames.length !== 20) throw Error('Expected twenty fixture frames');
+  if (frames.length !== 21) throw Error('Expected twenty guidance frames and a free-drive frame');
   return frames;
 }
 const streams = {h264:decode('h264'), hevc:decode('hevc')};
 // The browser caches the decoded map independently of the changing cue.
 const pngs = new Map();
-for (const [codec,frames] of Object.entries(streams))
+const freeFrames={};
+for (const [codec,frames] of Object.entries(streams)) {
+  freeFrames[codec]=frames.pop();
+  pngs.set('/frames/'+codec+'/free',freeFrames[codec]);
   frames.forEach((frame,i)=>pngs.set('/frames/'+codec+'/'+(i+1),frame));
+}
 const clients = new Set();
 const server = http.createServer((req,res) => {
   const end = (code,body='') => { res.statusCode=code; res.end(body); };
@@ -90,9 +94,9 @@ const server = http.createServer((req,res) => {
       host = createHost(frame => {
         if (res.writableNeedDrain) return;
         if (frame.svg) frame.svg = frame.svg.replace(/data:image\/png;base64,[A-Za-z0-9+/=]+/,
-          '/frames/'+frame.codec+'/'+frame.index);
+          '/frames/'+frame.codec+'/'+(frame.scene==='free'?'free':frame.index));
         res.write('data: '+JSON.stringify(frame)+'\n\n');
-      },streams);
+      },streams,freeFrames);
       sessions.set(id,host);
     } catch (error) {
       console.error(error);

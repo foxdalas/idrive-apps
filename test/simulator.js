@@ -8,6 +8,7 @@ const {presenter} = require('../tools/sim/presenter');
 const {band} = require('../apps/foxdalas_dashboard/src/map');
 const fixture = require('./fixtures/exit.json');
 const png = fs.readFileSync('build/map.png');
+const freeFrames={h264:png,hevc:png};
 const streams = {h264:[png,png],hevc:[png,png]};
 
 async function until(get, name) {
@@ -48,7 +49,7 @@ async function run() {
   assert(!limited.turnFresh && !('guidanceData' in limited));
   assert(fixture.turn);
   let a, b;
-  const first=createHost(frame=>{a=frame;},streams);
+  const first=createHost(frame=>{a=frame;},streams,freeFrames);
   const second=createHost(frame=>{b=frame;},streams);
   try {
     await until(()=>a?.status==='Guidance' && b?.status==='Guidance','two entries');

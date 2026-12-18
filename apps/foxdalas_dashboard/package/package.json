@@ -1,11 +1,11 @@
 {
   "name": "foxdalas_dashboard",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Read navigation status on demand for BMW iDrive 7. No cluster output or vehicle controls.",
   "private": true,
   "author": "Maxim Pogozhiy",
   "main": "javascript/runner.js",
-  "files": ["package.json", "manifest.json", "permissions.json", "config", "rhmiData", "fonts", "javascript"],
+  "files": ["package.json", "npm-shrinkwrap.json", "manifest.json", "permissions.json", "config", "rhmiData", "fonts", "javascript"],
   "mguHmi": ["ID7"],
   "mguLocalOnly": true,
   "engines": {"node": ">=8.16.2"},

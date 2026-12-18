@@ -1,4 +1,4 @@
-# Dashboard 0.1.1 for BMW iDrive 7
+# Dashboard 0.1.2 for BMW iDrive 7
 
 This source branch exposes the manual **Read navigation status** action. It is built on the head unit by [MGU Store](https://github.com/robertnisipeanu/mgu-store#using-the-store) with a compatible local OAP SDK. BMW software is not included.
 

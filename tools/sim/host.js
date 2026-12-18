@@ -73,7 +73,7 @@ const middleProfiles = {
 const profiles = {
   ...Object.fromEntries(Object.keys(middleProfiles).map(name=>[name,{}])),
   ...Object.fromEntries(assistanceProfiles.map(name=>[name,{}])),
-  ready:{}, edge:aperture(42), sensor:aperture(43), metadata:{metadataAvailable:false},
+  ready:{}, decay:{}, edge:aperture(42), sensor:aperture(43), metadata:{metadataAvailable:false},
   stock:{stockMap:true}, video:{video:false}, grant:{granted:false},
   visibility:{visible:false}, map:{maneuver:false}
 };
@@ -134,12 +134,13 @@ function createHost(publish, streams) {
   const {Projection} = load('./projection.js');
   let projection = null;
   const output = presenter(publish,load('./map.js').band);
-  let sample=null, epoch=1;
+  let sample=null, retained=null, epoch=1;
 
   const fixture = require('../../test/fixtures/exit.json');
   function send(frame) {
     const revision = ++pending;
-    const snapshot = sample;
+    // Timed replacements belong to the original capture, even between ticks.
+    const snapshot = sample || (frame && retained?.epoch===epoch ? retained.sample : null);
     const assistanceInfo = sample && sample.assistanceInfo;
     const status = frame ? frame.guidance ? 'Guidance' : 'Map' : 'Hidden';
     // Flush asynchronous RHMI text updates before reporting the transaction.
@@ -166,6 +167,7 @@ function createHost(publish, streams) {
       return;
     }
     const stamp = now();
+    if (profile==='decay' && advance && retained?.epoch===epoch && stamp-last<1500) return;
     if (stamp <= last) return;
     last = stamp;
     const frames = streams[codec];
@@ -185,8 +187,14 @@ function createHost(publish, streams) {
     if (assistanceProfiles.includes(profile)) link.assistance=assistance(profile,epoch,stamp);
     const assistanceInfo=link.assistance ? inspect(link) : null;
     input.guidanceData = guidanceData(input.turn,epoch,stamp);
+    if (profile==='decay') {
+      input.guidanceData.lanes.expires=stamp+200;
+      input.guidanceData.maneuver.expires=stamp+430;
+    }
     const prepared = provider.projected(link,input,0,stamp);
-    sample = {...input,assistanceInfo,assistView:input.assistView || !!(assistanceInfo && assistanceInfo.withdraw),
+    sample = {...input,assistanceInfo,
+      laneLife:input.guidanceData.lanes.expires-stamp,
+      cueLife:input.guidanceData.maneuver.expires-stamp,assistView:input.assistView || !!(assistanceInfo && assistanceInfo.withdraw),
       enabled:main.previewSettings().guidance,
       stockCue:input.stockCue || !!(link.middle &&
         (link.middle.timeline !== 'Hidden' || link.middle.lanes !== 'Hidden')),
@@ -195,6 +203,7 @@ function createHost(publish, streams) {
         link.granted && link.visible && !link.stockMap && (!projection || projection.eligible),
       bandClear:prepared ? prepared.bandClear : false,
       mapLive:link.video && input.mapLive,turnFresh:!!(prepared && prepared.guidanceData)};
+    retained={epoch,sample};
     display.frame(token,stamp,prepared);
     sample = null;
     elapsed = performance.now()-start;

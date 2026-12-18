@@ -23,6 +23,7 @@
 <div class="inspection">
 <div><label>MGU input and display access<select id="profile">
 <option value="ready">Video + maneuver</option><option value="stock">BMW already shows the map</option>
+<option value="decay">Signal loss · staged expiry</option>
 <option value="edge">Sensor · 42 px</option><option value="sensor">Sensor · 43 px</option>
 <option value="following">ACC · following</option><option value="split">ACC · split only</option>
 <option value="reduced">ACC · reduced scene only</option>
@@ -70,8 +71,10 @@
 <div class="layoutReview">
 <div>
 <svg id="plot" role="img" aria-label="Source frame, viewport, safe area and simulated crop" viewBox="0 0 1920 900">
-<rect id="viewport"/><rect id="safeRect"/><rect id="cropRect"/><rect id="guardRect"/>
+<rect id="viewport"/><g id="cropPreview"></g><g id="turnPreview"></g><rect id="safeRect"/><rect id="cropRect"/><rect id="guardRect"/>
 </svg>
+<div class="cropBar"><span id="cropStatus">Waiting for signal</span>
+<button id="zoomSafe" aria-pressed="false">Inspect safe area</button></div>
 <div class="plotKey"><span>View</span><span>Safe area</span><span>Map crop</span><span>Protected cue</span></div>
 </div>
 <div>
@@ -80,13 +83,14 @@
 <option value="ROAD_WITHOUT_CCM">M Road · without CCM</option><option value="ROAD_WITH_CCM">M Road · with CCM</option>
 <option value="SPORT_WITHOUT_CCM">M Sport · without CCM</option><option value="SPORT_WITH_CCM">M Sport · with CCM</option>
 </select></label>
+<label class="stackChoice"><input type="checkbox" id="stack"> Separate turn above map</label>
 <label>1088 × 480 crop at 1:1<select id="placement" disabled>
 <option value="center">Centered in view</option><option value="nearest">Nearest position that fits</option>
 </select></label>
 <dl><dt>Source frame</dt><dd id="frameSize"></dd><dt>Safe area</dt><dd id="safeSize"></dd>
-<dt>Crop origin</dt><dd id="origin"></dd></dl>
+<dt>Map origin</dt><dd id="origin"></dd></dl>
 <p id="fitResult" aria-live="polite">Loading geometry…</p>
-<small>Source coordinates only. The actual crop and sensor position are unknown. This comparison leaves the live preview unchanged.</small>
+<small>Simulated crop at source scale. Actual sensor and crop positions are unknown. The main view stays unchanged.</small>
 </div></div></details>
 <div class="deck">
 <section><h2>Driving events</h2><div id="events"></div>

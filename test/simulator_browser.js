@@ -34,6 +34,21 @@ async function run() {
         await page.selectOption('#placement','center');
       }
       await cue('850 m');
+      assert.equal(await page.isVisible('#plot-guidance'),text==='cue fits');
+      assert.equal(await page.isVisible('#cropPreview image'),!!origin);
+      await page.check('#stack');
+      await page.click('#zoomSafe');
+      const map=await page.locator('#cropPreview image').boundingBox();
+      const card=await page.locator('#plot-guidance').boundingBox();
+      const area=await page.locator('#safeRect').boundingBox();
+      assert(map && card && area && card.y+card.height<=map.y);
+      for (const rect of [map,card]) {
+        assert(rect.x>=area.x-0.1 && rect.y>=area.y-0.1);
+        assert(rect.x+rect.width<=area.x+area.width+0.1);
+        assert(rect.y+rect.height<=area.y+area.height+0.1);
+      }
+      await page.click('#zoomSafe');
+      await page.uncheck('#stack');
     }
     await page.click('#geometry summary');
     const shell = await page.locator('#compare').isVisible();
@@ -214,6 +229,47 @@ async function run() {
     await page.click('#play');
     await page.waitForFunction(()=>document.querySelector('#context').textContent.includes('Route'));
     await page.click('#play');
+    // Silently halt updates after one frame, without firing EventSource.onerror.
+    await page.reload();
+    await cue('850 m');
+    await page.click('#geometry summary');
+    await page.check('#stack');
+    await page.click('#inspector summary');
+    await page.evaluate(()=>{
+      stream.addEventListener('message',e=>{
+        if (JSON.parse(e.data).profile==='decay') stream.close();
+      });
+    });
+    await page.selectOption('#profile','decay');
+    await page.waitForFunction(()=>last?.profile==='decay' && last.svg && document.querySelector('#cluster #lane-arrows'));
+    await page.waitForFunction(()=>last?.profile==='decay' && last.status==='Guidance' &&
+      !document.querySelector('#cluster #lane-arrows') && document.querySelector('#plot-guidance'));
+    await status('Map only');
+    assert(await page.isVisible('#cropPreview image'));
+    assert.equal(await page.locator('#plot-guidance').count(),0);
+    await status('Layer cleared');
+    assert.equal(await page.locator('#cropPreview image,#cluster #guidance').count(),0);
+    // An explicit disconnect is immediate and cancels all remaining stages.
+    await page.reload();
+    await cue('850 m');
+    await page.click('#inspector summary');
+    await page.selectOption('#profile','decay');
+    await page.waitForFunction(()=>last?.profile==='decay' && last.svg && document.querySelector('#cluster #lane-arrows'));
+    await page.evaluate(()=>{
+      stream.close();
+      stream.onerror();
+      window.restored=false;
+      new MutationObserver(()=>{if (last || document.querySelector('#cropPreview image')) window.restored=true;})
+        .observe(document.querySelector('#cluster'),{childList:true,subtree:true});
+    });
+    await page.waitForTimeout(740);
+    assert(await page.evaluate(()=>!window.restored && !last));
+    await page.goto(page.url().split('#')[0]+'#SPORT_WITH_CCM');
+    await page.waitForSelector('#plot.focused');
+    assert(await page.isChecked('#stack'));
+    assert.equal(await page.inputValue('#layout'),'SPORT_WITH_CCM');
+    assert((await page.innerText('#fitResult')).includes('55.4%'));
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     assert.deepEqual(errors,[]);
     console.log('Six source layouts, 18 projection steps, 18 events, profiles, codec, RHMI, playback and mobile layout passed');
   } finally { await browser.close(); }

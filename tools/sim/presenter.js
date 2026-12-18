@@ -21,15 +21,22 @@ function presenter(publish, band) {
   selector.on('exit',stop);
   selector.stdin.on('error',stop);
   createInterface({input:selector.stdout}).on('line',line=>{
-    const [id,map,cue,x,y,expiry] = line.split(' ').map(Number);
+    const [id,map,cue,x,y,expiry,mapExpiry,cueExpiry] = line.split(' ').map(Number);
     if (closed || !pending || id!==serial) return;
-    const {frame,start} = pending;
+    const {frame,start,stamp:pendingStamp} = pending;
     pending=null;
     const status = !map ? 'Hidden' : cue ? 'Guidance' : 'Map';
+    if (!map && frame.svg && performance.now()>=pendingStamp+650)
+      return clear(frame,'Expired');
     if (frame.status!==status || (cue && (x!==band.cx-band.halfWidth || y!==band.cy-band.halfHeight)))
       return clear(frame,'Mismatch');
     if (map && !(performance.now()<expiry)) return clear(frame,'Expired');
-    publish({...frame,native:'Matched',latency:(performance.now()-start).toFixed(2)});
+    // Browser and host run on the same machine. Carry absolute deadlines
+    // so queueing never grants a fresh lifetime to a delayed frame.
+    const offset=Date.now()-performance.now();
+    const wall=deadline=>deadline ? Math.floor(offset+deadline) : null;
+    const expiresAt=wall(expiry), mapUntil=wall(mapExpiry), cueUntil=wall(cueExpiry);
+    publish({...frame,native:'Matched',expiresAt,mapUntil,cueUntil,latency:(performance.now()-start).toFixed(2)});
   });
   return {
     present(frame,snapshot,stamp,epoch) {
@@ -38,10 +45,11 @@ function presenter(publish, band) {
       if (failed) return clear(frame,'Unavailable');
       if (!snapshot) return clear(frame,'Withdrawn');
       const s=snapshot, a=s.safeArea;
-      const fields=[serial,stamp,epoch,s.confirmed===true,s.fresh,s.slotLocked,s.bmwGuiding,s.mapLive,
+      const lanes=!!frame.svg?.includes('id="lane-arrows"');
+      const fields=[serial,stamp,Math.floor(performance.now()),s.cueLife ?? 650,s.laneLife ?? 650,lanes,epoch,s.confirmed===true,s.fresh,s.slotLocked,s.bmwGuiding,s.mapLive,
         s.assistView,s.phoneGuiding,s.turnFresh && s.enabled,s.bandClear,s.sourceCue===false,s.stockCue===false,
         a.x,a.y,a.width,a.height];
-      pending={frame,start:performance.now()};
+      pending={frame,stamp,start:performance.now()};
       selector.stdin.write(fields.map(Number).join(' ')+'\n');
     },
     close() { closed=true; pending=null; selector.stdin.end(); }

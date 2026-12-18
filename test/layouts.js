@@ -35,3 +35,19 @@ assert(check({}));
 for (const bad of [{x:337},{x:336.2},{x:'336'},{epoch:2},{observed:0},{confirmed:false},{scale:2},
   {profile:'SPORT_WITHOUT_CCM'},{profile:'constructor'},{width:1087},{frameHeight:720}])
   assert(!check(bad));
+
+const {stacked}=require('../tools/sim/layouts');
+for (const layout of Object.values(layouts)) {
+  const {crop,guard,scale,cueOrigin}=stacked(layout);
+  for (const [x,y,w,h] of [crop,guard]) {
+    for (const [a,b,c,d] of [layout.safe,layout.view])
+      assert(x>=a && y>=b && x+w<=a+c+1e-8 && y+h<=b+d+1e-8);
+  }
+  assert.deepEqual(guard,[cueOrigin[0]+298,cueOrigin[1]+42,492,128]);
+  assert(guard[1]+guard[3]<=crop[1] && scale>0 && scale<=1);
+  assert.equal(crop[2],1088*scale);
+  assert.equal(crop[3],480*scale);
+}
+for (const safe of [[0,0,491,480],[0,0,492,128],[1100,0,500,480]])
+  assert.equal(stacked({view:[0,0,1088,480],safe}),null);
+console.log('All six stacked views preserve the full map and a disjoint unscaled turn');

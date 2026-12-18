@@ -106,6 +106,7 @@ if (!window.cluster) {
 
 const reasons = {
   ready:'Test video and a linked maneuver are available. Display rules still apply.',
+  decay:'One frame per cycle. Lanes expire at 200 ms, the turn at 430 ms and the map at 650 ms.',
   edge:'The simulated sensor ends 16 px above the cue. The full clearance fits.',
   sensor:'Only 15 px remain above the cue. The map stays visible without an extra arrow.',
   following:'Synthetic following state. The assistance view is hidden.',
@@ -234,9 +235,30 @@ function draw(data) {
   }
   el('status').textContent=({Guidance:'Map + guidance',Map:'Map only',Hidden:'Layer cleared'})[data.status];
 }
+let preview=()=>{};
+// Only remove expired artwork. A late server response cannot restore it.
+function retire(data) {
+  const now=Date.now();
+  if (!data.svg || data.expiresAt>now) return data;
+  const empty={...data,status:'Hidden',svg:null,native:'Expired'};
+  if (!(data.mapUntil>now) || data.status!=='Guidance') return empty;
+  const holder=document.createElement('template');
+  holder.innerHTML=data.svg;
+  const keepTurn=data.cueUntil>now;
+  const expired=holder.content.querySelector(keepTurn?'#lane-arrows':'#guidance');
+  if (!expired) return empty;
+  expired.remove();
+  return {...data,svg:holder.innerHTML,status:keepTurn?'Guidance':'Map',native:'Expired',
+    expiresAt:keepTurn?data.cueUntil:data.mapUntil};
+}
 function accept(data) {
-  if (data.scene!==events[current][0]) return;
+  if (data.scene!==events[current][0]) {
+    if (data===last) clear();
+    return;
+  }
+  data=retire(data);
   last=data;
+  preview(data);
   draw(data);
   el('entry').textContent=data.opened?'RHMI · active':'RHMI · starting';
   for (const key of controls) {
@@ -257,10 +279,16 @@ function accept(data) {
   el('native').textContent=data.native;
   el('latency').textContent=data.latency ? data.latency+' ms' : '—';
   clearTimeout(watchdog);
-  watchdog=setTimeout(clear,1000);
+  watchdog=setTimeout(()=>{
+    if (last!==data) return;
+    if (data.svg) accept(data);
+    else clear();
+  },data.svg ? Math.max(0,data.expiresAt-Date.now()) : 1000);
 }
 function clear() {
+  clearTimeout(watchdog);
   last=null;
+  preview(null);
   shellKey='';
   el('cluster').replaceChildren();
   el('status').textContent='Waiting for signal';
@@ -301,21 +329,57 @@ fetch('/layouts.json').then(response=>response.json()).then(layouts=>{
     node.style.display=rect?'':'none';
     if (rect) ['x','y','width','height'].forEach((key,i)=>node.setAttribute(key,rect[i]));
   }
+  // Mirror the accepted surface without changing the app or inventing a grant.
+  const mirror=el('cropPreview'), turn=el('turnPreview'), stack=el('stack');
+  let candidate;
+  preview=data=>{
+    const visible=candidate && data?.svg;
+    const cue=visible && candidate.clear && data.status==='Guidance';
+    el('cropStatus').textContent=!candidate?'No full-size crop':!visible?'Layer cleared':
+      cue?'Map + guidance':data.status==='Guidance'?'Map only · turn outside safe area':'Map only';
+    if (!visible) {
+      mirror.replaceChildren();
+      turn.replaceChildren();
+      mirror.template=null;
+      return;
+    }
+    const template=data.svg.replace(/\/frames\/\w+\/\d+/, '@frame');
+    if (mirror.template!==template) {
+      mirror.innerHTML=data.svg.replaceAll('id="','id="plot-').replaceAll('url(#','url(#plot-');
+      turn.replaceChildren();
+      const art=mirror.querySelector('#plot-guidance');
+      if (art) turn.append(art);
+      mirror.template=template;
+    }
+    mirror.querySelector('image').setAttributeNS('http://www.w3.org/1999/xlink','href','/frames/'+data.codec+'/'+data.index);
+    turn.style.display=cue?'':'none';
+  };
   function update() {
     const layout=layouts[profile.value];
-    placement.disabled=!layout.nearest;
-    const candidate=layout[placement.value];
-    el('plot').setAttribute('viewBox','0 0 '+layout.frame.join(' '));
+    placement.disabled=stack.checked || !layout.nearest;
+    candidate=stack.checked?layout.stack:layout[placement.value];
+    if (candidate) {
+      const xy=candidate.crop.slice(0,2);
+      mirror.setAttribute('transform','translate('+xy.join(' ')+') scale('+(candidate.scale || 1)+')');
+      turn.setAttribute('transform','translate('+(candidate.cueOrigin || xy).join(' ')+')');
+    }
+    preview(last);
+    const zoom=el('zoomSafe').getAttribute('aria-pressed')==='true';
+    const [a,b,w,h]=layout.safe;
+    el('plot').classList.toggle('focused',zoom);
+    el('plot').setAttribute('viewBox',zoom?[a-12,b-12,w+24,h+24].join(' '):'0 0 '+layout.frame.join(' '));
     box('viewport',layout.view);
     box('safeRect',layout.safe);
     box('cropRect',candidate?.crop);
     box('guardRect',candidate?.guard);
     el('frameSize').textContent=layout.frame.join(' × ');
     el('safeSize').textContent=layout.safe.slice(2).join(' × ')+' at '+layout.safe.slice(0,2).join(', ');
-    el('origin').textContent=candidate?candidate.crop.slice(0,2).join(', '):'Unavailable';
+    el('origin').textContent=candidate?candidate.crop.slice(0,2).map(n=>Number(n.toFixed(1))).join(', '):'Unavailable';
     const result=el('fitResult');
     result.dataset.fit=candidate?.clear?'yes':'no';
     if (!candidate) result.textContent='The '+layout.view[2]+' px view is too narrow for the full map at this scale.';
+    else if (stack.checked) result.textContent='Full map at '+(candidate.scale*100).toFixed(1)+
+      '% scale. The turn keeps its original size. Check map label readability.';
     else if (candidate.clear) result.textContent='The cue fits with 16 px of clearance on every side.';
     else {
       const [x,y,w,h]=candidate.guard, [a,b,c,d]=layout.safe;
@@ -324,7 +388,27 @@ fetch('/layouts.json').then(response=>response.json()).then(layouts=>{
         ['left','top','right','bottom'][i]+' edge':'').filter(Boolean).join(' and ')+'.';
     }
   }
+  el('zoomSafe').onclick=()=>{
+    const button=el('zoomSafe');
+    const zoom=button.getAttribute('aria-pressed')!=='true';
+    button.setAttribute('aria-pressed',String(zoom));
+    button.textContent=zoom?'Show full frame':'Inspect safe area';
+    update();
+  };
   profile.disabled=false;
-  profile.onchange=placement.onchange=update;
+  stack.onchange=profile.onchange=placement.onchange=update;
+  function openStudy() {
+    const name=location.hash.slice(1);
+    if (!Object.hasOwn(layouts,name)) return;
+    profile.value=name;
+    stack.checked=true;
+    el('geometry').open=true;
+    el('zoomSafe').setAttribute('aria-pressed','true');
+    el('zoomSafe').textContent='Show full frame';
+    update();
+    el('geometry').scrollIntoView({block:'center'});
+  }
   update();
+  window.addEventListener('hashchange',openStudy);
+  openStudy();
 }).catch(()=>{el('fitResult').textContent='Source geometry unavailable.';});

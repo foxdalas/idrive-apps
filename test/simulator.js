@@ -77,6 +77,33 @@ async function run() {
     assert.equal(first.command('scene','invalid'),false);
     assert.equal(first.command('inset',-1),false);
   } finally {first.close(); second.close();}
+  const sequence=[];
+  let started=false;
+  const isolated=createHost(frame=>{
+    if (frame.profile==='ready' && frame.svg) started=true;
+    if (frame.profile==='decay') sequence.push(frame);
+  },streams);
+  try {
+    await until(()=>started,'initial video');
+    isolated.command('profile','decay');
+    await until(()=>sequence.length>=4,'staged signal loss');
+    const [full,turn,map,none]=sequence;
+    assert.deepEqual(sequence.slice(0,4).map(f=>f.status),['Guidance','Guidance','Map','Hidden']);
+    assert(full.svg.includes('id="lane-arrows"') && !turn.svg.includes('id="lane-arrows"'));
+    assert.equal(map.received,full.received);
+    assert.equal(none.svg,null);
+    assert.equal(full.cueUntil-full.expiresAt,230);
+    assert.equal(full.mapUntil-full.expiresAt,450);
+    assert(Math.abs(map.expiresAt-full.mapUntil)<10);
+    assert(sequence.slice(0,3).every(f=>f.native==='Matched'));
+    isolated.command('profile','ready');
+    await delay(50);
+    isolated.command('profile','decay');
+    await until(()=>sequence.length>4,'second capture');
+    isolated.command('scene','warning');
+    await delay(740);
+    assert(sequence.slice(5).length && sequence.slice(5).every(f=>!f.svg));
+  } finally {isolated.close();}
   let answer;
   const gate=presenter(frame=>{answer=frame;},band);
   try {

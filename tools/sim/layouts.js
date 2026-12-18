@@ -27,13 +27,26 @@ function candidate(layout,x,y) {
   return {crop:[x,y,width,height],guard:[x+x0,y+y0,x1-x0,y1-y0],clear};
 }
 
+// Source-space design study only. Reserve the entire protected band so
+// expiring metadata never changes the map scale or moves the vehicle marker.
+function stacked({view:[vx,vy,vw,vh],safe:[sx,sy,sw,sh]}) {
+  const x=Math.max(vx,sx), y=Math.max(vy,sy);
+  const w=Math.min(vx+vw,sx+sw)-x, h=Math.min(vy+vh,sy+sh)-y;
+  const gw=x1-x0, gh=y1-y0;
+  if (w<gw || h<=gh) return null;
+  const scale=Math.min(1,w/width,(h-gh)/height);
+  const left=x+(w-width*scale)/2, top=y+gh+(h-gh-height*scale)/2;
+  return {scale,crop:[left,top,width*scale,height*scale],
+    guard:[x+(w-gw)/2,y,gw,gh],cueOrigin:[x+(w-gw)/2-x0,y-y0],clear:true};
+}
+
 function compare(layout) {
   const [x,y,w,h]=layout.view;
   const cx=x+Math.floor((w-width)/2), cy=y+Math.floor((h-height)/2);
   const range=bounds(layout);
   const nearest=range && candidate(layout,Math.min(range.right,Math.max(cx,range.left)),
     Math.min(range.bottom,Math.max(cy,range.top)));
-  return {...layout,range,center:candidate(layout,cx,cy),nearest};
+  return {...layout,range,stack:stacked(layout),center:candidate(layout,cx,cy),nearest};
 }
 
 // A recorded transform may only veto the extra card. Never select one of
@@ -49,4 +62,4 @@ function recordedClear(evidence) {
   return !!candidate(layout,box.x,box.y)?.clear;
 }
 
-module.exports={bounds,candidate,compare,layouts,recordedClear};
+module.exports={stacked,bounds,candidate,compare,layouts,recordedClear};

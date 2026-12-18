@@ -80,3 +80,26 @@ The displayed raw distances and step are invented test values. The separate ACC 
 In **Route → Scene inspector → MGU input and display access**, switch between **BMW · compact cue visible** and **BMW · compact cue hidden**. Both select the same simulated ReducedView. The first leaves only the map. The second permits the Dashboard arrow if all other checks pass. **BMW · lanes visible** also suppresses the extra arrow.
 
 The junction, assistance popup, degraded scene, permanent slot lock and delay warning profiles withdraw the whole Dashboard layer. The selector simulates observations, so it displays the effect on Dashboard without drawing the corresponding BMW warning or claiming to reset a real lock.
+
+## Live layout comparison
+
+Open [Sport with CCM](http://127.0.0.1:8077/#SPORT_WITH_CCM) or [AZV Mid](http://127.0.0.1:8077/#AZV_MID) while the simulator is running. The URL fragment selects any of the six source profiles. **Inspect safe area** magnifies the diagram. **Show full frame** restores the original context.
+
+The comparison mirrors accepted frames. At 1:1, an out-of-bounds guard hides the turn. An unavailable crop hides the entire comparison surface. **Separate turn above map** reserves a fixed 492 × 128 region including clearance and fits the entire video below it, preserving aspect ratio. The map stays in place when guidance expires. The comparison never creates a missing cue. The main simulated drive retains its original layout.
+
+| Source profile | Map scale in separate layout | Turn scale |
+| --- | ---: | ---: |
+| AZV High | 56.3% | 100% |
+| AZV Mid | 46.3% | 100% |
+| Road without CCM | 56.3% | 100% |
+| Road with CCM | 52.9% | 100% |
+| Sport without CCM | 56.1% | 100% |
+| Sport with CCM | 55.4% | 100% |
+
+These ratios are relative to the synthetic 1088 × 480 video. Small labels lose detail during downscaling. The design needs a source rendered for the target region or a legibility check at physical display size. The inspector does not establish a physical sensor mask, display access or vehicle support for independent layers.
+
+## Staged signal loss
+
+Select **Route**, Detailed guidance, the first maneuver and **Signal loss · staged expiry** in Scene inspector. Each synthetic capture loses lane arrows after 200 ms, the maneuver after 430 ms and the map after 650 ms. The next cycle starts on the first regular tick after 1.5 seconds. These timings are test inputs.
+
+The simulator keeps the original capture time across replacements. Its C++ bridge checks the cue and map lifetimes and limits the lifetime of artwork containing lanes. The browser uses deadlines from the same development machine to retire expired parts even if messages silently stop. An explicit connection error clears everything immediately. Browser scheduling and host clock changes can affect timing. This is a local simulation, with no real-time guarantee.

@@ -4,6 +4,8 @@
 
 namespace dashboard {
 namespace {
+constexpr int cueX = 314, cueY = 58, cueWidth = 460, cueHeight = 96, gap = 16;
+
 uint64_t deadline(uint64_t now, uint64_t stamp, uint32_t lifetime) {
     if (stamp > now || now - stamp >= lifetime ||
         std::numeric_limits<uint64_t>::max() - stamp < lifetime) return 0;
@@ -12,9 +14,9 @@ uint64_t deadline(uint64_t now, uint64_t stamp, uint32_t lifetime) {
 
 bool clear(const Clearance &a) {
     if (!a.routeClear || !a.phoneCueAbsent || !a.stockCueAbsent) return false;
-    if (a.x < 0 || a.x > 298 || a.y < 0 || a.y > 42) return false;
-    return a.width >= 790 - a.x && a.width <= 1088 - a.x &&
-           a.height >= 170 - a.y && a.height <= 480 - a.y;
+    if (a.x < 0 || a.x > cueX - gap || a.y < 0 || a.y > cueY - gap) return false;
+    return a.width >= cueX + cueWidth + gap - a.x && a.width <= 1088 - a.x &&
+           a.height >= cueY + cueHeight + gap - a.y && a.height <= 480 - a.y;
 }
 }  // namespace
 
@@ -31,10 +33,10 @@ Layers selectLayers(uint64_t now, const Lifetimes &limits, const Ownership &stat
     result.nextExpiry = until;
     const auto cueUntil = deadline(now, cue.captured, limits.cue);
     if (!cueUntil || !view.turnCard || !clear(state.area) || !cue.id || cue.id == video.id ||
-        cue.epoch != state.epoch || cue.width != 460 || cue.height != 96) return result;
+        cue.epoch != state.epoch || cue.width != cueWidth || cue.height != cueHeight) return result;
     result.cue = cue.id;
-    result.cueX = 314;
-    result.cueY = 58;
+    result.cueX = cueX;
+    result.cueY = cueY;
     result.nextExpiry = std::min(until, cueUntil);
     return result;
 }

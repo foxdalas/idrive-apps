@@ -1,7 +1,7 @@
 APP := apps/foxdalas_dashboard
 export FONTCONFIG_FILE := $(CURDIR)/tools/fonts.conf
 .PHONY: test preview package
-test: build/map.png
+test: build/map.png build/layers
 	$(CXX) -std=c++14 -Wall -Wextra -Werror native/src/view_policy.cpp test/policy.cpp -o build/policy
 	$(MAKE) -C native test
 	node test/dashboard.js
@@ -60,6 +60,9 @@ typography:
 	python3 test/typography.py
 
 .PHONY: layers
-layers: video-test
-	$(CXX) -std=c++14 -Wall -Wextra -Werror native/src/presentation.cpp native/src/view_policy.cpp test/layers.cpp -o build/layers
+build/layers: native/src/presentation.cpp native/src/view_policy.cpp native/src/presentation.h native/src/view_policy.h test/layers.cpp
+	mkdir -p build
+	$(CXX) -std=c++14 -Wall -Wextra -Werror native/src/presentation.cpp native/src/view_policy.cpp test/layers.cpp -o $@
+
+layers: video-test build/layers
 	FFMPEG="$(FFMPEG)" python3 test/layers.py

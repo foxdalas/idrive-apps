@@ -131,4 +131,4 @@ function compose(input, settings) {
   return {svg, guidance: !!overlay};
 }
 
-module.exports = {compose, cue, width, height};
+module.exports = {compose, cue, width, height, band};

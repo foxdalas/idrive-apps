@@ -22,6 +22,33 @@ for (const key of ['fresh', 'mapLive', 'slotLocked', 'bmwGuiding', 'assistView']
 for (const key of ['turnFresh', 'phoneGuiding', 'stockCue', 'sourceCue', 'bandClear']) {
   for (const value of [undefined, null, !normal[key]]) assert.strictEqual(render({[key]:value}).guidance, false);
 }
+// Exercise the real native selector against the SVG renderer at every clearance edge.
+function geometryParity() {
+  const {cx, cy, halfWidth, halfHeight, gap} = map.band;
+  const x = cx - halfWidth, y = cy - halfHeight;
+  const w = 2 * halfWidth, h = 2 * halfHeight;
+  const input = [], expected = [];
+  function probe(area, width, height, visible) {
+    input.push([area.x, area.y, area.width, area.height, width, height].join(' '));
+    expected.push(visible ? `1 2 ${x} ${y}` : '1 0 0 0');
+  }
+  const offsets = [-1, 0, 1];
+  for (const l of offsets) for (const t of offsets)
+    for (const r of offsets) for (const b of offsets) {
+      const safeArea = {x:x-gap+l, y:y-gap+t, width:w+2*gap+r-l, height:h+2*gap+b-t};
+      const view = render({safeArea});
+      assert.strictEqual(view.guidance, l <= 0 && t <= 0 && r >= 0 && b >= 0);
+      if (view.guidance) assert(view.svg.includes(`id="guidance" transform="translate(${cx} ${cy})"`));
+      probe(safeArea, w, h, view.guidance);
+    }
+  for (const dw of offsets) for (const dh of offsets)
+    probe({x:0, y:0, width:map.width, height:map.height}, w+dw, h+dh, !dw && !dh);
+  const actual = execFileSync('build/layers', ['--geometry'], {input:input.join('\n')+'\n', encoding:'utf8'});
+  assert.deepStrictEqual(actual.trim().split('\n'), expected);
+  console.log(input.length + ' native and JS cue geometry checks passed');
+}
+geometryParity();
+
 // Simulator guard ends at cluster y=160, or map y=40. Require 16 px of clearance.
 const minimum = {x:298, y:42, width:492, height:128};
 assert(render({safeArea:minimum}).guidance);

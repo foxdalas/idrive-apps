@@ -18,6 +18,7 @@ class DisplaySession {
   }
 
   clear() {
+    this.presented = null;
     this.revision++;
     if (this.timer !== null) this.clock.cancel(this.timer);
     this.timer = null;
@@ -66,8 +67,8 @@ class DisplaySession {
     if (!Number.isSafeInteger(captured) || captured < 0 ||
         !Number.isSafeInteger(now) || captured > now) return this.disconnect(token);
     if (this.visibleSince === null || captured < this.visibleSince || captured < this.latest) return;
-    // A conflicting snapshot at the same instant cannot restore a withdrawn layer.
-    if (captured === this.latest) return this.clear();
+    const repeated = captured === this.latest;
+    if (repeated && !this.presented) return;
     this.latest = captured;
     const remaining = this.maxAge - (now - captured);
     if (remaining <= 0) return this.clear();
@@ -91,12 +92,28 @@ class DisplaySession {
     if (cueUntil < remaining) {
       stages.push({until:remaining, frame:this.model.compose(Object.assign({},input,{turnFresh:false}))});
     }
+    // A duplicate may only preserve the current pixels and their existing
+    // expiration plan. Never re-arm a timer or revive a withdrawn frame.
+    if (repeated) {
+      const current = this.presented;
+      const same = current && current.length === stages.length && stages.every((stage,i) => {
+        const previous = current[i];
+        return previous.until === now + stage.until && stage.frame &&
+          typeof previous.svg === 'string' && previous.svg === stage.frame.svg && previous.guidance === stage.frame.guidance;
+      });
+      if (same && this.clock.now() < current[0].until) return;
+      return this.clear();
+    }
     if (this.timer !== null) this.clock.cancel(this.timer);
     this.timer = null;
     const present = (index, age) => {
       if (!Number.isSafeInteger(age) || age < (index ? stages[index-1].until : 0)) return this.clear();
       while (index < stages.length && age >= stages[index].until) index++;
       if (index === stages.length || !stages[index].frame) return this.clear();
+      this.presented = stages.slice(index).map(stage => ({
+        until:now + stage.until, svg:stage.frame && stage.frame.svg,
+        guidance:stage.frame && stage.frame.guidance
+      }));
       const revision = ++this.revision;
       this.timer = this.clock.schedule(() => {
         if (revision === this.revision) present(index+1, this.clock.now()-now);

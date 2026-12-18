@@ -80,3 +80,13 @@ JSON.parse(File.read('tools/sim/layouts.json')).each do |name, layout|
     puts path
   end
 end
+
+# Compare Apple's matched controls without changing the paired device.
+%w[Standard Widescreen].each do |size|
+  base = load_profile(File.join(source,"#{size} Instrument Cluster.yaml"))
+  navigation = load_profile(File.join(source,"#{size} Navigation.yaml"))
+  keys = (base.keys | navigation.keys).select { |key| base[key] != navigation[key] }
+  raise 'Review changed navigation presets' unless keys.sort == %w[carpConfig name] &&
+    !base.key?('carpConfig') && navigation.dig('carpConfig','carpIdentifier') == 'Navigation'
+  puts "#{size} matched pair verified. Identical stream settings and distinct navigation configuration."
+end

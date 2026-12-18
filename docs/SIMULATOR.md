@@ -109,3 +109,9 @@ The simulator keeps the original capture time across replacements. Its C++ bridg
 Open [AZV Mid with the vector study](http://127.0.0.1:8077/#AZV_MID/vector) or [Sport with CCM](http://127.0.0.1:8077/#SPORT_WITH_CCM/vector). Toggle **Map source** while **Separate turn above map** is enabled. Video scales the entire decoded frame. The vector study draws the local route fixture with a fixed 18 px label size, repositioned road names and a 54 px marker in source coordinates. It follows the accepted frame index and withdraws with the map. This requires an authored map source. The study has no access to Apple Maps labels or live routes.
 
 On AZV Mid the fixture's original 16 px text would scale to 7.4 px. A fixed-size label needs additional space. The browser test checks all three labels and the marker for mutual overlap and a minimum four-pixel inset on all six profiles. These are geometric tests for this route only. They do not measure text legibility on a physical display.
+
+## Phone content controls
+
+Under **Scene inspector**, pick one of the four **CarPlay cluster content** options. These reproduce the [observed policy inputs](CARPLAY.md#live-content-selection-with-apple-maps-guidance) using synthetic data. They show only Dashboard's contribution. No phone-rendered card is recreated. In Map, switch from the clear inset to Root to verify that an unknown phone cue suppresses the extra card.
+
+The optional clusterContent observation is a normalized input for a trusted adapter. It must be confirmed and match the current epoch and sample time. Unknown kinds or inconsistent observations withdraw the output. Navigation App strips turn metadata before composition. Selecting Map never overrides a grant, visibility, freshness or clearance check. Older inputs without this observation retain the existing checks. A suggested URL alone must never populate this observation.

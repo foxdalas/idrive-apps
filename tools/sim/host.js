@@ -70,7 +70,11 @@ const middleProfiles = {
   degraded:{latency:'SceneDegraded'}, permanent:{latency:'SlotLockedPermanent'},
   errorImage:{errorImage:true}
 };
+const contentProfiles = {
+  phoneNone:'none', phoneCard:'instruction', phoneMap:'map', phoneNavigation:'navigation'
+};
 const profiles = {
+  ...Object.fromEntries(Object.keys(contentProfiles).map(name=>[name,{}])),
   ...Object.fromEntries(Object.keys(middleProfiles).map(name=>[name,{}])),
   ...Object.fromEntries(assistanceProfiles.map(name=>[name,{}])),
   ready:{}, decay:{}, edge:aperture(42), sensor:aperture(43), metadata:{metadataAvailable:false},
@@ -179,6 +183,8 @@ function createHost(publish, streams) {
     const start = performance.now();
     const link = {stockMap:false,video:true,granted:true,visible:true,maneuver:input.turnFresh,
       observed:stamp,epoch,guidanceActive:input.phoneGuiding,metadataAvailable:true,...profiles[profile]};
+    const kind=contentProfiles[profile];
+    if (kind) link.clusterContent={kind,epoch,observed:stamp,confirmed:true};
     if (projection) link.projection=projection;
     if (Object.hasOwn(middleProfiles,profile)) link.middle={
       epoch,observed:stamp,owner:'Navi',timeline:'Hidden',timelineMode:'ReducedView',
@@ -193,6 +199,7 @@ function createHost(publish, streams) {
     }
     const prepared = provider.projected(link,input,0,stamp);
     sample = {...input,assistanceInfo,
+      sourceCue:kind==='navigation' ? true : input.sourceCue,
       laneLife:input.guidanceData.lanes.expires-stamp,
       cueLife:input.guidanceData.maneuver.expires-stamp,assistView:input.assistView || !!(assistanceInfo && assistanceInfo.withdraw),
       enabled:main.previewSettings().guidance,
@@ -202,7 +209,8 @@ function createHost(publish, streams) {
         link.middle.latency==='SceneNormal' && !link.middle.errorImage && !link.middle.junctionVisible)) &&
         link.granted && link.visible && !link.stockMap && (!projection || projection.eligible),
       bandClear:prepared ? prepared.bandClear : false,
-      mapLive:link.video && input.mapLive,turnFresh:!!(prepared && prepared.guidanceData)};
+      mapLive:link.video && input.mapLive && kind!=='none' && kind!=='instruction',
+      turnFresh:!!(prepared && prepared.guidanceData)};
     retained={epoch,sample};
     display.frame(token,stamp,prepared);
     sample = null;

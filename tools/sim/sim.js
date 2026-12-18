@@ -106,6 +106,10 @@ if (!window.cluster) {
 
 const reasons = {
   ready:'Test video and a linked maneuver are available. Display rules still apply.',
+  phoneNone:'No cluster image. Maneuver data alone cannot create a map.',
+  phoneCard:'The phone supplies only an instruction card. Dashboard withdraws its map.',
+  phoneMap:'A map is available. The added turn still requires independent confirmation of a clear band.',
+  phoneNavigation:'The phone may include its own turn. The fixture shows only the map layer and suppresses the Dashboard card.',
   decay:'One frame per cycle. Lanes expire at 200 ms, the turn at 430 ms and the map at 650 ms.',
   edge:'The simulated sensor ends 16 px above the cue. The full clearance fits.',
   sensor:'Only 15 px remain above the cue. The map stays visible without an extra arrow.',

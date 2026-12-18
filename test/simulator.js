@@ -32,6 +32,17 @@ async function run() {
   for (const key of ['stockMap','granted','visible','video']) {
     for (const unknown of [null,undefined,1,'true']) assert.equal(prepare({...ready,[key]:unknown},fixture),null);
   }
+  const evidence={...ready,epoch:1,observed:12};
+  const content={kind:'map',epoch:1,observed:12,confirmed:true};
+  const apply=(patch,link={})=>prepare({...evidence,clusterContent:{...content,...patch},...link},fixture);
+  assert.equal(apply({}),fixture);
+  for (const kind of ['none','instruction','unexpected',undefined,null])
+    assert.equal(apply({kind}),null);
+  for (const bad of [{confirmed:1},{epoch:2},{observed:11}]) assert.equal(apply(bad),null);
+  for (const kind of ['navigation','map']) {
+    for (const key of ['video','visible','granted']) assert.equal(apply({kind},{[key]:false}),null);
+  }
+  assert.equal(apply({kind:'navigation'}).turnFresh,false);
   const limited=prepare({...ready,maneuver:undefined},{...fixture,guidanceData:{route:{}}});
   assert.equal(limited.turn,null);
   assert(!limited.turnFresh && !('guidanceData' in limited));
@@ -51,6 +62,10 @@ async function run() {
     }
     for (const profile of ['video','stock','grant','visibility','takeover','split','reduced','combined','cluster','latency','saPopup','junction','degraded','permanent','errorImage'])
       await command('profile',profile,'Hidden');
+    for (const [mode,result] of [['phoneNone','Hidden'],['phoneCard','Hidden'],
+        ['phoneNavigation','Map'],['phoneMap','Guidance']]) await command('profile',mode,result);
+    await command('inset','root','Map');
+    await command('inset',40,'Guidance');
     await command('profile','compactHidden','Guidance');
     for (const profile of ['map','metadata','sensor','compact','lanes']) await command('profile',profile,'Map');
     await command('profile','following','Guidance');

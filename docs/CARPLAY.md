@@ -122,3 +122,26 @@ Run `make layout-audit MGU_DIR="$MGU_DIR"` to reproduce the measurements in `bui
 3. Missing windows and malformed geometry yield unknown. No agreement yields unmatched. A compatible result lists every matching frame or view hypothesis. Even an exact match cannot establish the transform to the physical panel, identify the vehicle, or authorize presentation. Never feed this result into the display policy.
 
 The automated tests use synthetic observations at three scales and also round-trip all ten generated YAML geometries through the JSON comparator. The Objective-C probe is syntax-checked only.
+
+## Paired iPhone observations
+
+First live baseline on the development Mac, with a physical iPhone over USB. Widescreen Navigation showed an inactive Navigation inspector and an accessible Route Sharing inspector with no route points. Switching to Standard Instrument Cluster required reconnecting the simulated session. Once connected, its separate 640 × 480 window reported no cluster content without an active route, including after opening Maps on the main display. The Route Sharing toolbar item was disabled for that configuration. These observations describe the simulator only.
+
+The installed Standard and Widescreen presets each have a matched Navigation and Instrument Cluster pair. Within either pair, the only differing top-level fields were name and carpConfig. The Navigation preset sets carpIdentifier to Navigation. Both use the same map URL. The URL alone cannot predict Route Sharing availability. The profile generator checks the paired inputs. It does not enable sharing or grant access to data.
+
+### Live content selection with Apple Maps guidance
+
+The initial empty cluster was inconclusive. The cluster toolbar's Content control was set to None. Even with active maneuver data the window remained empty until a content mode was selected. In the 640 × 480 Standard Instrument Cluster session the following modes were observed with the same route.
+
+| Content | Observed on the second display | Dashboard policy for a confirmed sample |
+| --- | --- | --- |
+| None | Empty cluster | Withdraw |
+| Instruction Card | Direction and instruction without map | Withdraw the Dashboard surface |
+| Map | Route line and position marker without the turn card | Require independent evidence before adding a turn |
+| Navigation App | Map with a maneuver in the upper left | Suppress the Dashboard turn |
+
+The Navigation inspector reported a maneuver list and fields for current guidance, distance, ETA and lane visibility. After returning to Widescreen Navigation, the Map view changed among 1920 × 720, 800 × 480 and 1024 × 600. Navigation App also showed an integrated turn at 1024 × 600. Enabling ETA in Map added a lower overlay and disabling it removed the overlay. The Route Sharing inspector reported no route points on two checks during active guidance. The cause was not established. No pairing reset was attempted.
+
+These are visible results on a paired phone and Apple simulator. The window dimensions describe selected view areas. The experiment did not inspect encoded frame dimensions, identify a transport command, prove a URI-to-mode mapping, or establish which controls BMW exposes. No live location, destination, route points or screenshots are included.
+
+In Widescreen Navigation the inspector identified Maps and reported Visible in App true, Lane Guidance Visible false and Source Supports Route Guidance true while Map had no maneuver card. Visible in App cannot be used as evidence of a cue in the cluster image. Compass and Speed Limit toggles accepted both values, but their visual effect was inconclusive in this stationary sample. All three options were returned to off.

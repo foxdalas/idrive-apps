@@ -22,12 +22,24 @@ function assess(link) {
       (!link.projection || link.projection.eligible !== true)) return 'projection';
   if (Object.prototype.hasOwnProperty.call(link,'assistance') &&
       require('./assistance.js').inspect(link).withdraw) return 'assistance-scene';
+  // A normalized observation of delivered content can only narrow eligibility.
+  // Never infer it from a requested URL, UI selection or route metadata.
+  let embedded = false;
+  if (Object.prototype.hasOwnProperty.call(link,'clusterContent')) {
+    const content = link.clusterContent;
+    if (!content || !Number.isSafeInteger(link.observed) || link.observed < 0 ||
+        !Number.isSafeInteger(link.epoch) || link.epoch < 1 ||
+        content.epoch !== link.epoch || content.observed !== link.observed ||
+        content.confirmed !== true || (content.kind !== 'map' && content.kind !== 'navigation'))
+      return 'cluster-content';
+    embedded = content.kind === 'navigation';
+  }
   const middle = middleState(link);
   if (middle === 'middle-unknown' || middle === 'middle-busy') return middle;
   if (link.video !== true) return 'video';
   if (link.granted !== true) return 'grant';
   if (link.visible !== true) return 'visibility';
-  return middle !== 'stock-cue' && link.maneuver === true ? 'ready' : 'map';
+  return !embedded && middle !== 'stock-cue' && link.maneuver === true ? 'ready' : 'map';
 }
 
 function prepare(link, snapshot) {

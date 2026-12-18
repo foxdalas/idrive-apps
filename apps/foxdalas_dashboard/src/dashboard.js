@@ -30,7 +30,13 @@ function currentSample() {
 function previewSettings() {
   return Object.assign({}, model.settings);
 }
-module.exports = {attach, currentSample, previewSettings};
+async function readNavigationStatus(proxies, timeoutMs) {
+  if (closed) throw new Error('Dashboard has shut down');
+  const result = await require('./navigation_status.js').readNavigationStatus(proxies, timeoutMs);
+  if (closed) throw new Error('Dashboard has shut down');
+  return result;
+}
+module.exports = {attach, currentSample, previewSettings, readNavigationStatus};
 let closed = false;
 let pending = false;
 let mapped = false;

@@ -155,7 +155,12 @@ async function lifecycle() {
   const modules = require(root+'mgu-app.json');
   const source = fs.readFileSync('apps/foxdalas_dashboard/'+modules.modules[0], 'utf8');
   const entryModule = {};
+  let statusLoads = 0;
   vm.runInNewContext(source,{module:entryModule,require:name => {
+    if(name==='./navigation_status.js') {
+      statusLoads++;
+      return require(root+'src/navigation_status');
+    }
     if(name==='./display.js') return require(root+'src/display');
     if(name===modules.sdk[0]) return OnlineApp;
     assert.strictEqual(name,'./controller.js');
@@ -165,6 +170,11 @@ async function lifecycle() {
   await tick();
   assert.strictEqual(opened,1);
   assert.strictEqual(active,1);
+  assert.strictEqual(statusLoads,0);
+  const read = entryModule.exports.readNavigationStatus;
+  const snapshot = await read({},100);
+  assert.strictEqual(snapshot.Guidance.guidingProvider.status,'missing');
+  assert.strictEqual(statusLoads,1);
   let visible, now=5;
   const provider = entryModule.exports.attach(frame=>{visible=frame;},
     {now:()=>now,schedule:()=>1,cancel:()=>{}},200);
@@ -186,8 +196,11 @@ async function lifecycle() {
   assert.strictEqual(entryModule.exports.previewSettings().guidance,false);
   provider.frame(sourceToken,++now,normal);
   assert(visible && !visible.guidance && visible.svg.includes('opacity="1"'));
+  const pendingRead = read({},100);
   app.emit('shutdown');
   app.emit('shutdown');
+  await assert.rejects(pendingRead,/shut down/);
+  await assert.rejects(read({},100),/shut down/);
   await tick();
   assert.strictEqual(released,1);
   assert.strictEqual(visible,null);

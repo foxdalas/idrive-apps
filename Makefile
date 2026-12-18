@@ -15,6 +15,7 @@ test: build/map.png build/layers build/sim-layers build/slots
 	node test/layouts.js
 	node test/window_geometry.js
 	node test/projection.js
+	node test/navigation_status.js
 	python3 test/package_check.py
 	python3 test/inventory.py
 	python3 test/acc_observations.py

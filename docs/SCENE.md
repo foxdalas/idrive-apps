@@ -105,3 +105,27 @@ Reproduce with the local 000056EE image and the directory containing both 000056
 python3 tools/projection_contract.py "$SWFL_DIR/swfl_000056ee.bin.036_010_004" "$MGU_DIR"
 python3 test/check_projection_contract.py "$SWFL_DIR/swfl_000056ee.bin.036_010_004" "$MGU_DIR"
 ```
+
+## Navigation status reader
+
+Dashboard exports `readNavigationStatus(proxies, timeoutMs)` for a host that already owns authorized and initialized typed proxies. Pass a subset of Guidance, CarPlayManager, ProjectedModeGuiding and SichtAbsicht keyed by short name, and a timeout from 1 to 5000 ms. No proxy is created on startup. The default Dashboard manifest does not request these interfaces, so the standalone package does not start reading the vehicle.
+
+| Interface | Requested fields | Interpretation limits |
+|---|---|---|
+| Guidance | guidanceState, guidanceStateWithReason, guidingProvider | The caller of a route transition and the current provider can differ. PROJECTED_MODE does not identify a particular phone app. |
+| Guidance | visualizationInKombiNonNaviEnabled, junction3dViewInKombiEnabled, guidingPopupsEnabled | All three are optional in both CDC definitions. The first is a candidate for comparison during free drive. Its name alone cannot establish that it affects projected maps. |
+| CarPlayManager | projectedGuidanceActive, projectedGuidanceMetadataAvailable | Guidance and metadata availability do not establish video visibility. |
+| ProjectedModeGuiding | videoStatus | Retain only streamStatusState. VALID does not identify a surface. |
+| SichtAbsicht | assistViewStatus | Visibility, size and content distinguish PDC from AssistView. Neither establishes ACC engagement or which display is occupied. |
+
+In 000056EE 036_010_004 the guidanceStateWithReason structure contains guidance state, caller and reason. The reason enumeration extends StartStopGuidanceReason. The CDC 3.32.51 definition marks this field optional and 3.31.43 lacks it in its optional list. The reader keeps the plain guidance state independent. A route may end while a phone map remains visible.
+
+Each field returns ok with a value, missing, unknown, timeout or error. A local timeout abandons the result without cancelling the underlying SDK operation. No automatic retries, writes or subscriptions occur. The host owns cleanup. The report excludes destinations, raw attributes, messages and exception text. Independent reads are neither atomic nor suitable for granting display access. The reader has no connection to display selection.
+
+Run `make test package` for host lifecycle and error tests. With the verified local image, run the following to compare all ten getters, selected structure members, enum codes including inherited values, CDC optional lists and the bundled 24.10.2 getter signature.
+
+```sh
+python3 test/check_navigation_status.py "$SWFL_DIR/swfl_000056ee.bin.036_010_004"
+```
+
+Actual SDK return shapes, runtime authorization and timing remain unverified. Unknown shapes stay unknown.

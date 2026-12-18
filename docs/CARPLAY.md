@@ -80,3 +80,20 @@ Run `make demo` to export nine deterministic checkpoints to `build/demo.json`. T
 The local comparison model places these layers at the simulated map origin. Only the map and its optional cue are application output. The surrounding instruments, right panel and assistance graphics are model inputs. The timing between checkpoints is for review. The script advances an injected clock, so playback duration does not measure decoder latency. No BMW assets are required to run the export.
 
 Design checks keep the speed and route constant during the comparison, avoid a second arrow while ownership is unknown, and omit unverified arrival estimates. Inspect the change from media to list, the immediate handover to assistance and the return after a fresh frame. The clearance case changes only the confirmed usable rectangle. It does not simulate physical resizing of the phone image.
+
+## Distinguishing three display sources
+
+Offline comparison of PSdZData Full 4.62.12, MGU 000056E5, found these labels across the source and diagnostic records in both samples. The table pairs names by meaning. It does not assert a runtime binding.
+
+| Source label | Format label |
+|---|---|
+| AVB_MGU_CarPlay_Kombi | CF_H264_CarPlay_Kombi |
+| AVB_MGU_MapViewer_Kombi | CF_H264_MapView_Kombi |
+| AVB_MGU_JunctionView_Kombi | CF_H264_JunctionView_Kombi |
+
+The raw protobuf decode of AVBSourceSinkMGU.bin differed in one header field. The logInfo.bin descriptions include unmanaged dummy entries and transport labels that vary between versions, including reuse across formats. Without a verified schema or live correlation, neither a label nor an H.264 picture proves a particular source is active or available to Dashboard. The [bench](BENCH.md#replay-with-independent-display-observations) therefore requires independent track and visibility observations.
+
+| Software sample | SHA-256 of logInfo.bin |
+|---|---|
+| 030_016_002 | 4c4edd37dbe8c6e9093ffe031a727ead80c61bf483ccff795e8035f24129a684 |
+| 036_010_004 | 5d2e0b03791275a64e2dff41505e59a9f2543bf6b3605ac97aec1747cdfb0269 |

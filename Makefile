@@ -1,12 +1,13 @@
 APP := apps/foxdalas_dashboard
 export FONTCONFIG_FILE := $(CURDIR)/tools/fonts.conf
 .PHONY: test preview package
-test: build/map.png build/layers build/sim-layers
+test: build/map.png build/layers build/sim-layers build/slots
 	$(CXX) -std=c++14 -Wall -Wextra -Werror native/src/view_policy.cpp test/policy.cpp -o build/policy
 	$(MAKE) -C native test
 	node test/dashboard.js
 	node test/session.js
 	node test/simulator.js
+	node test/observed.js
 	python3 test/package_check.py
 	python3 test/inventory.py
 
@@ -27,6 +28,10 @@ probe:
 	mkdir -p build/clang
 	xcrun --sdk iphoneos clang -target arm64-apple-ios15.4 -fmodules -fmodules-cache-path="$(CURDIR)/build/clang" -fobjc-arc -Werror -fsyntax-only tools/CarPlayCapabilities.m
 
+build/slots: tools/slots.cpp native/src/dcsm_codec.cpp native/src/dcsm_codec.h
+	mkdir -p build
+	$(CXX) -std=c++14 -Wall -Wextra -Werror native/src/dcsm_codec.cpp tools/slots.cpp -o $@
+
 build/replay: native/src/rtp_h264.cpp native/src/rtp_h264.h tools/replay.cpp
 	mkdir -p build
 	$(CXX) -std=c++14 -Wall -Wextra -Werror native/src/rtp_h264.cpp tools/replay.cpp -o $@
@@ -40,7 +45,7 @@ demo: build/map.png
 	node tools/demo.js
 
 .PHONY: bench
-bench: package video-test demo typography
+bench: build/slots package video-test demo typography
 	FFMPEG="$(FFMPEG)" python3 test/bench.py
 
 .PHONY: endurance

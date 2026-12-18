@@ -44,10 +44,16 @@ async function* pictures(stream) {
   if (length) throw Error('Truncated PNG');
 }
 
-async function run(codec, file, timeline, directory) {
+async function run(...args) {
+  const strict = args[0] === '--observed';
+  if (strict) args.shift();
+  const [codec, file, timeline, directory] = args;
   if (!['h264','hevc'].includes(codec) || !directory)
-    throw Error('Usage: node tools/bench.js h264|hevc clip timeline.json new-directory');
-  const records = JSON.parse(fs.readFileSync(timeline,'utf8'));
+    throw Error('Usage: node tools/bench.js [--observed] h264|hevc clip timeline.json new-directory');
+  const trace = JSON.parse(fs.readFileSync(timeline,'utf8'));
+  const observed = !Array.isArray(trace);
+  if (strict && !observed) throw Error('Expected observation trace v1');
+  const records = observed ? await require('./observed').verify(trace,file) : trace;
   if (!Array.isArray(records) || !records.length) throw Error('Expected a nonempty timeline');
   fs.mkdirSync(directory);
   let frame = null, now = 0, alarm, count = 0, clears = 0;
@@ -81,7 +87,7 @@ async function run(codec, file, timeline, directory) {
       else if (row.event === 'reconnect') token = display.connect();
       else if (row.event !== undefined) throw Error('Unknown event');
       const before = performance.now();
-      display.frame(token,now,Object.assign({},row.state,{png}));
+      display.frame(token,observed ? row.captured : now,Object.assign({},row.state,{png}));
       samples.push(performance.now()-before);
       outputs.push(display.last);
       if (frame) fs.writeFileSync(path.join(directory,count+'.svg'),frame.svg);
@@ -100,6 +106,7 @@ async function run(codec, file, timeline, directory) {
   const report = {codec,frames:count,outputs,clears,closed:frame===null,
     wallMs:elapsed,nodeCpuMs:(usage.user+usage.system)/1000,
     composeP95Ms:samples[Math.ceil(count*.95)-1],nodePeakKiB:process.resourceUsage().maxRSS};
+  if (observed) report.review = records.map(({at,reason,slots},i)=>({at,reason,slots,output:outputs[i]}));
   fs.writeFileSync(path.join(directory,'report.json'),JSON.stringify(report,null,2));
   console.log(JSON.stringify(report));
 }

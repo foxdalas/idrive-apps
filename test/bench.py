@@ -1,4 +1,5 @@
 """Stage the locally built source package in an isolated host directory."""
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -50,3 +51,51 @@ with tempfile.TemporaryDirectory(prefix='dashboard-bench-') as tmp:
         assert failure.returncode and not (output / 'report.json').exists()
 assert not stage.exists()
 print('Source staging, replay, timeline mismatch and temporary removal passed')
+
+# Run the stricter trace contract against the same eight synthetic video frames.
+reviews = {}
+records = json.loads(subprocess.check_output([
+    'node','test/observed.js','--fixture']))
+for codec in ('h264','hevc'):
+    clip = root / ('build/sample.'+codec)
+    trace = root / ('build/observed-'+codec+'.json')
+    trace.write_text(json.dumps(dict(schema=1,sha256=hashlib.sha256(clip.read_bytes()).hexdigest(),
+                                     frames=records),indent=2))
+    with tempfile.TemporaryDirectory() as tmp:
+        output = Path(tmp)/'frames'
+        cmd = ['node','tools/bench.js','--observed',codec,clip,trace,output]
+        subprocess.run(cmd,check=True,stdout=subprocess.DEVNULL)
+        report = json.loads((output/'report.json').read_text())
+        assert report['outputs']==['Guidance','Hidden','Hidden','Map','Hidden','Hidden','Hidden','Guidance']
+        assert sorted(p.name for p in output.glob('*.svg'))==['0.svg','3.svg','7.svg']
+        assert 'id="guidance"' not in (output/'3.svg').read_text()
+        assert 'id="guidance"' in (output/'7.svg').read_text()
+        shutil.copy(output/'report.json',root/f'build/observed-{codec}-report.json')
+        reviews[codec] = report['review']
+        if codec == 'h264':
+            for index in (0, 3):
+                shutil.copy(output/f'{index}.svg', root/f'build/observed-{index}.svg')
+        legacy = Path(tmp)/'legacy.json'
+        legacy.write_text(json.dumps(rows))
+        bad = subprocess.run(cmd[:-2]+[legacy,Path(tmp)/'legacy'],capture_output=True,timeout=10)
+        assert bad.returncode and b'Expected observation trace' in bad.stderr
+        cmd[4]=root/'build/map.png'
+        cmd[-1]=Path(tmp)/'wrong'
+        bad=subprocess.run(cmd,capture_output=True,timeout=10)
+        assert bad.returncode and b'Clip digest mismatch' in bad.stderr and not cmd[-1].exists()
+print('Clip-bound synthetic observations passed for H.264 and HEVC')
+
+assert reviews['h264'] == reviews['hevc']
+scenarios = ['Fresh map and maneuver', 'Main display video', 'Mapped but invisible',
+             'BMW cue active', 'Full assistance view', 'Previous connection',
+             'Observation predates reconnect', 'Fresh replacement']
+summary = ['# Dashboard replay', '', 'Synthetic inputs. H.264 and HEVC produced the same decisions.',
+           'Hidden means the Dashboard layer was withdrawn.', '',
+           '| Time (ms) | Scenario | Slot check | Evidence | Output |', '|---:|---|---|---|---|']
+for label, item in zip(scenarios, reviews['h264']):
+    summary.append('| {at} | ' + label + ' | {slots} | {reason} | {output} |')
+    summary[-1] = summary[-1].format(**item)
+summary.extend(['', '## Dashboard cue', '', '![Map with exit cue](observed-0.svg)', '',
+                '## BMW cue active', '', '![Map layer alone](observed-3.svg)', '',
+                'The underlying BMW cue is outside this layer.', ''])
+(root/'build/observed-review.md').write_text('\n'.join(summary))

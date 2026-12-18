@@ -103,3 +103,19 @@ python3 tools/check_rhmi.py "$SWFL_DIR/swfl_000056ee.bin.036_010_004"
 This verifies argument handling in one SDK bundle. It does not establish that the head unit accepts an entry or grants access to the cluster.
 
 The font BMWTA-LG.ttf appeared under updatescreen in 00005685. This does not identify a cluster font. The package inventory does not establish a display grant, signal subscription rights or a compatible installed runner.
+
+## Replay with independent display observations
+
+Run `make bench` to generate two synthetic traces and a local review in `build/observed-review.md`. To repeat one run in a new directory with FFmpeg on PATH, use
+
+```sh
+node tools/bench.js --observed h264 build/sample.h264 build/observed-h264.json build/checked
+```
+
+The strict switch rejects legacy arrays. A version 1 object contains `schema: 1`, the lowercase SHA-256 of the entire elementary video file in `sha256`, and one item in `frames` per decoded picture in presentation order. The digest catches accidental clip substitution. It cannot authenticate the observations, prove synchronization or identify the pixels. Only replay trusted local files. Discard partial runs without a final report.
+
+- Each item has increasing positive `at` in monotonic milliseconds, a Dashboard `state` snapshot and a separate `evidence` object. See the generated JSON for a complete example.
+- Evidence includes `observed` on the same clock, `epoch` starting at 1, `track` equal to `carplay-cluster`, `stockMap: false`, and independent positive `video`, `granted` and `visible` flags. Without `maneuver: true` only the map is eligible. The tool reads these claims from the trace. It has no connection to a vehicle.
+- Optional `event` values reconnect and resize advance the epoch. A resize blocks output until confirmed. The observation must follow the previous accepted observation or withdrawal and cannot predate the current connection or confirmation. The 200 ms lifetime is a bench setting measured from observation time.
+- Supply the expected numeric `scene` and `tag` independently of `slots`, a hex string containing one complete length-prefixed slot list. The [community slot model](https://github.com/robertnisipeanu/idrive-apps/blob/f726a238ff0fd5933f6be4c9b9d73b533b4a7c73/native/cluster-render/dcsm/DCSM.md#slots-one-shown-the-rest-parked) is a test profile. The bench requires a unique occupied mapping in 256, suppresses the extra cue for a mapped 259 or 261, and withdraws for mapped assistance in 273. Actual assignments require separate validation.
+- In `report.json`, `slots` describes the decoded list, `reason` describes the evidence check and `output` records the final renderer decision. A mapped slot alone cannot establish visibility. Hidden means Dashboard contributes no layer. It says nothing about the underlying BMW screen.

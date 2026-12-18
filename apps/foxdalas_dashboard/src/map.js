@@ -37,12 +37,14 @@ function roadLabel(value, limit) {
     .trim().replace(/\s+/g, ' ');
   let used = 0, out = '', short = '';
   for (const ch of text) {
-    const advance = /[ ilI.,'’·-]/.test(ch) ? 8 : /[WwMm]/.test(ch) ? 23 :
-      /[a-z0-9]/.test(ch) ? 14 : /[A-Z]/.test(ch) ? 18 : 24;
+    const advance = /[ ijlI.,'’·!/:;ft]/.test(ch) ? 7 : /[-()r]/.test(ch) ? 9 :
+      /[a-z0-9]/.test(ch) && ch !== 'm' && ch !== 'w' ? 14 :
+      /[ABEKPSVXYFTZJL]/.test(ch) ? 16 : /[A-VXYZmw]/.test(ch) ? 20 :
+      /[ -~]/.test(ch) ? 24 : 32;
     if (used + advance > limit) return escapeText(short.trim() + '…');
     used += advance;
     out += ch;
-    if (used <= limit - 24) short = out;
+    if (used <= limit - 25) short = out;
   }
   return escapeText(out);
 }
@@ -84,7 +86,7 @@ function cue(turn, night) {
   const laneArt = lanePanel(turn.lanes);
   const ink = night ? '#eaf3ff' : '#ffffff';
   const label = roadLabel(turn.road, laneArt ? 169 : 280);
-  return `<g id="guidance" transform="translate(${band.cx} ${band.cy})" font-family="Arial, sans-serif">
+  return `<g id="guidance" transform="translate(${band.cx} ${band.cy})" font-family="Liberation Sans, Arial, sans-serif">
     <path d="M-202-48H202Q212-48 216-38L230 0L216 38Q212 48 202 48H-202Q-212 48-216 38L-230 0L-216-38Q-212-48-202-48Z" fill="#060f1e" fill-opacity=".96"/>
     <path d="M-196-47H196" stroke="#7195b4"/>
     <path d="M-115-28V28" stroke="#516278"/>

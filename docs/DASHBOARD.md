@@ -6,13 +6,13 @@ The root manifest follows the [MGU Store source tree contract](https://github.co
 
 The RHMI controller holds session-only settings for maneuver visibility and brightness, cycles sample maneuvers and checks cue generation and fallback. The page has no vehicle controls. The launcher, permissions, SDK export shape and RHMI layout remain unverified on hardware. Host tests use a mock, including early entry activation and shutdown.
 
-The C++ receiver, codec and display policy remain independent host-tested components. The package does not include host executables. The JavaScript compositor uses the conservative Stock policy. Tests compare all 32 input combinations with the native implementation. Dim and Full assistance experiments are not exposed.
+The C++ receiver, codec and display policy remain independent host-tested components. The package does not include host executables. The JavaScript compositor uses the conservative Stock policy. Tests compare 128 input combinations across all three legacy preferences with the native implementation. All preferences yield to assistance.
 
 ## Display boundary
 
 The design uses a single 1088 × 480 area. Separate PHEV and combustion resource geometry gave matching local vertex spans for map (1088 × 480), junction (506 × 420) and assistance (704 × 480). These spans do not establish pixel placement or runtime access. The nominal maneuver bounds are x=314…774, y=58…154 in map coordinates. Gauge, widget, warning and ACC graphics are deliberately out of scope for this renderer.
 
-The illustrative map, icon, paths and labels are original. No firmware textures or phone screenshots are bundled. The example uses the system sans-serif font. Validate text fallback, long names, international scripts, actual clipping and day/night contrast before choosing a vehicle renderer.
+The illustrative map, icon, paths and labels are original. No firmware textures or phone screenshots are bundled. The host example prefers Liberation Sans with system fallbacks. Validate text fallback, long names, international scripts, actual clipping and day/night contrast before choosing a vehicle renderer.
 
 ## Input and output
 

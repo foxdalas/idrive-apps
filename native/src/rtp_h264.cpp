@@ -8,6 +8,7 @@ const size_t kMaxFrame = 4u << 20;
 
 void RtpH264::push(const uint8_t *data, size_t size) {
     if (!data || size < 12 || (data[0] >> 6) != 2) return;
+    if (payloadType_ < 96 || (data[1] & 127) != payloadType_) return;
     size_t head = 12 + 4u * (data[0] & 0x0f);
     if (data[0] & 0x10) {
         if (size < head + 4) return;
@@ -21,15 +22,36 @@ void RtpH264::push(const uint8_t *data, size_t size) {
     }
     if (head >= end) return;
 
+    const uint32_t source = (uint32_t(data[8]) << 24) | (uint32_t(data[9]) << 16) |
+                            (uint32_t(data[10]) << 8) | data[11];
     const uint16_t seq = static_cast<uint16_t>((data[2] << 8) | data[3]);
     const uint32_t timestamp = (uint32_t(data[4]) << 24) | (uint32_t(data[5]) << 16) | (uint32_t(data[6]) << 8) | data[7];
     bool gap = false;
-    if (started_) {
-        const uint16_t ahead = static_cast<uint16_t>(seq - next_);
-        if (ahead >= 0x8000) return;  // late or repeated
-        gap = ahead != 0;
-        lost_ += ahead;
+    bool reset = started_ && source != source_;
+    if (started_ && !reset) {
+        // RFC 3550 A.1 thresholds. We drop late packets rather than reorder them.
+        const uint16_t delta = static_cast<uint16_t>(seq - next_ + 1);
+        if (!delta || delta > 65536 - 100) return;
+        if (delta >= 3000) {
+            if (candidate_ != seq) {
+                candidate_ = static_cast<uint16_t>(seq + 1);
+                return;
+            }
+            reset = true;
+        } else {
+            gap = delta != 1;
+            lost_ += delta - 1;
+        }
     }
+    candidate_ = 65536;
+    if (reset) {
+        ++epoch_;
+        if (open_) {
+            broken_ = true;
+            finish();
+        }
+    }
+    source_ = source;
     started_ = true;
     next_ = static_cast<uint16_t>(seq + 1);
 

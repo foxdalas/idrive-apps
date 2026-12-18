@@ -24,7 +24,8 @@ struct SlotRow {
     uint32_t contentClass;
     MapStatus map;
     bool onScreen() const {
-        return state != SlotState::Disabled && (map == MapStatus::Foreground || map == MapStatus::Background);
+        return state != SlotState::Disabled && content.scene != 0 &&
+               (map == MapStatus::Foreground || map == MapStatus::Background);
     }
 };
 

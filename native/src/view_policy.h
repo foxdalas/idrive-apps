@@ -3,10 +3,12 @@
 
 namespace dashboard {
 
-// What the phone's map does while BMW shows its driver assistance view over it.
+// Legacy preferences all yield to assistance until hardware coexistence is verified.
 enum class AssistMode { Stock, Dim, Full };
 
 struct CarState {
+    bool fresh = false;         // confirmed current cluster state, including all ownership flags
+    bool cueAllowed = false;    // current maneuver and verified clearance from both producers
     bool mapLive = false;        // the phone is sending its map
     bool phoneGuiding = false;   // ... and guides a route
     bool bmwGuiding = false;     // BMW navigation guides its own route

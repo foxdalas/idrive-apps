@@ -2,7 +2,7 @@
 
 Date: 2026-12-17. Based on reading the source and documentation of public projects.
 Nothing was checked on a car. Codex researched the platform limits independently and reached the same
-conclusions on cruise control and on access to another app's map. Its code review is still pending.
+conclusions on cruise control and on access to another app's map. See the later cruise display findings and the [bench review](BENCH.md) for updated evidence.
 
 Labels: **[code]** seen in a project's source or tests; **[authors]** stated by a project's authors;
 **[inferred]** our conclusion; **[unknown]** has to be measured on the car.
@@ -86,3 +86,18 @@ A standalone app that shares no code with these projects: see [ARCHITECTURE.md](
 2. The value of `KI_KOMBI_VARIANT`.
 3. Whether it has root and a coding backup.
 4. The `carplay` version, and whether other cluster apps are installed (they would compete for the same slot).
+
+## Cruise display evidence, 18 December 2026
+
+**Confirmed in local resource strings.** SWFL 000056E8, sdip-ar contains the following FunctionalLibraryData field names. These are display candidates, not a verified telemetry stream.
+
+| Build | Service | Speed and status | Following and assistance |
+|---|---|---|---|
+| 030_016_002 | DisplayDataServer | CruiseCtrlSpeedHUD, LdmSymColor | ActiveCruiseControl includes AccBarsHUD, BarsColorACC and SymbolACC |
+| 036_010_004 | DisplayDataServer2 | LdmSetSpeed includes LdmSetSpeedValue and LdmSetSpeedColour | LdmAccBars, LdmIconState, AssistData includes LdmAssistSymbolACC |
+
+Both samples contain TrafficJamAssist fields for lane markings, arrows and steering wheel. The 036 sample also contains distance labels, target-present and target-absent labels, override and takeover labels. Adjacency alone does not establish a numeric mapping or the parent field of each label.
+
+**Independent corroboration.** The [idv7lol signal definitions](https://github.com/ALMSTRA/idv7lol/blob/1479c8feadf72d731c6b34781174ef741a1628a4/apps/idv7lol/signals.js#L252-L296) interpret two generations of displayed set speed and status. This makes set-speed availability a testable hypothesis. It does not show access on this vehicle. No implementation was imported.
+
+**Unknown.** Permissions, instance selection, value encodings, speed units, update frequency, latency, vehicle distance in metres and the owner of the actual assistance graphic. A gap bar is not a range measurement. A speed indication alone cannot distinguish every cruise mode. Neither is sufficient to enable an overlay or replace a stock warning.

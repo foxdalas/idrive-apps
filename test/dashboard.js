@@ -56,12 +56,12 @@ const bad = Buffer.from(png);
 bad.writeUInt32BE(1920,16);
 for (const input of [null, bad, png.slice(0,40), Buffer.alloc(22)]) assert.strictEqual(render({png:input}),null);
 let output = '';
-for(let i=0;i<32;i++) {
-  const view = render({mapLive:!!(i&1),phoneGuiding:!!(i&2),bmwGuiding:!!(i&4),
+for(let i=0;i<128;i++) {
+  const view = render({fresh:!!(i&32),bandClear:!!(i&64),mapLive:!!(i&1),phoneGuiding:!!(i&2),bmwGuiding:!!(i&4),
     assistView:!!(i&8),slotLocked:!!(i&16)});
   output += !view ? '-' : view.guidance ? 'T' : 'M';
 }
-assert.strictEqual(output, execFileSync('build/policy',{encoding:'utf8'}));
+assert.strictEqual(output.repeat(3), execFileSync('build/policy',{encoding:'utf8'}));
 model.action('guidance');
 assert(!render({}).guidance);
 model.action('palette');

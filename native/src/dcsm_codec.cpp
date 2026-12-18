@@ -45,6 +45,7 @@ Bytes encodeHeartbeat(uint64_t client, uint32_t counter, uint64_t timestampNs) {
 }
 
 bool decodeSlotList(const uint8_t *data, size_t size, std::vector<SlotRow> *rows) {
+    if (!rows) return false;
     rows->clear();
     if (!data || size < 4) return false;
     const uint8_t *p = data;

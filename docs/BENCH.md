@@ -64,3 +64,15 @@ The generator verifies structural round trips. No profile was installed, accepte
 The same local comparison model offers Map + ACC in Smart right. It frames the map to the left of the assistance corridor and keeps the vehicle, steering and gap graphics at their original illustrative size. The first pass cut street labels at the edge, so the narrow synthetic map now omits those labels. The compact media widget uses brighter time text, and the trip widget groups the distance and unit. This is a layout proposal. The packaged app still withdraws during full assistance.
 
 The mockup passed 50,778 rendering checks, 5,832 panel states and 1,404 additional split-view combinations. Pixel checks on 27 split views found no overlap between the masked route panel and the assistance, guidance or widget groups. These checks cover selected simulated masks and do not establish legibility in a vehicle. No original font metrics or BMW animation timing were established.
+
+## Review follow-up
+
+Native RTP tests include switching sources inside a fragment, a source restart with 500 subsequent frames, rejection of unrelated payload types and recovery from a large sequence jump within one source. The receiver uses the dropout and misorder thresholds and restart confirmation in [RFC 3550 Appendix A.1](https://www.rfc-editor.org/rfc/rfc3550.html#appendix-A.1). Reordered packets are discarded. A new source epoch also resets the replay decoder's eligibility gate. The default type is 96. A caller must supply the negotiated dynamic type. The replay file tool takes that type from the first datagram of each explicitly selected track.
+
+With Pillow installed, run `python3 test/typography.py /path/to/font-directory` with LiberationSans-Regular.ttf and LiberationSans-Bold.ttf. The test checks 328 regular label cases with and without lanes plus the bold distance. The SVG requests Liberation Sans first. Exact font availability and complex script shaping on BMW hardware remain open.
+
+The local CarPlay Simulator process was confirmed running separately. The development command session could compile against the iOS SDK but could not contact CoreDevice or CoreSimulator. A second session could enumerate paired devices but observed no USB iPhone. No CarPlay display session was confirmed.
+
+## Software inventory
+
+Run `python3 tools/inventory.py software-header.xml --fields exported-names.txt` against a single local SWFL header and a text export with one full field path per line. The tool requires exact identifiers, separates the two display service generations and rejects conflicting headers. Both MGU reference files matched all five selected fields for their respective generation. The 00005C57 and 00005C58 headers matched the cluster reference version. A match proves only that the supplied files contain those names. The tool never marks the vehicle verified.

@@ -14,9 +14,10 @@ int main(int argc, char **argv) {
     int payloadType = -1;
     bool ready = false, complete = false;
     size_t frames = 0, restarts = 0;
-    uint64_t lost = 0, damaged = 0;
+    uint64_t lost = 0, damaged = 0, epoch = 0;
     auto sync = [&] {
-        if (rx->lostPackets() != lost || rx->damagedFrames() != damaged) ready = false;
+        if (rx->sourceEpoch() != epoch || rx->lostPackets() != lost || rx->damagedFrames() != damaged) ready = false;
+        epoch = rx->sourceEpoch();
         lost = rx->lostPackets();
         damaged = rx->damagedFrames();
     };
@@ -46,11 +47,11 @@ int main(int argc, char **argv) {
             p[0] >> 6 != 2 || (p[1] & 127) < 96) return 1;
         const uint32_t id = uint32_t(p[8]) << 24 | uint32_t(p[9]) << 16 | p[10] << 8 | p[11];
         if (!rx || id != source) {
-            rx.reset(new Receiver(emit));
+            rx.reset(new Receiver(emit, p[1] & 127));
             source = id;
             payloadType = p[1] & 127;
             ready = false;
-            lost = damaged = 0;
+            epoch = lost = damaged = 0;
         }
         if ((p[1] & 127) != payloadType) return 1;
         const size_t before = frames;

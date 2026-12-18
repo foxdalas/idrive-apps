@@ -6,6 +6,7 @@ test: build/map.png
 	node test/dashboard.js
 	node test/session.js
 	python3 test/package_check.py
+	python3 test/inventory.py
 
 build/map.png: test/fixtures/map.svg
 	mkdir -p build

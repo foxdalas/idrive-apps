@@ -47,3 +47,11 @@ See [CarPlay capability checks and replay](CARPLAY.md) for the evidence and rema
 5. Settings page, installer, crash recovery.
 
 Every step must be removable and must leave the stock cluster after a crash.
+
+## Rendering boundary
+
+PNG plus embedded SVG is a host inspection format. The JavaScript controller owns settings, input eligibility and withdrawal. No SVG renderer, PNG encoder or particular font on the target is assumed.
+
+The proposed target adapter retains decoded frames as native video surfaces. A separate GPU layer holds icons, premeasured text and lane geometry. It updates only on relevant state changes. The display owner must validate the view token, timestamp, slot ownership and occlusion immediately before presentation. Withdraw both surfaces on stale state, assistance activation or loss of the display grant. Clear the cue alone when a stock cue appears. No target renderer, display grant or timing guarantee has been demonstrated.
+
+All three legacy assistance preferences now yield to the assistance view. The native policy requires an explicitly fresh snapshot and separate cue clearance. Missing state is ineligible. Tests compare all 384 combinations against the JS renderer. A nonzero scene in a non-disabled slot with a foreground or background mapping can indicate visible content. This conservative signal must not be used to infer that a slot is free.

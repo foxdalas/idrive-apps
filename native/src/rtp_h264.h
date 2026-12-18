@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <vector>
+#include <utility>
 
 namespace dashboard {
 
@@ -18,11 +19,14 @@ public:
     };
     using Sink = std::function<void(const AccessUnit &)>;
 
-    explicit RtpH264(Sink sink) : sink_(std::move(sink)) {}
+    explicit RtpH264(Sink sink, uint8_t payloadType = 96)
+        : sink_(std::move(sink)), payloadType_(payloadType) {}
 
-    // One RTP packet. A frame that lost a packet is dropped whole, never passed on damaged.
+    // One ordered dynamic H.264 track. A new SSRC starts a new sequence space.
+    // Recreate the receiver on a connection restart with a reused SSRC.
     void push(const uint8_t *data, size_t size);
 
+    uint64_t sourceEpoch() const { return epoch_; }
     uint64_t lostPackets() const { return lost_; }
     uint64_t damagedFrames() const { return damaged_; }
 
@@ -33,6 +37,8 @@ private:
     void finish();
 
     Sink sink_;
+    const uint8_t payloadType_;
+    uint32_t source_ = 0;
     AccessUnit unit_{{}, 0, false};
     bool started_ = false;
     bool open_ = false;       // packets of the current frame were seen
@@ -40,6 +46,8 @@ private:
     bool inFragment_ = false;
     uint8_t fragmentHeader_ = 0;
     uint16_t next_ = 0;
+    uint32_t candidate_ = 65536;  // outside the sequence space
+    uint64_t epoch_ = 0;
     uint64_t lost_ = 0, damaged_ = 0;
 };
 

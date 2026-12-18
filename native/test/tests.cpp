@@ -25,6 +25,14 @@ static void codec() {
     std::vector<SlotRow> rows;
     check("slot list", decodeSlotList(list.data(), list.size(), &rows) && rows.size() == 1 && rows[0].slot == 0x111 &&
                            rows[0].content.scene == 0x1000360 && rows[0].onScreen());
+    check("null output is refused", !decodeSlotList(list.data(),list.size(),nullptr));
+    SlotRow empty{1, SlotState::Available, {0, 0}, 0, MapStatus::Background};
+    check("no content in an available slot", !empty.onScreen());
+    empty.state = SlotState::Occupied;
+    check("no scene in an occupied slot", !empty.onScreen());
+    empty.state = SlotState::Available;
+    empty.content.scene = 1;
+    check("nonzero background content may be visible in an available slot", empty.onScreen());
     bool refused = true;
     for (size_t n = 0; n < list.size(); ++n) refused = refused && !decodeSlotList(list.data(), n, &rows) && rows.empty();
     check("every truncated slot list is refused", refused);
@@ -83,26 +91,53 @@ static void video() {
           out.size() == 1 && out[0].keyframe && !out[0].restart);
 }
 
+static void sources() {
+    unsigned count = 0;
+    RtpH264 receiver([&](const RtpH264::AccessUnit &) { ++count; }, 101);
+    auto packet = [&](unsigned id, uint16_t sequence, bool marker, Bytes payload, unsigned pt=101) {
+        Bytes bytes = rtp(sequence, 10, marker, payload);
+        bytes[11] = id;
+        bytes[1] = pt | (marker ? 128 : 0);
+        receiver.push(bytes.data(), bytes.size());
+    };
+    packet(1, 200, false, {0x7c,0x85,1});
+    packet(2, 201, true, {0x7c,0x45,2});
+    check("fragments cannot span sources", !count && receiver.damagedFrames() == 2);
+    packet(2, 202, true, {0x41,7}, 0);
+    packet(2, 202, true, {0x41,7}, 96);
+    check("static and unnegotiated dynamic types ignored", !count);
+    packet(2, 202, true, {0x41,7});
+    for (unsigned i=1; i<=500; ++i) packet(3, i, true, {0x41,8});
+    check("source switch resets sequence tracking", count == 501 && receiver.lostPackets() == 0);
+    packet(3, 15000, true, {0x41,9});
+    packet(3, 501, true, {0x41,10});
+    check("isolated sequence outlier ignored", count == 502 && receiver.sourceEpoch() == 2);
+    packet(3, 1, true, {0x41,11});
+    packet(3, 2, true, {0x41,12});
+    packet(3, 3, true, {0x41,13});
+    check("same source restart confirmed by second packet", count == 504 &&
+          receiver.sourceEpoch() == 3 && receiver.lostPackets() == 0);
+}
+
 static void policy() {
-    bool safe = true, map = false;
-    for (int bits = 0; bits < 32; ++bits)
+    bool safe = true;
+    for (int bits = 0; bits < 128; ++bits)
         for (AssistMode mode : {AssistMode::Stock, AssistMode::Dim, AssistMode::Full}) {
             CarState c;
             c.mapLive = bits & 1; c.phoneGuiding = bits & 2; c.bmwGuiding = bits & 4;
             c.assistView = bits & 8; c.slotLocked = bits & 16;
+            c.fresh = bits & 32; c.cueAllowed = bits & 64;
             const View v = chooseView(c, mode);
-            if (v.map && (c.slotLocked || c.bmwGuiding || !c.mapLive)) safe = false;
-            if (v.map && c.assistView && mode == AssistMode::Stock) safe = false;
-            if (v.turnCard && (!v.map || c.assistView)) safe = false;
-            if (v.dim > 0 && !(v.map && c.assistView && mode == AssistMode::Dim)) safe = false;
-            map = map || v.map;
+            const bool show = (bits & 61) == 33;
+            safe &= v.map == show && v.turnCard == (show && c.cueAllowed && c.phoneGuiding) && v.dim == 0;
         }
-    check("all 96 states: BMW's content wins, the card never covers cruise control", safe && map);
+    check("384 states including unknown ownership and legacy preferences", safe);
 }
 
 int main() {
     codec();
     video();
+    sources();
     policy();
     return failures ? 1 : 0;
 }

@@ -23,6 +23,7 @@ class OnlineApp extends EventEmitter {
         }
         return rows[name];
       },
+      openEntryState: async () => {},
       mapEntryState: async () => {}
     };
   }
@@ -30,6 +31,8 @@ class OnlineApp extends EventEmitter {
     return [{getDescription:()=>require(source+'/package/rhmiData/application.json').application.entryPoints[0],
       init:async()=>{}, setAvailability:async value=>assert.strictEqual(value,'ENABLED')}];
   }
+  getVisibilityData() {return {reason:'ENTRY_POINT'};}
+  async registerActive() {}
   async start() {}
   async initialized() {}
   async destroyBundles() { closed++; }
@@ -71,16 +74,13 @@ async function run() {
   assert(bundle.trim().endsWith('},{},[10000]);'));
   load(10000);
   await tick();
-  assert.strictEqual(reads,0);
-  rows.check.emit('action');
-  await tick();
-  if (meta.sdk.length===2) {
-    assert.strictEqual(reads,5);
-    assert(rows.sourceStatus.text.includes('CAR PLAY'));
-  } else assert(rows.result.text.includes('passed'));
+  assert.strictEqual(reads,5);
+  assert(rows.sourceStatus.text.includes('CAR PLAY'));
+  assert(rows.video.text.includes('Subscription failed'));
+  assert.strictEqual(Object.keys(rows).length,9);
   app.emit('shutdown');
   await tick();
   assert.strictEqual(closed,1);
-  console.log(process.version, rows.check.text, 'passed');
+  console.log(process.version, rows.heading.text, 'automatic diagnostics passed');
 }
-run().catch(e=>{ console.error(e); process.exitCode = 1; });
+run().catch(e=>{if (app) app.emit('shutdown');console.error(e);process.exitCode=1;});

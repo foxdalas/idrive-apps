@@ -112,7 +112,7 @@ async function test() {
   if (process.env.TEST_EXPIRED) expected.push('fallback');
   expected.push('visible');
   assert.deepStrictEqual(lifecycle,expected);
-  assert.strictEqual(reads,0);
+  assert.strictEqual(reads,5);
   const initial = new Set(), labels = {};
   for (const packet of atOpen) for (const item of packet.updatePackage) {
     const change = item.dataModelUpdate;
@@ -126,43 +126,24 @@ async function test() {
     assert(initial.has(Number(id)), 'Missing initial resource for '+id+' before open');
     assert(labels[id], 'Missing text for '+id+' before open');
   }
-  assert.strictEqual(labels[10],'Dashboard');
-  assert.strictEqual(labels[rhmi.getByName('check').getId()],'Read navigation status');
-  assert(require("util").inspect(updates,{depth:10,maxArrayLength:null}).includes('Read navigation status'),'Missing button text');
-  for (const name of ['guidance','palette','layout','sample','check']) {
-    const component = rhmi.getByName(name);
-    let actions = 0;
-    component.on('action',()=>actions++);
-    notify({sourceId:component.getId(),eventType:'ACTION',parameterMap:new Map()});
-    await tick();
-    assert.strictEqual(actions,1,name+' did not dispatch ACTION');
+  assert.strictEqual(labels[10],'Dashboard 0.1.8');
+  function output() {
+    return require('util').inspect(updates,{depth:10,maxArrayLength:null});
   }
-  assert.strictEqual(reads,5);
-  assert(require("util").inspect(updates,{depth:10,maxArrayLength:null}).includes('CAR PLAY'),'Missing snapshot');
-  const tap = async name => {
-    notify({sourceId:rhmi.getByName(name).getId(),eventType:'ACTION',parameterMap:new Map()});
-    await tick();
-  };
-  await tap('monitor');
-  assert.strictEqual(reads,10);
-  assert(require('util').inspect(updates,{depth:10,maxArrayLength:null}).includes('Stop monitoring'));
+  assert(output().includes('CAR PLAY'));
+  assert(output().includes('Video  /  VALID  /  Listening'));
   receive({streamCommand:{requestStream:{config:{renderSize:{horizontalSize:1088,verticalSize:480}}}}});
   await tick();
-  assert(require('util').inspect(updates,{depth:10,maxArrayLength:null}).includes('Request 1088x480  /  Video VALID'));
-  await tap('history');
+  assert(output().includes('1088x480'));
   app.emit('changeVisibility',{visible:false});
   await tick();
   assert.strictEqual(streamClosed,1);
-  await tap('monitor');
-  assert.strictEqual(reads,10);
   app.emit('changeVisibility',{visible:true,sourceUuid:entry.uuid});
   await tick();
   assert.strictEqual(reads,10);
-  await tap('monitor');
-  assert.strictEqual(reads,15);
   app.emit('shutdown');
   await tick();
   assert.strictEqual(streamClosed,2);
-  console.log('SDK 24.10.2 RHMI initialization, updates, seven actions, manual and automatic reads passed');
+  console.log('SDK 24.10.2 auto-start, stream updates and hide/resume passed');
 }
 test().catch(error=>{if (app) app.emit('shutdown');console.error(error);process.exitCode=1;});

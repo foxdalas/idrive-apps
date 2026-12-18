@@ -50,7 +50,7 @@ function report(error) {
 
 let home, opening;
 function open() {
-  if (closed) return;
+  if (closed || hidden) return;
   if (!mapped) { pending = true; return; }
   if (opening) return opening;
   opening = Promise.resolve().then(async () => {
@@ -61,6 +61,7 @@ function open() {
       if (closed || !/INVALID_UUID/.test(String(error && error.message || error))) throw error;
       await app.rhmiApplication.openState(home);
     }
+    if (!closed && !hidden) monitor.start();
     if (!closed && app.registerHmiVisible) await app.registerHmiVisible();
   }).catch(report).then(() => { opening = null; });
   return opening;
@@ -70,9 +71,7 @@ let sent = {};
 function refresh() {
   updates = updates.then(async () => {
     if (closed) return;
-    const rows = Object.assign({heading: 'Dashboard'}, model.rows());
-    Object.assign(rows, monitor.rows());
-    if (display) rows.sourceStatus = 'Display provider  /  ' + (display.last || 'Waiting');
+    const rows = Object.assign({heading: 'Dashboard 0.1.8'}, monitor.rows());
     const delivered = {};
     await Promise.all(Object.keys(rows).map(async key => {
       if (closed || sent[key] === rows[key]) return;
@@ -102,7 +101,7 @@ async function start() {
     }
     if (data.visible === true) {
       hidden = false;
-      if (mapped) { sent = {}; refresh(); }
+      if (mapped) { sent = {}; monitor.start(); refresh(); }
     }
     if (data.visible === false && app.unregisterHmiVisible)
       Promise.resolve().then(() => !closed && app.unregisterHmiVisible()).catch(report);
@@ -132,17 +131,6 @@ async function start() {
   if (!tile) throw new Error('Dashboard entry point was not supplied');
   await tile.init();
   if (closed) return;
-  for (const name of ['guidance', 'palette', 'layout', 'sample', 'check', 'monitor', 'history']) {
-    ui.getByName(name).on('action', () => {
-      if (closed) return;
-      if (hidden || !mapped) return;
-      if (name === 'check') return monitor.sample();
-      if (name === 'monitor') return monitor.toggle();
-      if (name === 'history') return monitor.browse();
-      model.action(name);
-      refresh();
-    });
-  }
   home = ui.getByName('DashboardHome');
   if (!home || !Number.isInteger(home.getId())) throw new Error('Missing DashboardHome state');
   await ui.mapEntryState(entry, home);

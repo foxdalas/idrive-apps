@@ -29,14 +29,15 @@ console.log('Dashboard ' + spec.version + ' dependency metadata OK');
 const base = __dirname + '/' + app + 'package/rhmiData/uiDescriptions/ID7/';
 const screen = require(base+'uiDescription.json');
 const xml = require('fs').readFileSync(base+'application.xml','utf8');
-const actions = ['guidance','palette','layout','sample','check','monitor','history'];
 const nodes = screen.containers['1'].components;
-for (const name of actions) {
-  const keys = Object.keys(nodes).filter(id=>nodes[id].name===name);
-  assert.strictEqual(keys.length,1);
-  const id = keys[0];
-  assert.strictEqual(nodes[id].type,'button',name);
-  assert.strictEqual(nodes[id].properties.Focusable.value,3);
-  assert(xml.includes('<component id="'+id+'" type="button" widget="LT_Button_1Row">'),name);
+assert.deepStrictEqual(Object.keys(screen.containers),['1']);
+assert.strictEqual(Object.keys(nodes).length,8);
+assert.strictEqual(nodes[10].type,'title');
+assert(!xml.includes('type="button"'));
+assert.strictEqual((xml.match(/<component /g)||[]).length,8);
+for (let id=11;id<=17;id++) {
+  assert.strictEqual(nodes[id].type,'label');
+  assert.strictEqual(nodes[id].properties.Focusable.value,0);
+  assert(xml.includes('<component id="'+id+'" type="label" widget="LT_Label_1Row">'));
 }
-console.log('Interactive RHMI rows use matching button types in JSON and XML');
+console.log('One state, seven read-only rows and no buttons');

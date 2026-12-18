@@ -39,124 +39,102 @@
           "rows": [
             {
               "Text": {
-                "value": "Navigation snapshot  /  Read only",
+                "value": "-",
                 "type": "Text"
               }
             }
           ]
         },
         "12": {
-          "name": "guidance",
-          "type": "button",
+          "name": "flags",
+          "type": "label",
           "properties": {
             "Visible": {
               "value": 1,
               "type": "UInt"
             },
             "Focusable": {
-              "value": 3,
+              "value": 0,
               "type": "UInt"
             }
           },
           "rows": [
             {
               "Text": {
-                "value": "Maneuver guidance",
+                "value": "-",
                 "type": "Text"
               }
             }
           ]
         },
         "13": {
-          "name": "palette",
-          "type": "button",
+          "name": "video",
+          "type": "label",
           "properties": {
             "Visible": {
               "value": 1,
               "type": "UInt"
             },
             "Focusable": {
-              "value": 3,
+              "value": 0,
               "type": "UInt"
             }
           },
           "rows": [
             {
               "Text": {
-                "value": "Night",
-                "type": "Text"
-              }
-            }
-          ]
-        },
-        "17": {
-          "name": "layout",
-          "type": "button",
-          "properties": {
-            "Visible": {
-              "value": 1,
-              "type": "UInt"
-            },
-            "Focusable": {
-              "value": 3,
-              "type": "UInt"
-            }
-          },
-          "rows": [
-            {
-              "Text": {
-                "value": "Guidance layout",
+                "value": "-",
                 "type": "Text"
               }
             }
           ]
         },
         "14": {
-          "name": "sample",
-          "type": "button",
+          "name": "command",
+          "type": "label",
           "properties": {
             "Visible": {
               "value": 1,
               "type": "UInt"
             },
             "Focusable": {
-              "value": 3,
+              "value": 0,
               "type": "UInt"
             }
           },
           "rows": [
             {
               "Text": {
-                "value": "Motorway exit",
+                "value": "-",
                 "type": "Text"
               }
             }
           ]
         },
         "15": {
-          "name": "check",
-          "type": "button",
+          "name": "size",
+          "type": "label",
           "properties": {
             "Visible": {
               "value": 1,
               "type": "UInt"
             },
             "Focusable": {
-              "value": 3,
+              "value": 0,
               "type": "UInt"
             }
           },
           "rows": [
             {
               "Text": {
-                "value": "Read navigation status",
+                "value": "-",
                 "type": "Text"
               }
             }
           ]
         },
         "16": {
-          "name": "result",
+          "name": "previous",
           "type": "label",
           "properties": {
             "Visible": {
@@ -171,58 +149,14 @@
           "rows": [
             {
               "Text": {
-                "value": "No snapshot",
+                "value": "-",
                 "type": "Text"
               }
             }
           ]
         },
-        "18": {
-          "name": "monitor",
-          "type": "button",
-          "properties": {
-            "Visible": {
-              "value": 1,
-              "type": "UInt"
-            },
-            "Focusable": {
-              "value": 3,
-              "type": "UInt"
-            }
-          },
-          "rows": [
-            {
-              "Text": {
-                "value": "Start monitoring  /  5 min",
-                "type": "Text"
-              }
-            }
-          ]
-        },
-        "19": {
-          "name": "history",
-          "type": "button",
-          "properties": {
-            "Visible": {
-              "value": 1,
-              "type": "UInt"
-            },
-            "Focusable": {
-              "value": 3,
-              "type": "UInt"
-            }
-          },
-          "rows": [
-            {
-              "Text": {
-                "value": "History",
-                "type": "Text"
-              }
-            }
-          ]
-        },
-        "20": {
-          "name": "recent",
+        "17": {
+          "name": "updated",
           "type": "label",
           "properties": {
             "Visible": {
@@ -237,29 +171,7 @@
           "rows": [
             {
               "Text": {
-                "value": "No readings yet",
-                "type": "Text"
-              }
-            }
-          ]
-        },
-        "21": {
-          "name": "older",
-          "type": "label",
-          "properties": {
-            "Visible": {
-              "value": 1,
-              "type": "UInt"
-            },
-            "Focusable": {
-              "value": 0,
-              "type": "UInt"
-            }
-          },
-          "rows": [
-            {
-              "Text": {
-                "value": "P Projected  /  M Metadata  /  N Non-navi",
+                "value": "-",
                 "type": "Text"
               }
             }

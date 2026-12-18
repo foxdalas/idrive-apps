@@ -40,17 +40,20 @@ function guidanceData(turn, epoch, observed) {
   };
 }
 
+const assistanceProfiles = ['split','reduced','combined','cluster','latency','following','takeover'];
 function assistance(profile,epoch,observed) {
-  const split=profile==='split';
+  const split=profile==='split' || profile==='combined';
+  const reduced=profile==='reduced' || profile==='combined';
   return {epoch,observed,assistViewStatus:{assistViewVisible:split,
     assistViewSize:split?'SPLITSCREEN':'FULLSCREEN',assistViewContent:'AssistView'},
-    scene:{displayState:split?'DISPLAY_REDUCED':'DO_NOT_DISPLAY',egoVehicle:{accState:{
+    clusterSA:{epoch,observed,visible:profile==='cluster',latency:profile==='latency'?'Exceeded':'Okay'},
+    scene:{displayState:reduced?'DISPLAY_REDUCED':'DO_NOT_DISPLAY',egoVehicle:{accState:{
       accState:'ACTIVE',followingState:profile==='takeover'?'TAKE_OVER_REQUEST':'FOLLOWING',
       desiredDistanceSteps:'THREE_STEPS',desiredDistance:32,actualDistance:28}}}};
 }
 
 const profiles = {
-  split:{}, following:{}, takeover:{},
+  ...Object.fromEntries(assistanceProfiles.map(name=>[name,{}])),
   ready:{}, edge:aperture(42), sensor:aperture(43), metadata:{metadataAvailable:false},
   stock:{stockMap:true}, video:{video:false}, grant:{granted:false},
   visibility:{visible:false}, map:{maneuver:false}
@@ -155,7 +158,7 @@ function createHost(publish, streams) {
     const link = {stockMap:false,video:true,granted:true,visible:true,maneuver:input.turnFresh,
       observed:stamp,epoch,guidanceActive:input.phoneGuiding,metadataAvailable:true,...profiles[profile]};
     if (projection) link.projection=projection;
-    if (['following','split','takeover'].includes(profile)) link.assistance=assistance(profile,epoch,stamp);
+    if (assistanceProfiles.includes(profile)) link.assistance=assistance(profile,epoch,stamp);
     const assistanceInfo=link.assistance ? inspect(link) : null;
     input.guidanceData = guidanceData(input.turn,epoch,stamp);
     const prepared = provider.projected(link,input,0,stamp);

@@ -43,3 +43,31 @@ assert.deepEqual(review([record(20,{assistance:active}),record(30,{}),
   record(40,{assistance:{...takeover,observed:40}}),record(50,{assistance:{...active,observed:50}})])
   .map(row=>row.reason),['ready','assistance-scene','assistance-scene','ready']);
 console.log('Assistance states, distance steps, missing observations and takeover vetoes passed');
+
+// Independently vary scene request, view status and cluster observations.
+let cases=0;
+for (const display of ['DISPLAY','DISPLAY_REDUCED','DO_NOT_DISPLAY'])
+  for (const view of [false,true])
+    for (const size of ['FULLSCREEN','SPLITSCREEN'])
+      for (const visible of [false,true,null])
+        for (const latency of ['Okay','Exceeded',null])
+          for (const emergency of [true,false]) {
+            const link=sample(emergency?{accState:'TAKE_OVER_REQUEST'}:{},
+              {assistViewVisible:view,assistViewSize:size},display);
+            link.assistance.clusterSA={...stamp,visible,latency};
+            const allowed=!emergency && !view && display==='DO_NOT_DISPLAY' &&
+              visible===false && latency==='Okay';
+            assert.equal(assess(link),allowed?'ready':'assistance-scene');
+            if (emergency) assert.equal(inspect(link).reason,'takeover');
+            cases++;
+          }
+const clear={...stamp,visible:false,latency:'Okay'};
+for (const clusterSA of [null,{}, {...clear,observed:19},{...clear,observed:21},{...clear,epoch:2}])
+  assert.equal(assess({...base,assistance:{...active,clusterSA}}),'assistance-scene');
+function tracked(at,change) {
+  return record(at,{assistance:{...active,observed:at,clusterSA:{...clear,observed:at,...change}}});
+}
+assert.deepEqual(review([tracked(20,{}),tracked(30,{latency:'Exceeded'}),
+  record(40,{assistance:{...active,observed:40}}),tracked(50,{visible:true}),tracked(60,{})])
+  .map(row=>row.reason),['ready','assistance-scene','assistance-scene','assistance-scene','ready']);
+console.log(cases+' assistance combinations, cluster timing and recovery passed');

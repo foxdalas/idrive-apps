@@ -107,6 +107,9 @@ def audit(image, archive):
     for parent,key in [(scene,'displayState'),(cruise,'accState'),(cruise,'desiredDistanceSteps'),
                        (cruise,'followingState'),(status,'assistViewSize'),(status,'assistViewContent')]:
         scene_types[key] = sorted(types[member(parent,key)]['items'])
+    scene_types['inputModality'] = sorted(types[member(status,'inputModality')]['items'])
+    scene_types['splitTypes'] = sorted(name for name, record in types.items()
+                                       if 'SPLITSCREEN' in record.get('items', {}))
     roles = {}
     for short in ('CarPlayManager','ProjectedModeGuiding','FASuS','KombiIF','RemoteHmiApplication','SichtAbsicht'):
         interface, = [name for name in interfaces if name.split('.')[-1] == short]

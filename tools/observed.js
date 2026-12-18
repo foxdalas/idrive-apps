@@ -24,6 +24,8 @@ function review(records) {
   // on the first frame after a reconnect or a resize.
   const geometry=records.some(row=>row.evidence && Object.hasOwn(row.evidence,'streamConfig'));
   const assistance=records.some(row=>row.evidence && Object.hasOwn(row.evidence,'assistance'));
+  const clusterSA=records.some(row=>row.evidence?.assistance &&
+    Object.hasOwn(row.evidence.assistance,'clusterSA'));
   const sourceGeometry=records.some(row=>row.evidence && Object.hasOwn(row.evidence,'sourceCrop'));
   const projection=records.some(row=>Object.hasOwn(row,'projectionEvents')) ? new Projection() : null;
   let epoch=1, start=0, changing=false, previous=0, latest=-1;
@@ -67,6 +69,8 @@ function review(records) {
     if (!e || e.epoch!==epoch || !Number.isSafeInteger(e.observed) ||
         e.observed<=latest || e.observed<start || e.observed>at || at-e.observed>=200) return reject('stale');
     if (assistance && !Object.hasOwn(e,'assistance')) return reject('assistance-scene');
+    if (clusterSA && (!e.assistance || !Object.hasOwn(e.assistance,'clusterSA')))
+      return reject('assistance-scene');
     if (e.track!=='carplay-cluster') return reject('track');
     if (projection && projection.generation!==epoch) return reject('projection');
     const session=projection ? {...e,projection:projection.snapshot()} : e;

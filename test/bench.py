@@ -111,6 +111,23 @@ for codec in ('h264','hevc'):
         assert sorted(p.name for p in target.glob('*.svg'))==['7.svg']
         assert result[7]['output']=='Guidance'
         shutil.copy(target/'report.json',root/f'build/assistance-{codec}-report.json')
+        # Hold view and scene inactive throughout. Only the cluster delay veto changes.
+        for index,row in enumerate(assistance['frames']):
+            data = row['evidence']['assistance']
+            data['assistViewStatus']['assistViewVisible'] = False
+            data['scene']['displayState'] = 'DO_NOT_DISPLAY'
+            data['scene']['egoVehicle']['accState']['followingState'] = 'FOLLOWING'
+            data['clusterSA'] = dict(epoch=data['epoch'],observed=data['observed'],
+                                     visible=False,latency='Exceeded' if index==3 else 'Okay')
+        probe = root/f'build/cluster-delay-{codec}.json'
+        probe.write_text(json.dumps(assistance,indent=2))
+        target = Path(tmp)/'cluster-delay'
+        subprocess.run(cmd[:-2]+[probe,target],check=True,stdout=subprocess.DEVNULL,timeout=15)
+        result = json.loads((target/'report.json').read_text())['review']
+        assert result[3]['reason']=='assistance-scene' and result[3]['output']=='Hidden'
+        assert sorted(p.name for p in target.glob('*.svg'))==['0.svg','7.svg']
+        assert all(result[i]['output']=='Guidance' for i in [0,7])
+        shutil.copy(target/'report.json',root/f'build/cluster-delay-{codec}-report.json')
         crops = json.loads(trace.read_text())
         for index, x in [(0,416),(7,336)]:
             link = crops['frames'][index]['evidence']

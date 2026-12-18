@@ -58,3 +58,10 @@ assert 'TAKE_OVER_REQUEST' in scene['accState'] and 'TAKE_OVER_REQUEST' in scene
 assert not report['roles']['SichtAbsicht']['stockDeclarations']
 assert {'assistViewChecked','roadbookChecked','mapChecked'} <= fields['SichtAbsicht.widgetConfiguration']['shape']['members'].keys()
 print('Assistance scene, ACC fields, view sizes and widget flags verified')
+assert scene['inputModality']==['Touch','ZBE']
+assert set(scene['splitTypes'])=={'de.bmw.infotainment.navigation.'+suffix for suffix in (
+    'MapControlTypes.MapType','MapKMLContentTypes.MapType','externalize.mapcontroltypes.MapControlTypes.MapType',
+    'SichtAbsichtTypes.AssistViewSize')}
+assert set(fields['SichtAbsicht.assistViewStatus']['shape']['members'])=={
+    'plotSituationCounter','assistViewVisible','assistViewSize','assistViewContent','inputModality',
+    'focusedParkingSlotID','extensions'}

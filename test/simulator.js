@@ -37,11 +37,11 @@ async function run() {
     async function command(key, value, status, native='Matched') {
       a=null;
       assert(first.command(key,value));
-      await until(()=>a?.status===status && a.native===native && (key!=='scene'||a.scene===value),key+' '+value);
+      await until(()=>a?.status===status && a.native===native && (!['scene','profile'].includes(key)||a[key]===value),key+' '+value);
       assert.equal(!!a.svg,status!=='Hidden');
       assert.equal(a.svg?.includes('id="guidance"')||false,status==='Guidance');
     }
-    for (const profile of ['video','stock','grant','visibility','takeover','split'])
+    for (const profile of ['video','stock','grant','visibility','takeover','split','reduced','combined','cluster','latency'])
       await command('profile',profile,'Hidden');
     for (const profile of ['map','metadata','sensor']) await command('profile',profile,'Map');
     await command('profile','following','Guidance');

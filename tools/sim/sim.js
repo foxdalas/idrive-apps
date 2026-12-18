@@ -109,7 +109,11 @@ const reasons = {
   edge:'The simulated sensor ends 16 px above the cue. The full clearance fits.',
   sensor:'Only 15 px remain above the cue. The map stays visible without an extra arrow.',
   following:'Synthetic following state. The assistance view is hidden.',
-  split:'The split view is visible. Its occupied area is unknown, so Dashboard steps aside.',
+  split:'Split view reported. The scene requests no display. The target screen is unknown.',
+  reduced:'Reduced scene requested while the assistance view is hidden.',
+  combined:'Split view and reduced scene reported together. Cluster bounds remain unknown.',
+  cluster:'Cluster assistance is visible despite a hidden view and no scene request.',
+  latency:'Cluster latency exceeded. A hidden view cannot confirm the area is free.',
   takeover:'The following state requests takeover. Dashboard clears even with the assistance view hidden.',
   metadata:'The phone reports active guidance without usable maneuver metadata.',
   stock:'BMW owns the map. Dashboard leaves the surface alone.',
@@ -158,7 +162,8 @@ function draw(data) {
     ' Test values (raw) · Desired '+acc.desiredRaw+' · Actual '+acc.actualRaw+' · Step '+acc.gapStep : '');
   el('summary').textContent=el('profile').selectedOptions[0].text+' · '+data.status;
   el('layerState').textContent=data.status;
-  el('assistState').textContent=acc ? ({takeover:'Takeover',SPLITSCREEN:'Split view','inactive-view':'Following'}[acc.reason] || 'Unknown') : [14,15,16].includes(i)?'Full view':i===17?'Warning':i===23?'Unknown':[0,20].includes(i)?'Off':'Compact';
+  el('assistState').textContent=acc ? ({takeover:'Takeover',SPLITSCREEN:'Split view',
+    'pending-view':'Pending','cluster-visible':'Cluster','cluster-latency':'Delayed','inactive-view':'Following'}[acc.reason] || 'Unknown') : [14,15,16].includes(i)?'Full view':i===17?'Warning':i===23?'Unknown':[0,20].includes(i)?'Off':'Compact';
   el('panelState').textContent=!window.cluster?'No shell':i===21?'Call':i===23?'Unknown':i===22&&widget===1?'Empty':
     ['','Station list','Locked','Message','Waiting',''][panel] || el('widget').selectedOptions[0].text;
   el('occupant').textContent=!window.cluster?'Requires the local G4.1 model.':forced?'This event controls the right panel.':

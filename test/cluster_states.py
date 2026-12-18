@@ -28,3 +28,15 @@ print('Separate timeline and lane unlock modes, widget properties and popup dist
 
 assert states['navigationOn']==['Both','Map','Timeline']
 assert states['assistanceLock']==['Lock','Unlock']
+
+events=states['clusterEvents']
+common=['Disable','Enable','Off','On']
+for name in ['Map','Timeline','LaneGuiding']:
+    assert events[name]==common
+assert events['SA']==sorted(common+['LatencyExceeded','LatencyOkay'])
+assert events['Popup']==common+['Switch_To_Big','Switch_To_Small']
+assert events['Widget']==common+['with_JourneyData','without_JourneyData']
+assert states['hudEvents']==['Off','On']
+assert states['assistanceLimits']==['MaxDropTime','MaxSceneDrops','MaxToleranceTime','MinStabilityTime']
+assert states['assistanceTimers']==['MaxToleranceTime_Expired','MinStabilityTime_Expired']
+print('Cluster and HUD event families and assistance timer names verified')

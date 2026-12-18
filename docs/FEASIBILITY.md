@@ -113,3 +113,11 @@ The 036_010_004 catalogue links SichtAbsicht.cyclicSceneUpdate to Scene, then eg
 - The G4.1 middle navigation branch names Map, Timeline and Both. The assistance lock has separate Lock and Unlock states. Neither the catalogue nor the inspected scene records show a transition binding DISPLAY_REDUCED or SPLITSCREEN to the timeline's ReducedView. Treat all three as separate observations. A useful bench comparison would hold the route and vehicle configuration constant while recording those three values and the actual card bounds together.
 
 The [simulator](SIMULATOR.md#assistance-scene) uses synthetic inputs. An assistance observation can withdraw Dashboard. It cannot grant a display, replace stock indicators or command the car.
+
+### Which display owns the split view?
+
+The verified MGU 036 catalogue has four types with an exact SPLITSCREEN item. Three describe map types and one describes assistance view size. The latter belongs to a status with Touch or ZBE input, parking context and extensions. Its named members contain no explicit target display. A center display interpretation is plausible but unconfirmed. See `assistanceScene.splitTypes` and `inputModality` in the local OAP audit.
+
+The verified G4.1 exports distinguish cluster event names for Map, Timeline, LaneGuiding, Widget, Popup and SA. Each group includes Enable, Disable, On and Off. SA also has LatencyExceeded and LatencyOkay. Separate HUD labels mention SichtUndAbsicht. The exports name minimum stability and maximum tolerance timers plus limits for scene drops and drop time. Run the cluster audit to inspect `clusterEvents`, `hudEvents`, `assistanceTimers` and `assistanceLimits`.
+
+These names identify useful observations for a bench recording. They establish neither readable application events nor timing values. Record the center display and cluster together, vary the center view while holding the route fixed, then vary cluster assistance with the center view fixed. Compare actual visibility and bounds against the scene, view and cluster observations separately. Keep the Dashboard layer withdrawn on a conflict. An okay timing observation alone cannot grant access.

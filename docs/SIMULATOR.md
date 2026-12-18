@@ -47,6 +47,18 @@ Open **CarPlay geometry** below Scene inspector. Select a 036 profile and compar
 
 ## Assistance scene
 
-Choose **Route** and open **Scene inspector**. Under **MGU input and display access**, compare **ACC · following**, **ACC · split view** and **ACC · takeover request**. Following supplies an active cruise state with the assistance view hidden. Split view withdraws the Dashboard layer because its occupied rectangle is unknown. A takeover request also withdraws the layer even if the assistance view is hidden. The selector simulates observations only. It does not render a substitute BMW split screen.
+Choose **Route** and open **Scene inspector**. Under **MGU input and display access**, compare these synthetic ACC profiles. Each row starts with the same route. A hidden view and no scene request are the baseline.
+
+| Profile | Change from baseline | Dashboard |
+| --- | --- | --- |
+| Following | Active cruise, cluster assistance hidden, timing okay | Map and guidance |
+| Split only | Visible split view, target screen unknown | Cleared |
+| Reduced scene only | Reduced scene requested, view still hidden | Cleared |
+| Split + reduced | Both signals present | Cleared |
+| Cluster visible | Only the cluster reports visible assistance | Cleared |
+| Cluster delay | Only the cluster reports excessive latency | Cleared |
+| Takeover request | Following state requests driver takeover | Cleared |
+
+Switch from **Cluster delay** back to **Following** to check recovery. These controls supply observations without drawing a substitute BMW assistance screen.
 
 The displayed raw distances and step are invented test values. The separate ACC gap slider is a manual control for the optional comparison shell. No numeric mapping to the car is implied. Select **Restore inputs** to leave the test.

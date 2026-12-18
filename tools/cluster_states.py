@@ -35,6 +35,11 @@ def summarize(directory):
         right[name]=children(16,'RightContent'+name+'__')
     return dict(
         components=components,rightProperties=right,
+        clusterEvents={name:children(16,'evDCSM_Cluster_'+name+'_')
+                       for name in ('Map','Timeline','LaneGuiding','Widget','Popup','SA')},
+        hudEvents=children(16,'evVs_SichtUndAbsichtHud_'),
+        assistanceTimers=children(16,'evTimer_SA_'),
+        assistanceLimits=children(17,'HmiSichtAbsicht_Get'),
         revContent=children(17,'WS_Rev.r.WS.Fading.Fading.r.Rev_FadeToFahren.Subelements.Subelements.Content.'),
         sourceDigests=DIGESTS, vehicleVerified=False,
         map=children(17, middle+'R.RMMiddle_Navi.With_Map.'),

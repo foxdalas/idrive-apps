@@ -1,0 +1,23 @@
+# Dashboard simulator
+
+Run `make simulator` from the repository root and open [Dashboard](http://127.0.0.1:8077/). Use Node.js 20 or later, a C++14 compiler, Python 3, Make, librsvg and FFmpeg with libx264 and libx265. No npm dependencies are required. Set `PORT` or `FFMPEG` to override the defaults. Stop with Ctrl+C.
+
+The default view shows the application's 1088 × 480 map and cue surface. A private G4.1 comparison model can wrap it on the development Mac. That model is read from the ignored file `build/cluster.html` and is also available under **Compare layouts**. The project does not distribute BMW textures. Only use the trusted local comparison model because its script runs in the browser.
+
+## Try a drive
+
+1. **Play drive** runs 18 events. Choose an event or press Left or Right to take control. Full assistance and warnings withdraw the application surface. The optional split layout in the comparison model is a separate design study.
+2. Select an iDrive row with Up, Down or the wheel over the list. Enter activates the focused row. Clicking also works. Change the sample, toggle guidance or brightness and run the RHMI self-test.
+3. Switch between H.264 and HEVC. The simulator generates a four-second loop from the synthetic map and predecodes 20 frames of each codec. **Pause video** repeats the current frame with fresh timestamps. **Step** advances by one frame. **Freeze input** stops delivery so the existing 650 ms lifetime expires.
+4. Choose **Root** for unknown phone cue presence, **Map** for a confirmed clear band with a 40 px inset or **Inset** for 64 px. Only Map permits an added cue. These inputs model the [three lab profiles](BENCH.md#apple-simulation-inputs) offline. There is no live CarPlay session.
+5. Try **Resize**, **Phone lost** and **Service down**, then **Restored**. Changes to application JavaScript or RHMI data reload the page with a fresh session. Restart the server after changing the Node host, C++ code or video generator.
+
+## What runs
+
+Each tab loads the app source modules from the manifest, including the Dashboard entry point. The mock supplies OnlineApp lifecycle events and RHMI components from the actual UI description. The app produces the SVG. A separate local C++ process passes the same simulated input to selectLayers. The presenter checks map and cue visibility, position and deadline before committing a frame. A stale response, mismatch or unavailable selector withdraws the frame. The simulator models presentation and ownership without implementing a RAMSES runtime.
+
+Output rate counts application submissions, including setting changes. JS composition measures synchronous host-side frame processing. Selector round trip includes local process communication. Neither timing includes FFmpeg decoding, browser painting, transport to a car or a BMW GPU. Vehicle signals and ownership are simulated. The fixture route stays fixed when testing different maneuver labels.
+
+Run `make test` to check two independent sessions, all three profiles, RHMI actions, takeover, disconnects, frame expiry and deliberately mismatched native decisions. Use `make bench layers` for video replay and pixel-level withdrawal checks.
+
+With a running simulator, Chrome and playwright-core available to Node, run `node test/simulator_browser.js` for the optional end-to-end test. It checks all 18 events, including the actual SVG cue inside the display, controller input, playback and mobile layout.

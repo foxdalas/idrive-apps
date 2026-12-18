@@ -166,6 +166,8 @@ async function lifecycle() {
   assert(components.guidance.text.includes('Off'));
   assert(components.palette.text.includes('Day'));
   assert(components.sample.text.includes('left'));
+  assert.strictEqual(entryModule.exports.currentSample().kind,'left');
+  assert.strictEqual(entryModule.exports.previewSettings().guidance,false);
   provider.frame(sourceToken,++now,normal);
   assert(visible && !visible.guidance && visible.svg.includes('opacity="1"'));
   app.emit('shutdown');

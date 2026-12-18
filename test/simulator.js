@@ -1,0 +1,72 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const {setTimeout: delay} = require('node:timers/promises');
+const {createHost} = require('../tools/sim/host');
+const {presenter} = require('../tools/sim/presenter');
+const {band} = require('../apps/foxdalas_dashboard/src/map');
+const fixture = require('./fixtures/exit.json');
+const png = fs.readFileSync('build/map.png');
+const streams = {h264:[png,png],hevc:[png,png]};
+
+async function until(get, name) {
+  const end=performance.now()+3000;
+  while (!get()) {
+    if (performance.now()>end) throw Error('Timed out waiting for '+name);
+    await delay(10);
+  }
+}
+
+async function run() {
+  let a, b;
+  const first=createHost(frame=>{a=frame;},streams);
+  const second=createHost(frame=>{b=frame;},streams);
+  try {
+    await until(()=>a?.status==='Guidance' && b?.status==='Guidance','two entries');
+    assert(a.opened && b.opened && a.svg.includes('850 m'));
+    async function command(key, value, status, native='Matched') {
+      a=null;
+      assert(first.command(key,value));
+      await until(()=>a?.status===status && a.native===native && (key!=='scene'||a.scene===value),key+' '+value);
+      assert.equal(!!a.svg,status!=='Hidden');
+      assert.equal(a.svg?.includes('id="guidance"')||false,status==='Guidance');
+    }
+    await command('action','guidance','Map');
+    await delay(220);
+    assert.equal(b.status,'Guidance');
+    await command('action','guidance','Guidance');
+    await command('action','sample','Guidance');
+    assert(a.svg.includes('140 m'));
+    await command('inset','root','Map');
+    await command('inset',64,'Map');
+    await command('inset',40,'Guidance');
+    await command('codec','hevc','Guidance');
+    for (const scene of ['assist','change','stop','warning','native','stale'])
+      await command('scene',scene,'Hidden');
+    for (const scene of ['stock','reroute','free']) await command('scene',scene,'Map');
+    for (const scene of ['offline','resize','down','freeze']) {
+      await command('scene','route','Guidance');
+      await command('scene',scene,'Hidden','Withdrawn');
+    }
+    assert.equal(first.command('scene','invalid'),false);
+    assert.equal(first.command('inset',-1),false);
+  } finally {first.close(); second.close();}
+  let answer;
+  const gate=presenter(frame=>{answer=frame;},band);
+  try {
+    const frame={status:'Guidance',svg:'test'};
+    const input={...fixture,enabled:true};
+    gate.present(frame,{...input,assistView:true},Math.floor(performance.now()),1);
+    await until(()=>answer,'mismatched transaction');
+    assert.equal(answer.native,'Mismatch');
+    assert.equal(answer.svg,null);
+    answer=null;
+    gate.present(frame,input,0,1);
+    await until(()=>answer,'late transaction');
+    assert.equal(answer.native,'Expired');
+    assert.equal(answer.svg,null);
+  } finally {gate.close();}
+  console.log('Simulator isolation, RHMI, takeover, expiry and native mismatch checks passed');
+}
+run().catch(error=>{console.error(error);process.exitCode=1;});

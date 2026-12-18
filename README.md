@@ -6,6 +6,10 @@ An independent iDrive 7 application for the central instrument-cluster map area.
 
 ![Dashboard exit guidance on a synthetic 1088 by 480 map](docs/images/dashboard.png)
 
+## Interactive simulator
+
+Run `make simulator` and open [Dashboard on localhost](http://127.0.0.1:8077/). The [simulator guide](docs/SIMULATOR.md) covers the scripted drive, keyboard controls, video, optional local cluster model and diagnostics.
+
 ## Try it locally
 
 Use a C++14 compiler with ASan and UBSan, Make, Node.js, Python 3 and `rsvg-convert` from librsvg. No npm download or vehicle connection is required.

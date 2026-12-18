@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,"><title>Dashboard · Cluster simulator</title>
+<link href="/sim.css" rel="stylesheet">
+<script defer src="/cluster.js"></script><script defer src="/sim.js"></script>
+</head><body>
+<header><div class="brand"><svg width="37" height="31" viewBox="0 0 37 31" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3 24Q-2 6 18 5Q38 6 34 24M8 24H29M18 20L27 10"/><circle cx="18" cy="20" r="2"/></svg> Dashboard <span>Cluster simulator</span></div>
+<div class="inline"><a href="/compare" id="compare" hidden>Compare layouts ↗</a><span id="link">Connecting</span></div></header>
+<main>
+<section id="screen">
+<div class="bar"><strong id="context">Instrument cluster</strong><span id="status">Waiting for signal</span>
+<button id="full" aria-label="Toggle fullscreen" title="Fullscreen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15"/></svg></button></div>
+<div id="cluster"></div>
+<div class="bar transport">
+<button id="play" class="primary">Play drive</button>
+<button id="prev" title="Previous event" aria-label="Previous event">‹</button>
+<button id="next" title="Next event" aria-label="Next event">›</button>
+<div id="progress"></div><output id="count"></output>
+</div></section>
+<div class="deck">
+<section><h2>Driving events</h2><div id="events"></div>
+<div class="controls"><label>Drive mode<select id="theme"></select></label><label>Right widget<select id="widget"></select></label><label>ACC gap <output id="bars">3</output><input type="range" min="1" max="4" value="3" id="gap"></label></div>
+</section>
+<section><h2>iDrive <span id="entry">RHMI mock</span></h2>
+<div id="rhmi"><button id="row-guidance">Maneuver guidance</button><button id="row-palette">Brightness</button><button id="row-sample">Sample</button><button id="row-check">Run self-test</button></div>
+<div id="result" aria-live="polite"></div><small>↑ ↓ or wheel to select · Enter to press</small></section>
+<section><h2>Display service</h2>
+<div class="pair"><label>Source<select id="codec"><option value="h264">H.264</option><option value="hevc">HEVC</option></select></label>
+<label>CarPlay profile<select id="inset"><option value="40">Map · 40 px</option><option value="64">Inset · 64 px</option><option value="root">Root · 40 px</option></select></label></div>
+<div class="inline"><button id="pause">Pause video</button><button id="step">Step</button><output id="frame"></output></div>
+<dl><dt>Native layers</dt><dd id="native">—</dd><dt>Selector round trip</dt><dd id="latency">—</dd><dt>Output rate</dt><dd id="rate">—</dd><dt>JS composition</dt><dd id="time">—</dd><dt>Source frames</dt><dd id="received">—</dd></dl></section>
+</div>
+<footer>Local simulation · Synthetic route and vehicle signals · Predecoded video at 5 fps · No vehicle connection</footer>
+</main></body></html>

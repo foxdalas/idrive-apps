@@ -1,11 +1,12 @@
 APP := apps/foxdalas_dashboard
 export FONTCONFIG_FILE := $(CURDIR)/tools/fonts.conf
 .PHONY: test preview package
-test: build/map.png build/layers
+test: build/map.png build/layers build/sim-layers
 	$(CXX) -std=c++14 -Wall -Wextra -Werror native/src/view_policy.cpp test/policy.cpp -o build/policy
 	$(MAKE) -C native test
 	node test/dashboard.js
 	node test/session.js
+	node test/simulator.js
 	python3 test/package_check.py
 	python3 test/inventory.py
 
@@ -30,7 +31,7 @@ build/replay: native/src/rtp_h264.cpp native/src/rtp_h264.h tools/replay.cpp
 	mkdir -p build
 	$(CXX) -std=c++14 -Wall -Wextra -Werror native/src/rtp_h264.cpp tools/replay.cpp -o $@
 
-FFMPEG ?= ffmpeg
+FFMPEG ?= $(shell command -v ffmpeg || { test -x "/Applications/Universal Media Server.app/Contents/Resources/osx/ffmpeg" && echo "/Applications/Universal Media Server.app/Contents/Resources/osx/ffmpeg" || echo ffmpeg; })
 video-test: build/map.png build/replay
 	FFMPEG="$(FFMPEG)" python3 test/video.py
 
@@ -66,3 +67,14 @@ build/layers: native/src/presentation.cpp native/src/view_policy.cpp native/src/
 
 layers: video-test build/layers
 	FFMPEG="$(FFMPEG)" python3 test/layers.py
+
+.PHONY: simulator sim-video
+sim-video: build/map.png
+	FFMPEG="$(FFMPEG)" python3 tools/sim/video.py
+
+build/sim-layers: native/src/presentation.cpp native/src/view_policy.cpp native/src/presentation.h native/src/view_policy.h tools/sim/layers.cpp
+	mkdir -p build
+	$(CXX) -std=c++14 -Wall -Wextra -Werror native/src/presentation.cpp native/src/view_policy.cpp tools/sim/layers.cpp -o $@
+
+simulator: sim-video build/sim-layers
+	FFMPEG="$(FFMPEG)" node tools/sim/server.js

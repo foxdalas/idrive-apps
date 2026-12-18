@@ -1,0 +1,65 @@
+'use strict';
+
+// Optional end-to-end check with a running local simulator, Chrome and playwright-core.
+const {chromium} = require('playwright-core');
+const assert = require('node:assert/strict');
+
+async function run() {
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  try {
+    const page = await browser.newPage({viewport:{width:1360,height:960}});
+    const errors = [];
+    page.on('pageerror',err=>errors.push(err.message));
+    page.on('console',msg=>{ if (msg.type()==='error') errors.push(msg.text()); });
+    page.setDefaultTimeout(5000);
+    await page.goto('http://127.0.0.1:'+Number(process.env.PORT || 8077)+'/');
+    const status = text=>page.waitForFunction(t=>document.getElementById('status').textContent===t,text);
+    const cue = text=>page.waitForFunction(t=>document.querySelector('#cluster #guidance')?.textContent.includes(t),text);
+    await cue('850 m');
+    const shell = await page.locator('#compare').isVisible();
+    for (let i=0; i<18; i++) {
+      await page.locator('#events button').nth(i).click();
+      await page.waitForFunction(n=>document.querySelectorAll('#events button')[n].getAttribute('aria-pressed')==='true',i);
+      const visible = [1,2,3,9,17].includes(i);
+      const map = [0,10,11].includes(i);
+      await status(visible?'Map + guidance':map?'Map only':'Layer cleared');
+      assert.equal(await page.locator('#cluster #guidance path').count()>0,visible);
+      if (shell && [4,5,6].includes(i)) assert.equal(await page.locator('#assistance').count(),1);
+    }
+    await page.selectOption('#codec','hevc');
+    await page.waitForFunction(()=>document.querySelector('#surface image')?.href.baseVal.includes('hevc'));
+    for (const profile of ['64','root']) {
+      await page.selectOption('#inset',profile);
+      await status('Map only');
+      await page.selectOption('#inset','40');
+      await cue('850 m');
+    }
+    await page.click('#row-guidance');
+    await status('Map only');
+    await page.keyboard.press('Enter');
+    await cue('850 m');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>document.querySelector('#row-palette').innerText.includes('Day'));
+    await page.click('#row-sample');
+    await cue('140 m');
+    await page.click('#row-check');
+    await page.waitForFunction(()=>document.querySelector('#result').textContent.includes('passed'));
+    await page.click('#pause');
+    await page.waitForFunction(()=>document.querySelector('#pause').innerText.includes('Resume'));
+    const frame = await page.locator('#frame').innerText();
+    await page.waitForTimeout(350);
+    assert.equal(frame,await page.locator('#frame').innerText());
+    await page.click('#step');
+    await page.waitForFunction(old=>document.querySelector('#frame').innerText!==old,frame);
+    await page.setViewportSize({width:390,height:844});
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.click('#play');
+    await page.waitForFunction(()=>document.querySelector('#context').textContent.includes('Route'));
+    await page.click('#play');
+    assert.deepEqual(errors,[]);
+    console.log('18 events, profiles, codec, RHMI, playback and mobile layout passed');
+  } finally { await browser.close(); }
+}
+
+run().catch(error=>{console.error(error);process.exitCode=1;});

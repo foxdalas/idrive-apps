@@ -23,7 +23,14 @@ function attach(sink, clock, lifetime) {
   }, clock, lifetime);
   return display;
 }
-module.exports = {attach};
+// The preview provider reads the sample selected on the RHMI page.
+function currentSample() {
+  return require('./controller.js').examples[model.index];
+}
+function previewSettings() {
+  return Object.assign({}, model.settings);
+}
+module.exports = {attach, currentSample, previewSettings};
 let closed = false;
 let pending = false;
 let mapped = false;

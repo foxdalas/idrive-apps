@@ -48,10 +48,22 @@ function report(error) {
   console.error('Dashboard', error && error.message || 'Operation failed');
 }
 
+let home, opening;
 function open() {
   if (closed) return;
-  if (mapped) return app.rhmiApplication.openEntryState(entry);
-  pending = true;
+  if (!mapped) { pending = true; return; }
+  if (opening) return opening;
+  opening = Promise.resolve().then(async () => {
+    if (closed) return;
+    try {
+      await app.rhmiApplication.openEntryState(entry);
+    } catch (error) {
+      if (closed || !/INVALID_UUID/.test(String(error && error.message || error))) throw error;
+      await app.rhmiApplication.openState(home);
+    }
+    if (!closed && app.registerHmiVisible) await app.registerHmiVisible();
+  }).catch(report).then(() => { opening = null; });
+  return opening;
 }
 
 async function sampleNavigation() {
@@ -94,7 +106,12 @@ async function start() {
   app.on('entryPointExecute', id => {
     if (id === entry) Promise.resolve().then(open).catch(report);
   });
-  app.on('appStatusProxyReady', () => Promise.resolve().then(() => !closed && app.registerActive()).catch(report));
+  app.on('changeVisibility', data => {
+    if (closed || !data) return;
+    if (data.visible === false && app.unregisterHmiVisible)
+      Promise.resolve().then(() => !closed && app.unregisterHmiVisible()).catch(report);
+    if (data.visible === true && data.sourceUuid === entry) open();
+  });
   app.on('error', report);
   app.on('shutdown', () => {
     if (closed) return;
@@ -111,7 +128,14 @@ async function start() {
   await app.start();
   if (closed) return;
   const ui = app.rhmiApplication;
-  if (!ui) throw new Error('ID7 RHMI unavailable');
+  if (!ui) return app.initialized();
+  const visibility = app.getVisibilityData && app.getVisibilityData();
+  const reason = (visibility && visibility.reason) || app.startReason;
+  const foreground = ['ENTRY_POINT', 'BOOKMARK', 'LUM', 'START_WIDGET', 'TRIGGER_HMI', 'SPEECH_COMMAND'].includes(reason);
+  const tile = app.getEntryPoints().find(item => item.getDescription().uuid === entry);
+  if (!tile) throw new Error('Dashboard entry point was not supplied');
+  await tile.init();
+  if (closed) return;
   for (const name of ['guidance', 'palette', 'layout', 'sample', 'check']) {
     ui.getByName(name).on('action', () => {
       if (closed) return;
@@ -120,15 +144,19 @@ async function start() {
       refresh();
     });
   }
-  const home = ui.getByName('DashboardHome');
+  home = ui.getByName('DashboardHome');
   if (!home || !Number.isInteger(home.getId())) throw new Error('Missing DashboardHome state');
   await ui.mapEntryState(entry, home);
-  await refresh();
+  if (closed) return;
+  await tile.setAvailability('ENABLED');
+  if (closed) return;
+  if (pending || foreground) await app.registerActive();
   if (closed) return;
   await app.initialized();
   if (closed) return;
   mapped = true;
-  if (pending || ['ENTRY_POINT', 'BOOKMARK', 'LUM'].includes(app.startReason)) await open();
+  if (pending || foreground) await open();
+  if (!closed) await refresh();
 }
 
 start().catch(report);

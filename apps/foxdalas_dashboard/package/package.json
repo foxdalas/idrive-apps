@@ -1,6 +1,6 @@
 {
   "name": "foxdalas_dashboard",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Read navigation status on demand for BMW iDrive 7. No cluster output or vehicle controls.",
   "private": true,
   "author": "Maxim Pogozhiy",

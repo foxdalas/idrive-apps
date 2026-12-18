@@ -40,7 +40,22 @@ const updates = [];
 const done = async () => {};
 let notify;
 const subscription = {subscribe:done};
-const bus = {init:done, waitUntilAvailable:done, initialize:done, mapEntryState:done,
+const lifecycle = [];
+const entry = desc.entryPoints[0];
+const Registered = sdk(591);
+const raw = new EventEmitter();
+raw.init = async () => {lifecycle.push('init');};
+const tile = new Registered({description:entry,entryPoint:raw,privateEntryPointProxy:{
+  init:done, setAvailability:async data => {
+    assert.strictEqual(data.uuid,entry.uuid);
+    lifecycle.push(data.availability);
+  }
+}});
+const bus = {openEntryState:async data=>{
+    assert.strictEqual(data.entryUuid,entry.uuid);
+    lifecycle.push('open');
+    if (process.env.TEST_EXPIRED) throw Error('INVALID_UUID');
+  },openState:async()=>{lifecycle.push('fallback');},init:done, waitUntilAvailable:done, initialize:done, mapEntryState:async()=>{lifecycle.push("mapped");},
   applicationState:subscription, applicationStack:subscription, notify:{subscribe:async fn=>{notify=fn;}},
   update:async payload => { updates.push(payload); }};
 const resource = {init:done, getResourceHandle:()=>1};
@@ -53,7 +68,11 @@ let reads = 0, app, ready = false;
 class App extends EventEmitter {
   constructor() {super();app=this;this.rhmiApplication=rhmi;}
   async start() {await rhmi.init();}
-  async initialized() {ready=true;}
+  getEntryPoints() {return [tile];}
+  getVisibilityData() {return {reason:'TRIGGER_HMI'};}
+  async registerActive() {lifecycle.push('active');}
+  async initialized() {ready=true;lifecycle.push('ready');}
+  async registerHmiVisible() {lifecycle.push('visible');}
   async destroyBundles() {}
 }
 const fake = {buildTypedProxy: async () => {
@@ -76,6 +95,10 @@ async function test() {
   load('./dashboard.js');
   await tick();
   assert(ready,'RHMI startup');
+  const expected = ['init','mapped','VISIBLE_ENABLED','active','ready','open'];
+  if (process.env.TEST_EXPIRED) expected.push('fallback');
+  expected.push('visible');
+  assert.deepStrictEqual(lifecycle,expected);
   assert.strictEqual(reads,0);
   assert(require("util").inspect(updates,{depth:10}).includes('Read navigation status'),'Missing button text');
   for (const name of ['guidance','palette','layout','sample','check']) {

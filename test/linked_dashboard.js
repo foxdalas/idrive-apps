@@ -25,6 +25,10 @@ class OnlineApp extends EventEmitter {
       mapEntryState: async () => {}
     };
   }
+  getEntryPoints() {
+    return [{getDescription:()=>require(source+'/package/rhmiData/application.json').application.entryPoints[0],
+      init:async()=>{}, setAvailability:async value=>assert.strictEqual(value,'ENABLED')}];
+  }
   async start() {}
   async initialized() {}
   async destroyBundles() { closed++; }

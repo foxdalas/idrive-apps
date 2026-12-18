@@ -82,7 +82,7 @@ async function start() {
   }
   const home = ui.getByName('DashboardHome');
   if (!home || !Number.isInteger(home.getId())) throw new Error('Missing DashboardHome state');
-  await ui.mapEntryState(entry, home.getId());
+  await ui.mapEntryState(entry, home);
   await refresh();
   if (closed) return;
   await app.initialized();

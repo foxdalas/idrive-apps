@@ -83,9 +83,15 @@ Run `python3 tools/inventory.py software-header.xml --fields exported-names.txt`
 
 Ten additional 036_010_004 images matched their archive CRCs. The Application Telematics image 000056EE (CRC32 15BFD5FD) contained six preinstalled app archives. Static inspection identified three apps declaring oap-sdk 24.10.2, including x_call 4.25.3. Other manifests declared 26.23.1, 50.23.1 and 50.24.2. Firmware version alone cannot select the runner. The inspected archives contained bundled modules without a standalone OnlineApp.js file. No BMW JavaScript was executed or included in Dashboard.
 
-The 24.10.2 bundle exports the OnlineApp constructor directly. It exposes appStatusProxyReady, entryPointExecute with UUID first, initialized and shutdown. Its RHMI lookup includes containers and converts their keys to numbers. The raw mapEntryState call accepts an entry UUID and either a number or an object exposing getId(). Passing the state name as the second argument would fail. Dashboard resolves DashboardHome first and passes ID 1. The mock accepts both forms, rejects a state name and checks the resolved ID against the UI description. A shutdown listener takes responsibility for bundle cleanup. The test verifies a single release on repeated shutdown. Process termination remains up to the host and requires runner validation.
+The 24.10.2 bundle exports the OnlineApp constructor directly. It exposes appStatusProxyReady, entryPointExecute with UUID first, initialized and shutdown. Its RHMI lookup includes containers and converts their keys to numbers. The raw mapEntryState call accepts an entry UUID and either a number or an object exposing getId(). Passing the state name as the second argument would fail. Dashboard passes the DashboardHome component itself so a runner can resolve its ID even if it requires a component. The mock accepts both forms, rejects a state name and checks the resolved ID against the UI description. A shutdown listener takes responsibility for bundle cleanup. The test verifies a single release on repeated shutdown. Process termination remains up to the host and requires runner validation.
 
 The evidence is in `swfl_000056ee.bin.036_010_004`, archive `/usr/lib/oap-mainapp/preinstalled_apps/x_call@4.25.3.tgz`, member `javascript/app.js` (SHA-256 `3c6c4543e06b5c1b3ce8e013426513c426d46485b50aa1ef9619658590499385`). Locations refer to the unformatted file with one-based lines and columns.
+
+From the repository root, set SWFL_DIR to the local directory containing the reference image. The command checks the image digest, decompresses the zlib record wrapping the application archive in memory and reads only the manifest and script from that archive. It verifies the script digest and prints the argument selection expression. It writes no files and runs no application code. Other images are rejected before decompression.
+
+```sh
+python3 tools/check_rhmi.py "$SWFL_DIR/swfl_000056ee.bin.036_010_004"
+```
 
 | Module | Line | Column | Observation |
 |---|---:|---:|---|

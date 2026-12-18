@@ -126,7 +126,10 @@ async function lifecycle() {
       super(); app=this;
       this.rhmiApplication = {
         getByName: name => components[name],
-        mapEntryState,
+        mapEntryState: async (id, component) => {
+          assert.strictEqual(component, components[ui.name]);
+          mapEntryState(id, component);
+        },
         openEntryState: async id => { assert(initialized); assert.strictEqual(id,entry); opened++; }
       };
     }

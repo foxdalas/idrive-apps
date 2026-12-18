@@ -96,7 +96,10 @@ assert(render({}).svg.includes('opacity="1"'));
 
 async function lifecycle() {
   const desc = require(root+'package/rhmiData/application.json').application;
-  const ui = require(root+'package/rhmiData/uiDescriptions/ID7/uiDescription.json').containers[1];
+  const {containers} = require(root+'package/rhmiData/uiDescriptions/ID7/uiDescription.json');
+  const homeId = Number(Object.keys(containers).find(key => containers[key].name === 'DashboardHome'));
+  assert(Number.isInteger(homeId));
+  const ui = containers[homeId];
   const entry = desc.entryPoints[0].uuid;
   const components = {};
   Object.values(ui.components).forEach(def => {
@@ -107,14 +110,23 @@ async function lifecycle() {
     };
     components[def.name] = component;
   });
-  components[ui.name] = {getId: () => 1};
+  components[ui.name] = {getId: () => homeId};
+  // Both argument forms are supported by the 24.10.2 bundle documented in BENCH.md.
+  function mapEntryState(id, state) {
+    const resolved = typeof state === 'number' ? state : state.getId();
+    assert.deepStrictEqual([id, resolved], [entry, homeId]);
+  }
+  mapEntryState(entry, components[ui.name]);
+  mapEntryState(entry, homeId);
+  assert.throws(() => mapEntryState(entry, ui.name), TypeError);
+  assert.throws(() => mapEntryState(entry, homeId + 1), assert.AssertionError);
   let app, initialized=false, opened=0, released=0, active=0;
   class OnlineApp extends EventEmitter {
     constructor() {
       super(); app=this;
       this.rhmiApplication = {
         getByName: name => components[name],
-        mapEntryState: async (id,state) => assert.deepStrictEqual([id,state],[entry,1]),
+        mapEntryState,
         openEntryState: async id => { assert(initialized); assert.strictEqual(id,entry); opened++; }
       };
     }

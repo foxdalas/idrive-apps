@@ -83,6 +83,17 @@ Run `python3 tools/inventory.py software-header.xml --fields exported-names.txt`
 
 Ten additional 036_010_004 images matched their archive CRCs. The Application Telematics image 000056EE (CRC32 15BFD5FD) contained six preinstalled app archives. Static inspection identified three apps declaring oap-sdk 24.10.2, including x_call 4.25.3. Other manifests declared 26.23.1, 50.23.1 and 50.24.2. Firmware version alone cannot select the runner. The inspected archives contained bundled modules without a standalone OnlineApp.js file. No BMW JavaScript was executed or included in Dashboard.
 
-The 24.10.2 bundle exports the OnlineApp constructor directly. It exposes appStatusProxyReady, entryPointExecute with UUID first, initialized and shutdown. Its RHMI lookup includes containers and converts their keys to numbers. The raw mapEntryState call accepts an entry UUID and either a number or an object exposing getId(). Passing the state name as the second argument would fail. Dashboard resolves DashboardHome first and passes ID 1. The mock now checks that exact argument. A shutdown listener takes responsibility for bundle cleanup. The test verifies a single release on repeated shutdown. Process termination remains up to the host and requires runner validation.
+The 24.10.2 bundle exports the OnlineApp constructor directly. It exposes appStatusProxyReady, entryPointExecute with UUID first, initialized and shutdown. Its RHMI lookup includes containers and converts their keys to numbers. The raw mapEntryState call accepts an entry UUID and either a number or an object exposing getId(). Passing the state name as the second argument would fail. Dashboard resolves DashboardHome first and passes ID 1. The mock accepts both forms, rejects a state name and checks the resolved ID against the UI description. A shutdown listener takes responsibility for bundle cleanup. The test verifies a single release on repeated shutdown. Process termination remains up to the host and requires runner validation.
+
+The evidence is in `swfl_000056ee.bin.036_010_004`, archive `/usr/lib/oap-mainapp/preinstalled_apps/x_call@4.25.3.tgz`, member `javascript/app.js` (SHA-256 `3c6c4543e06b5c1b3ce8e013426513c426d46485b50aa1ef9619658590499385`). Locations refer to the unformatted file with one-based lines and columns.
+
+| Module | Line | Column | Observation |
+|---|---:|---:|---|
+| 553 | 2055 | 3208 | OnlineApp identifies SDK 24.10.2 |
+| 594 | 2367 | 7218 | RhmiApplication looks up a component by name |
+| 594 | 2367 | 14062 | mapEntryState uses a number directly and calls getId on the other branch |
+| 594 | 2367 | 14278 | The proxy receives the resolved remoteStateId |
+
+This verifies argument handling in one SDK bundle. It does not establish that the head unit accepts an entry or grants access to the cluster.
 
 The font BMWTA-LG.ttf appeared under updatescreen in 00005685. This does not identify a cluster font. The package inventory does not establish a display grant, signal subscription rights or a compatible installed runner.

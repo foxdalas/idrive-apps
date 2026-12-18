@@ -53,3 +53,8 @@ reference: build/replay
 simulator-profiles: build/map.png
 	ruby tools/simulator.rb
 	ruby test/profiles.rb
+
+.PHONY: layers
+layers: video-test
+	$(CXX) -std=c++14 -Wall -Wextra -Werror native/src/presentation.cpp native/src/view_policy.cpp test/layers.cpp -o build/layers
+	FFMPEG="$(FFMPEG)" python3 test/layers.py

@@ -1,5 +1,7 @@
 'use strict';
 
+const guidance = require('./guidance.js').guidance;
+
 // The adapter owns the monotonic millisecond clock and the display sink.
 // Null means clear immediately. Each connection gets a separate token.
 class DisplaySession {
@@ -65,14 +67,32 @@ class DisplaySession {
     this.latest = captured;
     const remaining = this.maxAge - (now - captured);
     if (remaining <= 0) return this.clear();
-    const frame = this.model.compose(snapshot);
+    const linked = snapshot && Object.prototype.hasOwnProperty.call(snapshot, 'guidanceData');
+    const info = linked && guidance(snapshot.guidanceData, now);
+    const input = linked ? Object.assign({}, snapshot, {
+      turn:info ? info.turn : null,
+      turnFresh:!!info
+    }) : snapshot;
+    const frame = this.model.compose(input);
     if (!frame) return this.clear();
-    const delay = remaining - (this.clock.now() - now);
-    if (!Number.isSafeInteger(delay) || delay <= 0 || delay > remaining) return this.clear();
+    const lifetime = info && frame.guidance ? Math.min(remaining, info.expires-now) : remaining;
+    // Retain a map-only fallback for a cue that expires before its frame.
+    const fallback = lifetime < remaining ?
+      this.model.compose(Object.assign({},input,{turnFresh:false})) : null;
+    const delay = lifetime - (this.clock.now() - now);
+    if (!Number.isSafeInteger(delay) || delay <= 0 || delay > lifetime) return this.clear();
     if (this.timer !== null) this.clock.cancel(this.timer);
     const revision = ++this.revision;
     this.timer = this.clock.schedule(() => {
-      if (revision === this.revision) this.clear();
+      if (revision !== this.revision) return;
+      const age = this.clock.now() - now;
+      if (!fallback || !Number.isSafeInteger(age) || age < lifetime || age >= remaining)
+        return this.clear();
+      const last = ++this.revision;
+      this.timer = this.clock.schedule(() => {
+        if (last === this.revision) this.clear();
+      }, remaining - age);
+      this.publish(fallback);
     }, delay);
     this.publish(frame);
   }

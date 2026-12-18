@@ -80,17 +80,23 @@ async function lifecycle() {
     };
     components[def.name] = component;
   });
-  let app, initialized=false, opened=0;
+  components[ui.name] = {getId: () => 1};
+  let app, initialized=false, opened=0, released=0, active=0;
   class OnlineApp extends EventEmitter {
     constructor() {
       super(); app=this;
       this.rhmiApplication = {
         getByName: name => components[name],
-        mapEntryState: async (id,name) => assert.deepStrictEqual([id,name],[entry,ui.name]),
+        mapEntryState: async (id,state) => assert.deepStrictEqual([id,state],[entry,1]),
         openEntryState: async id => { assert(initialized); assert.strictEqual(id,entry); opened++; }
       };
     }
-    async start() { this.emit('entryPointExecute',entry); }
+    async start() {
+      this.emit('appStatusProxyReady');
+      this.emit('entryPointExecute',entry);
+    }
+    async registerActive() { active++; }
+    async destroyBundles() { released++; }
     async initialized() { initialized=true; }
   }
   const modules = require(root+'mgu-app.json');
@@ -105,6 +111,7 @@ async function lifecycle() {
   const tick=()=>new Promise(resolve=>setImmediate(resolve));
   await tick();
   assert.strictEqual(opened,1);
+  assert.strictEqual(active,1);
   let visible, now=5;
   const provider = entryModule.exports.attach(frame=>{visible=frame;},
     {now:()=>now,schedule:()=>1,cancel:()=>{}},200);
@@ -120,6 +127,9 @@ async function lifecycle() {
   provider.frame(sourceToken,++now,normal);
   assert(visible && !visible.guidance && visible.svg.includes('opacity="1"'));
   app.emit('shutdown');
+  app.emit('shutdown');
+  await tick();
+  assert.strictEqual(released,1);
   assert.strictEqual(visible,null);
   assert.strictEqual(provider.connect(),null);
   assert.throws(()=>entryModule.exports.attach(),/shut down/);

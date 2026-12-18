@@ -4,7 +4,7 @@
 
 The root manifest follows the [MGU Store source tree contract](https://github.com/robertnisipeanu/mgu-store/blob/main/docs/PUBLISHING.md#source-packages-mgu-appjson). The staged app uses an ID7 RHMI description and a single entry point. The loader must supply its own compatible OAP runner and SDK. The SDK version in the staged metadata is a compatibility target. No BMW software is redistributed.
 
-The RHMI controller holds session-only settings for maneuver visibility and brightness, cycles sample maneuvers and checks cue generation and fallback. The page has no vehicle controls. The launcher, permissions, SDK export shape and RHMI layout remain unverified on hardware. Host tests use a mock, including early entry activation and shutdown.
+The RHMI controller holds session-only settings for maneuver visibility and brightness, cycles sample maneuvers and checks cue generation and fallback. The page has no vehicle controls. The bundled 24.10.2 export and entry mapping were checked statically (see [bench report](BENCH.md)). Launcher behavior, permissions and layout remain unverified on hardware. Host tests use a mock, including early entry activation and shutdown.
 
 The C++ receiver, codec and display policy remain independent host-tested components. The package does not include host executables. The JavaScript compositor uses the conservative Stock policy. Tests compare 128 input combinations across all three legacy preferences with the native implementation. All preferences yield to assistance.
 
@@ -51,3 +51,15 @@ For a real layout, intersect the mapped surface with the physical display and ex
 The entry exports attach(sink, clock, lifetime). The host supplies a synchronous sink accepting a frame or null and the clock described in [CarPlay](CARPLAY.md). The returned Display accepts connect, changing, confirm, frame, disconnect and close. Associate each decoded image with its original connection token. Replace that token with the return value of changing when the view changes. Confirm only after observing the new view. An old callback cannot restore the cleared surface.
 
 Both RHMI actions and the provider use the same Dashboard instance. Palette and guidance settings take effect on the next fresh frame. Replacing the provider or shutting down clears the layer. The production SDK binding for video input and display output remains unverified. No adapter is attached at startup.
+
+## Joining navigation updates
+
+Both 030 and 036 CarPlay samples name the active maneuver list, remaining distance to the next maneuver and its display units, subsequent road name, lane index, visibility, angle and highlighted angle. These diagnostics distinguish distance to the destination from distance to the next maneuver. They establish neither an app subscription nor the timing or numeric encoding on a particular vehicle.
+
+DisplaySession accepts optional guidanceData inside a snapshot. This is a normalized adapter input. Each object carries a source string, a nonnegative route revision, observed and expires in monotonic milliseconds. The adapter must advance the revision on a reroute or navigation app change.
+
+- route requires supported and active, plus next for the current maneuver index. Optional showLanes and currentLaneIndex authorize the linked lane group.
+- maneuver requires a matching index, kind, remaining in whole metres and unit equal to m. The optional afterRoad is the maneuver label. laneIndex identifies a matching lane group.
+- lanes requires matching index, forTurn and rows. Its rows follow the lane format above. Reject partial data at the provider boundary.
+
+When guidanceData is supplied it takes precedence over a stale legacy turn in the same snapshot. A mismatched route suppresses the maneuver. A mismatched lane update suppresses the lane diagram. If linked guidance expires between video frames, the host reverts to a map-only frame until a fresh update or the original map deadline. Freshness deadlines are supplied by the provider. No time in this contract was derived from BMW firmware.

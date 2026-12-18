@@ -57,9 +57,17 @@ async function start() {
     if (id === entry) Promise.resolve().then(open).catch(report);
   });
   app.on('appStatusProxyReady', () => Promise.resolve().then(() => !closed && app.registerActive()).catch(report));
+  app.on('error', report);
   app.on('shutdown', () => {
+    if (closed) return;
     closed = true;
-    if (display) display.close();
+    try {
+      if (display) display.close();
+    } catch (error) {
+      report(error);
+    }
+    // A shutdown listener takes over bundle cleanup in OnlineApp 24.10.2.
+    updates.then(() => app.destroyBundles()).catch(report);
   });
   await app.start();
   if (closed) return;
@@ -72,7 +80,9 @@ async function start() {
       refresh();
     });
   }
-  await ui.mapEntryState(entry, 'DashboardHome');
+  const home = ui.getByName('DashboardHome');
+  if (!home || !Number.isInteger(home.getId())) throw new Error('Missing DashboardHome state');
+  await ui.mapEntryState(entry, home.getId());
   await refresh();
   if (closed) return;
   await app.initialized();

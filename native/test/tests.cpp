@@ -4,6 +4,7 @@
 #include "../src/dcsm_codec.h"
 #include "../src/rtp_h264.h"
 #include "../src/view_policy.h"
+#include "../src/presentation.h"
 
 using namespace dashboard;
 
@@ -134,10 +135,45 @@ static void policy() {
     check("384 states including unknown ownership and legacy preferences", safe);
 }
 
+static void presentation() {
+    Ownership state;
+    state.epoch = 7;
+    state.sampled = 100;
+    state.car.fresh = state.car.mapLive = state.car.phoneGuiding = state.car.cueAllowed = true;
+    state.area = {298, 42, 492, 128, true, true, true};
+    Surface video{11,7,90,1088,480}, arrow{12,7,80,460,96};
+    Lifetimes limits{200,120,60};
+    auto at = [&](uint64_t now){ return selectLayers(now,limits,state,video,arrow); };
+    check("no surfaces without a confirmed grant", !at(100).map);
+    state.confirmed = true;
+    const auto shown = at(101);
+    check("atomic video and cue with earliest expiry",
+          shown.map == 11 && shown.cue == 12 && shown.cueX == 314 && shown.cueY == 58 && shown.nextExpiry == 140);
+    check("cue expires separately and ownership expires before video",
+          at(140).map == 11 && !at(140).cue && at(140).nextExpiry == 220 && !at(220).map);
+    check("future ownership and expired video fail closed", !at(99).map && !at(300).map);
+    state.area.y++;
+    check("one pixel inside clearance suppresses cue only", at(100).map && !at(100).cue);
+    state.area.y--;
+    state.area.phoneCueAbsent = false;
+    check("phone cue suppresses extra layer", !at(100).cue);
+    state.area.phoneCueAbsent = true;
+    state.car.assistView = true;
+    check("assist takeover removes both surfaces", !at(101).map && !at(101).cue);
+    state.car.assistView = false;
+    state.epoch++;
+    check("old surface pair cannot reappear after view change", !at(100).map);
+    video.epoch++;
+    check("old cue cannot join new video", at(100).map && !at(100).cue);
+    video.width = 1920;
+    check("unexpected surface dimensions rejected", !at(100).map);
+}
+
 int main() {
     codec();
     video();
     sources();
     policy();
+    presentation();
     return failures ? 1 : 0;
 }

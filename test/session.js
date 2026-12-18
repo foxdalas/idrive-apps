@@ -70,3 +70,40 @@ assert(current && !current.guidance);
 session.disconnect(cropped);
 assert.strictEqual(current, null);
 console.log('Rapid layout changes, delayed confirmation, old frames and clipped cues passed');
+
+const routeToken = session.connect();
+const common = {source:'test',revision:4,observed:now,expires:now+150};
+const route = Object.assign({},common,{active:true,supported:true,next:2,showLanes:true,currentLaneIndex:8});
+const maneuver = Object.assign({},common,{index:2,kind:'left',remaining:90,unit:'m',afterRoad:'Gran Via',laneIndex:8});
+const lanes = Object.assign({},common,{expires:now+60,forTurn:2,index:8,rows:[{direction:'left',recommended:true}]});
+function snapshot(overrides) {
+  const guidanceData = Object.assign({route,maneuver,lanes},overrides);
+  session.update(routeToken,++now,Object.assign({},state,{guidanceData}));
+}
+snapshot({});
+assert(current.guidance && current.svg.includes('Gran Via') && current.svg.includes('lane-arrows'));
+assert.strictEqual(timer.delay,59);
+for (const mismatch of [{source:'other'},{revision:3},{index:9},{forTurn:1},{expires:now}]) {
+  snapshot({lanes:Object.assign({},lanes,mismatch)});
+  assert(current.guidance && !current.svg.includes('lane-arrows'));
+}
+for (const bad of [{remaining:undefined},{unit:'ft'},{index:1},{revision:3},{observed:now+100}]) {
+  snapshot({maneuver:Object.assign({},maneuver,bad)});
+  assert(!current.guidance && !current.svg.includes('Exit 12'));
+}
+for (const bad of [{active:false},{supported:false},{source:''},{expires:now}]) {
+  snapshot({route:Object.assign({},route,bad)});
+  assert(!current.guidance);
+}
+snapshot({});
+now = lanes.expires;
+timer.fire();
+assert(current && !current.guidance && !current.svg.includes('Gran Via'));
+assert(timer.delay > 0 && timer.delay < 200);
+const staleMapTimer = timer;
+now++;
+session.update(routeToken,now,state);
+staleMapTimer.fire();
+assert(current.guidance);
+session.disconnect(routeToken);
+console.log('Route revisions, maneuver units, independent lane freshness and expiry passed');

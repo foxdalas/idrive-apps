@@ -76,3 +76,11 @@ The local CarPlay Simulator process was confirmed running separately. The develo
 ## Software inventory
 
 Run `python3 tools/inventory.py software-header.xml --fields exported-names.txt` against a single local SWFL header and a text export with one full field path per line. The tool requires exact identifiers, separates the two display service generations and rejects conflicting headers. Both MGU reference files matched all five selected fields for their respective generation. The 00005C57 and 00005C58 headers matched the cluster reference version. A match proves only that the supplied files contain those names. The tool never marks the vehicle verified.
+
+## Local OAP compatibility check
+
+Ten additional 036_010_004 images matched their archive CRCs. The Application Telematics image 000056EE (CRC32 15BFD5FD) contained six preinstalled app archives. Static inspection identified three apps declaring oap-sdk 24.10.2, including x_call 4.25.3. Other manifests declared 26.23.1, 50.23.1 and 50.24.2. Firmware version alone cannot select the runner. The inspected archives contained bundled modules without a standalone OnlineApp.js file. No BMW JavaScript was executed or included in Dashboard.
+
+The 24.10.2 bundle exports the OnlineApp constructor directly. It exposes appStatusProxyReady, entryPointExecute with UUID first, initialized and shutdown. Its RHMI lookup includes containers and converts their keys to numbers. The raw mapEntryState call accepts an entry UUID and either a number or an object exposing getId(). Passing the state name as the second argument would fail. Dashboard resolves DashboardHome first and passes ID 1. The mock now checks that exact argument. A shutdown listener takes responsibility for bundle cleanup. The test verifies a single release on repeated shutdown. Process termination remains up to the host and requires runner validation.
+
+The font BMWTA-LG.ttf appeared under updatescreen in 00005685. This does not identify a cluster font. The package inventory does not establish a display grant, signal subscription rights or a compatible installed runner.

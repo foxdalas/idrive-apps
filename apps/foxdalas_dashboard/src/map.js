@@ -52,17 +52,38 @@ function distance(meters) {
   return (meters < 10000 ? Number((meters / 1000).toFixed(1)) : Math.round(meters / 1000)) + ' km';
 }
 
+// Keep physical lane order. Never truncate a diagram or guess a recommendation.
+function lanePanel(lanes) {
+  if (lanes === 'right') lanes = [
+    {direction:'straight',recommended:false},
+    {direction:'straight',recommended:false},
+    {direction:'right',recommended:true}
+  ];
+  if (!Array.isArray(lanes) || !lanes.length || lanes.length > 3) return '';
+  const icons = {
+    straight:'M0 17V-17M-9-8L0-17 9-8',
+    left:'M10 17V3L-10-17M6-17H-10V-1',
+    right:'M-10 17V3L10-17M-6-17H10V-1'
+  };
+  let art = '', active = false;
+  for (let n=0; n<lanes.length; ++n) {
+    const item = lanes[n];
+    if (!item || typeof item.recommended !== 'boolean' || typeof item.direction !== 'string' ||
+        !Object.prototype.hasOwnProperty.call(icons,item.direction)) return '';
+    active = active || item.recommended;
+    const x = 181 - (lanes.length-1-n)*36;
+    art += `<path transform="translate(${x} 0)" d="${icons[item.direction]}" stroke="${item.recommended?'#79dcff':'#a2b3c9'}" stroke-width="${item.recommended?6:4}"/>`;
+  }
+  return active ? '<g id="lane-arrows">'+art+'</g>' : '';
+}
+
 function cue(turn, night) {
   if (!turn || typeof turn.kind !== 'string' ||
       !Object.prototype.hasOwnProperty.call(arrows, turn.kind) ||
       !Number.isInteger(turn.meters) || turn.meters < 0 || turn.meters > 999000) return '';
-  const lanes = turn.lanes === 'right';
+  const laneArt = lanePanel(turn.lanes);
   const ink = night ? '#eaf3ff' : '#ffffff';
-  const label = roadLabel(turn.road, lanes ? 183 : 280);
-  const laneArt = lanes ? `<g transform="translate(104 0)" stroke-width="4" stroke="#a2b3c9">
-    <path d="M0 16V-18M-9-8L0-18 9-8M34 16V-18M25-8L34-18 43-8"/>
-    <path d="M66 16V3L87-18M70-18H87V-1" stroke="#79dcff" stroke-width="6"/>
-  </g>` : '';
+  const label = roadLabel(turn.road, laneArt ? 169 : 280);
   return `<g id="guidance" transform="translate(${band.cx} ${band.cy})" font-family="Arial, sans-serif">
     <path d="M-202-48H202Q212-48 216-38L230 0L216 38Q212 48 202 48H-202Q-212 48-216 38L-230 0L-216-38Q-212-48-202-48Z" fill="#060f1e" fill-opacity=".96"/>
     <path d="M-196-47H196" stroke="#7195b4"/>

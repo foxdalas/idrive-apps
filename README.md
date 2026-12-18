@@ -2,7 +2,7 @@
 
 An independent iDrive 7 application for the central instrument-cluster map area. The app ID is `foxdalas_dashboard`.
 
-**Development build 0.1.0.** The host renderer accepts PNG snapshots and offline video through FFmpeg. The OAP source package contains a settings page and self-test tested against a simulated SDK. It has not been built with BMW's SDK or run on a head unit. Live CarPlay input and cluster output are not wired up. This is not a vehicle-ready release.
+**Development build 0.1.0.** The host renderer accepts PNG snapshots and frame-by-frame offline video through FFmpeg. The OAP source package contains a settings page and self-test tested against a simulated SDK. It has not been built with BMW's SDK or run on a head unit. Live CarPlay input and cluster output are not wired up. This is not a vehicle-ready release.
 
 ![Dashboard exit guidance on a synthetic 1088 by 480 map](docs/images/dashboard.png)
 
@@ -37,6 +37,8 @@ python3 tools/video.py rtp-h264 build/sample.rtp test/fixtures/exit.json > build
 ```
 
 Set the FFMPEG environment variable for a custom executable. On macOS with the iOS 27 SDK, `make probe` type-checks the optional navigation app probe. Read [CarPlay capabilities, formats and bench checks](docs/CARPLAY.md) before interpreting results.
+
+Run `make endurance` for source staging and a 240-frame test per codec. See the [bench report](docs/BENCH.md) for measurements and remaining hardware checks.
 
 ## Project
 

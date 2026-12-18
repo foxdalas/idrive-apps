@@ -25,7 +25,7 @@ The illustrative map, icon, paths and labels are original. No firmware textures 
 | phoneGuiding, turnFresh, bandClear | All must be true for a maneuver. The provider must confirm that the next bend and important labels lie outside the maneuver band. |
 | safeArea | A confirmed unobstructed rectangle in map pixels with integer x, y, width and height. The provider must exclude the sensor housing. A missing, invalid or too-small rectangle suppresses the maneuver. |
 | stockCue, sourceCue | Both must be false. A BMW cue, an arrow in the phone image or unknown ownership suppresses the added maneuver. |
-| turn | kind is left, right, straight, exit or roundabout. meters is an integer from 0 to 999000. road is optional. Only the sample right-lane pattern is supported. |
+| turn | kind is left, right, straight, exit or roundabout. meters is an integer from 0 to 999000. road is optional. Lanes can use the legacy right pattern or an ordered array of one to three entries with direction left, straight or right and a boolean recommended. Missing, ambiguous or oversized sets hide the entire lane diagram. |
 | guidance, night | Optional host settings. Both default to true. |
 
 The frame must be dropped on a timeout or interrupted source. The optional DisplaySession module schedules expiry with a supplied clock. The RHMI entry point has no live adapter. A live implementation requires a verified source of display state, a decoder, actual frame timing and an authorized display adapter. A finished map image alone cannot establish clear space for the cue. Do not infer availability from an empty-looking panel.
@@ -45,3 +45,9 @@ The upper center of the cluster is occupied by hardware. The 1088 × 480 map mes
 The offline fixture assumes a 1920 × 720 panel, map origin (416, 120), and a conservative exclusion from (720, 0) to (1200, 160) estimated from a parked photo. Excluding the entire first 40 map rows gives a single usable rectangle. The cue starts at map y=58, leaving 18 px below that estimate. These are simulation coordinates only.
 
 For a real layout, intersect the mapped surface with the physical display and exclude any occlusions before supplying safeArea. Do not pass an enclosing rectangle that spans a cutout. The renderer requires 16 px of clearance on every side of the cue plus separate route clearance. If those checks fail it keeps the map without the extra cue. No sensor graphic is drawn into the map.
+
+## Display adapter
+
+The entry exports attach(sink, clock, lifetime). The host supplies a synchronous sink accepting a frame or null and the clock described in [CarPlay](CARPLAY.md). The returned Display accepts connect, changing, confirm, frame, disconnect and close. Associate each decoded image with its original connection token. Replace that token with the return value of changing when the view changes. Confirm only after observing the new view. An old callback cannot restore the cleared surface.
+
+Both RHMI actions and the provider use the same Dashboard instance. Palette and guidance settings take effect on the next fresh frame. Replacing the provider or shutting down clears the layer. The production SDK binding for video input and display output remains unverified. No adapter is attached at startup.

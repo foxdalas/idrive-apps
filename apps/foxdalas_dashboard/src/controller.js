@@ -3,7 +3,9 @@
 const map = require('./map.js');
 const examples = [
   {kind: 'exit', meters: 850, road: 'Exit 12 · C-31', lanes: 'right'},
-  {kind: 'left', meters: 140, road: 'Carrer de Pau Claris'},
+  {kind: 'left', meters: 140, road: 'Carrer de Pau Claris', lanes: [
+    {direction:'left',recommended:true}, {direction:'straight',recommended:false}
+  ]},
   {kind: 'roundabout', meters: 210, road: 'Third exit'},
   {kind: 'right', meters: 80, road: 'Gran Via'},
   {kind: 'straight', meters: 2400, road: 'Avinguda Diagonal'}

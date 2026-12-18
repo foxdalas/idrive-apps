@@ -2,8 +2,12 @@
 #include "../native/src/rtp_h264.h"
 #include <iostream>
 #include <memory>
+#include <string>
 
-int main() {
+int main(int argc, char **argv) {
+    // Opt-in recording profile. Group by timestamp and discard the open final group.
+    const bool timestampMode = argc == 2 && std::string(argv[1]) == "--le32-timestamps";
+    if (argc != 1 && !timestampMode) return 1;
     using Receiver = dashboard::RtpH264;
     std::unique_ptr<Receiver> rx;
     uint32_t source = 0;
@@ -31,7 +35,11 @@ int main() {
         if (hi < 0 && std::cin.eof()) break;
         const int lo = std::cin.get();
         if (hi < 0 || lo < 0) return 1;
-        const size_t size = hi * 256 + lo;
+        size_t size = hi * 256 + lo;
+        if (timestampMode) {
+            if (std::cin.get() != 0 || std::cin.get() != 0) return 1;
+            size = hi + lo * 256;
+        }
         if (!size) continue;
         std::vector<uint8_t> p(size);
         if (!std::cin.read(reinterpret_cast<char *>(p.data()), size) || size <= 12 ||
@@ -46,6 +54,7 @@ int main() {
         }
         if ((p[1] & 127) != payloadType) return 1;
         const size_t before = frames;
+        if (timestampMode) p[1] &= 127;
         rx->push(p.data(), size);
         sync();
         complete = (p[1] & 128) && frames > before && ready;

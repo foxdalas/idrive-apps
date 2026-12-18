@@ -1,0 +1,66 @@
+# Dashboard bench report
+
+## Scope and evidence
+
+Host measurements use an arm64 Mac, Node 25 and FFmpeg software decoding. The staged application targets iDrive 7. The test unpacked its source archive in a temporary directory, ran the packaged display and controller modules, checked the output of each frame and removed that directory. The RHMI lifecycle used a simulated SDK. No head unit was connected.
+
+| Input | Evidence | Unresolved |
+|---|---|---|
+| MGU 000056E8 030_016_002 and 036_010_004 | Both have alternate-display checks for the instrument variant, head unit and phone. The newer sample includes a map-specific URI and native guidance stop diagnostics. | Actual vehicle versions, negotiated URI, whether the phone draws a cue and how the HUD affects the choice |
+| G4.1 00005C57 and 00005C58 160_002_002 | Map and timeline combinations, timeline lock, separate assistance proxy and extended/reduced lane guidance names | Runtime ownership, whether the arrow is in the timeline, coexistence of map and assistance, transition timing |
+| Right panel | Widget, speech, list and message nodes share a parent. Size and opacity labels exist. | Text reflow, independent positioning and access through OAP |
+| Public startup recording | Two RTP sources and four identical decoded pictures | Visible map, screen identity, vehicle configuration and synchronized display state |
+
+The static comparison is documented in [CarPlay](CARPLAY.md). An I-step range or another vehicle's SVT cannot identify the installed software on this vehicle.
+
+## Host commands
+
+Use Node 20 or later for host tools, Python 3, FFmpeg with libx264 and libx265 and the dependencies in the README. Set the FFMPEG environment variable for a custom binary. Run from the repository root.
+
+```sh
+make endurance
+node tools/bench.js h264 build/sample.h264 build/timeline.json build/review
+```
+
+The output path must be new. A successful run writes report.json and an indexed SVG for each visible layer. A hidden layer has no file. Discard the directory if the command fails. Use trusted recordings only. The tool expects H.264 or HEVC Annex B with exactly one JSON record per decoded picture in presentation order. Each record requires a strictly increasing positive integer at in simulated milliseconds and a state object matching the [snapshot contract](DASHBOARD.md). Optional event values are resize, confirmed and reconnect. The virtual clock expires a frame after 200 ms. Presentation time is supplied by the test. This does not measure source freshness on a car.
+
+The eight-frame test cycles through guidance, an existing phone cue, assistance, a pending view change, confirmation, a locked slot after a gap, reconnection and BMW guidance. Invalid sequence lengths and repeated timestamps fail. The endurance run repeats the cycle 30 times per codec. It exercises state changes on a fixed clip, with separate loss tests in test/video.py.
+
+| Codec | Frames | Layer clears | Wall time | Node CPU time | Node peak RSS | Composition p95 |
+|---|---:|---:|---:|---:|---:|---:|
+| H.264 | 240 | 90 | 5.30 s | 138 ms | 69,088 KiB | 0.275 ms |
+| HEVC | 240 | 90 | 9.18 s | 172 ms | 74,080 KiB | 0.330 ms |
+
+One run on the development Mac. Wall time includes decoder startup, decoding, PNG transfer and SVG file writes. CPU and memory exclude the FFmpeg child. Composition measures the synchronous display update only. These numbers cannot predict end-to-end delay, memory or sustained throughput on MGU.
+
+## Independent recording check
+
+A [public test fixture](https://github.com/robertnisipeanu/idrive-apps/blob/f726a238ff0fd5933f6be4c9b9d73b533b4a7c73/native/waze-on-cluster/test/data/stream15_start.rtp) was inspected as data only. It is not bundled. Run `make reference CAPTURE=/path/to/stream15_start.rtp` to validate the pinned Git blob with the local receiver and FFmpeg.
+
+The file contains ten datagrams with little-endian 32-bit lengths. It begins mid-fragment, switches source and marks SPS and PPS packets. The optional --le32-timestamps profile groups by timestamp and omits the unconfirmed final group. Exit 2 means withdraw. Only the diagnostic verifies previously completed groups. All four 1920 × 900 pictures were uniformly dark and had identical decoded hashes. They establish neither a cluster resolution nor an acceptable map crop. Never stretch these frames to the 1088 × 480 model.
+
+## Physical bench acceptance
+
+1. Record the vehicle-specific MGU and cluster software identifiers and hardware variant from an authorized inventory. Compare them with the evidence table. Mark unmatched combinations unverified.
+2. Check SDK linkage, entry activation, settings, shutdown and teardown on an isolated bench. [MGU Store](https://github.com/robertnisipeanu/mgu-store/blob/main/docs/PUBLISHING.md) and the [iDrive kit](https://github.com/cauliflowermossgrape/idrive7-apps) describe a separately supplied BMW SDK. The archive here contains source only.
+3. Match a timestamped video track with independent view, cue and assistance observations. Confirm resolution, safe area and sensor placement at every crop. Include changes to HUD, phone navigation, lane guidance, native navigation, warnings and calls.
+4. Measure capture-to-display latency, dropped frames, process and decoder memory, thermal stability and time to clear on loss. Confirm no stale cues after switching views, source or app.
+5. Verify the stock scene after shutdown, power cycle, removal and interrupted startup. No installer or vehicle rollback has been validated. Keep the hardware release blocked until those results exist.
+
+## Apple simulation inputs
+
+On a Mac with the CarPlay Simulator app in Applications, run `make simulator-profiles`. The generator reads the two installed instrument cluster examples and produces local YAML inputs under build/simulator. The examples on the test Mac use the map URI. The generated inputs keep the primary display unchanged and use the proposed 1088 × 480 alternate surface.
+
+| Input | Variable | Expected Dashboard result with all other fixture checks satisfied |
+|---|---|---|
+| Root | Base instrument cluster URI, 40 px top exclusion | Until phone cue presence is observed, keep map only |
+| Map | Map URI, same exclusion | Only add a cue after confirming no embedded or stock cue |
+| Inset | Map URI, 64 px exclusion | No added cue because the 16 px clearance cannot fit |
+
+The generator verifies structural round trips. No profile was installed, accepted by a running simulator or validated on an iPhone. The local device service was unavailable. [Apple's testing guide](https://developer.apple.com/documentation/carplay/testing-your-app-in-carplay-simulator) describes the connected iPhone workflow. A successful lab session would still leave BMW-specific negotiation unverified.
+
+## Design review
+
+The same local comparison model offers Map + ACC in Smart right. It frames the map to the left of the assistance corridor and keeps the vehicle, steering and gap graphics at their original illustrative size. The first pass cut street labels at the edge, so the narrow synthetic map now omits those labels. The compact media widget uses brighter time text, and the trip widget groups the distance and unit. This is a layout proposal. The packaged app still withdraws during full assistance.
+
+The mockup passed 50,778 rendering checks, 5,832 panel states and 1,404 additional split-view combinations. Pixel checks on 27 split views found no overlap between the masked route panel and the assistance, guidance or widget groups. These checks cover selected simulated masks and do not establish legibility in a vehicle. No original font metrics or BMW animation timing were established.

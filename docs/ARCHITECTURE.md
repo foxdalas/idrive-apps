@@ -19,11 +19,11 @@ is written from a description of the interface, not from their implementation, a
 | Decoder | H.264 and HEVC to host snapshots | FFmpeg replay tested, target GPU unverified |
 | `dcsm_codec` | messages to the cluster's display manager | written, host-tested |
 | Display link | fetch, map and heartbeat over SOME/IP | not started |
-| Renderer | map with an optional maneuver | host SVG snapshots implemented |
+| Renderer | map with an optional maneuver | frame-by-frame SVG composition and expiry tested on host |
 | `view_policy` | what is shown when | written, host-tested |
 | Car data | guidance, speed, units, day and night | not started |
-| Settings page | an iDrive page with our options | ID7 source and mock lifecycle tests implemented, SDK verification pending |
-| Installer | install, crash recovery, full removal | not started |
+| Settings page | an iDrive page with our options | settings share a model with the display adapter, SDK verification pending |
+| Installer | install, crash recovery, full removal | source staging and cleanup verified on host, vehicle installation unverified |
 
 ## What the driver sees
 
@@ -34,9 +34,7 @@ The stock cluster, extended. The rules are in [DESIGN.md](DESIGN.md).
 - **Cruise control** drawn by BMW. The first app build withdraws the map during the assistance view.
 - **Warnings** always win.
 
-We draw under the gauges. Replacing the gauges is technically possible in another display slot, but no
-source of cruise control data is known, so a redrawn cluster could hide or misstate it. That stays out until the car
-shows otherwise.
+The simulator places the map under the gauges. No verified source for live ACC values is connected. The packaged renderer never replaces gauges or assistance graphics. See the [bench report](BENCH.md).
 
 See [CarPlay capability checks and replay](CARPLAY.md) for the evidence and remaining bench work.
 

@@ -37,6 +37,18 @@ for (const meters of [-1, 0.1, NaN, Infinity, '150', 1000000]) {
   assert(!render({turn: {kind:'left', meters}}).guidance);
 }
 assert(!render({turn:{kind:'constructor', meters:1}}).guidance);
+const leftLane = {direction:'left',recommended:true};
+const nextLane = {direction:'straight',recommended:false};
+const panel = lanes => map.cue({kind:'left',meters:170,lanes},true);
+for(const lanes of [[],[nextLane],[leftLane,null],[leftLane,{}],Array(4).fill(leftLane),
+    [{direction:'constructor',recommended:true}],[{direction:'right',recommended:1}]]) {
+  assert(!panel(lanes).includes('lane-arrows'));
+}
+for(const lanes of [[leftLane],[leftLane,nextLane],[leftLane,leftLane,nextLane]]) {
+  const svg=panel(lanes);
+  assert(svg.includes('lane-arrows'));
+  assert.strictEqual(svg.split('#79dcff').length-1,lanes.filter(l=>l.recommended).length);
+}
 const escaped = map.cue({kind:'exit', road:'<a>&', meters:1000}, true);
 assert(escaped.includes('&lt;a&gt;&amp;') && escaped.includes('1 km'));
 assert(map.cue({kind:'exit',road:'W'.repeat(80), meters:1},true).includes('…'));
@@ -83,7 +95,9 @@ async function lifecycle() {
   }
   const modules = require(root+'mgu-app.json');
   const source = fs.readFileSync('apps/foxdalas_dashboard/'+modules.modules[0], 'utf8');
-  vm.runInNewContext(source,{require:name => {
+  const entryModule = {};
+  vm.runInNewContext(source,{module:entryModule,require:name => {
+    if(name==='./display.js') return require(root+'src/display');
     if(name===modules.sdk[0]) return OnlineApp;
     assert.strictEqual(name,'./controller.js');
     return require(root+'src/controller');
@@ -91,13 +105,24 @@ async function lifecycle() {
   const tick=()=>new Promise(resolve=>setImmediate(resolve));
   await tick();
   assert.strictEqual(opened,1);
+  let visible, now=5;
+  const provider = entryModule.exports.attach(frame=>{visible=frame;},
+    {now:()=>now,schedule:()=>1,cancel:()=>{}},200);
+  const sourceToken=provider.connect();
+  provider.frame(sourceToken,now,normal);
+  assert(visible.guidance);
   ['palette','guidance','sample','check'].forEach(name=>components[name].emit('action'));
   await tick();
   assert(components.result.text.includes('passed'));
   assert(components.guidance.text.includes('Off'));
   assert(components.palette.text.includes('Day'));
   assert(components.sample.text.includes('left'));
+  provider.frame(sourceToken,++now,normal);
+  assert(visible && !visible.guidance && visible.svg.includes('opacity="1"'));
   app.emit('shutdown');
+  assert.strictEqual(visible,null);
+  assert.strictEqual(provider.connect(),null);
+  assert.throws(()=>entryModule.exports.attach(),/shut down/);
   components.palette.emit('action');
   await tick();
   assert(components.palette.text.includes('Day'));

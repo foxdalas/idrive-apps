@@ -84,6 +84,22 @@ for codec, encoder in [('h264', 'x264'), ('hevc', 'x265')]:
                            (track(groups, drop=(2, 0)), expected[:2]+expected[4:])]:
         result = subprocess.check_output(['build/replay'], input=stream)
         assert hashes(codec, result) == wanted
+    # Alternate recording convention: the marker flags configuration packets.
+    source = track(groups)
+    recording32 = bytearray()
+    while source:
+        size = int.from_bytes(source[:2], 'big')
+        packet = bytearray(source[2:2+size])
+        source = source[2+size:]
+        packet[1] = 224 if packet[12] & 31 in (7, 8) else 96
+        recording32.extend(struct.pack('<I', size) + packet)
+    timed = subprocess.run(['build/replay', '--le32-timestamps'],
+                           input=recording32, capture_output=True)
+    assert timed.returncode == 2  # last group still open
+    assert hashes(codec, timed.stdout) == expected[:-1]
+    for broken in [recording32[:-1], b'\0\0\1\0', b'\0\0\0']:
+        assert subprocess.run(['build/replay','--le32-timestamps'], input=broken,
+                              capture_output=True).returncode == 1
     recording = out / 'sample.rtp'
     recording.write_bytes(track(groups, reconnect=6))
     render('rtp-h264', recording, 2)

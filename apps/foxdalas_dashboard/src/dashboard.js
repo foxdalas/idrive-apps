@@ -6,6 +6,24 @@ const Dashboard = require('./controller.js').Dashboard;
 const entry = '9dd69532-24c1-43cc-a2c7-bc5f8eeafdea';
 const app = new OnlineApp();
 const model = new Dashboard();
+let display = null;
+
+// Bound explicitly by the host. A missing provider keeps the page offline.
+function attach(sink, clock, lifetime) {
+  if (closed) throw new Error('Dashboard has shut down');
+  if (display) display.close();
+  const Display = require('./display.js').Display;
+  let status;
+  display = new Display(model, frame => {
+    sink(frame);
+    if (mapped && !closed && display.last !== status) {
+      status = display.last;
+      refresh();
+    }
+  }, clock, lifetime);
+  return display;
+}
+module.exports = {attach};
 let closed = false;
 let pending = false;
 let mapped = false;
@@ -16,7 +34,8 @@ function report(error) {
 }
 
 function open() {
-  if (!closed && mapped) return app.rhmiApplication.openEntryState(entry);
+  if (closed) return;
+  if (mapped) return app.rhmiApplication.openEntryState(entry);
   pending = true;
 }
 
@@ -24,6 +43,7 @@ function refresh() {
   updates = updates.then(async () => {
     if (closed) return;
     const rows = model.rows();
+    if (display) rows.sourceStatus = 'Display provider  /  ' + (display.last || 'Waiting');
     for (const key of Object.keys(rows)) {
       if (closed) return;
       await app.rhmiApplication.getByName(key).setValue(0, 'Text', rows[key], 'Text');
@@ -36,8 +56,11 @@ async function start() {
   app.on('entryPointExecute', id => {
     if (id === entry) Promise.resolve().then(open).catch(report);
   });
-  app.on('appStatusProxyReady', () => Promise.resolve().then(() => app.registerActive()).catch(report));
-  app.on('shutdown', () => { closed = true; });
+  app.on('appStatusProxyReady', () => Promise.resolve().then(() => !closed && app.registerActive()).catch(report));
+  app.on('shutdown', () => {
+    closed = true;
+    if (display) display.close();
+  });
   await app.start();
   if (closed) return;
   const ui = app.rhmiApplication;
@@ -52,8 +75,9 @@ async function start() {
   await ui.mapEntryState(entry, 'DashboardHome');
   await refresh();
   if (closed) return;
-  mapped = true;
   await app.initialized();
+  if (closed) return;
+  mapped = true;
   if (pending || ['ENTRY_POINT', 'BOOKMARK', 'LUM'].includes(app.startReason)) await open();
 }
 

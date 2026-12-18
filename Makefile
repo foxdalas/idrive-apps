@@ -35,3 +35,20 @@ video-test: build/map.png build/replay
 .PHONY: demo
 demo: build/map.png
 	node tools/demo.js
+
+.PHONY: bench
+bench: package video-test demo
+	FFMPEG="$(FFMPEG)" python3 test/bench.py
+
+.PHONY: endurance
+endurance: bench
+	FFMPEG="$(FFMPEG)" python3 test/endurance.py
+
+.PHONY: reference
+reference: build/replay
+	FFMPEG="$(FFMPEG)" python3 test/reference.py "$(CAPTURE)"
+
+.PHONY: simulator-profiles
+simulator-profiles: build/map.png
+	ruby tools/simulator.rb
+	ruby test/profiles.rb

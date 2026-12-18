@@ -25,3 +25,18 @@ if (process.argv[2]) {
   assert.strictEqual(read('package.json').name,lock.name);
 }
 console.log('Dashboard ' + spec.version + ' dependency metadata OK');
+
+const base = __dirname + '/' + app + 'package/rhmiData/uiDescriptions/ID7/';
+const screen = require(base+'uiDescription.json');
+const xml = require('fs').readFileSync(base+'application.xml','utf8');
+const actions = ['guidance','palette','layout','sample','check'];
+const nodes = screen.containers['1'].components;
+for (const name of actions) {
+  const keys = Object.keys(nodes).filter(id=>nodes[id].name===name);
+  assert.strictEqual(keys.length,1);
+  const id = keys[0];
+  assert.strictEqual(nodes[id].type,'button',name);
+  assert.strictEqual(nodes[id].properties.Focusable.value,3);
+  assert(xml.includes('<component id="'+id+'" type="button" widget="LT_Button_1Row">'),name);
+}
+console.log('Interactive RHMI rows use matching button types in JSON and XML');

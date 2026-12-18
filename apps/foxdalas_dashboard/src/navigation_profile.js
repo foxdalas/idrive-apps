@@ -44,6 +44,9 @@ function create(build, timeout = 1200) {
       if (expired || closed) { release(); return null; }
       const allowed = {};
       for (const key of keys) allowed[key] = proxy[key];
+      // Discovery and reads have separate budgets. A slow field must not
+      // discard the other completed reads from this service.
+      clearTimeout(timer);
       const result = await require('./navigation_status.js').readNavigationStatus({[name]: allowed}, timeout);
       return result[name];
     };
@@ -81,7 +84,10 @@ function rows(report) {
     return {result: 'Navigation services unavailable'};
   function text(group, key) {
     const item = group && group[key];
-    if (!item || item.status !== 'ok') return '?';
+    if (!item) return '?';
+    if (item.status !== 'ok') return {
+      timeout:'Late', error:'Error', missing:'N/A', unknown:'?'
+    }[item.status] || '?';
     if (typeof item.value === 'boolean') return item.value ? 'On' : 'Off';
     return item.value.replace(/_/g, ' ');
   }

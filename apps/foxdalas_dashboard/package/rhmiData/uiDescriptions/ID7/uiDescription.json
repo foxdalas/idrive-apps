@@ -39,7 +39,7 @@
           "rows": [
             {
               "Text": {
-                "value": "Offline preview",
+                "value": "Navigation snapshot  /  Read only",
                 "type": "Text"
               }
             }
@@ -47,7 +47,7 @@
         },
         "12": {
           "name": "guidance",
-          "type": "label",
+          "type": "button",
           "properties": {
             "Visible": {
               "value": 1,
@@ -69,7 +69,7 @@
         },
         "13": {
           "name": "palette",
-          "type": "label",
+          "type": "button",
           "properties": {
             "Visible": {
               "value": 1,
@@ -91,7 +91,7 @@
         },
         "17": {
           "name": "layout",
-          "type": "label",
+          "type": "button",
           "properties": {
             "Visible": {
               "value": 1,
@@ -113,7 +113,7 @@
         },
         "14": {
           "name": "sample",
-          "type": "label",
+          "type": "button",
           "properties": {
             "Visible": {
               "value": 1,
@@ -135,7 +135,7 @@
         },
         "15": {
           "name": "check",
-          "type": "label",
+          "type": "button",
           "properties": {
             "Visible": {
               "value": 1,
@@ -149,7 +149,7 @@
           "rows": [
             {
               "Text": {
-                "value": "Run self-test",
+                "value": "Read navigation status",
                 "type": "Text"
               }
             }
@@ -171,7 +171,7 @@
           "rows": [
             {
               "Text": {
-                "value": "No vehicle connection",
+                "value": "No snapshot",
                 "type": "Text"
               }
             }

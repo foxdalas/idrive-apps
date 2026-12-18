@@ -31,3 +31,7 @@ build/replay: native/src/rtp_h264.cpp native/src/rtp_h264.h tools/replay.cpp
 FFMPEG ?= ffmpeg
 video-test: build/map.png build/replay
 	FFMPEG="$(FFMPEG)" python3 test/video.py
+
+.PHONY: demo
+demo: build/map.png
+	node tools/demo.js

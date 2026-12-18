@@ -60,3 +60,23 @@ The 036 BMW sample contains both maps:/car/instrumentcluster and maps:/car/instr
 For matched recordings, hold the maneuver and phone app constant. Compare observed URI, phone cue and ETA, reserved margins, actual cluster crop, BMW arrow and right widget across transitions. Repeat separately for Apple Maps, Google Maps and Waze. A changed URI with identical frames is inconclusive. A clear map with a separate surviving arrow is evidence for independent layers. Retain the sourceCue and stockCue checks regardless of the requested URI.
 
 In the host adapter, call changeView(currentToken) when the crop changes and keep its returned token with work for that view. It withdraws the previous frame. Call confirmView(newToken) only once the visible crop is observed. Supply the intersection of the physical safe area and observed crop in map coordinates as safeArea. Old confirmations, expired timers and frames captured before confirmation cannot restore the old overlay. If the cue no longer fits, keep the map alone. The fixed position avoids a moving arrow crossing the route or sensor during a transition.
+
+## Alternate display signals in 030 and 036
+
+Both executables contain alternate display streaming, safe area and keyframe references. The 030 sample includes a video parameter call referencing safeAreaResolution. The 036 sample references a DisplayAreaProvider and contains the following additional AlternateDisplays method names in its readable diagnostics.
+
+| 036 observation | Controlled comparison for an authorized recording |
+|---|---|
+| onStatusHUDChanged, handleSuggestUiUrls, setShowUiUrl | Hold phone, app, route and cluster view constant. Compare HUD active and inactive. Record the observed URI, maneuver position and whether a card remains in the phone image. |
+| resizeStream, onStreamCommandChanged | Compare the decoded image size, active crop and visual margins before and after the same display change. A crop can change without a resolution change. |
+| onKeyFrameTimeout, handleDecoderError, recoverProjectionBridge | Compare the last complete frame and first valid recovered frame against the time at which stale guidance disappears. |
+
+These observations do not establish call order, a HUD-to-URI dependency, selectable map-only mode, or availability through OAP. The absence of a particular diagnostic in 030 cannot exclude the corresponding behavior.
+
+## Dashboard demo
+
+Run `make demo` to export nine deterministic checkpoints to `build/demo.json`. The output contains one synthetic PNG data URI, deduplicated SVG layers and a scene list. Replace the @FRAME@ placeholder with the URI in the indexed SVG. An empty layer means immediate withdrawal. For a trusted alternative 1088 × 480 PNG matching the fixture, run `node tools/demo.js path/to/frame.png`.
+
+The local comparison model places these layers at the simulated map origin. Only the map and its optional cue are application output. The surrounding instruments, right panel and assistance graphics are model inputs. The timing between checkpoints is for review. The script advances an injected clock, so playback duration does not measure decoder latency. No BMW assets are required to run the export.
+
+Design checks keep the speed and route constant during the comparison, avoid a second arrow while ownership is unknown, and omit unverified arrival estimates. Inspect the change from media to list, the immediate handover to assistance and the return after a fresh frame. The clearance case changes only the confirmed usable rectangle. It does not simulate physical resizing of the phone image.

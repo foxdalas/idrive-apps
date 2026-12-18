@@ -13,10 +13,11 @@ Use a C++14 compiler with ASan and UBSan, Make, Node.js, Python 3 and `rsvg-conv
 ```sh
 make test
 make preview
+make demo
 make package
 ```
 
-Open `build/dashboard.png` or `build/dashboard.svg`. The source archive is `build/dashboard-source.tar.gz`. It contains the repo manifest and the app tree for development. It is not a linked OAP binary.
+The [demo export](docs/CARPLAY.md#dashboard-demo) checks nine guidance, assistance and recovery states. Open `build/dashboard.png` or `build/dashboard.svg`. The source archive is `build/dashboard-source.tar.gz`. It contains the repo manifest and the app tree for development. It is not a linked OAP binary.
 
 To render a trusted 1088 × 480 PNG from a file, use a matching snapshot of the display state. The included fixture describes the synthetic exit example only.
 

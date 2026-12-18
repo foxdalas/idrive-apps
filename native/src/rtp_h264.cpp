@@ -1,0 +1,106 @@
+#include "rtp_h264.h"
+
+namespace meridian {
+namespace {
+const uint8_t kIdr = 5, kStapA = 24, kFuA = 28;
+const size_t kMaxFrame = 4u << 20;
+}  // namespace
+
+void RtpH264::push(const uint8_t *data, size_t size) {
+    if (!data || size < 12 || (data[0] >> 6) != 2) return;
+    size_t head = 12 + 4u * (data[0] & 0x0f);
+    if (data[0] & 0x10) {
+        if (size < head + 4) return;
+        head += 4 + 4u * ((data[head + 2] << 8) | data[head + 3]);
+    }
+    size_t end = size;
+    if (data[0] & 0x20) {
+        const size_t pad = data[size - 1];
+        if (pad == 0 || pad > size) return;
+        end -= pad;
+    }
+    if (head >= end) return;
+
+    const uint16_t seq = static_cast<uint16_t>((data[2] << 8) | data[3]);
+    const uint32_t timestamp = (uint32_t(data[4]) << 24) | (uint32_t(data[5]) << 16) | (uint32_t(data[6]) << 8) | data[7];
+    bool gap = false;
+    if (started_) {
+        const uint16_t ahead = static_cast<uint16_t>(seq - next_);
+        if (ahead >= 0x8000) return;  // late or repeated
+        gap = ahead != 0;
+        lost_ += ahead;
+    }
+    started_ = true;
+    next_ = static_cast<uint16_t>(seq + 1);
+
+    if (gap && open_) broken_ = true;
+    if (open_ && timestamp != unit_.timestamp) finish();
+    if (!open_) {
+        open_ = true;
+        unit_.timestamp = timestamp;
+    }
+    // The gap may have eaten the start of this frame as well as the end of the last one.
+    if (gap) {
+        broken_ = true;
+        inFragment_ = false;
+    }
+    payload(data + head, end - head);
+    if (data[1] & 0x80) finish();
+}
+
+void RtpH264::payload(const uint8_t *p, size_t n) {
+    const uint8_t type = p[0] & 0x1f;
+    if (type != kFuA && inFragment_) {
+        broken_ = true;
+        inFragment_ = false;
+    }
+    if (type >= 1 && type <= 23) {
+        startNal(p[0]);
+        append(p + 1, n - 1);
+    } else if (type == kStapA) {
+        size_t at = 1;
+        while (at + 2 <= n) {
+            const size_t len = (size_t(p[at]) << 8) | p[at + 1];
+            at += 2;
+            if (len == 0 || len > n - at) break;
+            startNal(p[at]);
+            append(p + at + 1, len - 1);
+            at += len;
+        }
+        if (at != n) broken_ = true;
+    } else if (type == kFuA && n > 2) {
+        const bool first = p[1] & 0x80, last = p[1] & 0x40;
+        if (first == inFragment_) broken_ = true;  // a start inside a fragment, or a middle without a start
+        if (first) startNal(static_cast<uint8_t>((p[0] & 0xe0) | (p[1] & 0x1f)));
+        append(p + 2, n - 2);
+        inFragment_ = !last;
+    } else {
+        broken_ = true;
+    }
+}
+
+void RtpH264::startNal(uint8_t header) {
+    const uint8_t start[] = {0, 0, 0, 1, header};
+    append(start, sizeof start);
+    if ((header & 0x1f) == kIdr) unit_.keyframe = true;
+}
+
+void RtpH264::append(const uint8_t *data, size_t n) {
+    if (broken_) return;
+    if (unit_.annexB.size() + n > kMaxFrame) {
+        broken_ = true;
+        return;
+    }
+    unit_.annexB.insert(unit_.annexB.end(), data, data + n);
+}
+
+void RtpH264::finish() {
+    if (inFragment_) broken_ = true;
+    if (broken_) ++damaged_;
+    else if (!unit_.annexB.empty()) sink_(unit_);
+    unit_.annexB.clear();
+    unit_.keyframe = false;
+    open_ = broken_ = inFragment_ = false;
+}
+
+}  // namespace meridian

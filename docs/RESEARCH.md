@@ -1,0 +1,88 @@
+# CarPlay map on the iDrive 7 instrument cluster: what is known
+
+Date: 2026-12-17. Based on reading the source and documentation of public projects.
+Nothing was checked on a car. Codex researched the platform limits independently and reached the same
+conclusions on cruise control and on access to another app's map. Its code review is still pending.
+
+Labels: **[code]** seen in a project's source or tests; **[authors]** stated by a project's authors;
+**[inferred]** our conclusion; **[unknown]** has to be measured on the car.
+
+## Sources
+
+| Project | What it gives |
+|---|---|
+| [robertnisipeanu/idrive-apps](https://github.com/robertnisipeanu/idrive-apps) (`f726a23`) | `waze-on-cluster` (the map), `cluster-render` (drawing on the cluster) |
+| [robertnisipeanu/mgu-store](https://github.com/robertnisipeanu/mgu-store) | installs apps and tools |
+| [cauliflowermossgrape/idrive7-apps](https://github.com/cauliflowermossgrape/idrive7-apps) | a kit for building apps, reading vehicle signals |
+| [isaakbruno2/carplay-map-cluster](https://github.com/isaakbruno2/carplay-map-cluster) | fallback: captures the centre screen |
+| [JustAnotherPU/waze-hud](https://github.com/JustAnotherPU/waze-hud) | Waze arrows on the head-up display |
+| [ALMSTRA/idv7lol](https://github.com/ALMSTRA/idv7lol) | signal catalogue, cluster themes |
+| [FidelisClayton/awesome-bmw-mgu](https://github.com/FidelisClayton/awesome-bmw-mgu) | project index with safety labels |
+
+## SDK
+
+We found no public official SDK for iDrive 7. There are three layers to build on:
+
+1. **OAP app.** Node 8, runs on the head unit, uses BMW's own `oap-sdk`. The repositories
+   do not carry that SDK: it is taken from your own car. [authors]
+2. **RHMI.** Settings pages made of stock iDrive widgets. [code]
+3. **cluster-render.** A socket, `/dev/shm/cluster-render/render.sock`, through which an app
+   draws layers on the cluster and the head-up display. [code]
+
+Root SSH is required. Getting it flashes a debug image, which **wipes the head unit's coding and
+BMW Digital Key pairings**: back up the coding first. [authors]
+
+## How the map reaches the cluster
+
+1. A patch of the `carplay` process, in memory, turns on CarPlay's second display. The file on
+   disk is not changed.
+2. The iPhone sends the map as H.264 video, with no map data.
+3. The video is decoded and drawn in slot `0x100`, 1088x480. [code]
+
+Apple also allows HEVC for CarPlay video. Which codec a given iDrive 7 car negotiates is to be
+checked; our receiver handles H.264 only. [unknown]
+
+It works with Apple Maps, Google Maps, Waze and Yandex Maps. [authors]
+The patch is made for cluster coding `KI_KOMBI_VARIANT` 7 (`high_4_1`). On 9 and 10 the map is
+built in. [code]
+
+## Cluster layers
+
+| Target | Slot | Size | Position |
+|---|---|---|---|
+| `map` | 0x100 | 1088x480 | under the gauges |
+| `panel` | 0x203 | 1920x720 | over the gauges, under the telltales |
+| BMW's assisted driving view | 0x111 | 704x480 | over the middle of the map |
+
+So we draw only in the `map` slot. Speed, cruise control, speed limit and telltales then stay BMW's own
+drawing instead of a redrawn copy, which is the most accurate way to keep the stock look. [inferred]
+
+## Adaptive cruise control
+
+- None of the projects we searched reads the ACC state (active, set speed, distance). The
+  `idv7lol` catalogue lists it, but not among the signals it has mapped. [code]
+- We therefore must not draw our own cruise display: it could disagree with the car. [inferred]
+- Whether the assisted driving view is showing is visible: slot `0x111`, content `0x01000360`. [code]
+- Today the map disappears for that time and comes back 1.5 s after. [code]
+- A layer with `yield: 0` keeps the map under that view; their test covers it:
+  `a layer with yield 0 keeps the map shown under the view`. [code]
+- How readable cruise control is over the map. [unknown]
+- Where exactly the 704x480 view sits on the map. [unknown]
+
+## Route guidance
+
+- `waze-on-cluster` already draws a turn card, the arrival time and the time left. [authors]
+- BMW's own turn box is hidden while the map shows; this can be turned off. [code]
+- While BMW navigation guides its own route, the phone's map steps aside. [code]
+- Waze sends CarPlay no route guidance, so its turn card can be empty. [authors]
+
+## Our app
+
+A standalone app that shares no code with these projects: see [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## What we need to know about the car
+
+1. Model, year and software version (I-step).
+2. The value of `KI_KOMBI_VARIANT`.
+3. Whether it has root and a coding backup.
+4. The `carplay` version, and whether other cluster apps are installed (they would compete for the same slot).

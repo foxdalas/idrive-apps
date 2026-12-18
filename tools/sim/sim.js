@@ -106,6 +106,9 @@ if (!window.cluster) {
 
 const reasons = {
   ready:'Test video and a linked maneuver are available. Display rules still apply.',
+  edge:'The simulated sensor ends 16 px above the cue. The full clearance fits.',
+  sensor:'Only 15 px remain above the cue. The map stays visible without an extra arrow.',
+  metadata:'The phone reports active guidance without usable maneuver metadata.',
   stock:'BMW owns the map. Dashboard leaves the surface alone.',
   video:'A route exists, but the phone has not supplied a cluster video.',
   grant:'Video is available. The display has not granted Dashboard a surface.',

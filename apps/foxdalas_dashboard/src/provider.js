@@ -13,6 +13,9 @@ function assess(link) {
 function prepare(link, snapshot) {
   const reason = assess(link);
   if (!snapshot || (reason !== 'ready' && reason !== 'map')) return null;
+  if (Object.prototype.hasOwnProperty.call(link, 'streamConfig') &&
+      (link.mapLocalPixels !== true || !require('./clearance.js').fits(link.streamConfig)))
+    snapshot = Object.assign({}, snapshot, {bandClear:false});
   if (reason === 'ready') return snapshot;
   // A road name or lane update cannot supply a missing maneuver.
   const limited = Object.assign({}, snapshot, {turn:null, turnFresh:false});

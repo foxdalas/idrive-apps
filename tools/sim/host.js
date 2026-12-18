@@ -18,8 +18,30 @@ const situations = {
   offline: {}, freeze: {}, resize: {}, down: {}
 };
 
+function aperture(depth) {
+  const pointList=[[0,0],[404,0],[420,depth],[668,depth],[684,0],[1088,0],[1088,480],[0,480]]
+    .map(([posX,posY])=>({posX,posY}));
+  return {mapLocalPixels:true,streamConfig:{
+    renderSize:{horizontalSize:1088,verticalSize:480},
+    categoryRect:{left:0,top:0,width:1088,height:480},safeArea:{polygon:{pointList}}
+  }};
+}
+
+function guidanceData(turn, epoch, observed) {
+  const common={epoch,observed,expires:observed+650,source:'carplay',revision:1};
+  const rows=turn.lanes==='right' ? [
+    {direction:'straight',recommended:false},{direction:'straight',recommended:false},
+    {direction:'right',recommended:true}] : turn.lanes;
+  return {
+    route:{...common,active:true,supported:true,next:1,showLanes:true,currentLaneIndex:0},
+    maneuver:{...common,index:1,kind:turn.kind,remaining:turn.meters,unit:'m',afterRoad:turn.road,laneIndex:0},
+    lanes:{...common,index:0,forTurn:1,rows}
+  };
+}
+
 const profiles = {
-  ready:{}, stock:{stockMap:true}, video:{video:false}, grant:{granted:false},
+  ready:{}, edge:aperture(42), sensor:aperture(43), metadata:{metadataAvailable:false},
+  stock:{stockMap:true}, video:{video:false}, grant:{granted:false},
   visibility:{visible:false}, map:{maneuver:false}
 };
 
@@ -115,11 +137,14 @@ function createHost(publish, streams) {
     if (rootProfile) delete input.sourceCue;
     received++;
     const start = performance.now();
-    const link = {stockMap:false,video:true,granted:true,visible:true,maneuver:true,...profiles[profile]};
-    const prepared = provider.prepare(link,input);
+    const link = {stockMap:false,video:true,granted:true,visible:true,maneuver:input.turnFresh,
+      observed:stamp,epoch,guidanceActive:input.phoneGuiding,metadataAvailable:true,...profiles[profile]};
+    input.guidanceData = guidanceData(input.turn,epoch,stamp);
+    const prepared = provider.projected(link,input,0,stamp);
     sample = {...input,enabled:main.previewSettings().guidance,
       confirmed:link.granted && link.visible && !link.stockMap,
-      mapLive:link.video && input.mapLive,turnFresh:link.maneuver && input.turnFresh};
+      bandClear:prepared ? prepared.bandClear : false,
+      mapLive:link.video && input.mapLive,turnFresh:!!(prepared && prepared.guidanceData)};
     display.frame(token,stamp,prepared);
     sample = null;
     elapsed = performance.now()-start;

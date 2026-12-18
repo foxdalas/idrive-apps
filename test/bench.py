@@ -81,6 +81,17 @@ for codec in ('h264','hevc'):
         for index in (0,7):
             svg = (target/f'{index}.svg').read_text()
             assert 'id="guidance"' not in svg and 'Exit 12' not in svg
+        geometry = json.loads(trace.read_text())
+        for index, depth in [(0,42),(7,43)]:
+            config = geometry['frames'][index]['evidence']['streamConfig']
+            points = [(0,0),(410,0),(420,depth),(668,depth),(678,0),(1088,0),(1088,480),(0,480)]
+            config['safeArea'] = {'polygon':{'pointList':[dict(posX=x,posY=y) for x,y in points]}}
+        check.write_text(json.dumps(geometry))
+        target = Path(tmp)/'geometry'
+        subprocess.run(cmd[:-2]+[check,target],check=True,stdout=subprocess.DEVNULL,timeout=15)
+        result = json.loads((target/'report.json').read_text())['review']
+        assert result[0]['output']=='Guidance' and result[7]['reason']=='clearance'
+        assert result[7]['output']=='Map' and 'id="guidance"' not in (target/'7.svg').read_text()
         shutil.copy(output/'report.json',root/f'build/observed-{codec}-report.json')
         reviews[codec] = report['review']
         if codec == 'h264':

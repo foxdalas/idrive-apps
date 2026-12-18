@@ -18,11 +18,12 @@ async function run() {
     await cue('850 m');
     const shell = await page.locator('#compare').isVisible();
     await page.click('#inspector summary');
-    for (const profile of ['video','grant','visibility','stock','map','ready']) {
+    for (const profile of ['video','grant','visibility','stock','map','metadata','edge','sensor','ready']) {
       await page.selectOption('#profile',profile);
       await page.waitForFunction(value=>last.profile===value,profile);
-      await status(profile==='map'?'Map only':profile==='ready'?'Map + guidance':'Layer cleared');
-      assert.equal(await page.locator('#surface #guidance').count(),profile==='ready'?1:0);
+      const card=['edge','ready'].includes(profile);
+      await status(['map','sensor','metadata'].includes(profile)?'Map only':card?'Map + guidance':'Layer cleared');
+      assert.equal(await page.locator('#surface #guidance').count(),card?1:0);
       if (shell && profile==='stock') assert.equal(await page.locator('#map-content').count(),1);
     }
     if (shell) {

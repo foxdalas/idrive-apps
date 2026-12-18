@@ -75,26 +75,31 @@ class DisplaySession {
     }) : snapshot;
     const frame = this.model.compose(input);
     if (!frame) return this.clear();
-    const lifetime = info && frame.guidance ? Math.min(remaining, info.expires-now) : remaining;
-    // Retain a map-only fallback for a cue that expires before its frame.
-    const fallback = lifetime < remaining ?
-      this.model.compose(Object.assign({},input,{turnFresh:false})) : null;
-    const delay = lifetime - (this.clock.now() - now);
-    if (!Number.isSafeInteger(delay) || delay <= 0 || delay > lifetime) return this.clear();
+    const cueUntil = info && frame.guidance ? Math.min(remaining, info.expires-now) : remaining;
+    const lanesUntil = info && frame.guidance ? Math.min(cueUntil, info.laneExpiry-now) : cueUntil;
+    // Keep every deadline relative to the original capture. A late callback
+    // skips expired stages and never extends the video lifetime.
+    const stages = [{until:lanesUntil, frame}];
+    if (lanesUntil < cueUntil) {
+      const turn = Object.assign({}, input.turn, {lanes:null});
+      stages.push({until:cueUntil, frame:this.model.compose(Object.assign({},input,{turn}))});
+    }
+    if (cueUntil < remaining) {
+      stages.push({until:remaining, frame:this.model.compose(Object.assign({},input,{turnFresh:false}))});
+    }
     if (this.timer !== null) this.clock.cancel(this.timer);
-    const revision = ++this.revision;
-    this.timer = this.clock.schedule(() => {
-      if (revision !== this.revision) return;
-      const age = this.clock.now() - now;
-      if (!fallback || !Number.isSafeInteger(age) || age < lifetime || age >= remaining)
-        return this.clear();
-      const last = ++this.revision;
+    this.timer = null;
+    const present = (index, age) => {
+      if (!Number.isSafeInteger(age) || age < (index ? stages[index-1].until : 0)) return this.clear();
+      while (index < stages.length && age >= stages[index].until) index++;
+      if (index === stages.length || !stages[index].frame) return this.clear();
+      const revision = ++this.revision;
       this.timer = this.clock.schedule(() => {
-        if (last === this.revision) this.clear();
-      }, remaining - age);
-      this.publish(fallback);
-    }, delay);
-    this.publish(frame);
+        if (revision === this.revision) present(index+1, this.clock.now()-now);
+      }, stages[index].until-age);
+      this.publish(stages[index].frame);
+    };
+    present(0,this.clock.now()-now);
   }
 }
 

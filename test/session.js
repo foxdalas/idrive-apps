@@ -98,12 +98,54 @@ for (const bad of [{active:false},{supported:false},{source:''},{expires:now}]) 
 snapshot({});
 now = lanes.expires;
 timer.fire();
+assert(current.guidance && current.svg.includes('Gran Via') && !current.svg.includes('lane-arrows'));
+assert.strictEqual(timer.delay, maneuver.expires-now);
+const previous = timer;
+now = maneuver.expires;
+timer.fire();
 assert(current && !current.guidance && !current.svg.includes('Gran Via'));
 assert(timer.delay > 0 && timer.delay < 200);
 const staleMapTimer = timer;
+previous.fire();
+assert.strictEqual(timer,staleMapTimer);
 now++;
 session.update(routeToken,now,state);
 staleMapTimer.fire();
 assert(current.guidance);
 session.disconnect(routeToken);
 console.log('Route revisions, maneuver units, independent lane freshness and expiry passed');
+
+const lane = {directionToFollow:'RIGHT',directionsToFollow:['RIGHT'],otherDirections:[],
+  isHighlighted:true,additionalLaneInfo:'NONE'};
+const raw = {orderConfirmed:true,highlightsConfirmed:true,currentLaneGuiding:{rows:[{lanes:[lane]}]}};
+const {guidance} = require('../apps/foxdalas_dashboard/src/guidance');
+const linked = changes=>guidance({route,maneuver,lanes:{...lanes,...raw,...changes}},common.observed);
+assert.deepStrictEqual(linked({}).turn.lanes,[{direction:'right',recommended:true}]);
+for (const changes of [{orderConfirmed:false},{highlightsConfirmed:null},{currentLaneGuiding:null},
+  {currentLaneGuiding:{rows:[{lanes:[lane]},{lanes:[lane]}]}}]) assert(!linked(changes).turn.lanes);
+for (const change of [{additionalLaneInfo:'BLOCKED'},{additionalLaneInfo:'BUS'},{otherDirections:['LEFT']},
+  {directionsToFollow:['LEFT']},{directionsToFollow:['RIGHT','LEFT']},{isHighlighted:false},
+  {directionToFollow:'SLIGHT_RIGHT',directionsToFollow:['SLIGHT_RIGHT']}]) {
+  const info=linked({currentLaneGuiding:{rows:[{lanes:[{...lane,...change}]}]}});
+  assert(!info.turn.lanes && info.turn.meters===90);
+}
+const late=session.connect();
+function submit() {
+  const fresh=item=>({...item,observed:now,expires:now+100});
+  session.update(late,now,{...state,guidanceData:{route:fresh(route),maneuver:fresh(maneuver),
+    lanes:{...fresh(lanes),...raw,expires:now+30}}});
+}
+submit();
+assert(current.svg.includes('lane-arrows'));
+now+=127;
+timer.fire();
+assert(current && !current.guidance && timer.delay===73);
+now+=73;
+timer.fire();
+assert.strictEqual(current,null);
+submit();
+now+=201;
+timer.fire();
+assert.strictEqual(current,null);
+session.disconnect(late);
+console.log('Single-row projection, ambiguous lanes and skipped deadlines passed');

@@ -54,3 +54,28 @@ The inventory command also reads the two stock bundle.js files as text and compa
 | FASuS | displayDriverAssistenceSystemLongitudinalGuidance, displayDrivingAssistentSystemsMode and statusDisplayFASManeuver in both lists, manifest * | Candidates for display state. No verified units, ACC speed, distance, update rate or takeover semantics. |
 
 These observations apply to two copies of one stock application in one software image. The inventory reads no live properties. The [bench](BENCH.md#replay-with-independent-display-observations) uses independently supplied normalized observations and keeps vehicleVerified false.
+
+## Catalogue and package comparison
+
+Run the following offline check with the same verified 000056EE image. It rebuilds the Dashboard source archive, reads the local type catalogue and six stock manifests, and compares them with the manifest inside the archive. No stock code runs. The report in `build/oap-audit.json` includes the catalogue and archive digests. The catalogue SHA-256 is `a892d3143d75477fe573718beec33e837f7ac6a64a900dbb122ce20660ab2f61`.
+
+```sh
+make oap-audit IMAGE="$SWFL_DIR/swfl_000056ee.bin.036_010_004"
+```
+
+All nine Dashboard proxy names and its AppStatus service name appear in this catalogue. Its manifest has no CarPlayManager, ProjectedModeGuiding, KombiIF or FASuS proxy. Matching a name does not verify the runner, access decision, actual notifications or display ownership.
+
+| Stock package | CarPlayManager and FASuS | ProjectedModeGuiding | Selected KombiIF fields |
+|---|---|---|---|
+| oap-cdc-2018 3.31.43 and 3.32.51 | Wildcard entries | Road, lanes, waypoints, route change and stream command event. Both omit videoStatus. | Both listed |
+| x_call 4.25.3 and ts_diagnostic_service 6.26.2 | Absent | Absent | Other fields only |
+| ts_diagnostic_service 4.20.2 and ts_battery_guard 4.22.1 | Absent | Absent | Interface absent |
+
+The following conclusions come from following type references, including the distinction between similarly named fields.
+
+- **CarPlayManager** uses Boolean values for guidance activity and metadata availability. Neither carries a map.
+- **ProjectedModeGuiding.videoStatus** describes a stream state, a channel identifier and attributes. No video buffer is part of this structure. The streamCommandChanged event describes a request, resize or stop. Request and resize configurations include renderSize, categoryRect and a rectangular or polygonal safeArea. A requested configuration cannot confirm actual output.
+- **KombiIF.statusKombiExternalDisplay** carries outside temperature, range and a temperature unit. It cannot confirm map visibility. The selection structure contains instrument content, trip computer, preselection and brightness fields. No observed association with specific displayed pixels is available.
+- **FASuS** has a notification and no getter for the longitudinal display structure. It contains activeFunctionDriverAssistenceSystemLDM, displayGapChoice, displayGapInformation, displayRequestSpeed and valueRequestSpeed. This supports investigating a display setting. It does not identify a measured following distance, confirm that cruise is adaptive, or establish speed units, scale or delivery delay. Dashboard leaves BMW assistance graphics intact.
+
+The three stock packages declaring the same SDK version as Dashboard (24.10.2) provide no example of a ProjectedModeGuiding declaration. The sample cannot establish a general SDK prohibition. Keep access unknown until an authorized host supplies observations.

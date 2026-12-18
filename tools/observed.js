@@ -17,6 +17,9 @@ function slotLine(e) {
 }
 
 function review(records) {
+  // A trace that models stream geometry must keep supplying it, including
+  // on the first frame after a reconnect or a resize.
+  const geometry=records.some(row=>row.evidence && Object.hasOwn(row.evidence,'streamConfig'));
   let epoch=1, start=0, changing=false, previous=0, latest=-1;
   const rows = execFileSync(path.join(__dirname,'../build/slots'),{
     input:records.map(row=>slotLine(row.evidence)).join('\n')+'\n', encoding:'utf8',
@@ -47,12 +50,14 @@ function review(records) {
     const decision=provider.assess(e);
     if (!['ready','map'].includes(decision)) return reject(decision);
     if (!['mapped','cue-busy'].includes(slots)) return reject(slots);
-    const snapshot=provider.projected(e,state,start,at);
+    const link=geometry && !Object.hasOwn(e,'streamConfig') ? {...e,streamConfig:null} : e;
+    const snapshot=provider.projected(link,state,start,at);
     if (!snapshot) return reject('state');
     latest=e.observed;
     // A positive conflict overrides a negative flag. Silence never grants clearance.
     if (slots==='cue-busy') return {at,event,captured:latest,state:{...snapshot,stockCue:true},reason:slots,slots};
-    return {at,event,captured:latest,state:snapshot,reason:snapshot.guidanceData ? 'ready' : 'map',slots};
+    const reason=snapshot.bandClear!==true ? 'clearance' : snapshot.guidanceData ? 'ready' : 'map';
+    return {at,event,captured:latest,state:snapshot,reason,slots};
   });
 }
 

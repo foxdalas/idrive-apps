@@ -9,7 +9,7 @@ The default view shows the application's 1088 × 480 map and cue surface. A priv
 1. **Play drive** runs 18 events. Choose an event or press Left or Right to take control. Full assistance and warnings withdraw the application surface. The optional split layout in the comparison model is a separate design study.
 2. Select an iDrive row with Up, Down or the wheel over the list. Enter activates the focused row. Clicking also works. Change the sample, toggle guidance or brightness and run the RHMI self-test.
 3. Switch between H.264 and HEVC. The simulator generates a four-second loop from the synthetic map and predecodes 20 frames of each codec. **Pause video** repeats the current frame with fresh timestamps. **Step** advances by one frame. **Freeze input** stops delivery so the existing 650 ms lifetime expires.
-4. Choose **Root** for unknown phone cue presence, **Map** for a confirmed clear band with a 40 px inset or **Inset** for 64 px. Only Map permits an added cue. These inputs model the [three lab profiles](BENCH.md#apple-simulation-inputs) offline. There is no live CarPlay session.
+4. Choose **Root** for unknown phone cue presence, **Map** for a confirmed clear band with a 40 px inset or **Inset** for 64 px. Only Map permits an added cue among these three profiles. These inputs model the [three lab profiles](BENCH.md#apple-simulation-inputs) offline. There is no live CarPlay session.
 5. Try **Resize**, **Phone lost** and **Service down**, then **Restored**. Changes to application JavaScript or RHMI data reload the page with a fresh session. Restart the server after changing the Node host, C++ code or video generator.
 
 ## What runs
@@ -29,6 +29,8 @@ Open **Scene inspector** below the cluster. Select **Route** and pause video to 
 - **Video + maneuver** lets the application decide whether to show the cue.
 - **BMW already shows the map** leaves the simulated stock scene in control.
 - **No cluster video**, **No display grant** and **Mapped but hidden** each clear the Dashboard layer.
+- **Sensor · 42 px** and **Sensor · 43 px** compare simulated polygon cutouts. With the Map profile and Route event, the first leaves 16 px above the cue and the second leaves 15 px. The second keeps the map and hides the cue. These are boundary tests, not measurements of a BMW sensor.
+- **Guidance without metadata** suppresses the maneuver even if the demo contains a sample turn.
 - **Road and lanes only** keeps the video and removes the maneuver. This models incomplete metadata. No exact vehicle payload is assumed.
 
 With the local cluster model, choose Station list, Panel locked, Vehicle message, Waiting for assets and Restored. Switch the selected widget while the panel is locked. The restored panel should show the latest selection. **Restore inputs** returns to the Route event and the normal input and panel settings. See [the scene audit](SCENE.md).

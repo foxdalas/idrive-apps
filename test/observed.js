@@ -21,14 +21,19 @@ function list(...rows) {
 }
 function sample(at,overrides={},event) {
   const common={source:'carplay',epoch:1,revision:7,observed:at,expires:at+150};
+  const lane=(direction,isHighlighted)=>({directionToFollow:direction,directionsToFollow:[direction],
+    isHighlighted,otherDirections:[],additionalLaneInfo:'NONE'});
   const guidanceData={
     route:{...common,active:true,supported:true,next:2,showLanes:true,currentLaneIndex:8},
     maneuver:{...common,index:2,kind:'exit',remaining:850,unit:'m',afterRoad:'Exit 12 · C-31',laneIndex:8},
-    lanes:{...common,index:8,forTurn:2,rows:[{direction:'straight',recommended:false},{direction:'straight',recommended:false},
-      {direction:'right',recommended:true}]}
+    lanes:{...common,index:8,forTurn:2,orderConfirmed:true,highlightsConfirmed:true,
+      currentLaneGuiding:{rows:[{lanes:[lane('STRAIGHT_ON',false),lane('STRAIGHT_ON',false),lane('RIGHT',true)]}]}}
   };
   return {at,state:{...state,guidanceData},event,evidence:{observed:at,epoch:1,track:'carplay-cluster',
-    guidanceActive:true,metadataAvailable:true,video:true,stockMap:false,granted:true,visible:true,maneuver:true,
+    streamConfig:{renderSize:{horizontalSize:1088,verticalSize:480},
+      categoryRect:{left:0,top:0,width:1088,height:480},
+      safeArea:{rect:{left:0,top:40,width:1088,height:440}}},
+    mapLocalPixels:true,guidanceActive:true,metadataAvailable:true,video:true,stockMap:false,granted:true,visible:true,maneuver:true,
     scene:77,tag:9,slots:list(row()),...overrides}};
 }
 const cases=[
@@ -66,6 +71,10 @@ for (const change of [{source:'android-auto'},{epoch:0},{revision:5},{observed:2
 const delayed=sample(200,{observed:150});
 for (const item of Object.values(delayed.state.guidanceData)) item.observed=145;
 assert.equal(review([delayed])[0].reason,'ready');
+const missing=sample(40);
+delete missing.evidence.streamConfig;
+assert.deepEqual(review([sample(20),missing,sample(60,{mapLocalPixels:false}),sample(80)])
+  .map(row=>row.reason),['ready','clearance','clearance','ready']);
 const bare=sample(200);
 bare.state=state;
 assert.equal(review([bare])[0].reason,'map');

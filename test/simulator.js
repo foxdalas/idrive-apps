@@ -43,7 +43,8 @@ async function run() {
     }
     for (const profile of ['video','stock','grant','visibility'])
       await command('profile',profile,'Hidden');
-    await command('profile','map','Map');
+    for (const profile of ['map','metadata','sensor']) await command('profile',profile,'Map');
+    await command('profile','edge','Guidance');
     await command('profile','ready','Guidance');
     await command('action','guidance','Map');
     await delay(220);

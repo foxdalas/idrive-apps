@@ -8,6 +8,7 @@ test: build/map.png build/layers build/sim-layers build/slots
 	node test/session.js
 	node test/simulator.js
 	node test/observed.js
+	node test/clearance.js
 	python3 test/package_check.py
 	python3 test/inventory.py
 
@@ -83,3 +84,9 @@ build/sim-layers: native/src/presentation.cpp native/src/view_policy.cpp native/
 
 simulator: sim-video build/sim-layers
 	FFMPEG="$(FFMPEG)" node tools/sim/server.js
+
+.PHONY: oap-audit
+oap-audit: package
+	python3 tools/oap_audit.py "$(IMAGE)" > build/oap-audit.tmp
+	mv build/oap-audit.tmp build/oap-audit.json
+	python3 test/oap_report.py build/oap-audit.json

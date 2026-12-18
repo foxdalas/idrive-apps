@@ -71,3 +71,29 @@ assert.deepEqual(review([tracked(20,{}),tracked(30,{latency:'Exceeded'}),
   record(40,{assistance:{...active,observed:40}}),tracked(50,{visible:true}),tracked(60,{})])
   .map(row=>row.reason),['ready','assistance-scene','assistance-scene','assistance-scene','ready']);
 console.log(cases+' assistance combinations, cluster timing and recovery passed');
+
+const middle={...stamp,owner:'Navi',sa:'Hidden',latency:'SceneNormal',errorImage:false,
+  junctionVisible:false,timeline:'Hidden',lanes:'Hidden'};
+let count=0;
+for (const timelineMode of ['NormalView','ReducedView',undefined])
+  for (const timeline of ['Hidden','Shown',undefined])
+    for (const lanes of ['Hidden','Shown',undefined])
+      for (const owner of ['Navi','SA_Popup','DCSM_SA_Proxy',undefined])
+        for (const latency of ['SceneNormal','SceneDegraded','SlotLockedPermanent',undefined]) {
+          const link={...base,middle:{...middle,owner,latency,timelineMode,timeline,lanes}};
+          const expected=owner!=='Navi' || latency!=='SceneNormal' ? 'middle-busy' :
+            timeline==='Hidden' && lanes==='Hidden' ? 'ready' : 'map';
+          assert.equal(assess(link),expected);
+          count++;
+        }
+for (const bad of [null,{}, {...middle,observed:19},{...middle,observed:21},{...middle,epoch:2}])
+  assert.equal(assess({...base,middle:bad}),'middle-unknown');
+for (const bad of [{errorImage:true},{junctionVisible:true},{sa:'Shown'},{sa:null},{errorImage:0}])
+  assert.equal(assess({...base,middle:{...middle,...bad}}),'middle-busy');
+assert.equal(assess({...base,middle,granted:false}),'grant');
+assert.equal(assess({...base,middle,assistance:takeover}),'assistance-scene');
+const center=(at,changes)=>record(at,{middle:{...middle,observed:at,...changes}});
+assert.deepEqual(review([center(20,{}),center(30,{timeline:'Shown'}),record(40,{}),
+  center(50,{errorImage:true}),center(60,{})]).map(row=>row.reason),
+  ['ready','map','middle-unknown','middle-busy','ready']);
+console.log(count+' middle display combinations and missing observations passed');

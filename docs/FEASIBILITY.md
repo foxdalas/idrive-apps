@@ -121,3 +121,17 @@ The verified MGU 036 catalogue has four types with an exact SPLITSCREEN item. Th
 The verified G4.1 exports distinguish cluster event names for Map, Timeline, LaneGuiding, Widget, Popup and SA. Each group includes Enable, Disable, On and Off. SA also has LatencyExceeded and LatencyOkay. Separate HUD labels mention SichtUndAbsicht. The exports name minimum stability and maximum tolerance timers plus limits for scene drops and drop time. Run the cluster audit to inspect `clusterEvents`, `hudEvents`, `assistanceTimers` and `assistanceLimits`.
 
 These names identify useful observations for a bench recording. They establish neither readable application events nor timing values. Record the center display and cluster together, vary the center view while holding the route fixed, then vary cluster assistance with the center view fixed. Compare actual visibility and bounds against the scene, view and cluster observations separately. Keep the Dashboard layer withdrawn on a conflict. An okay timing observation alone cannot grant access.
+
+### What ReducedView tells us
+
+The G4.1 audit joins verified exports 16 and 17 before checking the logic labels. The hidden map label straddles the file boundary. Reading each export independently misses that state.
+
+| Verified label hierarchy | Consequence for the bench |
+|---|---|
+| Map, Timeline and SA each have separate Allowed, Unlocked and Shown branches | Observe visibility independently of permission and lock state. |
+| NormalView and ReducedView sit under Timeline Unlocked. Hidden and Shown belong to Visibility. | Keep the mode fixed while varying visibility. A mode alone gives no screen bounds. |
+| Navi, SA_Popup and DCSM_SA_Proxy occur under the same middle branch. Both occurs under navigation On alongside Map and Timeline. | Treat an assistance popup or proxy as a conflict. Both provides no evidence of simultaneous navigation and SA. |
+| Map has a JunctionViewLock and an UnlockWithoutJunction label | Require a separate observation of a visible junction view. Unlocking the map cannot establish this. |
+| SA has SceneNormal, SceneDegraded and SlotLockedPermanent, plus a separate latency error image | Test scene condition and error visibility independently. No recovery interval is known. |
+
+The labels describe structure. No trigger from SA to ReducedView, exact pixel rectangle, event ordering or supported subscription was established. To test that relationship, keep a maneuver active and record timeline mode, actual cue bounds, middle owner and SA visibility through entry and exit. Repeat with a junction view. A change of owner without a change of mode would rule out mode alone as an ownership signal.

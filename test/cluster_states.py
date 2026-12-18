@@ -40,3 +40,17 @@ assert states['hudEvents']==['Off','On']
 assert states['assistanceLimits']==['MaxDropTime','MaxSceneDrops','MaxToleranceTime','MinStabilityTime']
 assert states['assistanceTimers']==['MaxToleranceTime_Expired','MinStabilityTime_Expired']
 print('Cluster and HUD event families and assistance timer names verified')
+
+assert {'Navi','SA_Popup','DCSM_SA_Proxy'} <= set(states['middleChoices'])
+for name in ['Map','Timeline','SA']:
+    assert states['logic'][name]==dict(Allowed=['Allowed','Disallowed'],
+                                     Unlocked=['Locked','Unlocked'],Shown=['Hidden','Shown'])
+    group=states['components'][name]
+    assert group['availability']==['Disable','Enable']
+    assert group['activability']==['Activable','not_Activable']
+    assert group['visibility']==['Hidden','Shown']
+assert states['components']['Map']['unlocks']==['','WithoutJunction']
+assert states['junctionLock']==['Locked','Unlocked']
+assert states['latencyCheck']==['SceneDegraded','SceneNormal','SlotLockedPermanent']
+assert states['latencyImage']==['Hide_LatencyError','Show_LatencyError']
+print('Map, Timeline and SA logic, junction lock and latency error states verified')

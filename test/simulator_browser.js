@@ -38,11 +38,11 @@ async function run() {
     await page.click('#geometry summary');
     const shell = await page.locator('#compare').isVisible();
     await page.click('#inspector summary');
-    for (const profile of ['video','grant','visibility','stock','split','reduced','combined','cluster','latency','takeover','following','map','metadata','edge','sensor','ready']) {
+    for (const profile of ['video','grant','visibility','stock','split','reduced','combined','cluster','latency','saPopup','junction','degraded','permanent','errorImage','takeover','following','compact','compactHidden','lanes','map','metadata','edge','sensor','ready']) {
       await page.selectOption('#profile',profile);
       await page.waitForFunction(value=>last.profile===value,profile);
-      const card=['following','edge','ready'].includes(profile);
-      await status(['map','sensor','metadata'].includes(profile)?'Map only':card?'Map + guidance':'Layer cleared');
+      const card=['following','compactHidden','edge','ready'].includes(profile);
+      await status(['map','sensor','metadata','compact','lanes'].includes(profile)?'Map only':card?'Map + guidance':'Layer cleared');
       assert.equal(await page.locator('#surface #guidance').count(),card?1:0);
       if (profile==='following') assert((await page.innerText('#reason')).includes('Actual 28'));
       const expected={split:'Split view',reduced:'Pending',combined:'Split view',

@@ -2,16 +2,32 @@
 
 // Translate observations supplied by a trusted adapter. This does not discover
 // vehicle capabilities or grant access. An absent observation remains unknown.
+// Optional normalized observations of the middle of the cluster. A layout
+// mode or an unlock is never proof of visibility or permission to draw.
+function middleState(link) {
+  if (!Object.prototype.hasOwnProperty.call(link,'middle')) return 'untracked';
+  const m = link.middle;
+  if (!m || !Number.isSafeInteger(link.observed) || link.observed < 0 ||
+      !Number.isSafeInteger(link.epoch) || link.epoch < 1 ||
+      m.epoch !== link.epoch || m.observed !== link.observed) return 'middle-unknown';
+  if (m.owner !== 'Navi' || m.sa !== 'Hidden' || m.latency !== 'SceneNormal' ||
+      m.errorImage !== false || m.junctionVisible !== false) return 'middle-busy';
+  if (m.timeline !== 'Hidden' || m.lanes !== 'Hidden') return 'stock-cue';
+  return 'clear';
+}
+
 function assess(link) {
   if (!link || link.stockMap !== false) return 'stock';
   if (Object.prototype.hasOwnProperty.call(link,'projection') &&
       (!link.projection || link.projection.eligible !== true)) return 'projection';
   if (Object.prototype.hasOwnProperty.call(link,'assistance') &&
       require('./assistance.js').inspect(link).withdraw) return 'assistance-scene';
+  const middle = middleState(link);
+  if (middle === 'middle-unknown' || middle === 'middle-busy') return middle;
   if (link.video !== true) return 'video';
   if (link.granted !== true) return 'grant';
   if (link.visible !== true) return 'visibility';
-  return link.maneuver === true ? 'ready' : 'map';
+  return middle !== 'stock-cue' && link.maneuver === true ? 'ready' : 'map';
 }
 
 function prepare(link, snapshot) {

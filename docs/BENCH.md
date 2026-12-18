@@ -145,3 +145,13 @@ The scene fields and current limitations are documented in [Assistance scene evi
 For independent cluster timing tests, include `assistance.clusterSA` with the same adapter `epoch` and `observed` as its parent, boolean `visible` and `latency` of `Okay` or `Exceeded`. Once any frame includes this object, the whole trace requires it, including after a reconnect. Only an explicit hidden observation with okay timing passes this additional check. The names are local test inputs. No hardware threshold or automatic timeout recovery is assumed.
 
 Compare the baseline observed trace with `build/cluster-delay-{h264,hevc}-report.json` after running `make bench`. Frame 3 loses its map even though the view is hidden and the scene requests no display. Frame 7 has fresh evidence and restores guidance. The intervening frames have independent vetoes.
+
+### Middle display observations
+
+Run `make bench` to generate `build/middle-{h264,hevc}.json` and matching reports. The adapter supplies a normalized `evidence.middle` object. When one frame contains it, every frame must supply a coherent sample matching the evidence epoch and observation time.
+
+- Require owner `Navi`, SA visibility `sa` set to `Hidden`, latency `SceneNormal`, and explicit false values for `errorImage` and `junctionVisible`. Anything else withdraws the layer.
+- Require both `timeline` and `lanes` to be `Hidden` before adding a turn. A visible or unknown cue leaves only the independently authorized map.
+- Record `timelineMode` for comparison. In the example it stays at `ReducedView` while frame 0 has a stock cue, frame 3 has a latency warning, and frame 7 has room for Dashboard guidance.
+
+These fields are synthetic observations defined by the bench. See [the resource findings](FEASIBILITY.md#what-reducedview-tells-us).

@@ -128,6 +128,22 @@ for codec in ('h264','hevc'):
         assert sorted(p.name for p in target.glob('*.svg'))==['0.svg','7.svg']
         assert all(result[i]['output']=='Guidance' for i in [0,7])
         shutil.copy(target/'report.json',root/f'build/cluster-delay-{codec}-report.json')
+        middle = json.loads(trace.read_text())
+        for index,row in enumerate(middle['frames']):
+            link = row['evidence']
+            link['middle'] = dict(epoch=link['epoch'],observed=link['observed'],owner='Navi',
+                timelineMode='ReducedView',timeline='Shown' if index==0 else 'Hidden',
+                lanes='Hidden',sa='Hidden',latency='SceneNormal',errorImage=index==3,junctionVisible=False)
+        probe = root/f'build/middle-{codec}.json'
+        probe.write_text(json.dumps(middle,indent=2))
+        target = Path(tmp)/'middle'
+        subprocess.run(cmd[:-2]+[probe,target],check=True,stdout=subprocess.DEVNULL,timeout=15)
+        result = json.loads((target/'report.json').read_text())['review']
+        assert result[0]['output']=='Map' and 'id="guidance"' not in (target/'0.svg').read_text()
+        assert result[3]['reason']=='middle-busy' and result[3]['output']=='Hidden'
+        assert sorted(p.name for p in target.glob('*.svg'))==['0.svg','7.svg']
+        assert result[7]['output']=='Guidance' and 'id="guidance"' in (target/'7.svg').read_text()
+        shutil.copy(target/'report.json',root/f'build/middle-{codec}-report.json')
         crops = json.loads(trace.read_text())
         for index, x in [(0,416),(7,336)]:
             link = crops['frames'][index]['evidence']

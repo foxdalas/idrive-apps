@@ -12,21 +12,27 @@ DIGESTS = {
 
 
 def summarize(directory):
-    labels = {}
+    labels, chunks = {}, []
     for index, digest in DIGESTS.items():
         data = read_verified(directory / f'display{index}.dat', digest)
+        chunks.append(data)
         labels[index] = set(s.decode('ascii') for s in re.findall(rb'[ -~]{6,}', data))
+
+    # One Map visibility label crosses the 3 MiB boundary between these exports.
+    labels['both'] = {x.decode('ascii') for x in re.findall(rb'[ -~]{6,}', b''.join(chunks))}
 
     def children(index, prefix):
         return sorted(x[len(prefix):] for x in labels[index] if x.startswith(prefix))
 
     middle = 'RM_Middle.r.RM.r.RMMiddle_DriveScene.r.RM.'
     components = {}
-    for component in ('Timeline','LaneGuiding','Widget'):
+    for component in ('Timeline','LaneGuiding','Widget','Map','SA'):
         stem='WS_DCSM_'+component+'.r.WS.'
         lock=stem+'DcsmLock.DCSM_'+component+'_Unlocked.r.'
         modes=children(17,lock)
         components[component]=dict(
+            availability=children(17,stem+'Availability.DCSM_'+component+'_'),
+            activability=children(17,stem+'Activability.DCSM_'+component+'_'),
             modes=modes, unlocks=children(17,'HmiDCSM_'+component+'_Unlock'),
             visibility=children(17,stem+'Visibility.DCSM_'+component+'_'),
             assets=children(17,stem+'LoadAssets.DCSM_'+component+'_'))
@@ -35,6 +41,12 @@ def summarize(directory):
         right[name]=children(16,'RightContent'+name+'__')
     return dict(
         components=components,rightProperties=right,
+        logic={name:{axis:children('both',f'Logic_DCSM_{name}.r.Logic.{axis}.DCSM_{name}_Logic_')
+                     for axis in ('Allowed','Unlocked','Shown')} for name in ('Map','Timeline','SA')},
+        middleChoices=[x for x in children(17,middle+'R.RMMiddle_') if '.' not in x],
+        junctionLock=children(17,'WS_DCSM_Map.r.WS.JunctionViewLock.DCSM_Map_Junction_'),
+        latencyCheck=children(17,'WS_DCSM_SA.r.WS.LatencyCheck.'),
+        latencyImage=children(17,'WS_DCSM_SA.r.WS.ShowLatencyErrorImage.DCSM_'),
         clusterEvents={name:children(16,'evDCSM_Cluster_'+name+'_')
                        for name in ('Map','Timeline','LaneGuiding','Widget','Popup','SA')},
         hudEvents=children(16,'evVs_SichtUndAbsichtHud_'),

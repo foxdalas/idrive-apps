@@ -23,6 +23,7 @@ function review(records) {
   // A trace that models stream geometry must keep supplying it, including
   // on the first frame after a reconnect or a resize.
   const geometry=records.some(row=>row.evidence && Object.hasOwn(row.evidence,'streamConfig'));
+  const middle=records.some(row=>row.evidence && Object.hasOwn(row.evidence,'middle'));
   const assistance=records.some(row=>row.evidence && Object.hasOwn(row.evidence,'assistance'));
   const clusterSA=records.some(row=>row.evidence?.assistance &&
     Object.hasOwn(row.evidence.assistance,'clusterSA'));
@@ -68,6 +69,7 @@ function review(records) {
     if (changing) return reject('resize');
     if (!e || e.epoch!==epoch || !Number.isSafeInteger(e.observed) ||
         e.observed<=latest || e.observed<start || e.observed>at || at-e.observed>=200) return reject('stale');
+    if (middle && !Object.hasOwn(e,'middle')) return reject('middle-unknown');
     if (assistance && !Object.hasOwn(e,'assistance')) return reject('assistance-scene');
     if (clusterSA && (!e.assistance || !Object.hasOwn(e.assistance,'clusterSA')))
       return reject('assistance-scene');

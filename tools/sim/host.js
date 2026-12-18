@@ -52,7 +52,14 @@ function assistance(profile,epoch,observed) {
       desiredDistanceSteps:'THREE_STEPS',desiredDistance:32,actualDistance:28}}}};
 }
 
+const middleProfiles = {
+  compact:{timeline:'Shown'}, compactHidden:{}, lanes:{lanes:'Shown'},
+  junction:{junctionVisible:true}, saPopup:{owner:'SA_Popup'},
+  degraded:{latency:'SceneDegraded'}, permanent:{latency:'SlotLockedPermanent'},
+  errorImage:{errorImage:true}
+};
 const profiles = {
+  ...Object.fromEntries(Object.keys(middleProfiles).map(name=>[name,{}])),
   ...Object.fromEntries(assistanceProfiles.map(name=>[name,{}])),
   ready:{}, edge:aperture(42), sensor:aperture(43), metadata:{metadataAvailable:false},
   stock:{stockMap:true}, video:{video:false}, grant:{granted:false},
@@ -158,13 +165,21 @@ function createHost(publish, streams) {
     const link = {stockMap:false,video:true,granted:true,visible:true,maneuver:input.turnFresh,
       observed:stamp,epoch,guidanceActive:input.phoneGuiding,metadataAvailable:true,...profiles[profile]};
     if (projection) link.projection=projection;
+    if (Object.hasOwn(middleProfiles,profile)) link.middle={
+      epoch,observed:stamp,owner:'Navi',timeline:'Hidden',timelineMode:'ReducedView',
+      lanes:'Hidden',junctionVisible:false,sa:'Hidden',latency:'SceneNormal',errorImage:false,
+      ...middleProfiles[profile]};
     if (assistanceProfiles.includes(profile)) link.assistance=assistance(profile,epoch,stamp);
     const assistanceInfo=link.assistance ? inspect(link) : null;
     input.guidanceData = guidanceData(input.turn,epoch,stamp);
     const prepared = provider.projected(link,input,0,stamp);
     sample = {...input,assistanceInfo,assistView:input.assistView || !!(assistanceInfo && assistanceInfo.withdraw),
       enabled:main.previewSettings().guidance,
-      confirmed:link.granted && link.visible && !link.stockMap && (!projection || projection.eligible),
+      stockCue:input.stockCue || !!(link.middle &&
+        (link.middle.timeline !== 'Hidden' || link.middle.lanes !== 'Hidden')),
+      confirmed:(!link.middle || (link.middle.owner==='Navi' && link.middle.sa==='Hidden' &&
+        link.middle.latency==='SceneNormal' && !link.middle.errorImage && !link.middle.junctionVisible)) &&
+        link.granted && link.visible && !link.stockMap && (!projection || projection.eligible),
       bandClear:prepared ? prepared.bandClear : false,
       mapLive:link.video && input.mapLive,turnFresh:!!(prepared && prepared.guidanceData)};
     display.frame(token,stamp,prepared);

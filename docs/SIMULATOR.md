@@ -62,3 +62,9 @@ Choose **Route** and open **Scene inspector**. Under **MGU input and display acc
 Switch from **Cluster delay** back to **Following** to check recovery. These controls supply observations without drawing a substitute BMW assistance screen.
 
 The displayed raw distances and step are invented test values. The separate ACC gap slider is a manual control for the optional comparison shell. No numeric mapping to the car is implied. Select **Restore inputs** to leave the test.
+
+## Middle display conflicts
+
+In **Route → Scene inspector → MGU input and display access**, switch between **BMW · compact cue visible** and **BMW · compact cue hidden**. Both select the same simulated ReducedView. The first leaves only the map. The second permits the Dashboard arrow if all other checks pass. **BMW · lanes visible** also suppresses the extra arrow.
+
+The junction, assistance popup, degraded scene, permanent slot lock and delay warning profiles withdraw the whole Dashboard layer. The selector simulates observations, so it displays the effect on Dashboard without drawing the corresponding BMW warning or claiming to reset a real lock.

@@ -21,3 +21,14 @@ Output rate counts application submissions, including setting changes. JS compos
 Run `make test` to check two independent sessions, all three profiles, RHMI actions, takeover, disconnects, frame expiry and deliberately mismatched native decisions. Use `make bench layers` for video replay and pixel-level withdrawal checks.
 
 With a running simulator, Chrome and playwright-core available to Node, run `node test/simulator_browser.js` for the optional end-to-end test. It checks all 18 events, including the actual SVG cue inside the display, controller input, playback and mobile layout.
+
+## Scene inspector
+
+Open **Scene inspector** below the cluster. Select **Route** and pause video to compare an identical frame. The inputs are simulated, including the grant and visibility signals.
+
+- **Video + maneuver** lets the application decide whether to show the cue.
+- **BMW already shows the map** leaves the simulated stock scene in control.
+- **No cluster video**, **No display grant** and **Mapped but hidden** each clear the Dashboard layer.
+- **Road and lanes only** keeps the video and removes the maneuver. This models incomplete metadata. No exact vehicle payload is assumed.
+
+With the local cluster model, choose Station list, Panel locked, Vehicle message, Waiting for assets and Restored. Switch the selected widget while the panel is locked. The restored panel should show the latest selection. **Restore inputs** returns to the Route event and the normal input and panel settings. See [the scene audit](SCENE.md).

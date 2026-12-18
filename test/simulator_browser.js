@@ -17,6 +17,26 @@ async function run() {
     const cue = text=>page.waitForFunction(t=>document.querySelector('#cluster #guidance')?.textContent.includes(t),text);
     await cue('850 m');
     const shell = await page.locator('#compare').isVisible();
+    await page.click('#inspector summary');
+    for (const profile of ['video','grant','visibility','stock','map','ready']) {
+      await page.selectOption('#profile',profile);
+      await page.waitForFunction(value=>last.profile===value,profile);
+      await status(profile==='map'?'Map only':profile==='ready'?'Map + guidance':'Layer cleared');
+      assert.equal(await page.locator('#surface #guidance').count(),profile==='ready'?1:0);
+      if (shell && profile==='stock') assert.equal(await page.locator('#map-content').count(),1);
+    }
+    if (shell) {
+      for (let phase=1;phase<=5;phase++) {
+        await page.selectOption('#panel',String(phase));
+        if (phase===2) await page.selectOption('#widget','Efficiency');
+        assert.equal(await page.locator('#right-widget').count(),[2,4].includes(phase)?0:1);
+        await cue('850 m');
+      }
+      assert.equal(await page.locator('#panelState').innerText(),'Efficiency');
+      await page.selectOption('#widget','Media');
+    }
+    await page.click('#resetScene');
+    await page.click('#inspector summary');
     for (let i=0; i<18; i++) {
       await page.locator('#events button').nth(i).click();
       await page.waitForFunction(n=>document.querySelectorAll('#events button')[n].getAttribute('aria-pressed')==='true',i);

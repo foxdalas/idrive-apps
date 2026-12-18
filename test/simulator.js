@@ -19,6 +19,15 @@ async function until(get, name) {
 }
 
 async function run() {
+  const {prepare} = require('../apps/foxdalas_dashboard/src/provider');
+  const ready = {stockMap:false,granted:true,visible:true,video:true,maneuver:true};
+  for (const key of ['stockMap','granted','visible','video']) {
+    for (const unknown of [null,undefined,1,'true']) assert.equal(prepare({...ready,[key]:unknown},fixture),null);
+  }
+  const limited=prepare({...ready,maneuver:undefined},{...fixture,guidanceData:{route:{}}});
+  assert.equal(limited.turn,null);
+  assert(!limited.turnFresh && !('guidanceData' in limited));
+  assert(fixture.turn);
   let a, b;
   const first=createHost(frame=>{a=frame;},streams);
   const second=createHost(frame=>{b=frame;},streams);
@@ -32,6 +41,10 @@ async function run() {
       assert.equal(!!a.svg,status!=='Hidden');
       assert.equal(a.svg?.includes('id="guidance"')||false,status==='Guidance');
     }
+    for (const profile of ['video','stock','grant','visibility'])
+      await command('profile',profile,'Hidden');
+    await command('profile','map','Map');
+    await command('profile','ready','Guidance');
     await command('action','guidance','Map');
     await delay(220);
     assert.equal(b.status,'Guidance');
@@ -56,7 +69,7 @@ async function run() {
   const gate=presenter(frame=>{answer=frame;},band);
   try {
     const frame={status:'Guidance',svg:'test'};
-    const input={...fixture,enabled:true};
+    const input={...fixture,enabled:true,confirmed:true};
     gate.present(frame,{...input,assistView:true},Math.floor(performance.now()),1);
     await until(()=>answer,'mismatched transaction');
     assert.equal(answer.native,'Mismatch');

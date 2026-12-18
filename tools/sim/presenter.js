@@ -38,7 +38,7 @@ function presenter(publish, band) {
       if (failed) return clear(frame,'Unavailable');
       if (!snapshot) return clear(frame,'Withdrawn');
       const s=snapshot, a=s.safeArea;
-      const fields=[serial,stamp,epoch,1,s.fresh,s.slotLocked,s.bmwGuiding,s.mapLive,
+      const fields=[serial,stamp,epoch,s.confirmed===true,s.fresh,s.slotLocked,s.bmwGuiding,s.mapLive,
         s.assistView,s.phoneGuiding,s.turnFresh && s.enabled,s.bandClear,s.sourceCue===false,s.stockCue===false,
         a.x,a.y,a.width,a.height];
       pending={frame,start:performance.now()};

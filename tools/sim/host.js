@@ -18,6 +18,11 @@ const situations = {
   offline: {}, freeze: {}, resize: {}, down: {}
 };
 
+const profiles = {
+  ready:{}, stock:{stockMap:true}, video:{video:false}, grant:{granted:false},
+  visibility:{visible:false}, map:{maneuver:false}
+};
+
 // One isolated instance of the source modules and RHMI components per browser tab.
 function createHost(publish, streams) {
   const descriptor = json('package/rhmiData/application.json').application;
@@ -26,6 +31,7 @@ function createHost(publish, streams) {
   const rows = {}, components = {}, modules = {};
   let sdk, opened = false, image = 0, scene = 'route', codec = 'h264';
   let paused = false, inset = 40, rootProfile = false, display, token, last = -1, closed = false;
+  let profile = 'ready';
   let pending = 0;
   let received = 0, sent = 0, elapsed = 0, since = performance.now(), fps = 0;
   const now = () => Math.floor(performance.now());
@@ -67,6 +73,7 @@ function createHost(publish, streams) {
     return modules[file].exports;
   }
   const main = load('./dashboard.js');
+  const provider = load('./provider.js');
   const output = presenter(publish,load('./map.js').band);
   let sample=null, epoch=1;
 
@@ -85,7 +92,7 @@ function createHost(publish, streams) {
         since = time;
       }
       if (frame) ++sent;
-      output.present({scene,codec,paused,inset,opened,rows,status,svg:frame && frame.svg,
+      output.present({scene,codec,profile,paused,inset,opened,rows,status,svg:frame && frame.svg,
         index:image+1,total:streams[codec].length,fps,received,ms:elapsed.toFixed(2)},snapshot,last,epoch);
     });
   }
@@ -108,8 +115,12 @@ function createHost(publish, streams) {
     if (rootProfile) delete input.sourceCue;
     received++;
     const start = performance.now();
-    sample = {...input,enabled:main.previewSettings().guidance};
-    display.frame(token,stamp,input);
+    const link = {stockMap:false,video:true,granted:true,visible:true,maneuver:true,...profiles[profile]};
+    const prepared = provider.prepare(link,input);
+    sample = {...input,enabled:main.previewSettings().guidance,
+      confirmed:link.granted && link.visible && !link.stockMap,
+      mapLive:link.video && input.mapLive,turnFresh:link.maneuver && input.turnFresh};
+    display.frame(token,stamp,prepared);
     sample = null;
     elapsed = performance.now()-start;
   }
@@ -121,6 +132,11 @@ function createHost(publish, streams) {
       scene = value;
       if (scene === 'offline' || scene === 'down') display.disconnect(token);
       if (scene === 'resize') token = display.changing(token);
+    } else if (key === 'profile' && Object.hasOwn(profiles,value)) {
+      ++epoch;
+      profile = value;
+      // Changing adapters invalidates a frozen image as well as an active one.
+      if (scene === 'freeze') token = display.connect();
     } else if (key === 'action' && actions.includes(value)) {
       components[value].emit('action');
     } else if (key === 'codec' && Object.hasOwn(streams,value)) {

@@ -32,7 +32,7 @@ We found no public official SDK for iDrive 7. There are three layers to build on
 Root SSH is required. Getting it flashes a debug image, which **wipes the head unit's coding and
 BMW Digital Key pairings**: back up the coding first. [authors]
 
-## How the map reaches the cluster
+## How the reference project sends the map to the cluster
 
 1. A patch of the `carplay` process, in memory, turns on CarPlay's second display. The file on
    disk is not changed.
@@ -45,6 +45,8 @@ checked; our receiver handles H.264 only. [unknown]
 It works with Apple Maps, Google Maps, Waze and Yandex Maps. [authors]
 The patch is made for cluster coding `KI_KOMBI_VARIANT` 7 (`high_4_1`). On 9 and 10 the map is
 built in. [code]
+
+See the [scene and interface audit](SCENE.md) for Dashboard’s own integration boundary.
 
 ## Cluster layers
 
@@ -59,8 +61,7 @@ drawing instead of a redrawn copy, which is the most accurate way to keep the st
 
 ## Adaptive cruise control
 
-- None of the projects we searched reads the ACC state (active, set speed, distance). The
-  `idv7lol` catalogue lists it, but not among the signals it has mapped. [code]
+- The later idv7lol review found set-speed and status mappings. See the cruise display evidence below. Actual range to the vehicle ahead remains unverified.
 - We therefore must not draw our own cruise display: it could disagree with the car. [inferred]
 - Whether the assisted driving view is showing is visible: slot `0x111`, content `0x01000360`. [code]
 - Today the map disappears for that time and comes back 1.5 s after. [code]

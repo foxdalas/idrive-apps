@@ -104,17 +104,46 @@ if (!window.cluster) {
   document.querySelector('.controls').style.display='none';
 } else el('compare').hidden=false;
 
+const reasons = {
+  ready:'Test video and a linked maneuver are available. Display rules still apply.',
+  stock:'BMW owns the map. Dashboard leaves the surface alone.',
+  video:'A route exists, but the phone has not supplied a cluster video.',
+  grant:'Video is available. The display has not granted Dashboard a surface.',
+  visibility:'The slot reports a mapping, but the map area is not visible.',
+  map:'Road and lane metadata alone cannot identify a turn or its distance.'
+};
+el('profile').onchange=()=>input('profile',el('profile').value);
+el('panel').onchange=()=>last && draw(last);
+el('resetScene').onclick=()=>{
+  el('profile').value='ready';
+  el('panel').value='0';
+  input('profile','ready');
+  select(1);
+};
 function draw(data) {
   const box=el('cluster');
   const [,title,i]=events[current];
   const theme=el('theme').selectedIndex, widget=el('widget').selectedIndex, gap=Number(el('gap').value);
-  const key=[current,theme,widget,gap,!!data.svg].join('/');
+  const phase=Number(el('panel').value);
+  const forced=i===21 || i===23 || i===22 || i===0 || i===17;
+  const panel=forced ? 0 : phase;
+  el('panel').disabled=forced || !window.cluster;
+  el('reason').textContent=reasons[data.profile];
+  el('summary').textContent=el('profile').selectedOptions[0].text+' · '+data.status;
+  el('layerState').textContent=data.status;
+  el('assistState').textContent=[14,15,16].includes(i)?'Full view':i===17?'Warning':i===23?'Unknown':[0,20].includes(i)?'Off':'Compact';
+  el('panelState').textContent=!window.cluster?'No shell':i===21?'Call':i===23?'Unknown':i===22&&widget===1?'Empty':
+    ['','Station list','Locked','Message','Waiting',''][panel] || el('widget').selectedOptions[0].text;
+  el('occupant').textContent=!window.cluster?'Requires the local G4.1 model.':forced?'This event controls the right panel.':
+    'The widget selection is retained while another view occupies the panel.';
+  const stock = data.profile==='stock' && !['stale','down','resize','offline','freeze'].includes(data.scene);
+  const key=[current,theme,widget,gap,panel,stock,!!data.svg].join('/');
   if (key!==shellKey) {
     shellKey=key;
     if (window.cluster) {
       // Only the shell is simulated. The application owns the complete inner map surface.
-      const content=data.svg ? '<g id="surface"></g>' : i>=14 && i<=23 ? null : '';
-      box.innerHTML=window.cluster.render(i,5,gap,theme,false,widget,false,0,0,content,false,true);
+      const content=data.svg ? '<g id="surface"></g>' : stock || (i>=14 && i<=20) || i===22 || i===23 ? null : '';
+      box.innerHTML=window.cluster.render(i,stock?3:5,gap,theme,false,widget,false,0,panel,content,false,true);
     } else box.innerHTML='<div id="surface" style="display:contents"></div>';
     el('context').textContent=(window.cluster?'G4.1':'Map surface')+'   /   '+title;
     el('count').textContent=String(current+1).padStart(2,'0')+' / '+events.length;
@@ -173,6 +202,7 @@ stream.addEventListener('ready',e=>{
   shellKey='';
   el('link').textContent='Simulator online';
   el('link').className='live';
+  if(el('profile').value!=='ready') input('profile',el('profile').value);
   if(current!==1) input('scene',events[current][0]);
   if (el('codec').value!=='h264') input('codec',el('codec').value);
   if (el('inset').value!=='40') profile();

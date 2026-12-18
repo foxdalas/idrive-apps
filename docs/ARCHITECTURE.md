@@ -14,7 +14,7 @@ is written from a description of the interface, not from their implementation, a
 
 | Part | Job | State |
 |---|---|---|
-| Second-screen enabler | makes the car's CarPlay ask the phone for its cluster map | live capability unverified |
+| Secondary video source | verify an available phone map and access to it | [simulated admission checks](SCENE.md) only, no live enabler |
 | `rtp_h264` | RTP packets to H.264 frames, damaged frames dropped | written, host-tested |
 | Decoder | H.264 and HEVC to host snapshots | FFmpeg replay tested, target GPU unverified |
 | `dcsm_codec` | messages to the cluster's display manager | written, host-tested |

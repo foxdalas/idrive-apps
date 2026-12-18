@@ -18,7 +18,7 @@ free = source.replace('id="routeLine"', 'id="routeLine" display="none"').replace
     'id="positionDot" display="none"', 'id="positionDot"')
 frames.append(subprocess.check_output(['rsvg-convert'], input=free.encode()))
 for fmt, encoder in [('h264','libx264'), ('hevc','libx265')]:
-    extra = ['-x265-params', 'pools=none:frame-threads=1:log-level=error'] if fmt == 'hevc' else []
+    extra = ['-x265-params', 'pools=none:frame-threads=1:log-level=error:bframes=0'] if fmt == 'hevc' else []
     subprocess.run([ffmpeg, '-v', 'error', '-y', '-f', 'image2pipe', '-framerate', '5',
                     '-c:v', 'png', '-i', '-', '-pix_fmt', 'yuv420p', '-c:v', encoder,
                     '-threads', '1', '-preset', 'ultrafast', *extra, '-f', fmt, 'build/drive.'+fmt],

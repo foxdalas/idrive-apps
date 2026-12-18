@@ -10,6 +10,8 @@ See the [iDrive 7 feasibility report](docs/FEASIBILITY.md) for per-element decis
 
 ## Interactive simulator
 
+On macOS, run `make metal-test` to include the [GPU replay](docs/SIMULATOR.md#gpu-replay) in the simulator. The test compares decoded frames with the native composite on the development Mac.
+
 Run `make simulator` and open [Dashboard on localhost](http://127.0.0.1:8077/). The [simulator guide](docs/SIMULATOR.md) covers the scripted drive, keyboard controls, video, optional local cluster model and diagnostics.
 
 ## Try it locally

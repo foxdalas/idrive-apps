@@ -16,10 +16,10 @@ is written from a description of the interface, not from their implementation, a
 |---|---|---|
 | Secondary video source | verify an available phone map and access to it | [simulated admission checks](SCENE.md) only, no live enabler |
 | `rtp_h264` | RTP packets to H.264 frames, damaged frames dropped | written, host-tested |
-| Decoder | H.264 and HEVC to host snapshots | FFmpeg replay tested, target GPU unverified |
+| Decoder | H.264 and HEVC to host snapshots | FFmpeg and AVFoundation replay tested, target decoder unverified |
 | `dcsm_codec` | messages to the cluster's display manager | written, host-tested |
 | Display link | fetch, map and heartbeat over SOME/IP | not started |
-| Renderer | map with an optional maneuver | frame-by-frame SVG composition and expiry tested on host |
+| Renderer | map with an optional maneuver | SVG preview and [native Metal replay](BENCH.md#native-gpu-replay-on-macos) tested on host, MGU backend outstanding |
 | `view_policy` | what is shown when | written, host-tested |
 | Car data | guidance, speed, units, day and night | not started |
 | Settings page | an iDrive page with our options | settings share a model with the display adapter, SDK verification pending |

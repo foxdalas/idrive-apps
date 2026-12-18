@@ -140,3 +140,11 @@ widget-survey:
 	python3 tools/widget_survey.py "$$(dirname "$(HMI_IMAGE)")" "$(MGU_DIR)" "$$(dirname "$(IMAGE)")" > build/widget-survey.tmp
 	python3 test/widget_survey.py build/widget-survey.tmp
 	mv build/widget-survey.tmp build/widget-survey.json
+
+.PHONY: metal-test
+build/metal-replay: tools/mac/render.mm tools/mac/compose.metal native/src/presentation.cpp native/src/view_policy.cpp native/src/presentation.h native/src/view_policy.h
+	mkdir -p build
+	xcrun --sdk macosx clang++ -std=c++14 -O2 -Wall -Wextra -Werror -fobjc-arc tools/mac/render.mm native/src/presentation.cpp native/src/view_policy.cpp -framework Foundation -framework AVFoundation -framework Metal -framework CoreVideo -framework CoreMedia -o $@
+
+metal-test: build/metal-replay sim-video video-test
+	FFMPEG="$(FFMPEG)" python3 test/metal.py

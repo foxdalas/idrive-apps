@@ -117,3 +117,9 @@ Under **Scene inspector**, pick one of the four **CarPlay cluster content** opti
 The optional clusterContent observation is a normalized input for a trusted adapter. It must be confirmed and match the current epoch and sample time. Unknown kinds or inconsistent observations withdraw the output. Navigation App strips turn metadata before composition. Selecting Map never overrides a grant, visibility, freshness or clearance check. Older inputs without this observation retain the existing checks. A suggested URL alone must never populate this observation.
 
 **Free drive** uses a separate decoded frame for each codec, with a position dot and no route line or turn. The vector comparison removes the route geometry and moving highlight too. Switching to **Route** restores the animated loop. This is a stationary synthetic fixture. The simulator never edits an incoming phone video. Rerouting and stock cues can still show the existing route without an extra card.
+
+## GPU replay
+
+Run `make metal-test` on macOS, then `make simulator`. Open [GPU replay](http://127.0.0.1:8077/#gpu) and use the slider or arrow buttons to inspect the verified HEVC frames. **Decoded input** shows the map before composition. **GPU output** shows the native result. The checkerboard represents a transparent surface. This separate recording leaves the interactive drive controls unchanged.
+
+Compare frames 1 and 2 for detailed and compact turns, 5 and 6 for assistance and warning takeover, 13 and 14 for the one-pixel clearance boundary, 15 and 16 for mismatched sessions and 21 for free drive. See the [native test procedure](BENCH.md#native-gpu-replay-on-macos) for the full input path and limitations. With Chrome and playwright-core installed, run `node test/metal_browser.js` against the server.

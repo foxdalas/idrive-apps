@@ -74,7 +74,7 @@ function focusRow(index) {
 controls.forEach((key,i)=>rowButton(key).onclick=()=>{focusRow(i);input('action',key);});
 focusRow(0);
 document.addEventListener('keydown',e=>{
-  if (/INPUT|SELECT/.test(e.target.tagName)||e.metaKey||e.altKey||e.ctrlKey) return;
+  if (e.target.closest('#gpu') || /INPUT|SELECT/.test(e.target.tagName)||e.metaKey||e.altKey||e.ctrlKey) return;
   if (['ArrowDown','ArrowUp'].includes(e.key)) {
     e.preventDefault();
     focusRow(selected+(e.key==='ArrowDown'?1:-1));
@@ -477,3 +477,58 @@ fetch('/layouts.json').then(response=>response.json()).then(layouts=>{
   window.addEventListener('hashchange',openStudy);
   openStudy();
 }).catch(()=>{el('fitResult').textContent='Source geometry unavailable.';});
+
+// A read-only view of the last successful macOS test, independent of drive inputs.
+{
+  const panel=el('gpu'), range=el('gpuIndex'), choice=el('gpuSource');
+  let frames, loading=false, revision=0;
+  async function renderGpu() {
+    const current=++revision, i=Number(range.value)-1, frame=frames[i];
+    const image=new Image();
+    image.src='/metal-frames/'+frame[choice.value]+'.png';
+    try { await image.decode(); }
+    catch {
+      if (current===revision) {
+        el('gpuControls').hidden=true;
+        el('gpuMessage').hidden=false;
+        el('gpuMessage').textContent='Frame unavailable. Rebuild with make metal-test and reload.';
+      }
+      return;
+    }
+    if (current!==revision) return;
+    image.id='gpuImage';
+    image.alt=frame.reason+' · '+choice.selectedOptions[0].text;
+    el('gpuImage').replaceWith(image);
+    el('gpuPrev').disabled=i===0;
+    el('gpuNext').disabled=i===frames.length-1;
+    el('gpuEvent').textContent=frame.reason;
+    el('gpuLayer').textContent=choice.value==='output'?frame.layer:'Decoded input';
+    el('gpuEmpty').hidden=choice.value!=='output' || frame.layer!=='Cleared';
+    el('gpuCount').textContent=(i+1)+' / '+frames.length;
+    el('gpuMessage').hidden=true;
+    el('gpuControls').hidden=false;
+  }
+  range.oninput=choice.onchange=renderGpu;
+  el('gpuPrev').onclick=()=>{range.stepDown();renderGpu();};
+  el('gpuNext').onclick=()=>{range.stepUp();renderGpu();};
+  panel.ontoggle=async()=>{
+    if (!panel.open || frames || loading) return;
+    loading=true;
+    try {
+      const data=await (await fetch('/metal-review.json')).json();
+      if (!Array.isArray(data) || !data.length || !data.every(row=>
+        row && ['source','output'].every(key=>/^[0-9a-f]{64}$/.test(row[key])))) throw Error();
+      frames=data;
+      range.max=frames.length;
+      await renderGpu();
+    } catch {el('gpuMessage').textContent='No recording available. Run make metal-test on a Mac with Metal.';}
+    finally {loading=false;}
+  };
+  function openGpu() {
+    if (location.hash!=='#gpu') return;
+    panel.open=true;
+    panel.scrollIntoView({block:'start'});
+  }
+  window.addEventListener('hashchange',openGpu);
+  openGpu();
+}

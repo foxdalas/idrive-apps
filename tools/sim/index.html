@@ -18,6 +18,22 @@
 <button id="next" title="Next event" aria-label="Next event">›</button>
 <div id="progress"></div><output id="count"></output>
 </div></section>
+<details id="gpu">
+<summary>GPU replay <span>Metal · HEVC · 1088 × 480</span></summary>
+<div id="gpuBody">
+<p id="gpuMessage" role="status">Loading verified frames…</p>
+<div id="gpuControls" hidden>
+<div class="gpuHeading"><strong id="gpuEvent"></strong><output id="gpuLayer"></output></div>
+<div class="gpuStage"><span id="gpuEmpty" hidden>Dashboard layer cleared</span><img id="gpuImage" alt="Selected replay frame"></div>
+<div class="gpuTransport">
+<button id="gpuPrev" aria-label="Previous GPU frame">‹</button>
+<input id="gpuIndex" type="range" min="1" value="1" aria-label="GPU frame">
+<button id="gpuNext" aria-label="Next GPU frame">›</button>
+<output id="gpuCount"></output>
+<select aria-label="Frame comparison" id="gpuSource"><option value="output">GPU output</option><option value="source">Decoded input</option></select>
+</div>
+<small>Local recording of the synthetic test. The grid marks transparency. Each step represents one independent display decision.</small>
+</div></div></details>
 <details id="inspector">
 <summary>Scene inspector <span id="summary">Simulated MGU and KOMBI</span></summary>
 <div class="inspection">

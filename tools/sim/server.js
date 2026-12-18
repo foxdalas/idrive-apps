@@ -78,6 +78,17 @@ const server = http.createServer((req,res) => {
     res.setHeader('Content-Type','image/png');
     return end(200,pngs.get(req.url));
   }
+  if (/^\/metal-frames\/[0-9a-f]{64}\.png$/.test(req.url)) {
+    res.setHeader('Content-Type','image/png');
+    res.setHeader('Cache-Control','private, max-age=3600, immutable');
+    fs.readFile(file('build'+req.url),(error,bytes)=>error?end(404):end(200,bytes));
+    return;
+  }
+  if (req.url === '/metal-review.json') {
+    res.setHeader('Content-Type','application/json');
+    fs.readFile(file('build/metal-review.json'),(error,bytes)=>end(200,error?'[]':bytes));
+    return;
+  }
   if (req.url === '/layouts.json') {
     res.setHeader('Content-Type','application/json');
     return end(200,comparison);

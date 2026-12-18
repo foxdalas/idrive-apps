@@ -121,7 +121,7 @@ async function test() {
   }
   assert.strictEqual(labels[10],'Dashboard');
   assert.strictEqual(labels[rhmi.getByName('check').getId()],'Read navigation status');
-  assert(require("util").inspect(updates,{depth:10}).includes('Read navigation status'),'Missing button text');
+  assert(require("util").inspect(updates,{depth:10,maxArrayLength:null}).includes('Read navigation status'),'Missing button text');
   for (const name of ['guidance','palette','layout','sample','check']) {
     const component = rhmi.getByName(name);
     let actions = 0;
@@ -131,8 +131,25 @@ async function test() {
     assert.strictEqual(actions,1,name+' did not dispatch ACTION');
   }
   assert.strictEqual(reads,5);
-  assert(require("util").inspect(updates,{depth:10}).includes('CAR PLAY'),'Missing snapshot');
+  assert(require("util").inspect(updates,{depth:10,maxArrayLength:null}).includes('CAR PLAY'),'Missing snapshot');
+  const tap = async name => {
+    notify({sourceId:rhmi.getByName(name).getId(),eventType:'ACTION',parameterMap:new Map()});
+    await tick();
+  };
+  await tap('monitor');
+  assert.strictEqual(reads,10);
+  assert(require('util').inspect(updates,{depth:10,maxArrayLength:null}).includes('Stop monitoring'));
+  await tap('history');
+  app.emit('changeVisibility',{visible:false});
+  await tick();
+  await tap('monitor');
+  assert.strictEqual(reads,10);
+  app.emit('changeVisibility',{visible:true,sourceUuid:entry.uuid});
+  await tick();
+  assert.strictEqual(reads,10);
+  await tap('monitor');
+  assert.strictEqual(reads,15);
   app.emit('shutdown');
-  console.log('SDK 24.10.2 RHMI initialization, updates, five ACTION events and manual snapshot passed');
+  console.log('SDK 24.10.2 RHMI initialization, updates, seven actions, manual and automatic reads passed');
 }
-test().catch(error=>{console.error(error);process.exitCode=1;});
+test().catch(error=>{if (app) app.emit('shutdown');console.error(error);process.exitCode=1;});

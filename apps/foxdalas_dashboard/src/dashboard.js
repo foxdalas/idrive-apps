@@ -6,8 +6,8 @@ const Dashboard = require('./controller.js').Dashboard;
 const entry = '9dd69532-24c1-43cc-a2c7-bc5f8eeafdea';
 const app = new OnlineApp();
 const model = new Dashboard();
-const profile = require('./navigation_profile.js');
-let reader, snapshot, reading = false;
+const monitor = require('./monitor.js').create(refresh);
+let hidden = false;
 let display = null;
 
 // Bound explicitly by the host. A missing provider keeps the page offline.
@@ -66,53 +66,44 @@ function open() {
   return opening;
 }
 
-async function sampleNavigation() {
-  if (reading || closed) return;
-  reading = true;
-  snapshot = null;
-  refresh();
-  try {
-    if (!reader) reader = profile.open();
-    const result = await reader.sample();
-    if (!closed && result) snapshot = profile.rows(result);
-  } catch (_) {
-    snapshot = {result: 'Navigation reader unavailable'};
-  } finally {
-    reading = false;
-    if (!closed) refresh();
-  }
-}
-
+let sent = {};
 function refresh() {
   updates = updates.then(async () => {
     if (closed) return;
     const rows = Object.assign({heading: 'Dashboard'}, model.rows());
-    if (profile) {
-      rows.sourceStatus = 'Navigation snapshot  /  Read only';
-      rows.check = 'Read navigation status';
-      rows.result = reading ? 'Reading...' : 'No snapshot';
-      if (snapshot) Object.assign(rows, snapshot);
-    }
+    Object.assign(rows, monitor.rows());
     if (display) rows.sourceStatus = 'Display provider  /  ' + (display.last || 'Waiting');
+    const delivered = {};
     await Promise.all(Object.keys(rows).map(async key => {
-      if (closed) return;
+      if (closed || sent[key] === rows[key]) return;
       try {
         await app.rhmiApplication.getByName(key).setValue(0, 'Text', rows[key], 'Text');
+        delivered[key] = rows[key];
       } catch (error) {
         report(error);
       }
     }));
     if (!closed && app.rhmiApplication.flush) await app.rhmiApplication.flush();
+    Object.assign(sent, delivered);
   }).catch(report);
   return updates;
 }
 
 async function start() {
   app.on('entryPointExecute', id => {
-    if (id === entry) Promise.resolve().then(open).catch(report);
+    if (id === entry) { hidden = false; open(); }
   });
   app.on('changeVisibility', data => {
     if (closed || !data) return;
+    if (data.visible === false) {
+      hidden = true;
+      monitor.stop();
+      if (mapped) refresh();
+    }
+    if (data.visible === true) {
+      hidden = false;
+      if (mapped) { sent = {}; refresh(); }
+    }
     if (data.visible === false && app.unregisterHmiVisible)
       Promise.resolve().then(() => !closed && app.unregisterHmiVisible()).catch(report);
     if (data.visible === true && data.sourceUuid === entry) open();
@@ -121,7 +112,7 @@ async function start() {
   app.on('shutdown', () => {
     if (closed) return;
     closed = true;
-    if (reader) reader.close();
+    monitor.stop();
     try {
       if (display) display.close();
     } catch (error) {
@@ -141,10 +132,13 @@ async function start() {
   if (!tile) throw new Error('Dashboard entry point was not supplied');
   await tile.init();
   if (closed) return;
-  for (const name of ['guidance', 'palette', 'layout', 'sample', 'check']) {
+  for (const name of ['guidance', 'palette', 'layout', 'sample', 'check', 'monitor', 'history']) {
     ui.getByName(name).on('action', () => {
       if (closed) return;
-      if (profile && name === 'check') return sampleNavigation();
+      if (hidden || !mapped) return;
+      if (name === 'check') return monitor.sample();
+      if (name === 'monitor') return monitor.toggle();
+      if (name === 'history') return monitor.browse();
       model.action(name);
       refresh();
     });

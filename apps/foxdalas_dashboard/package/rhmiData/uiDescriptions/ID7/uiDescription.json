@@ -176,6 +176,94 @@
               }
             }
           ]
+        },
+        "18": {
+          "name": "monitor",
+          "type": "button",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 3,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "Start monitoring  /  5 min",
+                "type": "Text"
+              }
+            }
+          ]
+        },
+        "19": {
+          "name": "history",
+          "type": "button",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 3,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "History",
+                "type": "Text"
+              }
+            }
+          ]
+        },
+        "20": {
+          "name": "recent",
+          "type": "label",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 0,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "No readings yet",
+                "type": "Text"
+              }
+            }
+          ]
+        },
+        "21": {
+          "name": "older",
+          "type": "label",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 0,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "P Projected  /  M Metadata  /  N Non-navi",
+                "type": "Text"
+              }
+            }
+          ]
         }
       }
     }

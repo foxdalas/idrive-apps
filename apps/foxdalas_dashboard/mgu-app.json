@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "foxdalas_dashboard",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "tree": "package",
   "modules": [
     "src/dashboard.js",
@@ -16,7 +16,8 @@
     "src/projection.js",
     "src/assistance.js",
     "src/navigation_status.js",
-    "src/navigation_profile.js"
+    "src/navigation_profile.js",
+    "src/monitor.js"
   ],
   "sdk": [
     "oap-sdk/src/core/OnlineApp.js",

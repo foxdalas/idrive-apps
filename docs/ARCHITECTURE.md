@@ -2,7 +2,7 @@
 
 ## Current scope
 
-The 0.1.5 manual navigation reader has no live cluster output. The display session is a host-side contract. The 200 ms maximum frame age used in tests is illustrative. It has no measured relationship to a stationary phone, the MGU decoder or the instrument cluster.
+The 0.1.6 navigation reader has no live cluster output. The display session is a host-side contract. The 200 ms maximum frame age used in tests is illustrative. It has no measured relationship to a stationary phone, the MGU decoder or the instrument cluster.
 
 A repeated capture timestamp can preserve identical rendered stages with identical absolute deadlines. It cannot reset a timer, extend a maneuver or restore a withdrawn layer. A changed rendering, earlier or later deadline, or failed visibility check at that timestamp withdraws the layer. The host must pass the original capture timestamp when reusing an image. Report loss of display ownership immediately even if the decoder has no new frame.
 

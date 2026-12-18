@@ -29,7 +29,7 @@ console.log('Dashboard ' + spec.version + ' dependency metadata OK');
 const base = __dirname + '/' + app + 'package/rhmiData/uiDescriptions/ID7/';
 const screen = require(base+'uiDescription.json');
 const xml = require('fs').readFileSync(base+'application.xml','utf8');
-const actions = ['guidance','palette','layout','sample','check'];
+const actions = ['guidance','palette','layout','sample','check','monitor','history'];
 const nodes = screen.containers['1'].components;
 for (const name of actions) {
   const keys = Object.keys(nodes).filter(id=>nodes[id].name===name);

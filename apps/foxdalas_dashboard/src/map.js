@@ -30,6 +30,7 @@ function escapeText(text) {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+const glyphWidth = require('./metrics.js');
 // Keep the end of the label inside the available space even with wide glyphs.
 function roadLabel(value, limit) {
   if (typeof value !== 'string') return '';
@@ -37,14 +38,11 @@ function roadLabel(value, limit) {
     .trim().replace(/\s+/g, ' ');
   let used = 0, out = '', short = '';
   for (const ch of text) {
-    const advance = /[ ijlI.,'’·!/:;ft]/.test(ch) ? 7 : /[-()r]/.test(ch) ? 9 :
-      /[a-z0-9]/.test(ch) && ch !== 'm' && ch !== 'w' ? 14 :
-      /[ABEKPSVXYFTZJL]/.test(ch) ? 16 : /[A-VXYZmw]/.test(ch) ? 20 :
-      /[ -~]/.test(ch) ? 24 : 32;
+    const advance = glyphWidth(ch);
     if (used + advance > limit) return escapeText(short.trim() + '…');
     used += advance;
     out += ch;
-    if (used <= limit - 25) short = out;
+    if (used <= limit - glyphWidth('…')) short = out;
   }
   return escapeText(out);
 }

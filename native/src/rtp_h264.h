@@ -27,6 +27,7 @@ public:
     void push(const uint8_t *data, size_t size);
 
     uint64_t sourceEpoch() const { return epoch_; }
+    uint64_t sourceChanges() const { return changes_; }
     uint64_t lostPackets() const { return lost_; }
     uint64_t damagedFrames() const { return damaged_; }
 
@@ -47,7 +48,7 @@ private:
     uint8_t fragmentHeader_ = 0;
     uint16_t next_ = 0;
     uint32_t candidate_ = 65536;  // outside the sequence space
-    uint64_t epoch_ = 0;
+    uint64_t epoch_ = 0, changes_ = 0;
     uint64_t lost_ = 0, damaged_ = 0;
 };
 

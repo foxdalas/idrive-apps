@@ -78,12 +78,13 @@ for codec, encoder in [('h264', 'x264'), ('hevc', 'x265')]:
         continue
     groups = packets(data)
     index = next(j for j, p in enumerate(groups[0]) if p[0] & 31 == 28 and p[1] == 5)
-    for stream, wanted in [(track(groups), expected),
-                           (track(groups, drop=(0, index)), expected[4:]),
-                           (track(groups, reconnect=2), expected[:2]+expected[4:]),
-                           (track(groups, drop=(2, 0)), expected[:2]+expected[4:])]:
-        result = subprocess.check_output(['build/replay'], input=stream)
-        assert hashes(codec, result) == wanted
+    for stream, wanted, changes in [(track(groups), expected, 0),
+                           (track(groups, drop=(0, index)), expected[4:], 0),
+                           (track(groups, reconnect=2), expected[:2]+expected[4:], 1),
+                           (track(groups, drop=(2, 0)), expected[:2]+expected[4:], 0)]:
+        run = subprocess.run(['build/replay'], input=stream, capture_output=True, check=True)
+        assert ('ssrc_changes=%d' % changes).encode() in run.stderr.split()
+        assert hashes(codec, run.stdout) == wanted
     # Alternate recording convention: the marker flags configuration packets.
     source = track(groups)
     recording32 = bytearray()

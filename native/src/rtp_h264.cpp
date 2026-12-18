@@ -28,6 +28,7 @@ void RtpH264::push(const uint8_t *data, size_t size) {
     const uint32_t timestamp = (uint32_t(data[4]) << 24) | (uint32_t(data[5]) << 16) | (uint32_t(data[6]) << 8) | data[7];
     bool gap = false;
     bool reset = started_ && source != source_;
+    if (reset) ++changes_;  // Exclude sequence restarts within the same SSRC.
     if (started_ && !reset) {
         // RFC 3550 A.1 thresholds. We drop late packets rather than reorder them.
         const uint16_t delta = static_cast<uint16_t>(seq - next_ + 1);

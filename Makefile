@@ -1,4 +1,5 @@
 APP := apps/foxdalas_dashboard
+export FONTCONFIG_FILE := $(CURDIR)/tools/fonts.conf
 .PHONY: test preview package
 test: build/map.png
 	$(CXX) -std=c++14 -Wall -Wextra -Werror native/src/view_policy.cpp test/policy.cpp -o build/policy
@@ -38,7 +39,7 @@ demo: build/map.png
 	node tools/demo.js
 
 .PHONY: bench
-bench: package video-test demo
+bench: package video-test demo typography
 	FFMPEG="$(FFMPEG)" python3 test/bench.py
 
 .PHONY: endurance
@@ -53,6 +54,10 @@ reference: build/replay
 simulator-profiles: build/map.png
 	ruby tools/simulator.rb
 	ruby test/profiles.rb
+
+.PHONY: typography
+typography:
+	python3 test/typography.py
 
 .PHONY: layers
 layers: video-test

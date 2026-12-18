@@ -104,9 +104,10 @@ static void sources() {
     packet(1, 200, false, {0x7c,0x85,1});
     packet(2, 201, true, {0x7c,0x45,2});
     check("fragments cannot span sources", !count && receiver.damagedFrames() == 2);
-    packet(2, 202, true, {0x41,7}, 0);
+    packet(9, 202, true, {0x41,7}, 0);
     packet(2, 202, true, {0x41,7}, 96);
     check("static and unnegotiated dynamic types ignored", !count);
+    check("only accepted SSRC switches count", receiver.sourceChanges() == 1);
     packet(2, 202, true, {0x41,7});
     for (unsigned i=1; i<=500; ++i) packet(3, i, true, {0x41,8});
     check("source switch resets sequence tracking", count == 501 && receiver.lostPackets() == 0);
@@ -118,6 +119,7 @@ static void sources() {
     packet(3, 3, true, {0x41,13});
     check("same source restart confirmed by second packet", count == 504 &&
           receiver.sourceEpoch() == 3 && receiver.lostPackets() == 0);
+    check("sequence restart is not a source switch", receiver.sourceChanges() == 2);
 }
 
 static void policy() {

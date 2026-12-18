@@ -12,7 +12,7 @@ The C++ receiver, codec and display policy remain independent host-tested compon
 
 The design uses a single 1088 × 480 area. Separate PHEV and combustion resource geometry gave matching local vertex spans for map (1088 × 480), junction (506 × 420) and assistance (704 × 480). These spans do not establish pixel placement or runtime access. The nominal maneuver bounds are x=314…774, y=58…154 in map coordinates. Gauge, widget, warning and ACC graphics are deliberately out of scope for this renderer.
 
-The illustrative map, icon, paths and labels are original. No firmware textures or phone screenshots are bundled. The host example prefers Liberation Sans with system fallbacks. Validate text fallback, long names, international scripts, actual clipping and day/night contrast before choosing a vehicle renderer.
+The illustrative map, icon, paths and labels are original. No firmware textures or phone screenshots are bundled. The source package includes Liberation Sans Regular and Bold with their SIL OFL 1.1 license in package/fonts. The bench selects these files through tools/fonts.conf. A vehicle renderer must load the packaged files explicitly. Validate text fallback, long names, international scripts, actual clipping and day/night contrast before choosing a vehicle renderer.
 
 ## Input and output
 

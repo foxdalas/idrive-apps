@@ -1,4 +1,4 @@
-"""Measure SVG text against local Liberation Sans fonts. No fonts are bundled."""
+"""Measure SVG text against local Liberation Sans fonts. Check the bundled files used by the bench."""
 import json
 from pathlib import Path
 import subprocess
@@ -6,7 +6,16 @@ import sys
 import xml.etree.ElementTree as ET
 from PIL import ImageFont
 
-font_dir = Path(sys.argv[1])
+app = Path('apps/foxdalas_dashboard')
+font_dir = app / 'package/fonts'
+assert (font_dir / 'LICENSE_LIBERATION').is_file()
+if len(sys.argv) > 1:
+    font_dir = Path(sys.argv[1])
+else:
+    for style in ['Regular', 'Bold']:
+        actual = subprocess.check_output(['fc-match', '-f', '%{file}', 'Liberation Sans:style='+style])
+        assert Path(actual.decode()).samefile(font_dir / ('LiberationSans-'+style+'.ttf')), actual
+    assert subprocess.check_output([sys.executable, 'tools/metrics.py']) == (app / 'src/metrics.js').read_bytes()
 regular = ImageFont.truetype(str(font_dir / 'LiberationSans-Regular.ttf'), 23)
 bold = ImageFont.truetype(str(font_dir / 'LiberationSans-Bold.ttf'), 41)
 assert regular.getname()[0] == bold.getname()[0] == 'Liberation Sans'

@@ -47,12 +47,12 @@ function review(records) {
     const decision=provider.assess(e);
     if (!['ready','map'].includes(decision)) return reject(decision);
     if (!['mapped','cue-busy'].includes(slots)) return reject(slots);
-    const snapshot=provider.prepare(e,state);
+    const snapshot=provider.projected(e,state,start,at);
     if (!snapshot) return reject('state');
     latest=e.observed;
     // A positive conflict overrides a negative flag. Silence never grants clearance.
     if (slots==='cue-busy') return {at,event,captured:latest,state:{...snapshot,stockCue:true},reason:slots,slots};
-    return {at,event,captured:latest,state:snapshot,reason:decision,slots};
+    return {at,event,captured:latest,state:snapshot,reason:snapshot.guidanceData ? 'ready' : 'map',slots};
   });
 }
 

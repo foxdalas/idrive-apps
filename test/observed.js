@@ -20,15 +20,24 @@ function list(...rows) {
   return Buffer.concat([length,...rows]).toString('hex');
 }
 function sample(at,overrides={},event) {
-  return {at,state,event,evidence:{observed:at,epoch:1,track:'carplay-cluster',
-    video:true,stockMap:false,granted:true,visible:true,maneuver:true,
+  const common={source:'carplay',epoch:1,revision:7,observed:at,expires:at+150};
+  const guidanceData={
+    route:{...common,active:true,supported:true,next:2,showLanes:true,currentLaneIndex:8},
+    maneuver:{...common,index:2,kind:'exit',remaining:850,unit:'m',afterRoad:'Exit 12 · C-31',laneIndex:8},
+    lanes:{...common,index:8,forTurn:2,rows:[{direction:'straight',recommended:false},{direction:'straight',recommended:false},
+      {direction:'right',recommended:true}]}
+  };
+  return {at,state:{...state,guidanceData},event,evidence:{observed:at,epoch:1,track:'carplay-cluster',
+    guidanceActive:true,metadataAvailable:true,video:true,stockMap:false,granted:true,visible:true,maneuver:true,
     scene:77,tag:9,slots:list(row()),...overrides}};
 }
 const cases=[
+  [{guidanceActive:false},'map'], [{metadataAvailable:undefined},'map'],
+  [{video:undefined,isVideoStreaming:true},'video'],
   [{},'ready'], [{track:'primary'},'track'], [{track:'junction'},'track'],
   [{visible:undefined},'visibility'], [{granted:false},'grant'], [{stockMap:true},'stock'],
   [{video:false},'video'], [{maneuver:undefined},'map'], [{observed:0},'stale'],
-  [{observed:201},'stale'], [{observed:1},'ready'], [{epoch:0},'stale'],
+  [{observed:201},'stale'], [{observed:1},'map'], [{epoch:0},'stale'],
   [{slots:'00'},'invalid'], [{slots:'bad input'},'invalid'], [{slots:list()},'unconfirmed'],
   [{slots:list(row(256,77,9,0))},'blocked'], [{slots:list(row(256,77,9,1,2))},'blocked'],
   [{slots:list(row(256,77,9,2,3))},'unconfirmed'], [{slots:list(row(),row())},'conflict'],
@@ -45,19 +54,45 @@ for (const [change,reason] of cases) {
   else if (reason==='map') assert.equal(out.state.turnFresh,false);
   else if (reason!=='ready') assert.equal(out.state,null);
 }
+for (const change of [{source:'android-auto'},{epoch:0},{revision:5},{observed:201},
+                      {expires:200},{unit:'ft'},{index:3}]) {
+  const row=sample(200);
+  Object.assign(row.state.guidanceData.maneuver,change);
+  const [out]=review([row]);
+  assert.equal(out.reason,'map');
+  assert.equal(out.state.turn,null);
+  assert(!out.state.guidanceData);
+}
+const delayed=sample(200,{observed:150});
+for (const item of Object.values(delayed.state.guidanceData)) item.observed=145;
+assert.equal(review([delayed])[0].reason,'ready');
+const bare=sample(200);
+bare.state=state;
+assert.equal(review([bare])[0].reason,'map');
+const after=sample(210,{epoch:2},'reconnect');
+assert.equal(review([after])[0].reason,'map');
+for (const item of Object.values(after.state.guidanceData)) item.epoch=2;
+after.state.guidanceData.route.observed=209;
+assert.equal(review([after])[0].reason,'map');
+after.state.guidanceData.route.observed=210;
+after.state.guidanceData.lanes.epoch=1;
+const [clean]=review([after]);
+assert.equal(clean.reason,'ready');
+assert.equal(clean.state.guidanceData.lanes,null);
 const rows=[
   sample(1), sample(20,{track:'primary'}), sample(40,{visible:false}),
   sample(60,{slots:list(row(),row(259))}), sample(80,{slots:list(row(),row(273))}),
   sample(100,{},'reconnect'), sample(120,{epoch:2,observed:99}), sample(140,{epoch:2})
 ];
+for (const item of Object.values(rows[7].state.guidanceData)) item.epoch=2;
 assert.deepEqual(review(rows).map(r=>r.reason),
   ['ready','track','visibility','cue-busy','assistance','stale','stale','ready']);
 assert.deepEqual(review([sample(1,{},'resize'),sample(20,{epoch:2,observed:19},'confirmed'),
-  sample(40,{epoch:2})]).map(r=>r.reason),['resize','stale','ready']);
+  sample(40,{epoch:2})]).map(r=>r.reason),['resize','stale','map']);
 assert.throws(()=>review([sample(10),sample(10)]));
 assert.throws(()=>review([sample(1,{},'confirmed')]));
 assert.deepEqual(review([sample(10),sample(20,{observed:10}),sample(30,{observed:15}),
   sample(40,{observed:31})]).map(r=>[r.reason,r.captured]),
-  [['ready',10],['stale',20],['stale',30],['ready',31]]);
+  [['ready',10],['stale',20],['stale',30],['map',31]]);
 if (process.argv.includes('--fixture')) process.stdout.write(JSON.stringify(rows));
 else console.log('Slot observations, independent visibility, track identity and epoch checks passed');

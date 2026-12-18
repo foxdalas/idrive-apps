@@ -41,3 +41,16 @@ python3 tools/scene_inventory.py "$RESOURCE_DIR/7.raw" "$SWFL_DIR/swfl_000056ee.
 2. On an authorized bench, compare synchronized stock display footage and permitted session observations. Check whether a separate map already appears, whether an independent video stream is exposed and which phone apps supply guidance.
 3. Establish access and actual visibility separately. Without both, the adapter must remain inactive. A static image, an OAP manifest and a simulated grant cannot prove either.
 4. Only after those checks measure clear times, latency and resource use. Keep the vehicle in charge of all warnings and assistance. Any plan to reposition native widgets needs separate evidence of a supported layout interface.
+
+## Projected guidance and display status
+
+The inventory command also reads the two stock bundle.js files as text and compares selected value names with each matching manifest entry. The selected sets agree in 3.31.43 (SDK 26.23.1) and 3.32.51 (SDK 50.23.1). An asterisk is a literal manifest entry for that stock app. No Dashboard permissions follow from it.
+
+| Interface | Selected evidence | Limits |
+|---|---|---|
+| CarPlayManager | projectedGuidanceActive and projectedGuidanceMetadataAvailable in both value lists, manifest * | No isVideoStreaming in either inspected CarPlay list. Activity and availability cannot identify a maneuver or show which screen has video. |
+| AndroidAutoProjectedManager | Both guidance names and isVideoStreaming in both lists and manifests | Matching the suffix of a property without its manager can misidentify the source. |
+| KombiIF | statusKombiExternalDisplay, statusKombiSelection and statusKombiSelectionAvailability in both lists and manifests | No verified link to map visibility, ownership or crop. |
+| FASuS | displayDriverAssistenceSystemLongitudinalGuidance, displayDrivingAssistentSystemsMode and statusDisplayFASManeuver in both lists, manifest * | Candidates for display state. No verified units, ACC speed, distance, update rate or takeover semantics. |
+
+These observations apply to two copies of one stock application in one software image. The inventory reads no live properties. The [bench](BENCH.md#replay-with-independent-display-observations) uses independently supplied normalized observations and keeps vehicleVerified false.

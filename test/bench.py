@@ -70,6 +70,17 @@ for codec in ('h264','hevc'):
         assert sorted(p.name for p in output.glob('*.svg'))==['0.svg','3.svg','7.svg']
         assert 'id="guidance"' not in (output/'3.svg').read_text()
         assert 'id="guidance"' in (output/'7.svg').read_text()
+        assert 'lane-arrows' in (output/'7.svg').read_text()
+        limited = json.loads(trace.read_text())
+        limited['frames'][0]['evidence']['metadataAvailable'] = False
+        limited['frames'][7]['state']['guidanceData']['maneuver']['epoch'] = 1
+        check = Path(tmp)/'limited.json'
+        check.write_text(json.dumps(limited))
+        target = Path(tmp)/'limited'
+        subprocess.run(cmd[:-2]+[check,target],check=True,stdout=subprocess.DEVNULL,timeout=15)
+        for index in (0,7):
+            svg = (target/f'{index}.svg').read_text()
+            assert 'id="guidance"' not in svg and 'Exit 12' not in svg
         shutil.copy(output/'report.json',root/f'build/observed-{codec}-report.json')
         reviews[codec] = report['review']
         if codec == 'h264':

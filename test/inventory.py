@@ -21,3 +21,27 @@ with tempfile.TemporaryDirectory() as directory:
     path.write_text(header('036_010_004').replace('</header>','<SD SI="Version">030_016_002</SD></header>'))
     assert subprocess.run(command, input=b'',capture_output=True).returncode != 0
 print('Version separation, missing fields and ambiguous header checks passed')
+
+# Identical names in neighboring manager definitions must not leak across lists.
+import runpy
+inventory = runpy.run_path('tools/scene_inventory.py')
+interfaces = inventory['FIELDS']
+proxies = {'test.'+key:'*' for key in interfaces}
+bundle = ''
+for key in interfaces:
+    fields = ['projectedGuidanceActive']
+    if key == 'AndroidAutoProjectedManager':
+        fields.append('isVideoStreaming')
+    values = ','.join('{n:"'+x+'"}' for x in fields)
+    bundle += 'this.if_name="test.'+key+'",this.valueNames=['+values+']'
+inspect = inventory['selected_fields']
+result = inspect(proxies, bundle)
+assert result['CarPlayManager']['bundleFields'] == ['projectedGuidanceActive']
+assert 'isVideoStreaming' in result['AndroidAutoProjectedManager']['bundleFields']
+for invalid in ('', bundle+bundle):
+    try:
+        inspect(proxies, invalid)
+    except ValueError:
+        continue
+    raise AssertionError('Missing or ambiguous stock interface')
+print('Projection fields isolated by manager and ambiguous definitions rejected')

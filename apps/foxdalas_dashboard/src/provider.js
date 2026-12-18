@@ -20,4 +20,24 @@ function prepare(link, snapshot) {
   return limited;
 }
 
-module.exports = {assess, prepare};
+// A projection status is only a veto. The adapter supplies the session,
+// timestamps and source identity independently of any stock field names.
+function projected(link, snapshot, start, now) {
+  const prepared = prepare(link, snapshot);
+  if (!prepared || link.maneuver !== true) return prepared;
+  const data = prepared.guidanceData;
+  const current = item => Number.isSafeInteger(link.epoch) && link.epoch > 0 &&
+    Number.isSafeInteger(start) && start >= 0 && Number.isSafeInteger(link.observed) &&
+    link.observed <= now && item && item.source === 'carplay' &&
+    item.epoch === link.epoch && Number.isSafeInteger(item.observed) &&
+    item.observed >= start && item.observed <= link.observed;
+  if (link.guidanceActive !== true || link.metadataAvailable !== true ||
+      !data || !current(data.route) || !current(data.maneuver) ||
+      !require('./guidance.js').guidance(data, now)) {
+    return prepare(Object.assign({}, link, {maneuver:false}), prepared);
+  }
+  const linked = Object.assign({}, data, {lanes:current(data.lanes) ? data.lanes : null});
+  return Object.assign({}, prepared, {turn:null, turnFresh:false, guidanceData:linked});
+}
+
+module.exports = {assess, prepare, projected};

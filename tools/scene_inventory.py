@@ -63,6 +63,37 @@ def cluster(path):
     return summarize(variants)
 
 
+FIELDS = {
+    'CarPlayManager': ('projectedGuidanceActive', 'projectedGuidanceMetadataAvailable',
+                       'isVideoStreaming'),
+    'AndroidAutoProjectedManager': ('projectedGuidanceActive', 'projectedGuidanceMetadataAvailable',
+                                    'isVideoStreaming'),
+    'KombiIF': ('statusKombiExternalDisplay', 'statusKombiSelection',
+                'statusKombiSelectionAvailability'),
+    'FASuS': ('displayDriverAssistenceSystemLongitudinalGuidance',
+              'displayDrivingAssistentSystemsMode', 'statusDisplayFASManeuver'),
+}
+
+
+def selected_fields(proxies, bundle):
+    # The syntax is specific to these two verified stock bundles. Keep each
+    # value list scoped to its exact interface, even for shared field names.
+    definitions = re.findall(r'this.if_name="([^"]+)",this.valueNames=\[(.*?)\]', bundle)
+    result = {}
+    for short, candidates in FIELDS.items():
+        matches = [(name, fields) for name, fields in definitions
+                   if name.endswith('.' + short) and name in proxies]
+        if len(matches) != 1:
+            raise ValueError(f'Cannot isolate {short}')
+        name, fields = matches[0]
+        names = set(re.findall(r'\{n:"([^"]+)"', fields))
+        entry = proxies[name]
+        result[short] = dict(bundleFields=sorted(names.intersection(candidates)),
+                             manifestFields='*' if entry == '*' else
+                             sorted(set(entry['attributes']).intersection(candidates)))
+    return result
+
+
 def declarations(path):
     data = read_verified(path, '960014da9e2c8fb39f03e992c90aba26cdb83e711785571564d9df27671ce3eb')
     proxy = 'de.bmw.infotainment.navigation.projectedmodeguiding.ProjectedModeGuiding'
@@ -71,8 +102,13 @@ def declarations(path):
         with tarfile.open(fileobj=io.BytesIO(zlib.decompress(data[offset:])), mode='r:gz') as package:
             meta = json.load(package.extractfile('package.json'))
             manifest = package.extractfile('manifest.json').read()
-        entry = json.loads(manifest)['proxies'][proxy]
+            bundle = package.extractfile('bundle.js').read()
+        proxies = json.loads(manifest)['proxies']
+        entry = proxies[proxy]
         result[meta['version']] = dict(manifestSHA256=hashlib.sha256(manifest).hexdigest(),
+                                      sdk=meta['dependencies']['oap-sdk'],
+                                      bundleSHA256=hashlib.sha256(bundle).hexdigest(),
+                                      interfaces=selected_fields(proxies, bundle.decode()),
                                       attributes=sorted(entry['attributes']),
                                       broadcasts=entry['broadcasts'], methods=entry['methods'])
     return result

@@ -67,6 +67,26 @@ async function run() {
         ['phoneNavigation','Map'],['phoneMap','Guidance']]) await command('profile',mode,result);
     await command('inset','root','Map');
     await command('inset',40,'Guidance');
+    // One uninterrupted trip. A release must re-evaluate every other veto.
+    for (const codec of ['hevc','h264']) {
+      await command('codec',codec,'Guidance');
+      await command('scene','free','Map');
+      await command('profile','phoneNavigation','Map');
+      await command('scene','route','Map');
+      await command('scene','stock','Map');
+      await command('profile','phoneMap','Map');
+      await command('scene','route','Guidance');
+      await command('profile','following','Guidance');
+      await command('scene','assist','Hidden');
+      await command('profile','phoneMap','Hidden');
+      await command('scene','warning','Hidden');
+      await command('profile','phoneNavigation','Hidden');
+      await command('scene','route','Map');
+      await command('profile','grant','Hidden');
+      await command('scene','free','Hidden');
+      await command('profile','phoneMap','Map');
+      await command('scene','route','Guidance');
+    }
     await command('profile','compactHidden','Guidance');
     for (const profile of ['map','metadata','sensor','compact','lanes']) await command('profile',profile,'Map');
     await command('profile','following','Guidance');

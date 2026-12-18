@@ -47,6 +47,26 @@ async function run() {
         assert(rect.x+rect.width<=area.x+area.width+0.1);
         assert(rect.y+rect.height<=area.y+area.height+0.1);
       }
+      await page.waitForSelector('#mapSource option[value=vector]:enabled',{state:'attached'});
+      await page.selectOption('#mapSource','vector');
+      const metrics=await page.evaluate(()=>{
+        const plot=document.querySelector('#plot').getScreenCTM().a;
+        const labels=document.querySelector('#streetLabels');
+        const marker=document.querySelector('#vehicleMarker');
+        const region=document.querySelector('#studyMap').getBoundingClientRect();
+        const nodes=[...labels.querySelectorAll('text'),marker];
+        const rects=nodes.map(n=>n.getBoundingClientRect());
+        const inside=rects.every(r=>r.left>=region.left+4*plot && r.top>=region.top+4*plot &&
+          r.right<=region.right-4*plot && r.bottom<=region.bottom-4*plot);
+        const distinct=rects.every((r,i)=>rects.slice(i+1).every(b=>
+          r.bottom<=b.top || b.bottom<=r.top || r.right<=b.left || b.right<=r.left));
+        return {size:parseFloat(getComputedStyle(labels).fontSize)*labels.getScreenCTM().a/plot,
+          height:marker.getBoundingClientRect().height/plot,count:nodes.length,inside,distinct};
+      });
+      assert(metrics.inside && metrics.distinct && metrics.count===4, name+' '+JSON.stringify(metrics));
+      assert(Math.abs(metrics.size-18)<0.01 && Math.abs(metrics.height-54)<0.1);
+      await page.selectOption('#mapSource','video');
+      assert(await page.isVisible('#cropPreview image'));
       await page.click('#zoomSafe');
       await page.uncheck('#stack');
     }
@@ -234,6 +254,7 @@ async function run() {
     await cue('850 m');
     await page.click('#geometry summary');
     await page.check('#stack');
+    await page.selectOption('#mapSource','vector');
     await page.click('#inspector summary');
     await page.evaluate(()=>{
       stream.addEventListener('message',e=>{
@@ -245,10 +266,10 @@ async function run() {
     await page.waitForFunction(()=>last?.profile==='decay' && last.status==='Guidance' &&
       !document.querySelector('#cluster #lane-arrows') && document.querySelector('#plot-guidance'));
     await status('Map only');
-    assert(await page.isVisible('#cropPreview image'));
+    assert(await page.isVisible('#studyMap'));
     assert.equal(await page.locator('#plot-guidance').count(),0);
     await status('Layer cleared');
-    assert.equal(await page.locator('#cropPreview image,#cluster #guidance').count(),0);
+    assert.equal(await page.locator('#studyMap,#cropPreview image,#cluster #guidance').count(),0);
     // An explicit disconnect is immediate and cancels all remaining stages.
     await page.reload();
     await cue('850 m');

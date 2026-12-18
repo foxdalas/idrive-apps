@@ -103,3 +103,9 @@ These ratios are relative to the synthetic 1088 × 480 video. Small labels lose 
 Select **Route**, Detailed guidance, the first maneuver and **Signal loss · staged expiry** in Scene inspector. Each synthetic capture loses lane arrows after 200 ms, the maneuver after 430 ms and the map after 650 ms. The next cycle starts on the first regular tick after 1.5 seconds. These timings are test inputs.
 
 The simulator keeps the original capture time across replacements. Its C++ bridge checks the cue and map lifetimes and limits the lifetime of artwork containing lanes. The browser uses deadlines from the same development machine to retire expired parts even if messages silently stop. An explicit connection error clears everything immediately. Browser scheduling and host clock changes can affect timing. This is a local simulation, with no real-time guarantee.
+
+## Map labels at different scales
+
+Open [AZV Mid with the vector study](http://127.0.0.1:8077/#AZV_MID/vector) or [Sport with CCM](http://127.0.0.1:8077/#SPORT_WITH_CCM/vector). Toggle **Map source** while **Separate turn above map** is enabled. Video scales the entire decoded frame. The vector study draws the local route fixture with a fixed 18 px label size, repositioned road names and a 54 px marker in source coordinates. It follows the accepted frame index and withdraws with the map. This requires an authored map source. The study has no access to Apple Maps labels or live routes.
+
+On AZV Mid the fixture's original 16 px text would scale to 7.4 px. A fixed-size label needs additional space. The browser test checks all three labels and the marker for mutual overlap and a minimum four-pixel inset on all six profiles. These are geometric tests for this route only. They do not measure text legibility on a physical display.

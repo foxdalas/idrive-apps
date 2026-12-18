@@ -84,8 +84,12 @@
 <option value="SPORT_WITHOUT_CCM">M Sport · without CCM</option><option value="SPORT_WITH_CCM">M Sport · with CCM</option>
 </select></label>
 <label class="stackChoice"><input type="checkbox" id="stack"> Separate turn above map</label>
-<label>1088 × 480 crop at 1:1<select id="placement" disabled>
+<label id="cropOptions">1088 × 480 crop at 1:1<select id="placement" disabled>
 <option value="center">Centered in view</option><option value="nearest">Nearest position that fits</option>
+</select></label>
+<label id="renderOptions" hidden>Map source<select id="mapSource">
+<option value="video">Video · scale the entire frame</option>
+<option value="vector" disabled>Vector study · fixed labels and marker</option>
 </select></label>
 <dl><dt>Source frame</dt><dd id="frameSize"></dd><dt>Safe area</dt><dd id="safeSize"></dd>
 <dt>Map origin</dt><dd id="origin"></dd></dl>

@@ -15,6 +15,7 @@ const address = '127.0.0.1:'+port;
 const local = file('build/cluster.html');
 const sessions = new Map();
 const routes = {
+  '/fixture.svg':['test/fixtures/map.svg','image/svg+xml'],
   '/':['tools/sim/index.html','text/html'], '/sim.js':['tools/sim/sim.js','text/javascript'],
   '/sim.css':['tools/sim/sim.css','text/css'], '/compare':['build/cluster.html','text/html']
 };

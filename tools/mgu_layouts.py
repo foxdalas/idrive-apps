@@ -24,6 +24,7 @@ def rectangle(area, prefix):
 def measure(directory):
     layouts = {}
     diagnostics = {}
+    profiles036 = {}
     for build,digest in BUILDS.items():
         data = read_verified(directory/f'swfl_000056e8.bin.{build}',digest)
         def record(name):
@@ -52,15 +53,26 @@ def measure(directory):
             raw=record(path)
             if hashlib.sha256(raw).hexdigest()!=expected:
                 raise ValueError('Unrecognized display configuration')
-            for family,profiles in json.loads(raw)['SCREENS']['KOMBI_DISPLAY'].items():
+            config = json.loads(raw)
+            urls = [config['OPTIONS']['2ND_VIDEO_'+role+'_SUGGEST_URL'] for role in ('MAIN','MAP')]
+            if urls != ['maps:/car/instrumentcluster','maps:/car/instrumentcluster/map']:
+                raise ValueError('Review cluster URL assumptions')
+            for family,profiles in config['SCREENS']['KOMBI_DISPLAY'].items():
                 profile, = profiles
                 for area in profile['VIEW_SAFE_AREAS']:
                     key = area.get('IC_LAYOUT_TYPE',family)
                     if key in layouts:
                         raise ValueError('Duplicate layout')
+                    vx,vy,vw,vh=rectangle(area,'VIEW')
+                    sx,sy,sw,sh=rectangle(area,'SAFE')
+                    if min(sx-vx,sy-vy,vx+vw-sx-sw,vy+vh-sy-sh)<0:
+                        raise ValueError('Safe area falls outside the source view')
+                    profiles036[key]=dict(physicalSizeRaw=[profile['PHYSICAL_SIZE_X'],profile['PHYSICAL_SIZE_Y']],
+                        nightMode=profile['NIGHT_MODE'],suggestedURLs=urls,
+                        localSafe=[sx-vx,sy-vy,sw,sh],relativeOverflow=[max(0,sx+sw-vw),max(0,sy+sh-vh)])
                     layouts[key]=dict(frame=[profile['RESOLUTION_X'],profile['RESOLUTION_Y']],
                                       view=rectangle(area,'VIEW'),safe=rectangle(area,'SAFE'))
-    return dict(layouts=layouts, diagnostics=diagnostics,vehicleVerified=False)
+    return dict(layouts=layouts, profiles036=profiles036, diagnostics=diagnostics,vehicleVerified=False)
 
 
 if __name__ == '__main__':

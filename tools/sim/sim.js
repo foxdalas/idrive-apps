@@ -331,7 +331,36 @@ fetch('/layouts.json').then(response=>response.json()).then(layouts=>{
   }
   // Mirror the accepted surface without changing the app or inventing a grant.
   const mirror=el('cropPreview'), turn=el('turnPreview'), stack=el('stack');
-  let candidate;
+  const source=el('mapSource');
+  let candidate, fixture;
+  // This is a separate, authored route fixture. No text is extracted from video.
+  function renderStudy(scale) {
+    const map=fixture.cloneNode(true);
+    map.id='studyMap';
+    const labels=map.querySelector('#streetLabels');
+    // Re-anchor labels in the authored fixture for the narrowest view.
+    const roads=labels.querySelectorAll('text');
+    roads[1].setAttribute('transform','translate(627 185) rotate(-11)');
+    roads[2].setAttribute('text-anchor','middle');
+    roads[2].setAttribute('transform','translate(610 355) rotate(65)');
+    labels.setAttribute('font-size',18/scale);
+    labels.setAttribute('font-family','Liberation Sans, sans-serif');
+    labels.setAttribute('letter-spacing',0.6/scale);
+    labels.setAttribute('stroke','#0a1a2c');
+    labels.setAttribute('stroke-width',3/scale);
+    labels.setAttribute('paint-order','stroke');
+    const marker=map.querySelector('#vehicleMarker');
+    marker.setAttribute('transform','translate(450 384) scale('+(54/(94*scale))+') translate(-450 -384)');
+    const pulse=document.createElementNS(map.namespaceURI,'path');
+    pulse.id='studyRoute';
+    pulse.setAttribute('d','M450 337Q450 278 504 266L845 198');
+    pulse.setAttribute('stroke','#adf1ff');
+    pulse.setAttribute('stroke-width',8);
+    pulse.setAttribute('stroke-dasharray','30 70');
+    pulse.setAttribute('fill','none');
+    labels.before(pulse);
+    return map;
+  }
   preview=data=>{
     const visible=candidate && data?.svg;
     const cue=visible && candidate.clear && data.status==='Guidance';
@@ -343,19 +372,24 @@ fetch('/layouts.json').then(response=>response.json()).then(layouts=>{
       mirror.template=null;
       return;
     }
-    const template=data.svg.replace(/\/frames\/\w+\/\d+/, '@frame');
+    const study=fixture && stack.checked && source.value==='vector';
+    const template=(study?candidate.scale:'video')+data.svg.replace(/\/frames\/\w+\/\d+/, '@frame');
     if (mirror.template!==template) {
       mirror.innerHTML=data.svg.replaceAll('id="','id="plot-').replaceAll('url(#','url(#plot-');
       turn.replaceChildren();
       const art=mirror.querySelector('#plot-guidance');
       if (art) turn.append(art);
+      if (study) mirror.replaceChildren(renderStudy(candidate.scale));
       mirror.template=template;
     }
-    mirror.querySelector('image').setAttributeNS('http://www.w3.org/1999/xlink','href','/frames/'+data.codec+'/'+data.index);
+    if (study) mirror.querySelector('#studyRoute').setAttribute('stroke-dashoffset',-5*(data.index-1));
+    else mirror.querySelector('image').setAttributeNS('http://www.w3.org/1999/xlink','href','/frames/'+data.codec+'/'+data.index);
     turn.style.display=cue?'':'none';
   };
   function update() {
     const layout=layouts[profile.value];
+    el('cropOptions').hidden=stack.checked;
+    el('renderOptions').hidden=!stack.checked;
     placement.disabled=stack.checked || !layout.nearest;
     candidate=stack.checked?layout.stack:layout[placement.value];
     if (candidate) {
@@ -378,6 +412,9 @@ fetch('/layouts.json').then(response=>response.json()).then(layouts=>{
     const result=el('fitResult');
     result.dataset.fit=candidate?.clear?'yes':'no';
     if (!candidate) result.textContent='The '+layout.view[2]+' px view is too narrow for the full map at this scale.';
+    else if (stack.checked && source.value==='vector') result.textContent=
+      'Synthetic route · 18 px labels and a 54 px marker. Scaled video labels would be '+
+      (16*candidate.scale).toFixed(1)+' px.';
     else if (stack.checked) result.textContent='Full map at '+(candidate.scale*100).toFixed(1)+
       '% scale. The turn keeps its original size. Check map label readability.';
     else if (candidate.clear) result.textContent='The cue fits with 16 px of clearance on every side.';
@@ -396,10 +433,12 @@ fetch('/layouts.json').then(response=>response.json()).then(layouts=>{
     update();
   };
   profile.disabled=false;
-  stack.onchange=profile.onchange=placement.onchange=update;
+  source.onchange=stack.onchange=profile.onchange=placement.onchange=update;
   function openStudy() {
-    const name=location.hash.slice(1);
+    const [name,mode]=location.hash.slice(1).split('/');
+    if (mode==='vector' && !fixture) return;
     if (!Object.hasOwn(layouts,name)) return;
+    source.value=mode==='vector'?'vector':'video';
     profile.value=name;
     stack.checked=true;
     el('geometry').open=true;
@@ -409,6 +448,17 @@ fetch('/layouts.json').then(response=>response.json()).then(layouts=>{
     el('geometry').scrollIntoView({block:'center'});
   }
   update();
+  fetch('/fixture.svg').then(response=>{
+    if (!response.ok) throw Error('Fixture unavailable');
+    return response.text();
+  }).then(svg=>{
+    const model=new DOMParser().parseFromString(svg,'image/svg+xml').documentElement;
+    if (!model.querySelector('#streetLabels') || !model.querySelector('#vehicleMarker'))
+      throw Error('Missing fixture layers');
+    fixture=document.importNode(model,true);
+    source.querySelector('[value=vector]').disabled=false;
+    if (location.hash.endsWith('/vector')) openStudy();
+  }).catch(()=>{source.querySelector('[value=vector]').textContent='Vector study unavailable';});
   window.addEventListener('hashchange',openStudy);
   openStudy();
 }).catch(()=>{el('fitResult').textContent='Source geometry unavailable.';});

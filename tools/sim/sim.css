@@ -76,6 +76,7 @@ summary span{float:right;color:var(--sky);font-weight:400;font-size:13px}
 #geometry{margin-top:12px;background:#111922;border-radius:12px;box-shadow:0 0 0 1px var(--line)}
 .layoutReview{display:grid;grid-template-columns:1.75fr 1fr;gap:26px;padding:4px 18px 20px;align-items:center}
 .layoutReview>div{min-width:0}
+.layoutReview label[hidden]{display:none}
 .layoutReview label{display:block;margin-bottom:12px}
 #plot{display:block;width:100%;background:#070c12;border-radius:5px}
 #plot>rect{vector-effect:non-scaling-stroke;stroke-width:1.6;fill:none}

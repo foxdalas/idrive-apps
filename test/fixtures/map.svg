@@ -15,11 +15,13 @@
   <path stroke-width="26" stroke="#142b44" d="M450 482V337Q450 278 504 266L845 198"/>
   <path stroke-width="15" stroke="#34bafe" d="M450 482V337Q450 278 504 266L845 198"/>
  </g>
- <g fill="#e1e9ed" font-family="sans-serif" font-size="16" letter-spacing="2">
+ <g id="streetLabels" fill="#e1e9ed" font-family="sans-serif" font-size="16" letter-spacing="2">
   <text transform="translate(273 203) rotate(-23)">PARC</text>
   <text transform="translate(627 213) rotate(-11)">C-31</text>
   <text transform="translate(560 337) rotate(65)">MARINA</text>
  </g>
+ <g id="vehicleMarker">
  <path d="M450 337L490 431 450 413 410 431Z" fill="#ffcc42" stroke="#ffed99" stroke-width="3"/>
  <path d="M450 337V396L410 431Z" fill="#fff1a0"/><path d="M410 431L450 396 490 431 450 413Z" fill="#ed9104"/>
+ </g>
 </svg>

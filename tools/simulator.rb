@@ -48,3 +48,35 @@ variants.each do |name, uri, top|
   raise 'Profile round trip failed' unless load_profile(path) == profile
   puts "#{path}  #{uri}  top=#{top}"
 end
+
+# Keep the MGU pixel frame and a separate, zero-origin control. The latter
+# removes the distinction between absolute and view-relative safe origins.
+require 'json'
+def bounds(x,y,w,h)
+  {'originX'=>x, 'originY'=>y, 'width'=>w, 'height'=>h}
+end
+
+JSON.parse(File.read('tools/sim/layouts.json')).each do |name, layout|
+  x,y,w,h = layout.fetch('view')
+  a,b,c,d = layout.fetch('safe')
+  fw,fh = layout.fetch('frame')
+  raise "Invalid source rectangles for #{name}" unless [x,y,a-x,b-y].min >= 0 &&
+    [w,h,c,d].min > 0 && x+w <= fw && y+h <= fh && a+c <= x+w && b+d <= y+h
+  variants = {'Frame'=>[[fw,fh],bounds(x,y,w,h),bounds(a,b,c,d)]}
+  if x != 0 || y != 0
+    variants['View'] = [[w,h],bounds(0,0,w,h),bounds(a-x,b-y,c,d)]
+  end
+  variants.each do |kind,(size,view,safe)|
+    profile = load_profile(original)
+    panel, video = cluster(profile)
+    profile['name'] = "Dashboard #{name} #{kind}"
+    [panel, video].each do |item|
+      item['pixelDimensions'] = {'width'=>size.first,'height'=>size.last}
+    end
+    video['viewAreas'] = [{'viewArea'=>view, 'safeArea'=>safe}]
+    path = File.join(out, "Dashboard-#{name}-#{kind}.yaml")
+    File.write(path, YAML.dump(profile))
+    raise 'Profile round trip failed' unless load_profile(path) == profile
+    puts path
+  end
+end

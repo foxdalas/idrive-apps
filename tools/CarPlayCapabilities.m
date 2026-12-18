@@ -8,6 +8,9 @@ NSDictionary *DashboardCapabilities(CPNavigationSession *session,
                                      @"window": @(window != nil),
                                      @"session": @(session != nil)} mutableCopy];
     if (window) {
+        CGRect bounds = window.bounds;
+        result[@"windowPoints"] = @[@(bounds.origin.x), @(bounds.origin.y),
+                                     @(bounds.size.width), @(bounds.size.height)];
         CGRect area = window.safeAreaLayoutGuide.layoutFrame;
         result[@"safeAreaPoints"] = @[@(area.origin.x), @(area.origin.y),
                                       @(area.size.width), @(area.size.height)];

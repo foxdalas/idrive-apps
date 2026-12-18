@@ -97,3 +97,28 @@ The raw protobuf decode of AVBSourceSinkMGU.bin differed in one header field. Th
 |---|---|
 | 030_016_002 | 4c4edd37dbe8c6e9093ffe031a727ead80c61bf483ccff795e8035f24129a684 |
 | 036_010_004 | 5d2e0b03791275a64e2dff41505e59a9f2543bf6b3605ac97aec1747cdfb0269 |
+
+## Source frame versus window coordinates
+
+The [Apple CarPlay Developer Guide](https://developer.apple.com/download/files/CarPlay-Developer-Guide.pdf) describes configuring cluster geometry in CarPlay Simulator and rendering the navigation app's map in the supplied cluster window. The [system integration session](https://developer.apple.com/videos/play/wwdc2023/10150/) covers vehicle-side navigation UI streams. Neither establishes that the Dashboard OAP app can resize a phone stream, edit Apple Maps labels or obtain another navigation app's window.
+
+The 036_010_004 display records in 000056E8 use a consistent source-frame interpretation. Subtract the view origin from the safe origin to express the same rectangle in local coordinates. Interpreting the raw offsets as local contradicts containment in all four offset views.
+
+| Profile | Local safe area (x, y, width, height) | Overflow if raw offsets were local (right, bottom) |
+| --- | --- | --- |
+| AZV High | 514, 192, 612, 526 | 0, 0 |
+| AZV Mid | 708, 153, 504, 456 | 0, 0 |
+| Road without CCM | 466, 44, 612, 526 | 0, 74 |
+| Road with CCM | 466, 188, 612, 382 | 0, 74 |
+| Sport without CCM | 30, 0, 610, 526 | 2, 204 |
+| Sport with CCM | 30, 132, 610, 394 | 2, 204 |
+
+Run `make layout-audit MGU_DIR="$MGU_DIR"` to reproduce the measurements in `build/mgu-layouts.json`. Both 036 configurations name root and map suggestion URLs. Their presence does not establish a selected URL. Raw physical sizes are 234 × 110 for High and M, and 244 × 91 for Mid. No physical unit or calibrated screen transform is assumed.
+
+### Offline controls and a real observation
+
+1. Run `make simulator-profiles probe` with the local Apple tools. The six Frame YAML files under build/simulator preserve the source frame, view and safe origins. Four additional View files use the view dimensions and a zero origin. The installed template lacks a physical size field on its alternate panel. The files retain the template's map URL. They are local pixel geometry experiments. Loading them in a live session remains unverified.
+2. In an entitled navigation app, collect DashboardCapabilities after layout. Supply one dictionary serialized as JSON to `node tools/window_geometry.js < observation.json`. The comparison subtracts the window bounds origin in UIKit points, multiplies by screen scale and checks all six numbers against the stored rectangles with a half-pixel tolerance per component.
+3. Missing windows and malformed geometry yield unknown. No agreement yields unmatched. A compatible result lists every matching frame or view hypothesis. Even an exact match cannot establish the transform to the physical panel, identify the vehicle, or authorize presentation. Never feed this result into the display policy.
+
+The automated tests use synthetic observations at three scales and also round-trip all ten generated YAML geometries through the JSON comparator. The Objective-C probe is syntax-checked only.

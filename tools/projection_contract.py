@@ -11,6 +11,7 @@ from mgu_layouts import BUILDS
 from oap_audit import IMAGE, STOCK, describe
 from scene_inventory import read_verified
 
+MANAGER = 'de.bmw.infotainment.a4a.carplay.CarPlayManager'
 NAV = 'de.bmw.infotainment.navigation.'
 GUIDANCE = NAV + 'guiding.Guidance'
 PROJECTED = NAV + 'projectedmodeguiding.ProjectedModeGuiding'
@@ -53,7 +54,10 @@ def check_contract(catalog):
     provider = guidance['fields']['guidingProvider']
     content = interfaces[GUIDANCE + 'RenderedContent']['events']['viewContentChanged']['outputs']
     rendered = single(x['dataRef'] for x in content if x['dataRef'].endswith('.RenderedContent'))
-    return dict(matchedTypes=pairs, stopPlaceholder=True,
+    manager = interfaces[MANAGER]
+    screen_inputs = {name: {p['name']: p['dataRef'] for p in manager['methods'][name]['inputs']}
+                     for name in ('configureScreen', 'requestProjectedScreen', 'requestNativeScreen')}
+    return dict(screenInputs=screen_inputs, matchedTypes=pairs, stopPlaceholder=True,
                 providerValues=types[provider['dataRef']]['items'],
                 providerObservable=all(k in provider for k in ('getter', 'notifier')),
                 renderedFields=[m['name'] for m in types[rendered]['members']])
@@ -69,13 +73,14 @@ def stock_clients(data):
                            if f.isfile() and f.name.endswith('.js'))
             mentions[name] = {key: js.count(key) for key in (
                 'requestStream', 'resizeStream', 'setVideoStatus', 'setStreamStatus',
-                'streamCommandChanged')}
+                'streamCommandChanged', 'requestProjectedScreen', 'configureScreen',
+                'alternateDisplayUuid', 'GetDisplaySource', 'instrumentcluster/map', 'showETA')}
             if not name.startswith('oap-cdc-2018@'):
                 continue
             proxies = manifest['proxies']
             clients[name] = dict(guidanceWildcard=proxies[GUIDANCE] == '*',
                                  projectedMethods=proxies[PROJECTED]['methods'])
-            for interface in (GUIDANCE, PROJECTED):
+            for interface in (GUIDANCE, PROJECTED, MANAGER):
                 short = interface.split('.')[-1]
                 definition = single(re.findall('class ' + short + r'Definition\{(.*?)this.proxyType=', js))
                 if '"' + interface + '"' not in definition:

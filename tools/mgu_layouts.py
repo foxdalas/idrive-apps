@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import zlib
+from urllib.parse import parse_qsl
 
 from scene_inventory import read_verified
 
@@ -21,10 +22,37 @@ def rectangle(area, prefix):
     return [area[prefix+'_AREA_'+field] for field in ('OFFSET_X','OFFSET_Y','RESOLUTION_X','RESOLUTION_Y')]
 
 
+def presentation_options(options):
+    pairs = parse_qsl(options['SHOW_UI_OPTIONS'], keep_blank_values=True, strict_parsing=True)
+    if not pairs or len(dict(pairs)) != len(pairs) or any(not k or not v for k, v in pairs):
+        raise ValueError('Ambiguous UI options')
+    outside = options['DRAW_UI_OUTSIDE_SAFE_AREA']
+    if type(outside) is not bool:
+        raise ValueError('Invalid safe area policy')
+    return dict(showUI=dict(pairs), drawOutsideSafeArea=outside)
+
+
+def alternate_evidence(program):
+    # Match each operation and the alternate display selector in the same string.
+    strings = program.split(b'\0')
+    def matches(operation, argument=b''):
+        return any(argument in s and b'alternateDisplayUuid()' in s
+                   for s in strings if b'->' + operation + b'(' in s)
+    return dict(operations=[op for op in ('GetDisplaySource', 'ShowUI', 'StopUI', 'ForceKeyframe')
+                            if matches(op.encode())],
+                repositoryUrl=matches(b'ShowUI', b'alternateDisplayUrl()'),
+                memberUrl=matches(b'ShowUI', b'mShowUiUrl.c_str()'),
+                areaProvider=b'SetVideoParams(config::video::create(displayAreaProvider))' in program,
+                safeResolution=b'SetVideoParams(config::video::create(safeAreaResolution))' in program,
+                rightHandConfig=b'DisplayAreaProvider::setRightHandDriveConfiguration(' in program,
+                showUiOptions=b'SHOW_UI_OPTIONS' in program)
+
+
 def measure(directory):
     layouts = {}
     diagnostics = {}
     profiles036 = {}
+    options036 = {}
     for build,digest in BUILDS.items():
         data = read_verified(directory/f'swfl_000056e8.bin.{build}',digest)
         def record(name):
@@ -36,6 +64,7 @@ def measure(directory):
         observer = record('/usr/bin/sdip-ar')
         markers = ['SichtAbsichtDataCollector','ActualDistance','DesiredDistanceSteps','AssistViewSize','DISPLAY_REDUCED']
         diagnostics[build] = dict(
+            alternate=alternate_evidence(program),
             widgetMarkers={label:label.encode() in program for label in (
                 'Get CurrentICWidget','Get CurrentICGraphicalContext','HMIContext2Proxy',
                 'VisualContext2','LT_State_IC_Widget','RightContentWidgetBBM')},
@@ -54,6 +83,7 @@ def measure(directory):
             if hashlib.sha256(raw).hexdigest()!=expected:
                 raise ValueError('Unrecognized display configuration')
             config = json.loads(raw)
+            options036[name] = presentation_options(config['OPTIONS'])
             urls = [config['OPTIONS']['2ND_VIDEO_'+role+'_SUGGEST_URL'] for role in ('MAIN','MAP')]
             if urls != ['maps:/car/instrumentcluster','maps:/car/instrumentcluster/map']:
                 raise ValueError('Review cluster URL assumptions')
@@ -72,7 +102,7 @@ def measure(directory):
                         localSafe=[sx-vx,sy-vy,sw,sh],relativeOverflow=[max(0,sx+sw-vw),max(0,sy+sh-vh)])
                     layouts[key]=dict(frame=[profile['RESOLUTION_X'],profile['RESOLUTION_Y']],
                                       view=rectangle(area,'VIEW'),safe=rectangle(area,'SAFE'))
-    return dict(layouts=layouts, profiles036=profiles036, diagnostics=diagnostics,vehicleVerified=False)
+    return dict(layouts=layouts, options036=options036, profiles036=profiles036, diagnostics=diagnostics,vehicleVerified=False)
 
 
 if __name__ == '__main__':

@@ -12,8 +12,18 @@ def main(image, directory):
     report = audit(image, directory)
     assert report['providerObservable'] and report['providerValues']['CAR_PLAY'] == 1
     assert len(report['jsLiteralCounts']) == 6
-    for counts in report['jsLiteralCounts'].values():
-        assert not any(v for k, v in counts.items() if k != 'streamCommandChanged')
+    assert report['screenInputs']['requestProjectedScreen'] == {'url': 'Utf8D'}
+    assert report['screenInputs']['configureScreen'] == {
+        'widthPixels': 'UInt16', 'heightPixels': 'UInt16'}
+    for name, counts in report['jsLiteralCounts'].items():
+        client = report['stockClients'].get(name)
+        for key in ('requestProjectedScreen', 'configureScreen'):
+            assert counts[key] == int(client is not None)
+            if client:
+                assert key in client['CarPlayManager']['methods']
+        for key in ('requestStream', 'resizeStream', 'setStreamStatus', 'setVideoStatus',
+                    'alternateDisplayUuid', 'GetDisplaySource', 'instrumentcluster/map', 'showETA'):
+            assert counts[key] == 0
     for client in report['stockClients'].values():
         assert client['guidanceWildcard']
         assert client['Guidance']['methods'] == client['ProjectedModeGuiding']['methods'] == []

@@ -151,3 +151,31 @@ In Widescreen Navigation the inspector identified Maps and reported Visible in A
 After the driver ended guidance, Navigation reported no active navigation and Route Sharing showed an inactive route. Widescreen Navigation remained connected. The 1920 × 720 Map view still displayed roads and a position dot without the highlighted route. Navigation App also displayed a map without a turn. Instruction Card showed category suggestions in this sample. Setting None cleared the display. Selecting Map again restored the map without a new route.
 
 With Automaker UI on the main screen the second display still showed the map and responded to a view change to 800 × 480 and back to 1920 × 720. The main screen was restored to CarPlay. This establishes that a visible main CarPlay map and active guidance were both unnecessary for this simulator configuration. Whether BMW requests and retains that stream in free drive is unresolved. The result does not grant Dashboard access to the stream.
+
+## Selecting the alternate display on MGU
+
+The 000056E8 CarPlay executables contain diagnostic expressions for GetDisplaySource, ShowUI, StopUI and ForceKeyframe. In **both** builds, each operation appears with alternateDisplayUuid() in the same string. There is also a generic GetDisplaySource expression. A source name alone cannot identify the target. These are static observations, with no evidence of a live call or of access from Dashboard.
+
+| Diagnostic evidence | 030_016_002 | 036_010_004 |
+|---|---|---|
+| ShowUI URL expression for the alternate display | alternateDisplayUrl() | mShowUiUrl |
+| Input to video parameter creation | safeAreaResolution | displayAreaProvider |
+| DisplayAreaProvider right-hand-drive configuration marker | Absent | Present |
+| SHOW_UI_OPTIONS key in program | Absent | Present |
+
+036 has a separate selector for the display and a URL for the content. The CarPlayManager proxy in the 036_010_004 catalogue exposes requestProjectedScreen(url) and configureScreen(widthPixels, heightPixels). Neither signature carries a separate display selector. Both bundled CDC versions list those methods in their generated definition, accounting for the only literal occurrence of each name per package. The six JS packages contain none of alternateDisplayUuid, GetDisplaySource, instrumentcluster/map or showETA. A URL may still have routing semantics. No observed OAP call establishes that it targets the cluster.
+
+### Geometry and overlay implications
+
+In 036 both carplay.conf and carplay_bmw_m.conf specify showCompass=user, showETA=yes, showSpeedLimit=no and DRAW_UI_OUTSIDE_SAFE_AREA=false. Their view rectangles differ. These settings cannot establish the URL sent, what the phone honors or where the panel crops the image. Right-hand-drive handling is another reason to confirm the visible rectangle. Do not infer a mirror transform.
+
+In the earlier paired iPhone observation, ETA added a bottom overlay even in Map. A map-only URI therefore cannot by itself establish an unobstructed lower region. Compare a stock recording against the phone view with particular attention to ETA, the turn card and the BMW widget independently. A change in one does not prove a change in the others.
+
+**Integration decision.** Treat a verified alternate display identity and observed content as separate requirements. Keep Dashboard off the display until both the output grant and actual visible region are established. The evidence favors checking native presentation first. It gives no reason to switch the main screen or assume a second decoder is required.
+
+Reproduce with the [catalogue checks](SCENE.md#which-component-handles-projected-video) and the two verified 000056E8 files.
+
+```sh
+make layout-audit MGU_DIR="$MGU_DIR"
+python3 test/check_display_options.py "$MGU_DIR"
+```

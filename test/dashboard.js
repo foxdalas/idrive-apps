@@ -22,6 +22,16 @@ for (const key of ['fresh', 'mapLive', 'slotLocked', 'bmwGuiding', 'assistView']
 for (const key of ['turnFresh', 'phoneGuiding', 'stockCue', 'bandClear']) {
   for (const value of [undefined, null, !normal[key]]) assert.strictEqual(render({[key]:value}).guidance, false);
 }
+// Simulator guard ends at cluster y=160, or map y=40. Require 16 px of clearance.
+const minimum = {x:298, y:42, width:492, height:128};
+assert(render({safeArea:minimum}).guidance);
+for (const safeArea of [null, undefined, {}, {x:0,y:0,width:1920,height:720},
+  {x:0,y:43,width:1088,height:437}, {x:0,y:0,width:1088,height:169},
+  {x:299,y:0,width:789,height:480}, {x:0,y:0,width:789,height:480},
+  {x:0,y:-1,width:1088,height:480}, {x:0,y:0,width:1088.5,height:480}]) {
+  const view = render({safeArea});
+  assert(view && !view.guidance && !view.svg.includes('id="guidance"'));
+}
 for (const turn of examples) assert(render({turn}).guidance);
 for (const meters of [-1, 0.1, NaN, Infinity, '150', 1000000]) {
   assert(!render({turn: {kind:'left', meters}}).guidance);

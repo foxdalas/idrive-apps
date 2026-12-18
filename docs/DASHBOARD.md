@@ -23,6 +23,7 @@ The illustrative map, icon, paths and labels are original. No firmware textures 
 | fresh, mapLive | Both must be true. The caller owns timestamps and expiry. |
 | slotLocked, bmwGuiding, assistView | All must explicitly be false. Missing data withdraws the layer. |
 | phoneGuiding, turnFresh, bandClear | All must be true for a maneuver. The provider must confirm that the next bend and important labels lie outside the maneuver band. |
+| safeArea | A confirmed unobstructed rectangle in map pixels with integer x, y, width and height. The provider must exclude the sensor housing. A missing, invalid or too-small rectangle suppresses the maneuver. |
 | stockCue | Must be false for a maneuver. Unknown means map only. |
 | turn | kind is left, right, straight, exit or roundabout. meters is an integer from 0 to 999000. road is optional. Only the sample right-lane pattern is supported. |
 | guidance, night | Optional host settings. Both default to true. |
@@ -36,3 +37,11 @@ The frame must be dropped on a timeout or interrupted source. There is no live w
 - The map fades at both sides. No warning colors or moving ornaments are added to the maneuver.
 - The assisted-driving view takes the whole center. On withdrawal there is no replacement arrow in another slot.
 - A clean host build verifies metadata consistency, input handling, SDK event order, the state matrix and the rendered exit fixture. Vehicle integration remains untested.
+
+## Physical sensor clearance
+
+The upper center of the cluster is occupied by hardware. The 1088 × 480 map mesh does not define the usable display area. The scene and HMI resource search did not establish exact sensor coordinates. CarPlay configuration labels for safe-area offsets and sizes are present, but no values for this vehicle were verified.
+
+The offline fixture assumes a 1920 × 720 panel, map origin (416, 120), and a conservative exclusion from (720, 0) to (1200, 160) estimated from a parked photo. Excluding the entire first 40 map rows gives a single usable rectangle. The cue starts at map y=58, leaving 18 px below that estimate. These are simulation coordinates only.
+
+For a real layout, intersect the mapped surface with the physical display and exclude any occlusions before supplying safeArea. Do not pass an enclosing rectangle that spans a cutout. The renderer requires 16 px of clearance on every side of the cue plus separate route clearance. If those checks fail it keeps the map without the extra cue. No sensor graphic is drawn into the map.

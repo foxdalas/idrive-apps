@@ -3,6 +3,21 @@
 // All geometry is local to the 1088 x 480 surface. No cluster or HUD coordinates.
 const width = 1088;
 const height = 480;
+// Map-local coordinates only. The provider must account for physical cutouts
+// before declaring a contiguous rectangle usable. Never slide into the route.
+const band = Object.freeze({cx: 544, cy: 106, halfWidth: 230, halfHeight: 48, gap: 16});
+
+function fitsVisibleArea(area) {
+  if (!area || ![area.x, area.y, area.width, area.height].every(Number.isInteger)) return false;
+  const right = area.x + area.width;
+  const bottom = area.y + area.height;
+  return area.x >= 0 && area.y >= 0 && right <= width && bottom <= height &&
+    area.x + band.gap <= band.cx - band.halfWidth &&
+    area.y + band.gap <= band.cy - band.halfHeight &&
+    right - band.gap >= band.cx + band.halfWidth &&
+    bottom - band.gap >= band.cy + band.halfHeight;
+}
+
 const arrows = {
   right: 'M-25 27V-5Q-25-20-10-20H23M10-33L23-20 10-7',
   left: 'M25 27V-5Q25-20 10-20H-23M-10-33L-23-20-10-7',
@@ -48,7 +63,7 @@ function cue(turn, night) {
     <path d="M0 16V-18M-9-8L0-18 9-8M34 16V-18M25-8L34-18 43-8"/>
     <path d="M66 16V3L87-18M70-18H87V-1" stroke="#79dcff" stroke-width="6"/>
   </g>` : '';
-  return `<g id="guidance" transform="translate(544 106)" font-family="Arial, sans-serif">
+  return `<g id="guidance" transform="translate(${band.cx} ${band.cy})" font-family="Arial, sans-serif">
     <path d="M-202-48H202Q212-48 216-38L230 0L216 38Q212 48 202 48H-202Q-212 48-216 38L-230 0L-216-38Q-212-48-202-48Z" fill="#060f1e" fill-opacity=".96"/>
     <path d="M-196-47H196" stroke="#7195b4"/>
     <path d="M-115-28V28" stroke="#516278"/>
@@ -77,7 +92,8 @@ function compose(input, settings) {
       input.assistView !== false || !validFrame(input.png)) return null;
   const night = settings.night !== false;
   const overlay = settings.guidance === true && input.phoneGuiding === true &&
-    input.turnFresh === true && input.stockCue === false && input.bandClear === true
+    input.turnFresh === true && input.stockCue === false && input.bandClear === true &&
+    fitsVisibleArea(input.safeArea)
     ? cue(input.turn, night) : '';
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1088" height="480" viewBox="0 0 1088 480">
     <defs><linearGradient id="wings">

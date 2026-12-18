@@ -79,3 +79,29 @@ The following conclusions come from following type references, including the dis
 - **FASuS** has a notification and no getter for the longitudinal display structure. It contains activeFunctionDriverAssistenceSystemLDM, displayGapChoice, displayGapInformation, displayRequestSpeed and valueRequestSpeed. This supports investigating a display setting. It does not identify a measured following distance, confirm that cruise is adaptive, or establish speed units, scale or delivery delay. Dashboard leaves BMW assistance graphics intact.
 
 The three stock packages declaring the same SDK version as Dashboard (24.10.2) provide no example of a ProjectedModeGuiding declaration. The sample cannot establish a general SDK prohibition. Keep access unknown until an authorized host supplies observations.
+
+## Which component handles projected video?
+
+The 036_010_004 navigation catalogue in SWFL 000056EE describes complementary interfaces. The comparison below uses fully qualified type references. Android Auto also has a type named ProjectedModeStreamConfig with different members.
+
+| Guidance | ProjectedModeGuiding | Relationship |
+|---|---|---|
+| requestStream and resizeStream inputs | streamCommandChanged alternatives | Both config members use the exact same ProjectedModeStreamConfig as the respective method input. |
+| stopStream with no arguments | stopStream alternative | The event wraps a dummy boolean. Wire layouts differ. |
+| streamStatusChanged output | setStreamStatus input | Both use ProjectedModeStreamStatus. |
+| setVideoStatus input | videoStatus field | Both use VideoStatusType. This is separate from the stream state above. |
+
+**Static interpretation.** A navigation service could relay requests to the native CarPlay client and relay status back. The table establishes type compatibility only. The relay implementation, actual sender, ordering and display ownership remain unverified.
+
+**Native client evidence.** In both 000056E8 builds (030_016_002 and 036_010_004), the CarPlay program contains an AlternateDisplays command handler signature and a single runtime type name linking the ProjectedModeGuiding proxy, event subscription and all three command alternatives. Both have an AVB H.264 URI literal. Only 036 matched the corresponding attribute subscription type for VideoStatusType. Absence of that marker in 030 cannot rule out another status path. No packet capture was used.
+
+**Application evidence.** Both CDC packages declare a wildcard Guidance proxy. Their generated Guidance and ProjectedModeGuiding definitions have empty function lists. The former marks guidingProvider and streamStatusChanged optional, the latter marks streamCommandChanged optional. Across all six bundled packages, JS literal counts for requestStream, resizeStream, setStreamStatus and setVideoStatus are zero. This check cannot exclude dynamic dispatch or native code. The wildcard alone does not demonstrate callable methods.
+
+**Dashboard decision.** Prioritize checking whether the authorized host exposes the existing secondary display. A separate decoder is unnecessary if the native path can supply the map directly. For a read-only observation, correlate Guidance.guidingProvider (CAR_PLAY is 1 in this catalogue) with stream status and independently observed cluster visibility. The provider has a getter and notifier. It identifies neither Apple Maps specifically nor an active image. GuidanceRenderedContent.viewContentChanged reports a scene ID, sequence and related metadata. No verified mapping from that ID to a CarPlay surface exists. Keep Dashboard's manifest unchanged until access is verified.
+
+Reproduce with the local 000056EE image and the directory containing both 000056E8 files. The tools verify all three hashes and inspect data offline. The negative checks substitute the Android Auto configuration and interchange the two status types in memory in the parsed catalogue only.
+
+```sh
+python3 tools/projection_contract.py "$SWFL_DIR/swfl_000056ee.bin.036_010_004" "$MGU_DIR"
+python3 test/check_projection_contract.py "$SWFL_DIR/swfl_000056ee.bin.036_010_004" "$MGU_DIR"
+```

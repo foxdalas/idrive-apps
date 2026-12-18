@@ -4,13 +4,15 @@
 
 The root manifest follows the [MGU Store source tree contract](https://github.com/robertnisipeanu/mgu-store/blob/main/docs/PUBLISHING.md#source-packages-mgu-appjson). The staged app uses an ID7 RHMI description and a single entry point. The loader must supply its own compatible OAP runner and SDK. The SDK version in the staged metadata is a compatibility target. No BMW software is redistributed.
 
-The RHMI controller holds session-only settings for maneuver visibility and brightness, cycles sample maneuvers and checks cue generation and fallback. The page has no vehicle controls. The bundled 24.10.2 export and entry mapping were checked statically (see [bench report](BENCH.md)). Launcher behavior, permissions and layout remain unverified on hardware. Host tests use a mock, including early entry activation and shutdown.
+The RHMI controller holds session-only settings for maneuver visibility, card layout and brightness, cycles sample maneuvers and checks cue generation and fallback. The page has no vehicle controls. The bundled 24.10.2 export and entry mapping were checked statically (see [bench report](BENCH.md)). Launcher behavior, permissions and layout remain unverified on hardware. Host tests use a mock, including early entry activation and shutdown.
 
 The C++ receiver, codec and display policy remain independent host-tested components. The package does not include host executables. The JavaScript compositor uses the conservative Stock policy. Tests compare 128 input combinations across all three legacy preferences with the native implementation. All preferences yield to assistance.
 
 ## Display boundary
 
 The design uses a single 1088 × 480 area. Separate PHEV and combustion resource geometry gave matching local vertex spans for map (1088 × 480), junction (506 × 420) and assistance (704 × 480). These spans do not establish pixel placement or runtime access. The nominal maneuver bounds are x=314…774, y=58…154 in map coordinates. Gauge, widget, warning and ACC graphics are deliberately out of scope for this renderer.
+
+**Guidance layout** switches between Detailed (460 × 96) and Compact (272 × 78). Compact keeps the arrow and distance, drops the road and lanes, and reduces the bounding area by 52%. It retains the same center, clearance and withdrawal rules. Both designs require a clear 492 × 128 region including margins. Neither fits the modeled side strips next to assistance. The layout belongs to Dashboard and is independent of the BMW ReducedView label.
 
 The illustrative map, icon, paths and labels are original. No firmware textures or phone screenshots are bundled. The source package includes [Liberation Sans 2.1.5](https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5) Regular and Bold with their SIL OFL 1.1 license in package/fonts. The bench selects these files through tools/fonts.conf. A vehicle renderer must load the packaged files explicitly. Validate text fallback, long names, international scripts, actual clipping and day/night contrast before choosing a vehicle renderer.
 

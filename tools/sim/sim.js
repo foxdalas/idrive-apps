@@ -10,7 +10,7 @@ const events = [
   ['offline','Phone lost',22], ['down','Service down',5], ['route','Restored',24]
 ];
 const rowButton = key => el('row-'+key);
-const controls = ['guidance','palette','sample','check'];
+const controls = ['guidance','palette','layout','sample','check'];
 let session, current=1, selected=0, timer, last, shellKey='', watchdog;
 const stream = new EventSource('/events');
 let queue = Promise.resolve();

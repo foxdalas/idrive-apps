@@ -37,3 +37,16 @@ for i, line in enumerate(lines):
     assert regular.getlength(road.text or '') <= (169 if i%2 else 280), road.text
     assert bold.getlength(amount.text) < 182
 print('Measured',len(lines),'label and lane combinations')
+
+compact = ImageFont.truetype(str(font_dir / 'LiberationSans-Bold.ttf'), 37)
+script = """
+const map = require('./apps/foxdalas_dashboard/src/map');
+for (const meters of [0,1,99,888,999,1000,8888,9999,10000,888000,999000])
+  console.log(JSON.stringify(map.cue({kind:'exit',meters,road:'Hidden',lanes:'right'},true,true)));
+"""
+for line in subprocess.check_output(['node','-e',script]).splitlines():
+    cue=ET.fromstring(json.loads(line))
+    amount,=cue.findall('text')
+    assert compact.getlength(amount.text)<=146, amount.text
+    assert cue.get('data-layout')=='compact'
+print('Compact cue distance and unit widths passed')

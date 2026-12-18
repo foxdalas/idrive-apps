@@ -15,7 +15,8 @@ FIELDS = {
     'CarPlayManager': ['projectedGuidanceActive', 'projectedGuidanceMetadataAvailable'],
     'ProjectedModeGuiding': ['videoStatus', 'currentLaneGuiding', 'currentRoad', 'waypoints'],
     'SichtAbsicht': ['assistViewStatus','widgetConfiguration','operatingState'],
-    'KombiIF': ['statusKombiExternalDisplay', 'statusKombiSelection'],
+    'KombiIF': ['statusKombiExternalDisplay', 'statusKombiSelection', 'basicConfigKombi',
+                'operationConfigKombi','statusConfigurationKombi5'],
     'FASuS': ['displayDriverAssistenceSystemLongitudinalGuidance'],
 }
 
@@ -66,7 +67,9 @@ def audit(image, archive):
             item = interfaces[name]['fields'][field]
             ref = item['dataRef']
             details[short + '.' + field] = dict(
-                type=ref.split('.')[-1], getter='getter' in item, notification='notifier' in item,
+                type=ref.split('.')[-1], getter=bool(item.get('getter',{}).get('id')),
+                setter=bool(item.get('setter',{}).get('id')),
+                notification=bool(item.get('notifier',{}).get('id')),
                 shape=shape(types, ref),
                 declarations={key:selected(m['proxies'], name, field) for key, _, m in apps})
     projected, = [v for k, v in interfaces.items() if k.endswith('.ProjectedModeGuiding')]
@@ -110,6 +113,12 @@ def audit(image, archive):
     scene_types['inputModality'] = sorted(types[member(status,'inputModality')]['items'])
     scene_types['splitTypes'] = sorted(name for name, record in types.items()
                                        if 'SPLITSCREEN' in record.get('items', {}))
+    kombi, = [v for k,v in interfaces.items() if k.endswith('.KombiIF')]
+    choices={}
+    for field in ('operationConfigKombi','statusConfigurationKombi5'):
+        ref=kombi['fields'][field]['dataRef']
+        choices[field]={m['name']:sorted(types.get(m['dataRef'],{}).get('items',{}))
+                        for m in types[ref]['members']}
     roles = {}
     for short in ('CarPlayManager','ProjectedModeGuiding','FASuS','KombiIF','RemoteHmiApplication','SichtAbsicht'):
         interface, = [name for name in interfaces if name.split('.')[-1] == short]
@@ -124,7 +133,7 @@ def audit(image, archive):
                 fields=details, command=shape(types, command_type), config=shape(types,config),
                 safeArea=shape(types,area), polygon=shape(types,member(area,'polygon')),
                 lane=shape(types,lane), directions=sorted(types[member(lane,'directionToFollow')]['items']),
-                assistanceScene=scene_types,
+                assistanceScene=scene_types, clusterChoices=choices,
                 projectionStates=sorted(types[projection['dataRef']]['items']),
                 channelStates=sorted(types[channel]['items']), longitudinal=signals, roles=roles,
                 runtimeAccess='unknown', vehicleVerified=False)

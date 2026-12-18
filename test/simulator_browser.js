@@ -94,6 +94,9 @@ async function run() {
       await page.selectOption('#inset','40');
       await cue('850 m');
     }
+    await page.click('#row-layout');
+    await page.waitForSelector('#surface #guidance[data-layout="compact"]');
+    assert.equal(await page.locator('#surface #guidance text').count(),1);
     await page.click('#row-guidance');
     await status('Map only');
     await page.keyboard.press('Enter');
@@ -103,6 +106,9 @@ async function run() {
     await page.waitForFunction(()=>document.querySelector('#row-palette').innerText.includes('Day'));
     await page.click('#row-sample');
     await cue('140 m');
+    assert.equal(await page.locator('#surface #guidance').getAttribute('data-layout'),'compact');
+    await page.click('#row-layout');
+    await cue('Carrer de Pau');
     await page.click('#row-check');
     await page.waitForFunction(()=>document.querySelector('#result').textContent.includes('passed'));
     await page.click('#pause');

@@ -60,6 +60,17 @@ for (const safeArea of [null, undefined, {}, {x:0,y:0,width:1920,height:720},
   assert(view && !view.guidance && !view.svg.includes('id="guidance"'));
 }
 for (const turn of examples) assert(render({turn}).guidance);
+model.action('layout');
+for (const turn of examples) {
+  const view=render({turn});
+  assert(view.guidance && view.svg.includes('data-layout="compact"'));
+  assert(!view.svg.includes(turn.road) && !view.svg.includes('lane-arrows'));
+}
+assert(!render({stockCue:true}).guidance);
+assert(!render({bandClear:false}).guidance);
+assert.strictEqual(render({assistView:true}),null);
+model.action('layout');
+assert.strictEqual(render({}).svg,frame.svg);
 for (const meters of [-1, 0.1, NaN, Infinity, '150', 1000000]) {
   assert(!render({turn: {kind:'left', meters}}).guidance);
 }
@@ -160,6 +171,11 @@ async function lifecycle() {
   const sourceToken=provider.connect();
   provider.frame(sourceToken,now,normal);
   assert(visible.guidance);
+  assert(components.layout.text.includes('Detailed'));
+  components.layout.emit('action');
+  await tick();
+  provider.frame(sourceToken,++now,normal);
+  assert(components.layout.text.includes('Compact') && visible.svg.includes('data-layout="compact"'));
   ['palette','guidance','sample','check'].forEach(name=>components[name].emit('action'));
   await tick();
   assert(components.result.text.includes('passed'));

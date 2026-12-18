@@ -13,7 +13,7 @@ const examples = [
 
 class Dashboard {
   constructor() {
-    this.settings = {night: true, guidance: true};
+    this.settings = {night: true, guidance: true, compact: false};
     this.index = 0;
     this.result = 'Select Run self-test';
   }
@@ -25,11 +25,12 @@ class Dashboard {
   action(name) {
     if (name === 'guidance') this.settings.guidance = !this.settings.guidance;
     if (name === 'palette') this.settings.night = !this.settings.night;
+    if (name === 'layout') this.settings.compact = !this.settings.compact;
     if (name === 'sample') this.index = (this.index + 1) % examples.length;
     this.result = 'Select Run self-test';
     if (name === 'check') {
       const turn = examples[this.index];
-      const ok = map.cue(turn, this.settings.night).includes('id="guidance"') &&
+      const ok = map.cue(turn, this.settings.night, this.settings.compact).includes('id="guidance"') &&
         !map.cue({kind: 'unknown', meters: 8}, false) && this.compose(null) === null;
       this.result = ok ? 'Cue and fallback checks passed' : 'Self-test failed';
     }
@@ -40,6 +41,7 @@ class Dashboard {
       sourceStatus: 'Offline preview  /  No vehicle link',
       guidance: 'Maneuver guidance  /  ' + (this.settings.guidance ? 'On' : 'Off'),
       palette: 'Brightness  /  ' + (this.settings.night ? 'Night' : 'Day'),
+      layout: 'Guidance layout  /  ' + (this.settings.compact ? 'Compact' : 'Detailed'),
       sample: 'Sample  /  ' + examples[this.index].kind + '  /  ' + examples[this.index].meters + ' m',
       check: 'Run self-test',
       result: this.result

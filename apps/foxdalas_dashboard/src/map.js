@@ -77,12 +77,22 @@ function lanePanel(lanes) {
   return active ? '<g id="lane-arrows">'+art+'</g>' : '';
 }
 
-function cue(turn, night) {
+function cue(turn, night, compact) {
   if (!turn || typeof turn.kind !== 'string' ||
       !Object.prototype.hasOwnProperty.call(arrows, turn.kind) ||
       !Number.isInteger(turn.meters) || turn.meters < 0 || turn.meters > 999000) return '';
   const laneArt = lanePanel(turn.lanes);
   const ink = night ? '#eaf3ff' : '#ffffff';
+  // The compact design stays inside the same verified clearance envelope.
+  if (compact === true) {
+    return `<g id="guidance" transform="translate(${band.cx} ${band.cy})" data-layout="compact" font-family="Liberation Sans, Arial, sans-serif">
+      <path d="M-112-39H112Q120-39 124-30L136 0L124 30Q120 39 112 39H-112Q-120 39-124 30L-136 0L-124-30Q-120-39-112-39Z" fill="#060f1e" fill-opacity=".96"/>
+      <path d="M-106-38H106" stroke="#7195b4"/>
+      <path d="M-49-23V23" stroke="#516278"/>
+      <path d="${arrows[turn.kind]}" transform="translate(-86 1) scale(.8)" fill="none" stroke="#79dcff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="34" y="13" text-anchor="middle" fill="${ink}" font-size="37" font-weight="bold" style="font-variant-numeric:tabular-nums">${distance(turn.meters)}</text>
+    </g>`;
+  }
   const label = roadLabel(turn.road, laneArt ? 169 : 280);
   return `<g id="guidance" transform="translate(${band.cx} ${band.cy})" font-family="Liberation Sans, Arial, sans-serif">
     <path d="M-202-48H202Q212-48 216-38L230 0L216 38Q212 48 202 48H-202Q-212 48-216 38L-230 0L-216-38Q-212-48-202-48Z" fill="#060f1e" fill-opacity=".96"/>
@@ -115,7 +125,7 @@ function compose(input, settings) {
   const overlay = settings.guidance === true && input.phoneGuiding === true &&
     input.turnFresh === true && input.stockCue === false && input.sourceCue === false && input.bandClear === true &&
     fitsVisibleArea(input.safeArea)
-    ? cue(input.turn, night) : '';
+    ? cue(input.turn, night, settings.compact) : '';
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1088" height="480" viewBox="0 0 1088 480">
     <defs><linearGradient id="wings">
       <stop stop-color="#060c16"/><stop offset=".18" stop-color="#070f1c" stop-opacity=".73"/>

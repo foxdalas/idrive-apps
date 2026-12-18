@@ -7,7 +7,7 @@ The default view shows the application's 1088 × 480 map and cue surface. A priv
 ## Try a drive
 
 1. **Play drive** runs 18 events. Choose an event or press Left or Right to take control. Full assistance and warnings withdraw the application surface. The optional split layout in the comparison model is a separate design study.
-2. Select an iDrive row with Up, Down or the wheel over the list. Enter activates the focused row. Clicking also works. Change the sample, toggle guidance or brightness and run the RHMI self-test.
+2. Select an iDrive row with Up, Down or the wheel over the list. Enter activates the focused row. Clicking also works. Choose **Guidance layout** to switch between Detailed and Compact. Change the sample, toggle guidance or brightness and run the RHMI self-test. Turning guidance off preserves the current layout. A new tab starts in Detailed.
 3. Switch between H.264 and HEVC. The simulator generates a four-second loop from the synthetic map and predecodes 20 frames of each codec. **Pause video** repeats the current frame with fresh timestamps. **Step** advances by one frame. **Freeze input** stops delivery so the existing 650 ms lifetime expires.
 4. Choose **Root** for unknown phone cue presence, **Map** for a confirmed clear band with a 40 px inset or **Inset** for 64 px. Only Map permits an added cue among these three profiles. These inputs model the [three lab profiles](BENCH.md#apple-simulation-inputs) offline. There is no live CarPlay session.
 5. Try **Resize**, **Phone lost** and **Service down**, then **Restored**. Changes to application JavaScript or RHMI data reload the page with a fresh session. Restart the server after changing the Node host, C++ code or video generator.

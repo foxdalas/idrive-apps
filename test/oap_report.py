@@ -65,3 +65,24 @@ assert set(scene['splitTypes'])=={'de.bmw.infotainment.navigation.'+suffix for s
 assert set(fields['SichtAbsicht.assistViewStatus']['shape']['members'])=={
     'plotSituationCounter','assistViewVisible','assistViewSize','assistViewContent','inputModality',
     'focusedParkingSlotID','extensions'}
+
+selection=fields['KombiIF.statusConfigurationKombi5']
+operation=fields['KombiIF.operationConfigKombi']
+assert selection['getter'] and selection['notification'] and not selection['setter']
+assert operation['setter'] and not operation['getter'] and not operation['notification']
+assert {name for name,value in selection['declarations'].items() if value=='listed'}=={
+    'oap-cdc-2018@3.31.43','oap-cdc-2018@3.32.51'}
+assert set(operation['declarations'].values())=={'no interface','omitted'}
+assert not fields['SichtAbsicht.widgetConfiguration']['setter']
+for name,prefix,action in [('statusConfigurationKombi5','status','ANZEIGE'),
+                           ('operationConfigKombi','operation','BEDIENUNG')]:
+    choices=report['clusterChoices'][name]
+    assert len(choices)==6
+    for field,items in [('NavigationDisplayType',['AUS','FAHRZEUGUMGEBUNG','KARTENANSICHT','TAFELANSICHT']),
+                        ('ActivationPreselectInstrumentPack2',['BERUHIGT','INDIVIDUAL','M_ANSICHT','STANDARD']),
+                        ('EntertainmentSTGDisplay',['HUD','KOMBI']),('DZMorPowermeterDisplay',['DZM','PWR'])]:
+        # The catalogue shares an operation-labelled gauge enum across both directions.
+        verb='BEDIENUNG' if field=='DZMorPowermeterDisplay' else action
+        assert set(choices[prefix+field])=={verb+'_RADIOBUTTON_'+item+'_AKTIV' for item in items} | {
+            'KEINE_AENDERUNG','SIGNAL_UNBEFUELLT'}
+print('Cluster configuration choices, separate status and operation fields and declarations verified')

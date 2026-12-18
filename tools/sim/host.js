@@ -10,7 +10,7 @@ const vm = require('node:vm');
 const app = join(__dirname, '../../apps/foxdalas_dashboard');
 const read = file => fs.readFileSync(join(app, file), 'utf8');
 const json = file => JSON.parse(read(file));
-const actions = ['guidance','palette','sample','check'];
+const actions = ['guidance','palette','layout','sample','check'];
 const situations = {
   route: {}, free: {phoneGuiding:false}, car: {}, gap: {},
   assist: {assistView:true}, change: {assistView:true}, stop: {assistView:true},

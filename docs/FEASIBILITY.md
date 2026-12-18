@@ -148,3 +148,21 @@ Under a translation-only model, no. The six verified main scenes agree on the me
 The audit reads the card dimensions from Dashboard. The 460 × 96 card with 16 units of clearance on each edge requires 492 × 128. For two axis-aligned rectangles to avoid overlap, their horizontal or vertical intervals must separate. Neither strip fits that card, even before accounting for gauges or the sensor. Reversing the vertical axis still leaves the entire guard inside the assistance rectangle and at least 492 × 115 inside the junction rectangle.
 
 These are upper bounds for a hypothetical layout. A side cue next to assistance would have at most 166 units of content width at the same clearance. There is no evidence that either strip is visible or safe for text. Dashboard continues to withdraw on a conflicting view. The next useful evidence is a synchronized observation of both slot assignments and actual screen pixels during a transition. A background map assignment by itself cannot establish what the driver sees.
+
+### What can Dashboard change?
+
+The application changes its own card design, brightness and visibility through RHMI on the bench. The existing simulator also changes the mock drive mode and right widget. Those controls belong to the simulator shell. They do not change a BMW setting.
+
+The local MGU 036 catalogue distinguishes three fields on KombiIF. The audit counts a nonzero identifier as a declared accessor. A zero identifier is treated as a placeholder. This is a static catalogue convention for this comparison. It does not demonstrate runtime permissions.
+
+| Field | Declaration | Interpretation |
+|---|---|---|
+| basicConfigKombi | Getter and notifications | Setup information |
+| statusConfigurationKombi5 | Getter and notifications | Reported selections |
+| operationConfigKombi | Setter | A distinct configuration operation exists in the catalogue |
+
+Both CDC manifests in the six-package sample list the status field. None lists the operation field. Dashboard declares no KombiIF proxy. The separate SichtAbsicht widgetConfiguration field has a getter and notifications only. Run the [OAP audit](SCENE.md#catalogue-and-package-comparison) and inspect `fields` and `clusterChoices` in the local report.
+
+The operation and status structures name standard, reduced, individual and M presets, navigation off, map, board and vehicle surroundings, entertainment on the HUD or cluster, tachometer or power meter, and brightness offsets. The gauge status uses the same operation-labelled enum as the request. The instrument content word has no decoded layout here. No selection proves that a setting is supported on a specific car, active on screen or combinable with another view.
+
+The inspected configuration members expose no explicit widget coordinates, dimensions, textures or animation curves. The Width, Height and Opacity labels in the G4.1 right panel resources are evidence of internal properties only. A supported interface for changing them remains unverified. Keep the requested layout, acknowledged selection and visible result separate in any comparison. In particular, a map preference cannot establish a free surface or override an assistance warning.

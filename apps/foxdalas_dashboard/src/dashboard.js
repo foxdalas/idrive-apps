@@ -80,7 +80,7 @@ async function start() {
   if (closed) return;
   const ui = app.rhmiApplication;
   if (!ui) throw new Error('ID7 RHMI unavailable');
-  for (const name of ['guidance', 'palette', 'sample', 'check']) {
+  for (const name of ['guidance', 'palette', 'layout', 'sample', 'check']) {
     ui.getByName(name).on('action', () => {
       if (closed) return;
       model.action(name);

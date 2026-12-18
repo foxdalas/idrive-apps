@@ -40,7 +40,17 @@ function guidanceData(turn, epoch, observed) {
   };
 }
 
+function assistance(profile,epoch,observed) {
+  const split=profile==='split';
+  return {epoch,observed,assistViewStatus:{assistViewVisible:split,
+    assistViewSize:split?'SPLITSCREEN':'FULLSCREEN',assistViewContent:'AssistView'},
+    scene:{displayState:split?'DISPLAY_REDUCED':'DO_NOT_DISPLAY',egoVehicle:{accState:{
+      accState:'ACTIVE',followingState:profile==='takeover'?'TAKE_OVER_REQUEST':'FOLLOWING',
+      desiredDistanceSteps:'THREE_STEPS',desiredDistance:32,actualDistance:28}}}};
+}
+
 const profiles = {
+  split:{}, following:{}, takeover:{},
   ready:{}, edge:aperture(42), sensor:aperture(43), metadata:{metadataAvailable:false},
   stock:{stockMap:true}, video:{video:false}, grant:{granted:false},
   visibility:{visible:false}, map:{maneuver:false}
@@ -97,6 +107,7 @@ function createHost(publish, streams) {
   }
   const main = load('./dashboard.js');
   const provider = load('./provider.js');
+  const inspect=load('./assistance.js').inspect;
   const {Projection} = load('./projection.js');
   let projection = null;
   const output = presenter(publish,load('./map.js').band);
@@ -106,6 +117,7 @@ function createHost(publish, streams) {
   function send(frame) {
     const revision = ++pending;
     const snapshot = sample;
+    const assistanceInfo = sample && sample.assistanceInfo;
     const status = frame ? frame.guidance ? 'Guidance' : 'Map' : 'Hidden';
     // Flush asynchronous RHMI text updates before reporting the transaction.
     setImmediate(() => {
@@ -117,7 +129,7 @@ function createHost(publish, streams) {
         since = time;
       }
       if (frame) ++sent;
-      output.present({scene,codec,profile,projection,paused,inset,opened,rows,status,svg:frame && frame.svg,
+      output.present({scene,codec,profile,projection,assistanceInfo,paused,inset,opened,rows,status,svg:frame && frame.svg,
         index:image+1,total:streams[codec].length,fps,received,ms:elapsed.toFixed(2)},snapshot,last,epoch);
     });
   }
@@ -143,9 +155,12 @@ function createHost(publish, streams) {
     const link = {stockMap:false,video:true,granted:true,visible:true,maneuver:input.turnFresh,
       observed:stamp,epoch,guidanceActive:input.phoneGuiding,metadataAvailable:true,...profiles[profile]};
     if (projection) link.projection=projection;
+    if (['following','split','takeover'].includes(profile)) link.assistance=assistance(profile,epoch,stamp);
+    const assistanceInfo=link.assistance ? inspect(link) : null;
     input.guidanceData = guidanceData(input.turn,epoch,stamp);
     const prepared = provider.projected(link,input,0,stamp);
-    sample = {...input,enabled:main.previewSettings().guidance,
+    sample = {...input,assistanceInfo,assistView:input.assistView || !!(assistanceInfo && assistanceInfo.withdraw),
+      enabled:main.previewSettings().guidance,
       confirmed:link.granted && link.visible && !link.stockMap && (!projection || projection.eligible),
       bandClear:prepared ? prepared.bandClear : false,
       mapLive:link.video && input.mapLive,turnFresh:!!(prepared && prepared.guidanceData)};

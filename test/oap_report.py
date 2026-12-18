@@ -47,3 +47,14 @@ reader = runpy.run_path('tools/acc_observations.py')
 for field,bits in reader['WIDTHS'].items():
     assert signals[field]['bits']==bits and signals[field]['default']==2**bits-1
 assert reader['FUNCTIONS'] <= set(signals[reader['FUNCTION']]['labels'])
+scene=report['assistanceScene']
+assert scene['ego']['members']['accState']=='Acc'
+assert scene['cruise']['members']==dict(accState='AccState', desiredDistanceSteps='AccDesiredDistance',
+                                        desiredDistance='Float', actualDistance='Float', followingState='FollowingState')
+assert set(scene['displayState'])=={'DISPLAY','DISPLAY_REDUCED','DO_NOT_DISPLAY'}
+assert set(scene['assistViewSize'])=={'FULLSCREEN','SPLITSCREEN'}
+assert set(scene['desiredDistanceSteps'])=={'ONE_STEP','TWO_STEPS','THREE_STEPS','FOUR_STEPS','INVALID'}
+assert 'TAKE_OVER_REQUEST' in scene['accState'] and 'TAKE_OVER_REQUEST' in scene['followingState']
+assert not report['roles']['SichtAbsicht']['stockDeclarations']
+assert {'assistViewChecked','roadbookChecked','mapChecked'} <= fields['SichtAbsicht.widgetConfiguration']['shape']['members'].keys()
+print('Assistance scene, ACC fields, view sizes and widget flags verified')

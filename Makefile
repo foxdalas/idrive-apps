@@ -9,6 +9,7 @@ test: build/map.png build/layers build/sim-layers build/slots
 	node --check tools/sim/sim.js
 	node test/simulator.js
 	node test/observed.js
+	node test/assistance.js
 	node test/clearance.js
 	node test/layouts.js
 	node test/projection.js
@@ -108,3 +109,10 @@ layout-audit:
 	python3 tools/mgu_layouts.py "$(MGU_DIR)" > build/mgu-layouts.tmp
 	node test/layouts.js
 	mv build/mgu-layouts.tmp build/mgu-layouts.json
+
+.PHONY: scene-geometry
+scene-geometry:
+	mkdir -p build
+	python3 tools/scene_geometry.py "$(RESOURCE_DIR)/7.raw" > build/scene-geometry.tmp
+	python3 test/scene_geometry.py build/scene-geometry.tmp
+	mv build/scene-geometry.tmp build/scene-geometry.json

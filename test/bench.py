@@ -92,6 +92,25 @@ for codec in ('h264','hevc'):
         result = json.loads((target/'report.json').read_text())['review']
         assert result[0]['output']=='Guidance' and result[7]['reason']=='clearance'
         assert result[7]['output']=='Map' and 'id="guidance"' not in (target/'7.svg').read_text()
+        assistance = json.loads(trace.read_text())
+        for index,row in enumerate(assistance['frames']):
+            link = row['evidence']
+            split = index==0
+            acc = dict(accState='ACTIVE',followingState='TAKE_OVER_REQUEST' if index==3 else 'FOLLOWING',
+                       desiredDistanceSteps='THREE_STEPS',desiredDistance=32,actualDistance=28)
+            link['assistance'] = dict(epoch=link['epoch'],observed=link['observed'],
+                assistViewStatus=dict(assistViewVisible=split,assistViewSize='SPLITSCREEN'),
+                scene=dict(displayState='DISPLAY_REDUCED' if split else 'DO_NOT_DISPLAY',
+                           egoVehicle=dict(accState=acc)))
+        probe = root/f'build/assistance-{codec}.json'
+        probe.write_text(json.dumps(assistance,indent=2))
+        target = Path(tmp)/'assistance'
+        subprocess.run(cmd[:-2]+[probe,target],check=True,stdout=subprocess.DEVNULL,timeout=15)
+        result = json.loads((target/'report.json').read_text())['review']
+        assert all(result[i]['reason']=='assistance-scene' for i in [0,3])
+        assert sorted(p.name for p in target.glob('*.svg'))==['7.svg']
+        assert result[7]['output']=='Guidance'
+        shutil.copy(target/'report.json',root/f'build/assistance-{codec}-report.json')
         crops = json.loads(trace.read_text())
         for index, x in [(0,416),(7,336)]:
             link = crops['frames'][index]['evidence']

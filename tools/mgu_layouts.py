@@ -32,7 +32,10 @@ def measure(directory):
                 raise ValueError(f'Expected one {name} record')
             return zlib.decompress(data[data.index(path)+len(path)+27:])
         program = record('/usr/bin/carplay')
+        observer = record('/usr/bin/sdip-ar')
+        markers = ['SichtAbsichtDataCollector','ActualDistance','DesiredDistanceSteps','AssistViewSize','DISPLAY_REDUCED']
         diagnostics[build] = dict(
+            assistanceLabels=[label for label in markers if label.encode() in observer],
             ignoreResize=b'Ignoring resize stream command...' in program,
             nonMResize=b'Not a BMW M. Ignoring resize.' in program,
             viewportFallback=b'Safe area type is no longer Viewport. Setting default layout:' in program,

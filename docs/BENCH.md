@@ -135,3 +135,9 @@ The [catalogue comparison](SCENE.md#catalogue-and-package-comparison) documents 
 The [geometry inspector](SIMULATOR.md#carplay-geometry) and strict replay share the 036 measurements. If any row includes evidence.sourceCrop, a card requires an independently confirmed crop on every applicable frame. A missing, mismatched or unsupported transform vetoes the card. Other display gates still apply. The diagram's proposed origin never becomes a recorded observation automatically.
 
 Run make bench for synthetic examples in build/source-crop-h264.json and build/source-crop-hevc.json. Each sourceCrop specifies profile, frameWidth, frameHeight, x, y, width, height, scale, confirmed, epoch and observed. Only integer origins, exact source dimensions, scale 1, an unrotated 1088 × 480 view, matching epoch and observation time, and explicit confirmation are supported. The input clip already contains the map-sized frames. The test verifies declared geometry and cue output. It does not derive a crop from image pixels.
+
+### Optional synchronized assistance observations
+
+Run make bench to generate build/assistance-h264.json and build/assistance-hevc.json with matching reports. Evidence includes a normalized assistance snapshot with scene, assistViewStatus, epoch and observed. The last two values refer to the adapter's coherent observation, independent of the source clock. If any row includes assistance, missing, stale or conflicting assistance observations withdraw the layer. The only eligible combination in this model is a known cruise and following state without takeover, a hidden assistance view and DO_NOT_DISPLAY. All other ownership checks remain active.
+
+The scene fields and current limitations are documented in [Assistance scene evidence](FEASIBILITY.md#assistance-scene-evidence). These samples are separate from the raw FASuS display trace and do not supply metric distances or control inputs.

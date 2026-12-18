@@ -25,3 +25,6 @@ assert widget['modes']==[] and widget['unlocks']==['']
 assert {'Widget','List','PopUp_Big','PopUp_Small'} <= set(states['revContent'])
 assert all(fields==['Height','Opacity','Width'] for fields in states['rightProperties'].values())
 print('Separate timeline and lane unlock modes, widget properties and popup distinctions passed')
+
+assert states['navigationOn']==['Both','Map','Timeline']
+assert states['assistanceLock']==['Lock','Unlock']

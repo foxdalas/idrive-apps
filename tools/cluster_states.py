@@ -38,6 +38,8 @@ def summarize(directory):
         revContent=children(17,'WS_Rev.r.WS.Fading.Fading.r.Rev_FadeToFahren.Subelements.Subelements.Content.'),
         sourceDigests=DIGESTS, vehicleVerified=False,
         map=children(17, middle+'R.RMMiddle_Navi.With_Map.'),
+        navigationOn=children(17,middle+'Navi_State.RM_Middle_Navi_On.r.RM_Middle_Navi_'),
+        assistanceLock=children(17,middle+'SichtAbsichtLock.SA_DCSM_'),
         timelineLock=children(17, middle+'NaviLock.Navi_Unlocked.r.Timeline_'),
         lanes=children(16, 'POS_DCSM_LaneGuiding.r.DCSM_LaneGuiding_'),
         acc=children(17, 'Logic_LdmAcc.r.L.'),

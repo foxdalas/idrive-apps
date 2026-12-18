@@ -44,3 +44,9 @@ The [feasibility report](FEASIBILITY.md) explains the status names and limits. S
 ## CarPlay geometry
 
 Open **CarPlay geometry** below Scene inspector. Select a 036 profile and compare **Centered in view** with **Nearest position that fits**. The frame uses source coordinates. Green marks the configured safe area, dashed blue the hypothetical 1088 × 480 map crop and amber the cue including its clearance. The nearest position minimizes movement from the center under the 1:1 assumption. Sport profiles cannot contain this crop at unit scale. The diagram leaves the simulated drive unchanged. See [measurements and limitations](FEASIBILITY.md#source-geometry-from-the-mgu).
+
+## Assistance scene
+
+Choose **Route** and open **Scene inspector**. Under **MGU input and display access**, compare **ACC · following**, **ACC · split view** and **ACC · takeover request**. Following supplies an active cruise state with the assistance view hidden. Split view withdraws the Dashboard layer because its occupied rectangle is unknown. A takeover request also withdraws the layer even if the assistance view is hidden. The selector simulates observations only. It does not render a substitute BMW split screen.
+
+The displayed raw distances and step are invented test values. The separate ACC gap slider is a manual control for the optional comparison shell. No numeric mapping to the car is implied. Select **Restore inputs** to leave the test.

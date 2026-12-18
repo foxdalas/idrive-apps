@@ -84,3 +84,32 @@ For AZV_HIGH, centering gives origin (416,210) and padded right edge 1206. The s
 **KOMBI state comparison.** The 160_002_002 exports independently name NormalView and ReducedView under the unlocked timeline and Extended and Reduced under unlocked lane guidance. Each pair also occurs in the corresponding unlock labels. Both groups have separate asset and visibility states. An unlocked mode cannot establish that its contents are visible. No matching reduced widget unlock pair appeared in the inspected widget branch. Height, width and opacity labels occur for five right-side containers. The rev-counter transition lists Widget separately from PopUp_Big and PopUp_Small. These observations support testing a reduced native navigation presentation before replacing BMW artwork. They do not establish which scene node it controls, animation duration or an OAP selector.
 
 Run `make layout-audit MGU_DIR="$MGU_DIR"` with the directory holding both 000056E8 files. The output is build/mgu-layouts.json. Run `make cluster-audit RESOURCE_DIR="$RESOURCE_DIR"` to verify the independent KOMBI labels.
+
+## Scene bindings and the missing transform
+
+Run `make scene-geometry RESOURCE_DIR="$RESOURCE_DIR"` on the verified 00005C57 export. The reader joins scene geometry handles to positions and texture coordinates by resource key across packs. It uses a separate node-to-transform table for local vectors. All six main scenes agree on the following observations in build/scene-geometry.json.
+
+| Scene object | Local X, Z vector | Mesh span |
+|---|---|---|
+| Navigation mask parent | +6, 0 | Parent only |
+| Map inside mask | 0, −14 | 1088 × 480 |
+| Junction inside mask | −258, −249 | 506 × 420 |
+| Assistance plane | 0, −20 | 704 × 480 |
+| Guiding labels and DCS labels | −253, −179 for both | No measured panel extent |
+| Lane guidance | −186, −288 | No measured panel extent |
+| Right widget and list | −328, −214 and −280, −287 | Separate local anchors |
+
+These values are an interpretation of the serialized scene records. They are relative to different parents. They must not be used as absolute screen coordinates. In particular, assigning a node identifier directly to a transform index gives spurious variant-dependent shifts. The join yields identical guidance anchors for both label variants.
+
+The map, mask, junction and assistance quads use the complete unit square of texture coordinates in all 24 bindings. The inspected static map coordinates contain no subrectangle that identifies a crop of the MGU image. An upstream crop, texture replacement, runtime transform, projection or mask can still change the visible result. No MGU origin is selected by this audit.
+
+## Assistance scene evidence
+
+The 036_010_004 catalogue links SichtAbsicht.cyclicSceneUpdate to Scene, then egoVehicle and an Acc structure. The [OAP audit](../tools/oap_audit.py) follows these type references. Both inspected 030 and 036 sdip-ar programs contain the collector and distance labels. Only the 036 catalogue was used to verify the structure. None of the six stock manifests checked or the staged Dashboard manifest declares SichtAbsicht. Runtime access is unknown.
+
+- The Acc structure has distinct Float members desiredDistance and actualDistance. Their names give no unit, scale, special values or physical accuracy. desiredDistanceSteps has four named choices and INVALID. It is separate from the FASuS display value. No target speed was identified in Acc.
+- accState includes OFF, STANDBY, ACTIVE, OVERRULED and TAKE_OVER_REQUEST. followingState also has a takeover value. Source timestamps have seconds and nanoseconds. Their clock relationship to Dashboard is unknown.
+- The event's displayState includes DISPLAY_REDUCED. A separate assistViewStatus describes visibility, FULLSCREEN or SPLITSCREEN, and AssistView or PDC content. The widget configuration has assistViewChecked, roadbookChecked and mapChecked. Preferences cannot establish current visibility.
+- The G4.1 middle navigation branch names Map, Timeline and Both. The assistance lock has separate Lock and Unlock states. Neither the catalogue nor the inspected scene records show a transition binding DISPLAY_REDUCED or SPLITSCREEN to the timeline's ReducedView. Treat all three as separate observations. A useful bench comparison would hold the route and vehicle configuration constant while recording those three values and the actual card bounds together.
+
+The [simulator](SIMULATOR.md#assistance-scene) uses synthetic inputs. An assistance observation can withdraw Dashboard. It cannot grant a display, replace stock indicators or command the car.

@@ -6,6 +6,8 @@ function assess(link) {
   if (!link || link.stockMap !== false) return 'stock';
   if (Object.prototype.hasOwnProperty.call(link,'projection') &&
       (!link.projection || link.projection.eligible !== true)) return 'projection';
+  if (Object.prototype.hasOwnProperty.call(link,'assistance') &&
+      require('./assistance.js').inspect(link).withdraw) return 'assistance-scene';
   if (link.video !== true) return 'video';
   if (link.granted !== true) return 'grant';
   if (link.visible !== true) return 'visibility';

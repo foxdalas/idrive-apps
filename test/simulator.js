@@ -41,9 +41,11 @@ async function run() {
       assert.equal(!!a.svg,status!=='Hidden');
       assert.equal(a.svg?.includes('id="guidance"')||false,status==='Guidance');
     }
-    for (const profile of ['video','stock','grant','visibility'])
+    for (const profile of ['video','stock','grant','visibility','takeover','split'])
       await command('profile',profile,'Hidden');
     for (const profile of ['map','metadata','sensor']) await command('profile',profile,'Map');
+    await command('profile','following','Guidance');
+    assert.equal(a.assistanceInfo.gapStep,3);
     await command('profile','edge','Guidance');
     await command('profile','ready','Guidance');
     await command('action','guidance','Map');

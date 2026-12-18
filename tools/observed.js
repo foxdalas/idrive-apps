@@ -23,6 +23,7 @@ function review(records) {
   // A trace that models stream geometry must keep supplying it, including
   // on the first frame after a reconnect or a resize.
   const geometry=records.some(row=>row.evidence && Object.hasOwn(row.evidence,'streamConfig'));
+  const assistance=records.some(row=>row.evidence && Object.hasOwn(row.evidence,'assistance'));
   const sourceGeometry=records.some(row=>row.evidence && Object.hasOwn(row.evidence,'sourceCrop'));
   const projection=records.some(row=>Object.hasOwn(row,'projectionEvents')) ? new Projection() : null;
   let epoch=1, start=0, changing=false, previous=0, latest=-1;
@@ -65,6 +66,7 @@ function review(records) {
     if (changing) return reject('resize');
     if (!e || e.epoch!==epoch || !Number.isSafeInteger(e.observed) ||
         e.observed<=latest || e.observed<start || e.observed>at || at-e.observed>=200) return reject('stale');
+    if (assistance && !Object.hasOwn(e,'assistance')) return reject('assistance-scene');
     if (e.track!=='carplay-cluster') return reject('track');
     if (projection && projection.generation!==epoch) return reject('projection');
     const session=projection ? {...e,projection:projection.snapshot()} : e;

@@ -17,6 +17,7 @@ class OnlineApp extends EventEmitter {
       getByName(name) {
         if (!rows[name]) {
           const row = rows[name] = new EventEmitter();
+          row.updateResources = async () => {};
           row.getId = () => 1;
           row.setValue = async (index, key, value) => { row.text = value; };
         }

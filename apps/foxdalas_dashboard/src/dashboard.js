@@ -86,7 +86,7 @@ async function sampleNavigation() {
 function refresh() {
   updates = updates.then(async () => {
     if (closed) return;
-    const rows = model.rows();
+    const rows = Object.assign({heading: 'Dashboard'}, model.rows());
     if (profile) {
       rows.sourceStatus = 'Navigation snapshot  /  Read only';
       rows.check = 'Read navigation status';
@@ -94,10 +94,15 @@ function refresh() {
       if (snapshot) Object.assign(rows, snapshot);
     }
     if (display) rows.sourceStatus = 'Display provider  /  ' + (display.last || 'Waiting');
-    for (const key of Object.keys(rows)) {
+    await Promise.all(Object.keys(rows).map(async key => {
       if (closed) return;
-      await app.rhmiApplication.getByName(key).setValue(0, 'Text', rows[key], 'Text');
-    }
+      try {
+        await app.rhmiApplication.getByName(key).setValue(0, 'Text', rows[key], 'Text');
+      } catch (error) {
+        report(error);
+      }
+    }));
+    if (!closed && app.rhmiApplication.flush) await app.rhmiApplication.flush();
   }).catch(report);
   return updates;
 }
@@ -154,9 +159,17 @@ async function start() {
   if (closed) return;
   await app.initialized();
   if (closed) return;
+  // Initialize the widget models before opening, even on a cold tile launch.
+  try {
+    await home.updateResources();
+  } catch (error) {
+    report(error);
+  }
+  if (closed) return;
+  await refresh();
+  if (closed) return;
   mapped = true;
   if (pending || foreground) await open();
-  if (!closed) await refresh();
 }
 
 start().catch(report);

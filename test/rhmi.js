@@ -12,7 +12,11 @@ assert.strictEqual(crypto.createHash('sha256').update(archive).digest('hex'),
 const text = archive.toString();
 const noop = () => {};
 const logger = {getSDKLogger:()=>({debug:noop,info:noop,warn:noop,verbose:noop,error:noop})};
-const modules = {570:logger,545:{get:()=>false},637:{buildErrorChecker:()=>noop},
+const modules = {570:logger,545:{get:key=>({
+  'rhmiUpdateCaching.isEnabled':!!process.env.TEST_CACHE,
+  'rhmiUpdateCaching.maxCacheSize':100,
+  'rhmiUpdateCaching.maxDelayMs':1000
+})[key] || false},637:{buildErrorChecker:()=>noop},
   559:{throw(msg){throw Error(msg);},reject(msg){return Promise.reject(Error(msg));}}};
 const context = vm.createContext({process:{env:{}},global:{Promise},Buffer,setTimeout,clearTimeout,setImmediate});
 function sdk(id) {
@@ -51,8 +55,10 @@ const tile = new Registered({description:entry,entryPoint:raw,privateEntryPointP
     lifecycle.push(data.availability);
   }
 }});
+let atOpen;
 const bus = {openEntryState:async data=>{
     assert.strictEqual(data.entryUuid,entry.uuid);
+    atOpen = updates.slice();
     lifecycle.push('open');
     if (process.env.TEST_EXPIRED) throw Error('INVALID_UUID');
   },openState:async()=>{lifecycle.push('fallback');},init:done, waitUntilAvailable:done, initialize:done, mapEntryState:async()=>{lifecycle.push("mapped");},
@@ -100,6 +106,21 @@ async function test() {
   expected.push('visible');
   assert.deepStrictEqual(lifecycle,expected);
   assert.strictEqual(reads,0);
+  const initial = new Set(), labels = {};
+  for (const packet of atOpen) for (const item of packet.updatePackage) {
+    const change = item.dataModelUpdate;
+    if (!change) continue;
+    for (const row of change.dataModel) {
+      if (row.has(4)) initial.add(change.componentId);
+      if (row.has(0)) labels[change.componentId] = row.get(0).stringUtf8Value;
+    }
+  }
+  for (const id of Object.keys(ui.containers['1'].components)) {
+    assert(initial.has(Number(id)), 'Missing initial resource for '+id+' before open');
+    assert(labels[id], 'Missing text for '+id+' before open');
+  }
+  assert.strictEqual(labels[10],'Dashboard');
+  assert.strictEqual(labels[rhmi.getByName('check').getId()],'Read navigation status');
   assert(require("util").inspect(updates,{depth:10}).includes('Read navigation status'),'Missing button text');
   for (const name of ['guidance','palette','layout','sample','check']) {
     const component = rhmi.getByName(name);

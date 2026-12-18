@@ -21,15 +21,33 @@ function summary(report) {
 
 // Keep only displayed status values in memory. An explicit read is a checkpoint
 // even when all five fields match the previous observation.
-function create(render, open = profile.open, clock = {setTimeout, clearTimeout, now:() => new Date()}) {
+function create(render, open = profile.open, clock = {setTimeout, clearTimeout, now:() => new Date()},
+                listen = require('./stream.js').listen) {
   let auto = false, busy = false, checkpoint = false, reader, next, limit;
   let latest, previous, count = 0, page = 0;
   const history = [];
+  let stream, channel, lastCommand;
+
+  function record(line) {
+    history.unshift(line);
+    if (history.length > capacity) history.pop();
+    page = 0;
+  }
+
+  function observe(text) {
+    if (!auto) return;
+    if (text.startsWith('Video ')) channel = text;
+    else if (text !== 'Listening' || !lastCommand) lastCommand = text;
+    record(stamp(clock.now()) + '  ' + text);
+    render();
+  }
 
   function stop() {
     auto = busy = checkpoint = false;
     clock.clearTimeout(next);
     clock.clearTimeout(limit);
+    if (stream) stream.close();
+    stream = channel = lastCommand = null;
     if (reader) reader.close();
     reader = null;
     previous = null;
@@ -61,9 +79,7 @@ function create(render, open = profile.open, clock = {setTimeout, clearTimeout, 
       result: rows.result.replace(/^Phone /, 'Projected ')
     };
     if (checkpoint || state !== previous) {
-      history.unshift('#' + count + ' ' + time + (checkpoint ? ' * ' : '  ') + state);
-      if (history.length > capacity) history.pop();
-      page = 0;
+      record('#' + count + ' ' + time + (checkpoint ? ' * ' : '  ') + state);
     }
     checkpoint = false;
     previous = state;
@@ -78,6 +94,7 @@ function create(render, open = profile.open, clock = {setTimeout, clearTimeout, 
       auto = true;
       previous = null;
       limit = clock.setTimeout(() => { stop(); render(); }, duration);
+      stream = listen(observe);
       read(false);
     }
     render();
@@ -98,7 +115,9 @@ function create(render, open = profile.open, clock = {setTimeout, clearTimeout, 
         (pages() > 1 ? 'Next page' : 'Newest first'),
       recent: history[page * 2] || 'No readings yet',
       older: history[page * 2 + 1] || 'P Projected  /  M Metadata  /  N Non-navi'
-    }, latest, busy ? {check:'Reading...'} : {});
+    }, latest, auto ? {
+      check: (lastCommand || 'Connecting') + '  /  ' + (channel || 'Video ?') + '  /  Mark'
+    } : {}, busy && !auto ? {check:'Reading...'} : {});
   }
   return {rows, stop, toggle, browse, sample:() => { const task = read(true); render(); return task; }};
 }

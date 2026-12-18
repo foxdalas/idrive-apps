@@ -26,7 +26,7 @@ async function test() {
   let reads = 0, closed = 0, renders = 0, result = sample(false);
   const monitor = create(()=>renders++,()=>({
     sample:async()=>{reads++;return result;}, close(){closed++;}
-  }),clock);
+  }),clock,()=>({close(){}}));
   assert.strictEqual(reads,0);
   monitor.toggle();
   await tick();

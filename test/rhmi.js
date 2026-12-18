@@ -81,7 +81,14 @@ class App extends EventEmitter {
   async registerHmiVisible() {lifecycle.push('visible');}
   async destroyBundles() {}
 }
-const fake = {buildTypedProxy: async () => {
+let receive, streamClosed = 0;
+const fake = {buildTypedProxy: async (service,instance) => {
+  if (service.endsWith('.ProjectedModeGuiding')) {
+    assert.strictEqual(instance,'Main_Instance');
+    return {init:done,waitUntilAvailable:done,shutdown:async()=>{streamClosed++;},
+      videoStatus:{getValue:async()=>({streamStatusState:2})},
+      streamCommandChanged:{subscribe:async fn=>{receive=fn;return 0;},unsubscribe:done}};
+  }
   const proxy = {init:done,waitUntilAvailable:done,shutdown:done};
   const values = {guidanceState:2,guidingProvider:1,visualizationInKombiNonNaviEnabled:false,
     projectedGuidanceActive:true,projectedGuidanceMetadataAvailable:true};
@@ -139,9 +146,13 @@ async function test() {
   await tap('monitor');
   assert.strictEqual(reads,10);
   assert(require('util').inspect(updates,{depth:10,maxArrayLength:null}).includes('Stop monitoring'));
+  receive({streamCommand:{requestStream:{config:{renderSize:{horizontalSize:1088,verticalSize:480}}}}});
+  await tick();
+  assert(require('util').inspect(updates,{depth:10,maxArrayLength:null}).includes('Request 1088x480  /  Video VALID'));
   await tap('history');
   app.emit('changeVisibility',{visible:false});
   await tick();
+  assert.strictEqual(streamClosed,1);
   await tap('monitor');
   assert.strictEqual(reads,10);
   app.emit('changeVisibility',{visible:true,sourceUuid:entry.uuid});
@@ -150,6 +161,8 @@ async function test() {
   await tap('monitor');
   assert.strictEqual(reads,15);
   app.emit('shutdown');
+  await tick();
+  assert.strictEqual(streamClosed,2);
   console.log('SDK 24.10.2 RHMI initialization, updates, seven actions, manual and automatic reads passed');
 }
 test().catch(error=>{if (app) app.emit('shutdown');console.error(error);process.exitCode=1;});

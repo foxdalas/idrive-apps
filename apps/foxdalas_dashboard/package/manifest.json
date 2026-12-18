@@ -98,6 +98,18 @@
       "attributes": {
         "UnitBN2020": "rs"
       }
+    },
+    "de.bmw.infotainment.navigation.projectedmodeguiding.ProjectedModeGuiding": {
+      "instances": [
+        "Main_Instance"
+      ],
+      "attributes": {
+        "videoStatus": "r"
+      },
+      "broadcasts": [
+        "streamCommandChanged"
+      ],
+      "methods": []
     }
   },
   "services": {

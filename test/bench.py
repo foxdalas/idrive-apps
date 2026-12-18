@@ -92,6 +92,22 @@ for codec in ('h264','hevc'):
         result = json.loads((target/'report.json').read_text())['review']
         assert result[0]['output']=='Guidance' and result[7]['reason']=='clearance'
         assert result[7]['output']=='Map' and 'id="guidance"' not in (target/'7.svg').read_text()
+        crops = json.loads(trace.read_text())
+        for index, x in [(0,416),(7,336)]:
+            link = crops['frames'][index]['evidence']
+            link['sourceCrop'] = dict(profile='AZV_HIGH',epoch=link['epoch'],observed=link['observed'],
+                                      confirmed=True,scale=1,frameWidth=1920,frameHeight=900,
+                                      x=x,y=210,width=1088,height=480)
+        probe = root/f'build/source-crop-{codec}.json'
+        probe.write_text(json.dumps(crops,indent=2))
+        target = Path(tmp)/'source-crop'
+        subprocess.run(cmd[:-2]+[probe,target],check=True,stdout=subprocess.DEVNULL,timeout=15)
+        result = json.loads((target/'report.json').read_text())['review']
+        assert result[0]['output']=='Map' and result[0]['reason']=='clearance'
+        assert result[7]['output']=='Guidance'
+        assert 'id="guidance"' not in (target/'0.svg').read_text()
+        assert 'id="guidance"' in (target/'7.svg').read_text()
+        shutil.copy(target/'report.json',root/f'build/source-crop-{codec}-report.json')
         projection = json.loads(trace.read_text())
         projection['frames'] = json.loads(subprocess.check_output(['node','test/observed.js','--projection']))
         probe = root/f'build/projection-{codec}.json'

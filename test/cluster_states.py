@@ -14,3 +14,14 @@ assert states['filterLabels']=={'Ki':True,'Hud':True}
 assert {'SmallPopupActive','BigPopupActive','WidgetActive','ListActive'} <= set(states['panel'])
 assert 'Timer_RightContentLock' in states['panelLock']
 print('Map and timeline, ACC visibility, lane modes and panel lock labels verified')
+
+for key,expected in [('Timeline',['NormalView','ReducedView']),('LaneGuiding',['Extended','Reduced'])]:
+    group = states['components'][key]
+    assert group['modes']==expected and group['unlocks']==expected
+    assert group['visibility']==['Hidden','Shown']
+    assert group['assets']==['Assets_Loaded','Waiting_for_Assets']
+widget=states['components']['Widget']
+assert widget['modes']==[] and widget['unlocks']==['']
+assert {'Widget','List','PopUp_Big','PopUp_Small'} <= set(states['revContent'])
+assert all(fields==['Height','Opacity','Width'] for fields in states['rightProperties'].values())
+print('Separate timeline and lane unlock modes, widget properties and popup distinctions passed')

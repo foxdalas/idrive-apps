@@ -246,3 +246,39 @@ stream.onerror=()=>{
   el('link').className='';
   el('link').textContent='Reconnecting';
 };
+
+// Source geometry is a separate diagram. It cannot change the active view.
+fetch('/layouts.json').then(response=>response.json()).then(layouts=>{
+  const profile=el('layout'), placement=el('placement');
+  function box(id,rect) {
+    const node=el(id);
+    node.style.display=rect?'':'none';
+    if (rect) ['x','y','width','height'].forEach((key,i)=>node.setAttribute(key,rect[i]));
+  }
+  function update() {
+    const layout=layouts[profile.value];
+    placement.disabled=!layout.nearest;
+    const candidate=layout[placement.value];
+    el('plot').setAttribute('viewBox','0 0 '+layout.frame.join(' '));
+    box('viewport',layout.view);
+    box('safeRect',layout.safe);
+    box('cropRect',candidate?.crop);
+    box('guardRect',candidate?.guard);
+    el('frameSize').textContent=layout.frame.join(' × ');
+    el('safeSize').textContent=layout.safe.slice(2).join(' × ')+' at '+layout.safe.slice(0,2).join(', ');
+    el('origin').textContent=candidate?candidate.crop.slice(0,2).join(', '):'Unavailable';
+    const result=el('fitResult');
+    result.dataset.fit=candidate?.clear?'yes':'no';
+    if (!candidate) result.textContent='The '+layout.view[2]+' px view is too narrow for the full map at this scale.';
+    else if (candidate.clear) result.textContent='The cue fits with 16 px of clearance on every side.';
+    else {
+      const [x,y,w,h]=candidate.guard, [a,b,c,d]=layout.safe;
+      const miss=[a-x,b-y,x+w-a-c,y+h-b-d];
+      result.textContent='The protected cue extends '+miss.map((n,i)=>n>0?n+' px past the '+
+        ['left','top','right','bottom'][i]+' edge':'').filter(Boolean).join(' and ')+'.';
+    }
+  }
+  profile.disabled=false;
+  profile.onchange=placement.onchange=update;
+  update();
+}).catch(()=>{el('fitResult').textContent='Source geometry unavailable.';});

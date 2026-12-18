@@ -10,6 +10,7 @@ test: build/map.png build/layers build/sim-layers build/slots
 	node test/simulator.js
 	node test/observed.js
 	node test/clearance.js
+	node test/layouts.js
 	node test/projection.js
 	python3 test/package_check.py
 	python3 test/inventory.py
@@ -100,3 +101,10 @@ cluster-audit:
 	python3 tools/cluster_states.py "$(RESOURCE_DIR)" > build/cluster-states.tmp
 	python3 test/cluster_states.py build/cluster-states.tmp
 	mv build/cluster-states.tmp build/cluster-states.json
+
+.PHONY: layout-audit
+layout-audit:
+	mkdir -p build
+	python3 tools/mgu_layouts.py "$(MGU_DIR)" > build/mgu-layouts.tmp
+	node test/layouts.js
+	mv build/mgu-layouts.tmp build/mgu-layouts.json

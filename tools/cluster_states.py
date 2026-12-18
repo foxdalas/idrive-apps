@@ -21,7 +21,21 @@ def summarize(directory):
         return sorted(x[len(prefix):] for x in labels[index] if x.startswith(prefix))
 
     middle = 'RM_Middle.r.RM.r.RMMiddle_DriveScene.r.RM.'
+    components = {}
+    for component in ('Timeline','LaneGuiding','Widget'):
+        stem='WS_DCSM_'+component+'.r.WS.'
+        lock=stem+'DcsmLock.DCSM_'+component+'_Unlocked.r.'
+        modes=children(17,lock)
+        components[component]=dict(
+            modes=modes, unlocks=children(17,'HmiDCSM_'+component+'_Unlock'),
+            visibility=children(17,stem+'Visibility.DCSM_'+component+'_'),
+            assets=children(17,stem+'LoadAssets.DCSM_'+component+'_'))
+    right = {}
+    for name in ('WidgetBBM','ListeBBM','SpracheingabeBBM','TafelBBM','BBBRM'):
+        right[name]=children(16,'RightContent'+name+'__')
     return dict(
+        components=components,rightProperties=right,
+        revContent=children(17,'WS_Rev.r.WS.Fading.Fading.r.Rev_FadeToFahren.Subelements.Subelements.Content.'),
         sourceDigests=DIGESTS, vehicleVerified=False,
         map=children(17, middle+'R.RMMiddle_Navi.With_Map.'),
         timelineLock=children(17, middle+'NaviLock.Navi_Unlocked.r.Timeline_'),

@@ -8,6 +8,7 @@ const crypto = require('node:crypto');
 const {execFileSync} = require('node:child_process');
 const provider = require('../apps/foxdalas_dashboard/src/provider');
 
+const {recordedClear}=require('./sim/layouts');
 const {Projection} = require('../apps/foxdalas_dashboard/src/projection');
 
 function slotLine(e) {
@@ -22,6 +23,7 @@ function review(records) {
   // A trace that models stream geometry must keep supplying it, including
   // on the first frame after a reconnect or a resize.
   const geometry=records.some(row=>row.evidence && Object.hasOwn(row.evidence,'streamConfig'));
+  const sourceGeometry=records.some(row=>row.evidence && Object.hasOwn(row.evidence,'sourceCrop'));
   const projection=records.some(row=>Object.hasOwn(row,'projectionEvents')) ? new Projection() : null;
   let epoch=1, start=0, changing=false, previous=0, latest=-1;
   const rows = execFileSync(path.join(__dirname,'../build/slots'),{
@@ -70,7 +72,8 @@ function review(records) {
     if (!['ready','map'].includes(decision)) return reject(decision);
     if (!['mapped','cue-busy'].includes(slots)) return reject(slots);
     const link=geometry && !Object.hasOwn(e,'streamConfig') ? {...session,streamConfig:null} : session;
-    const snapshot=provider.projected(link,state,start,at);
+    const input=state && sourceGeometry && !recordedClear(e) ? {...state,bandClear:false} : state;
+    const snapshot=provider.projected(link,input,start,at);
     if (!snapshot) return reject('state');
     latest=e.observed;
     // A positive conflict overrides a negative flag. Silence never grants clearance.

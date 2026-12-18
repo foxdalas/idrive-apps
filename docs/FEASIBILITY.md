@@ -61,3 +61,26 @@ The generated JSON reports are in build/cluster-states.json, build/oap-audit.jso
 ## Next hardware evidence
 
 On an authorized stationary bench, document software versions, runner and granted capabilities. Compare the stock cluster image with independent frame timestamps during a route, resize and disconnect. Confirm the real sensor contour, cue ownership and whether navigation and assistance coexist. For cruise data, correlate each observed value with an independent display reading and unit. Until these links are observed, keep Dashboard in preview mode.
+
+## Source geometry from the MGU
+
+The local 000056E8 036_010_004 image contains separate carplay.conf and carplay_bmw_m.conf records. Only the KOMBI_DISPLAY measurements enter the [simulator data](../tools/sim/layouts.json). The audit verifies the two complete image hashes and both 036 configuration hashes before comparing measured rectangles. No configuration or executable is bundled. None of the six profiles has been matched to the user's vehicle.
+
+| Configuration | Source frame | View (x, y, w, h) | Safe area (x, y, w, h) | Centered crop test |
+|---|---|---|---|---|
+| AZV_HIGH | 1920 × 900 | 0, 0, 1920, 900 | 514, 192, 612, 526 | 80 px beyond right edge |
+| AZV_MID | 1920 × 720 | 0, 0, 1920, 720 | 708, 153, 504, 456 | Fits with 6 px spare per side |
+| M Road without CCM | 1920 × 900 | 328, 148, 1544, 644 | 794, 192, 612, 526 | Fits |
+| M Road with CCM | 1920 × 900 | 328, 148, 1544, 644 | 794, 336, 612, 382 | 64 px above top edge |
+| M Sport without CCM | 1920 × 900 | 34, 204, 672, 526 | 64, 204, 610, 526 | View narrower than 1088 px |
+| M Sport with CCM | 1920 × 900 | 34, 204, 672, 526 | 64, 336, 610, 394 | View narrower than 1088 px |
+
+**Assumptions for this calculation.** Treat both offsets as source-frame pixels. Center an unscaled 1088 × 480 crop in the view. Require the whole crop inside the view and the card plus its 16 px margin inside the safe area. The padded rectangle is [298,790) × [42,170) in crop coordinates. The safe area is a source-side constraint. It cannot locate a physical sensor or establish which part of a phone image reaches KOMBI.
+
+For AZV_HIGH, centering gives origin (416,210) and padded right edge 1206. The safe area ends at 1126. Origin (336,210) is the nearest mathematical fit. For M Road the two feasible origin ranges intersect at x=496…616 and y=294…312. Keeping one origin such as (556,294) would satisfy both tests without jumping between CCM states. These positions are hypotheses. No live crop changes are made. The Sport result rules out this particular 1:1 model only.
+
+**Version limits.** The 030_016_002 image lacks the same two named configuration records and contains a diagnostic about ignoring resize. The 036 executable contains diagnostics about ignoring resize outside BMW M and falling back to a default layout when a safe area is no longer a viewport. A static scan found candidate code references to these diagnostics. This is insufficient to establish the conditions for every execution path. The earlier simulator polygon is an independent clearance test. The six measured profiles all use rectangles. Do not rely on arbitrary polygon negotiation or on an M-only layout for a standard car.
+
+**KOMBI state comparison.** The 160_002_002 exports independently name NormalView and ReducedView under the unlocked timeline and Extended and Reduced under unlocked lane guidance. Each pair also occurs in the corresponding unlock labels. Both groups have separate asset and visibility states. An unlocked mode cannot establish that its contents are visible. No matching reduced widget unlock pair appeared in the inspected widget branch. Height, width and opacity labels occur for five right-side containers. The rev-counter transition lists Widget separately from PopUp_Big and PopUp_Small. These observations support testing a reduced native navigation presentation before replacing BMW artwork. They do not establish which scene node it controls, animation duration or an OAP selector.
+
+Run `make layout-audit MGU_DIR="$MGU_DIR"` with the directory holding both 000056E8 files. The output is build/mgu-layouts.json. Run `make cluster-audit RESOURCE_DIR="$RESOURCE_DIR"` to verify the independent KOMBI labels.

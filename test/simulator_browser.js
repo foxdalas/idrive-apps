@@ -16,6 +16,26 @@ async function run() {
     const status = text=>page.waitForFunction(t=>document.getElementById('status').textContent===t,text);
     const cue = text=>page.waitForFunction(t=>document.querySelector('#cluster #guidance')?.textContent.includes(t),text);
     await cue('850 m');
+    await page.click('#geometry summary');
+    await page.waitForSelector('#layout:enabled');
+    for (const [name,text,origin] of [
+      ['AZV_HIGH','80 px','336, 210'],['AZV_MID','cue fits','416, 120'],
+      ['ROAD_WITHOUT_CCM','cue fits','556, 230'],['ROAD_WITH_CCM','64 px','556, 294'],
+      ['SPORT_WITHOUT_CCM','too narrow',null],['SPORT_WITH_CCM','too narrow',null]
+    ]) {
+      await page.selectOption('#layout',name);
+      assert((await page.innerText('#fitResult')).includes(text));
+      assert.equal(await page.isDisabled('#placement'),!origin);
+      assert.equal(await page.isVisible('#cropRect'),!!origin);
+      if (origin) {
+        await page.selectOption('#placement','nearest');
+        assert.equal(await page.innerText('#origin'),origin);
+        assert.equal(await page.getAttribute('#fitResult','data-fit'),'yes');
+        await page.selectOption('#placement','center');
+      }
+      await cue('850 m');
+    }
+    await page.click('#geometry summary');
     const shell = await page.locator('#compare').isVisible();
     await page.click('#inspector summary');
     for (const profile of ['video','grant','visibility','stock','map','metadata','edge','sensor','ready']) {
@@ -89,6 +109,10 @@ async function run() {
     await page.click('#step');
     await page.waitForFunction(old=>document.querySelector('#frame').innerText!==old,frame);
     await page.setViewportSize({width:390,height:844});
+    await page.click('#geometry summary');
+    await page.selectOption('#layout','AZV_HIGH');
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.click('#geometry summary');
     await page.click('#inspector summary');
     await page.click('#stepReplay');
     await status('Layer cleared');
@@ -99,7 +123,7 @@ async function run() {
     await page.waitForFunction(()=>document.querySelector('#context').textContent.includes('Route'));
     await page.click('#play');
     assert.deepEqual(errors,[]);
-    console.log('18 projection steps, 18 events, profiles, codec, RHMI, playback and mobile layout passed');
+    console.log('Six source layouts, 18 projection steps, 18 events, profiles, codec, RHMI, playback and mobile layout passed');
   } finally { await browser.close(); }
 }
 

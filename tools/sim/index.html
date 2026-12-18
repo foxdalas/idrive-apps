@@ -40,6 +40,29 @@
 <div><strong id="phase">Projection replay</strong><p id="phaseDetail" aria-live="polite">Step through a simulated request, resize, channel failure and recovery.</p></div>
 <div class="inline"><button id="leaveReplay" hidden>Exit replay</button><button id="stepReplay" class="primary">Start replay</button></div>
 </div></details>
+<details id="geometry">
+<summary>CarPlay geometry <span>MGU 036 · Six cluster profiles</span></summary>
+<div class="layoutReview">
+<div>
+<svg id="plot" role="img" aria-label="Source frame, viewport, safe area and simulated crop" viewBox="0 0 1920 900">
+<rect id="viewport"/><rect id="safeRect"/><rect id="cropRect"/><rect id="guardRect"/>
+</svg>
+<div class="plotKey"><span>View</span><span>Safe area</span><span>Map crop</span><span>Protected cue</span></div>
+</div>
+<div>
+<label>Source profile<select id="layout" disabled>
+<option value="AZV_HIGH">Standard · AZV High</option><option value="AZV_MID">Standard · AZV Mid</option>
+<option value="ROAD_WITHOUT_CCM">M Road · without CCM</option><option value="ROAD_WITH_CCM">M Road · with CCM</option>
+<option value="SPORT_WITHOUT_CCM">M Sport · without CCM</option><option value="SPORT_WITH_CCM">M Sport · with CCM</option>
+</select></label>
+<label>1088 × 480 crop at 1:1<select id="placement" disabled>
+<option value="center">Centered in view</option><option value="nearest">Nearest position that fits</option>
+</select></label>
+<dl><dt>Source frame</dt><dd id="frameSize"></dd><dt>Safe area</dt><dd id="safeSize"></dd>
+<dt>Crop origin</dt><dd id="origin"></dd></dl>
+<p id="fitResult" aria-live="polite">Loading geometry…</p>
+<small>Source coordinates only. The actual crop and sensor position are unknown. This comparison leaves the live preview unchanged.</small>
+</div></div></details>
 <div class="deck">
 <section><h2>Driving events</h2><div id="events"></div>
 <div class="controls"><label>Drive mode<select id="theme"></select></label><label>Right widget<select id="widget"></select></label><label>ACC gap <output id="bars">3</output><input type="range" min="1" max="4" value="3" id="gap"></label></div>

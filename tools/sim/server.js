@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {randomUUID} = require('node:crypto');
+const {layouts,compare} = require('./layouts');
+const comparison = JSON.stringify(Object.fromEntries(Object.entries(layouts).map(([k,v])=>[k,compare(v)])));
 const {createHost} = require('./host');
 const root = path.resolve(__dirname,'../..');
 const file = name => path.join(root,name);
@@ -70,6 +72,10 @@ const server = http.createServer((req,res) => {
     res.setHeader('Cache-Control','private, max-age=60');
     res.setHeader('Content-Type','image/png');
     return end(200,pngs.get(req.url));
+  }
+  if (req.url === '/layouts.json') {
+    res.setHeader('Content-Type','application/json');
+    return end(200,comparison);
   }
   if (req.url === '/events') {
     if (sessions.size >= 8) return end(503);

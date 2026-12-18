@@ -34,3 +34,9 @@ Open **Scene inspector** below the cluster. Select **Route** and pause video to 
 - **Road and lanes only** keeps the video and removes the maneuver. This models incomplete metadata. No exact vehicle payload is assumed.
 
 With the local cluster model, choose Station list, Panel locked, Vehicle message, Waiting for assets and Restored. Switch the selected widget while the panel is locked. The restored panel should show the latest selection. **Restore inputs** returns to the Route event and the normal input and panel settings. See [the scene audit](SCENE.md).
+
+## Projection replay
+
+Choose **Route**, the **Map · 40 px** profile and **Video + maneuver**. Open **Scene inspector**, then choose **Start replay** and **Next step**. The first map appears at step 5. Try **No display grant** there to see how independent access affects the same projection. Restore **Video + maneuver**, continue through resize, failure and stop, then select **Exit replay**. **Restore inputs** also exits the replay. Other scene inputs remain independent. This sequence is synthetic.
+
+The [feasibility report](FEASIBILITY.md) explains the status names and limits. Standalone playback uses the same observation model as the strict clip checks. If any record supplies a projectionEvents array, the strict trace requires a valid projection before displaying frames. Each event has a kind, a generation matching the display epoch and an optional value. Older generations are ignored. Advance the display epoch with resize or reconnect. See build/projection-h264.json after running make bench for a complete example.

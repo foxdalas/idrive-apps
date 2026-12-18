@@ -8,6 +8,8 @@ const crypto = require('node:crypto');
 const {execFileSync} = require('node:child_process');
 const provider = require('../apps/foxdalas_dashboard/src/provider');
 
+const {Projection} = require('../apps/foxdalas_dashboard/src/projection');
+
 function slotLine(e) {
   if (!e || !Number.isSafeInteger(e.scene) || e.scene<=0 ||
       !Number.isInteger(e.tag) || e.tag<0 || e.tag>0xffffffff ||
@@ -20,6 +22,7 @@ function review(records) {
   // A trace that models stream geometry must keep supplying it, including
   // on the first frame after a reconnect or a resize.
   const geometry=records.some(row=>row.evidence && Object.hasOwn(row.evidence,'streamConfig'));
+  const projection=records.some(row=>Object.hasOwn(row,'projectionEvents')) ? new Projection() : null;
   let epoch=1, start=0, changing=false, previous=0, latest=-1;
   const rows = execFileSync(path.join(__dirname,'../build/slots'),{
     input:records.map(row=>slotLine(row.evidence)).join('\n')+'\n', encoding:'utf8',
@@ -38,6 +41,20 @@ function review(records) {
       start=at;
       changing=false;
     } else if (event!==undefined) throw Error('Unknown event');
+    if (e && Object.hasOwn(e,'projection')) throw Error('Use projectionEvents for projection observations');
+    if (projection) {
+      if (event==='reconnect') projection.reset('View changed');
+      const events=records[i].projectionEvents;
+      if (events!==undefined && !Array.isArray(events)) throw Error('Invalid projection events');
+      for (const observation of events || []) {
+        // Generation is assigned by the recording adapter on the same
+        // boundaries as the display epoch. Ignore retired observations.
+        if (observation && Number.isSafeInteger(observation.generation) &&
+            observation.generation>0 && observation.generation<epoch) continue;
+        if (!observation || observation.generation!==epoch) throw Error('Unexpected projection generation');
+        projection.observe(observation);
+      }
+    }
     const slots=rows[i];
     const reject=reason=>{
       latest=at;
@@ -47,10 +64,12 @@ function review(records) {
     if (!e || e.epoch!==epoch || !Number.isSafeInteger(e.observed) ||
         e.observed<=latest || e.observed<start || e.observed>at || at-e.observed>=200) return reject('stale');
     if (e.track!=='carplay-cluster') return reject('track');
-    const decision=provider.assess(e);
+    if (projection && projection.generation!==epoch) return reject('projection');
+    const session=projection ? {...e,projection:projection.snapshot()} : e;
+    const decision=provider.assess(session);
     if (!['ready','map'].includes(decision)) return reject(decision);
     if (!['mapped','cue-busy'].includes(slots)) return reject(slots);
-    const link=geometry && !Object.hasOwn(e,'streamConfig') ? {...e,streamConfig:null} : e;
+    const link=geometry && !Object.hasOwn(e,'streamConfig') ? {...session,streamConfig:null} : session;
     const snapshot=provider.projected(link,state,start,at);
     if (!snapshot) return reject('state');
     latest=e.observed;

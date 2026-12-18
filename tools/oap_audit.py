@@ -82,6 +82,25 @@ def audit(image, archive):
         return value
     row = member(projected['fields']['currentLaneGuiding']['dataRef'], 'rows')
     lane = member(row, 'lanes')
+    # Method input status and observed channel status have separate types.
+    projection, = projected['methods']['setStreamStatus']['inputs']
+    channel = member(projected['fields']['videoStatus']['dataRef'], 'streamStatusState')
+    fas = interfaces['de.bmw.infotainment.fasus.FASuS']
+    longitudinal = fas['fields']['displayDriverAssistenceSystemLongitudinalGuidance']['dataRef']
+    signals = {}
+    for field in types[longitudinal]['members']:
+        if field['name'] not in ('activeFunctionDriverAssistenceSystemLDM','displayGapChoiceMode',
+                                 'displayGapInformation','displayGapChoice','displayRequestSpeed',
+                                 'valueRequestSpeed','displayXCC'):
+            continue
+        signals[field['name']] = dict(bits=field['bitWidth'], default=field['defaultValue'],
+                                      labels=sorted(types.get(field['dataRef'], {}).get('items', {})))
+    roles = {}
+    for short in ('CarPlayManager','ProjectedModeGuiding','FASuS','KombiIF','RemoteHmiApplication'):
+        interface, = [name for name in interfaces if name.split('.')[-1] == short]
+        roles[short] = dict(methodCount=len(interfaces[interface]['methods']),
+                            dashboardDeclared=interface in dashboard[2]['proxies'],
+                            stockDeclarations=sum(interface in m['proxies'] for _,_,m in apps[:-1]))
     declared = {kind:{name: name in interfaces for name in dashboard[2][kind]}
                 for kind in ('proxies','services')}
     return dict(catalogSHA256=hashlib.sha256(raw).hexdigest(),
@@ -90,6 +109,8 @@ def audit(image, archive):
                 fields=details, command=shape(types, command_type), config=shape(types,config),
                 safeArea=shape(types,area), polygon=shape(types,member(area,'polygon')),
                 lane=shape(types,lane), directions=sorted(types[member(lane,'directionToFollow')]['items']),
+                projectionStates=sorted(types[projection['dataRef']]['items']),
+                channelStates=sorted(types[channel]['items']), longitudinal=signals, roles=roles,
                 runtimeAccess='unknown', vehicleVerified=False)
 
 

@@ -31,3 +31,19 @@ print('Verified six stock manifests, staged Dashboard, projection geometry and d
 assert report['polygon']['members']=={'pointList':'ScreenPos'}
 assert {'directionToFollow','directionsToFollow','otherDirections','isHighlighted','additionalLaneInfo'} == set(report['lane']['members'])
 assert {'RIGHT','LEFT','STRAIGHT_ON'} <= set(report['directions'])
+assert set(report['projectionStates']) == {'AVAILABLE','INITIALIZING_STREAM','STREAMING','ERROR','UNAVAILABLE'}
+assert set(report['channelStates']) == {'READY','ENABLED','VALID','INVALID','HALTED','CHANNEL_ERROR',
+                                        'INVALID_COMMAND','VIDEO_RESOLUTION_CHANGED'}
+signals = report['longitudinal']
+for name, width in [('displayGapChoice',4),('valueRequestSpeed',12),('displayRequestSpeed',4)]:
+    assert signals[name] == dict(bits=width, default=2**width-1, labels=[])
+assert 'XCC_AKTIV' in signals['activeFunctionDriverAssistenceSystemLDM']['labels']
+for name in ['KombiIF','FASuS']:
+    assert report['roles'][name]['methodCount']==0
+assert report['roles']['RemoteHmiApplication']['dashboardDeclared']
+print('Distinct projection and channel states, display defaults and package roles verified')
+import runpy
+reader = runpy.run_path('tools/acc_observations.py')
+for field,bits in reader['WIDTHS'].items():
+    assert signals[field]['bits']==bits and signals[field]['default']==2**bits-1
+assert reader['FUNCTIONS'] <= set(signals[reader['FUNCTION']]['labels'])

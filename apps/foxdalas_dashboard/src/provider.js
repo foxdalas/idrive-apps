@@ -4,6 +4,8 @@
 // vehicle capabilities or grant access. An absent observation remains unknown.
 function assess(link) {
   if (!link || link.stockMap !== false) return 'stock';
+  if (Object.prototype.hasOwnProperty.call(link,'projection') &&
+      (!link.projection || link.projection.eligible !== true)) return 'projection';
   if (link.video !== true) return 'video';
   if (link.granted !== true) return 'grant';
   if (link.visible !== true) return 'visibility';

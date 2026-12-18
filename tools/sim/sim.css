@@ -63,3 +63,7 @@ summary span{float:right;color:var(--sky);font-weight:400;font-size:13px}
 .inspection dl{border:0;padding:0;margin:0 0 12px;gap:7px}
 .inspection button{width:100%}
 @media(max-width:740px){.inspection{grid-template-columns:1fr;gap:14px}summary span{display:block;float:none}}
+.projection{border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;flex-wrap:wrap}
+.projection p{color:var(--muted);margin:5px 0 0;line-height:1.55;overflow-wrap:anywhere}
+.projection strong{font-weight:550}
+.projection .inline{flex-wrap:wrap}

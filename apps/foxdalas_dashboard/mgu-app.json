@@ -3,7 +3,7 @@
   "id": "foxdalas_dashboard",
   "version": "0.1.0",
   "tree": "package",
-  "modules": ["src/dashboard.js", "src/controller.js", "src/map.js", "src/session.js", "src/display.js", "src/guidance.js", "src/metrics.js", "src/provider.js", "src/clearance.js"],
+  "modules": ["src/dashboard.js", "src/controller.js", "src/map.js", "src/session.js", "src/display.js", "src/guidance.js", "src/metrics.js", "src/provider.js", "src/clearance.js", "src/projection.js"],
   "sdk": ["oap-sdk/src/core/OnlineApp.js"],
   "mguHmi": ["ID7"]
 }

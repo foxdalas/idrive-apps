@@ -6,6 +6,8 @@ An independent iDrive 7 application for the central instrument-cluster map area.
 
 ![Dashboard exit guidance on a synthetic 1088 by 480 map](docs/images/dashboard.png)
 
+See the [iDrive 7 feasibility report](docs/FEASIBILITY.md) for per-element decisions, catalogue evidence and hardware limits.
+
 ## Interactive simulator
 
 Run `make simulator` and open [Dashboard on localhost](http://127.0.0.1:8077/). The [simulator guide](docs/SIMULATOR.md) covers the scripted drive, keyboard controls, video, optional local cluster model and diagnostics.

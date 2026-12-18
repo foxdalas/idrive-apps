@@ -26,6 +26,21 @@ async function run() {
       assert.equal(await page.locator('#surface #guidance').count(),card?1:0);
       if (shell && profile==='stock') assert.equal(await page.locator('#map-content').count(),1);
     }
+    for (let n=1;n<=18;n++) {
+      await page.click('#stepReplay');
+      await page.waitForFunction(value=>last.projection?.index===value,n);
+      const visible=[5,10,16].includes(n);
+      await status(visible?'Map + guidance':'Layer cleared');
+      assert.equal(await page.locator('#surface #guidance').count(),visible?1:0);
+      if (n===5) {
+        await page.selectOption('#profile','grant');
+        await status('Layer cleared');
+        await page.selectOption('#profile','ready');
+        await cue('850 m');
+      }
+    }
+    await page.click('#leaveReplay');
+    await cue('850 m');
     if (shell) {
       for (let phase=1;phase<=5;phase++) {
         await page.selectOption('#panel',String(phase));
@@ -74,12 +89,17 @@ async function run() {
     await page.click('#step');
     await page.waitForFunction(old=>document.querySelector('#frame').innerText!==old,frame);
     await page.setViewportSize({width:390,height:844});
+    await page.click('#inspector summary');
+    await page.click('#stepReplay');
+    await status('Layer cleared');
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.click('#leaveReplay');
+    await page.click('#inspector summary');
     await page.click('#play');
     await page.waitForFunction(()=>document.querySelector('#context').textContent.includes('Route'));
     await page.click('#play');
     assert.deepEqual(errors,[]);
-    console.log('18 events, profiles, codec, RHMI, playback and mobile layout passed');
+    console.log('18 projection steps, 18 events, profiles, codec, RHMI, playback and mobile layout passed');
   } finally { await browser.close(); }
 }
 

@@ -117,7 +117,19 @@ const reasons = {
 };
 el('profile').onchange=()=>input('profile',el('profile').value);
 el('panel').onchange=()=>last && draw(last);
+let replayIndex=0;
+function projectionStep(index) {
+  pause();
+  replayIndex=index;
+  input('projection',index);
+}
+el('stepReplay').onclick=()=>{
+  const phase=last && last.projection;
+  projectionStep(phase && phase.index<phase.total ? phase.index+1 : 1);
+};
+el('leaveReplay').onclick=()=>projectionStep(0);
 el('resetScene').onclick=()=>{
+  projectionStep(0);
   el('profile').value='ready';
   el('panel').value='0';
   input('profile','ready');
@@ -127,10 +139,17 @@ function draw(data) {
   const box=el('cluster');
   const [,title,i]=events[current];
   const theme=el('theme').selectedIndex, widget=el('widget').selectedIndex, gap=Number(el('gap').value);
-  const phase=Number(el('panel').value);
+  const panelChoice=Number(el('panel').value);
   const forced=i===21 || i===23 || i===22 || i===0 || i===17;
-  const panel=forced ? 0 : phase;
+  const panel=forced ? 0 : panelChoice;
   el('panel').disabled=forced || !window.cluster;
+  const phase=data.projection;
+  el('leaveReplay').hidden=!phase;
+  el('stepReplay').textContent=!phase?'Start replay':phase.index===phase.total?'Replay again':'Next step';
+  el('phase').textContent=phase ? phase.index+' / '+phase.total+' · '+phase.title : 'Projection replay';
+  el('phaseDetail').textContent=phase ?
+    ['View '+phase.generation,phase.status,phase.channel,phase.label].filter(Boolean).join(' · ') :
+    'Step through a simulated request, resize, channel failure and recovery.';
   el('reason').textContent=reasons[data.profile];
   el('summary').textContent=el('profile').selectedOptions[0].text+' · '+data.status;
   el('layerState').textContent=data.status;
@@ -205,6 +224,7 @@ stream.addEventListener('ready',e=>{
   shellKey='';
   el('link').textContent='Simulator online';
   el('link').className='live';
+  if(replayIndex) input('projection',replayIndex);
   if(el('profile').value!=='ready') input('profile',el('profile').value);
   if(current!==1) input('scene',events[current][0]);
   if (el('codec').value!=='h264') input('codec',el('codec').value);

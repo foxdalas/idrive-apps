@@ -103,5 +103,22 @@ assert.throws(()=>review([sample(1,{},'confirmed')]));
 assert.deepEqual(review([sample(10),sample(20,{observed:10}),sample(30,{observed:15}),
   sample(40,{observed:31})]).map(r=>[r.reason,r.captured]),
   [['ready',10],['stale',20],['stale',30],['map',31]]);
+const signal=(kind,value,generation=1)=>({kind,value,generation});
+const startEvents=[signal('requestStream'),signal('projection','STREAMING'),signal('channel','VALID')];
+const crop=signal('crop',true);
+const observed=(at,epoch,projectionEvents,event)=>({...sample(at,{epoch},event),projectionEvents});
+const resizeTrace=[
+  observed(1,1,startEvents), observed(10,1,[crop]),
+  observed(20,2,[signal('resizeStream',null,2)],'resize'),
+  observed(30,2,[signal('channel','VALID',2),signal('projection','STREAMING',2),crop],'confirmed'),
+  observed(40,2,[signal('crop',true,2)]), observed(50,2,[signal('stopStream',null,2)]),
+  observed(60,2,[signal('channel','VALID',2)]), observed(70,3,[crop],'reconnect')
+];
+assert.deepEqual(review(resizeTrace).map(row=>row.reason),
+  ['projection','ready','resize','projection','map','projection','projection','projection']);
+assert.throws(()=>review([sample(1,{projection:{eligible:true}})]),/projectionEvents/);
+assert.throws(()=>review([observed(1,1,[signal('requestStream',null,2)])]),/generation/);
+
 if (process.argv.includes('--fixture')) process.stdout.write(JSON.stringify(rows));
-else console.log('Slot observations, independent visibility, track identity and epoch checks passed');
+else if (process.argv.includes('--projection')) process.stdout.write(JSON.stringify(resizeTrace));
+else console.log('Slot, visibility, track, projection and epoch checks passed');

@@ -1,5 +1,6 @@
 'use strict';
 
+const {replay} = require('./projection');
 const {presenter} = require('./presenter');
 const {EventEmitter} = require('node:events');
 const fs = require('node:fs');
@@ -96,6 +97,8 @@ function createHost(publish, streams) {
   }
   const main = load('./dashboard.js');
   const provider = load('./provider.js');
+  const {Projection} = load('./projection.js');
+  let projection = null;
   const output = presenter(publish,load('./map.js').band);
   let sample=null, epoch=1;
 
@@ -114,7 +117,7 @@ function createHost(publish, streams) {
         since = time;
       }
       if (frame) ++sent;
-      output.present({scene,codec,profile,paused,inset,opened,rows,status,svg:frame && frame.svg,
+      output.present({scene,codec,profile,projection,paused,inset,opened,rows,status,svg:frame && frame.svg,
         index:image+1,total:streams[codec].length,fps,received,ms:elapsed.toFixed(2)},snapshot,last,epoch);
     });
   }
@@ -139,10 +142,11 @@ function createHost(publish, streams) {
     const start = performance.now();
     const link = {stockMap:false,video:true,granted:true,visible:true,maneuver:input.turnFresh,
       observed:stamp,epoch,guidanceActive:input.phoneGuiding,metadataAvailable:true,...profiles[profile]};
+    if (projection) link.projection=projection;
     input.guidanceData = guidanceData(input.turn,epoch,stamp);
     const prepared = provider.projected(link,input,0,stamp);
     sample = {...input,enabled:main.previewSettings().guidance,
-      confirmed:link.granted && link.visible && !link.stockMap,
+      confirmed:link.granted && link.visible && !link.stockMap && (!projection || projection.eligible),
       bandClear:prepared ? prepared.bandClear : false,
       mapLive:link.video && input.mapLive,turnFresh:!!(prepared && prepared.guidanceData)};
     display.frame(token,stamp,prepared);
@@ -157,6 +161,14 @@ function createHost(publish, streams) {
       scene = value;
       if (scene === 'offline' || scene === 'down') display.disconnect(token);
       if (scene === 'resize') token = display.changing(token);
+    } else if (key === 'projection') {
+      const next = replay(Projection,value);
+      if (value !== 0 && !next) return false;
+      projection = next;
+      ++epoch;
+      token = display.connect();
+      if (scene === 'resize') token = display.changing(token);
+      if (scene === 'offline' || scene === 'down') display.disconnect(token);
     } else if (key === 'profile' && Object.hasOwn(profiles,value)) {
       ++epoch;
       profile = value;

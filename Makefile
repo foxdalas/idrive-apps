@@ -6,11 +6,14 @@ test: build/map.png build/layers build/sim-layers build/slots
 	$(MAKE) -C native test
 	node test/dashboard.js
 	node test/session.js
+	node --check tools/sim/sim.js
 	node test/simulator.js
 	node test/observed.js
 	node test/clearance.js
+	node test/projection.js
 	python3 test/package_check.py
 	python3 test/inventory.py
+	python3 test/acc_observations.py
 
 build/map.png: test/fixtures/map.svg
 	mkdir -p build
@@ -90,3 +93,10 @@ oap-audit: package
 	python3 tools/oap_audit.py "$(IMAGE)" > build/oap-audit.tmp
 	mv build/oap-audit.tmp build/oap-audit.json
 	python3 test/oap_report.py build/oap-audit.json
+
+.PHONY: cluster-audit
+cluster-audit:
+	mkdir -p build
+	python3 tools/cluster_states.py "$(RESOURCE_DIR)" > build/cluster-states.tmp
+	python3 test/cluster_states.py build/cluster-states.tmp
+	mv build/cluster-states.tmp build/cluster-states.json

@@ -92,6 +92,16 @@ for codec in ('h264','hevc'):
         result = json.loads((target/'report.json').read_text())['review']
         assert result[0]['output']=='Guidance' and result[7]['reason']=='clearance'
         assert result[7]['output']=='Map' and 'id="guidance"' not in (target/'7.svg').read_text()
+        projection = json.loads(trace.read_text())
+        projection['frames'] = json.loads(subprocess.check_output(['node','test/observed.js','--projection']))
+        probe = root/f'build/projection-{codec}.json'
+        probe.write_text(json.dumps(projection,indent=2))
+        target = Path(tmp)/'projection'
+        subprocess.run(cmd[:-2]+[probe,target],check=True,stdout=subprocess.DEVNULL,timeout=15)
+        result = json.loads((target/'report.json').read_text())
+        assert result['outputs']==['Hidden','Guidance','Hidden','Hidden','Map','Hidden','Hidden','Hidden']
+        assert sorted(p.name for p in target.glob('*.svg'))==['1.svg','4.svg']
+        shutil.copy(target/'report.json',root/f'build/projection-{codec}-report.json')
         shutil.copy(output/'report.json',root/f'build/observed-{codec}-report.json')
         reviews[codec] = report['review']
         if codec == 'h264':

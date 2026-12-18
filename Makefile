@@ -6,6 +6,7 @@ test: build/map.png build/layers build/sim-layers build/slots
 	$(MAKE) -C native test
 	node test/dashboard.js
 	node test/session.js
+	node test/display.js
 	node --check tools/sim/sim.js
 	node test/simulator.js
 	node test/observed.js

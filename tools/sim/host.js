@@ -133,7 +133,7 @@ function createHost(publish, streams, freeFrames={}) {
     return modules[file].exports;
   }
   const main = load('./dashboard.js');
-  const provider = load('./provider.js');
+  const fits = load('./clearance.js').fits;
   const inspect=load('./assistance.js').inspect;
   const {Projection} = load('./projection.js');
   let projection = null;
@@ -162,7 +162,7 @@ function createHost(publish, streams, freeFrames={}) {
     });
   }
   display = main.attach(send,clock,650);
-  token = display.connect();
+  token = display.connectObserved(epoch);
   function tick(advance) {
     if (closed || !opened) return;
     if (['offline','down','resize'].includes(scene)) return send(null);
@@ -181,10 +181,10 @@ function createHost(publish, streams, freeFrames={}) {
     if (rootProfile) delete input.sourceCue;
     received++;
     const start = performance.now();
-    const link = {stockMap:false,video:true,granted:true,visible:true,maneuver:input.turnFresh,
+    const link = {track:'carplay-cluster',stockMap:false,video:true,granted:true,visible:true,maneuver:input.turnFresh,
       observed:stamp,epoch,guidanceActive:input.phoneGuiding,metadataAvailable:true,...profiles[profile]};
     const kind=contentProfiles[profile];
-    if (kind) link.clusterContent={kind,epoch,observed:stamp,confirmed:true};
+    link.clusterContent={kind:kind || 'map',epoch,observed:stamp,confirmed:true};
     if (projection) link.projection=projection;
     if (Object.hasOwn(middleProfiles,profile)) link.middle={
       epoch,observed:stamp,owner:'Navi',timeline:'Hidden',timelineMode:'ReducedView',
@@ -202,7 +202,7 @@ function createHost(publish, streams, freeFrames={}) {
       input.guidanceData.lanes.expires=stamp+200;
       input.guidanceData.maneuver.expires=stamp+430;
     }
-    const prepared = provider.projected(link,input,0,stamp);
+
     sample = {...input,assistanceInfo,
       sourceCue:kind==='navigation' ? true : input.sourceCue,
       laneLife:input.guidanceData.lanes.expires-stamp,
@@ -213,35 +213,28 @@ function createHost(publish, streams, freeFrames={}) {
       confirmed:(!link.middle || (link.middle.owner==='Navi' && link.middle.sa==='Hidden' &&
         link.middle.latency==='SceneNormal' && !link.middle.errorImage && !link.middle.junctionVisible)) &&
         link.granted && link.visible && !link.stockMap && (!projection || projection.eligible),
-      bandClear:prepared ? prepared.bandClear : false,
+      bandClear:input.bandClear && (!link.streamConfig || (link.mapLocalPixels && fits(link.streamConfig))),
       mapLive:link.video && input.mapLive && kind!=='none' && kind!=='instruction',
-      turnFresh:!!(prepared && prepared.guidanceData)};
+      turnFresh:!!(link.maneuver && link.guidanceActive && link.metadataAvailable)};
     retained={epoch,sample};
-    display.frame(token,stamp,prepared);
+    display.observe(token,stamp,link,input);
     sample = null;
     elapsed = performance.now()-start;
   }
   function command(key, value) {
+    const previousEpoch=epoch;
     if (key === 'scene' && Object.hasOwn(situations,value)) {
-      if (scene!==value) ++epoch;
-      if (scene === 'resize') display.confirm(token);
-      if (scene === 'offline' || scene === 'down') token = display.connect();
+      // Freeze stops delivery without manufacturing a new display grant.
+      if (scene!==value && value!=='freeze') ++epoch;
       scene = value;
-      if (scene === 'offline' || scene === 'down') display.disconnect(token);
-      if (scene === 'resize') token = display.changing(token);
     } else if (key === 'projection') {
       const next = replay(Projection,value);
       if (value !== 0 && !next) return false;
       projection = next;
       ++epoch;
-      token = display.connect();
-      if (scene === 'resize') token = display.changing(token);
-      if (scene === 'offline' || scene === 'down') display.disconnect(token);
     } else if (key === 'profile' && Object.hasOwn(profiles,value)) {
       ++epoch;
       profile = value;
-      // Changing adapters invalidates a frozen image as well as an active one.
-      if (scene === 'freeze') token = display.connect();
     } else if (key === 'action' && actions.includes(value)) {
       components[value].emit('action');
     } else if (key === 'codec' && Object.hasOwn(streams,value)) {
@@ -256,6 +249,10 @@ function createHost(publish, streams, freeFrames={}) {
     else if (key === 'pause') paused = !paused;
     else if (key === 'step') { paused = true; image = (image+1)%streams[codec].length; }
     else return false;
+    if (previousEpoch!==epoch) {
+      token = display.connectObserved(epoch);
+      if (['offline','down','resize'].includes(scene)) display.disconnect(token);
+    }
     tick(false);
     return true;
   }

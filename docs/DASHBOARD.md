@@ -69,3 +69,14 @@ When guidanceData is supplied it takes precedence over a stale legacy turn in th
 ## Font provenance
 
 The [upstream TTF archive](https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz) has SHA-256 `7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0`. Both files report version 2.1.5 in name ID 5 and SIL Open Font License 1.1 in name ID 13. The archive's LICENSE is stored unchanged as LICENSE_LIBERATION. The package check pins all three file hashes. When updating, verify the embedded license fields against the new archive, update the hashes and regenerate the metrics before running `make typography package`.
+
+## Observed input in the packaged application
+
+The simulator now submits normalized inputs through the same Display object returned by the Dashboard entry point. The package checks the provider evidence itself. The host still supplies the clock, decoded samples and display sink. No vehicle service connection is implied.
+
+1. Call connectObserved with a strictly increasing positive integer epoch. Keep its opaque token. The first accepted capture must be at or after the connection time on the same monotonic clock.
+2. Call observe with the token, capture time, link and snapshot. The link needs the carplay-cluster track, a matching epoch and observation time, and an explicit clusterContent observation. The adapter must supply a coherent sample. A requested configuration is insufficient.
+3. On loss of ownership, disconnect the active token. On resize, changing retires the observed connection. Start a higher epoch after independent confirmation of the new view. An old callback cannot clear the new connection.
+4. Once a display enters observed mode, the legacy connect and frame methods cannot publish prevalidated snapshots on it. Close retires the display.
+
+The separate native selector in the simulator derives cue eligibility from the synthetic inputs. This lets the browser detect disagreements with the package. Run make test for the deterministic clock checks and the combined trip. Run the [browser suite](SIMULATOR.md) against the local simulator for rendered output.

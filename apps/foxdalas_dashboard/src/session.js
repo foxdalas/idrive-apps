@@ -24,10 +24,14 @@ class DisplaySession {
     this.publish(null);
   }
 
-  connect() {
+  connect(start = 0) {
     this.token = {};
     this.latest = -1;
-    this.visibleSince = 0;
+    if (!Number.isSafeInteger(start) || start < 0) {
+      this.disconnect(this.token);
+      return null;
+    }
+    this.visibleSince = start;
     this.clear();
     return this.token;
   }

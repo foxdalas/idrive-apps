@@ -6,6 +6,8 @@ const DisplaySession = require('./session.js').DisplaySession;
 class Display {
   constructor(model, sink, clock, lifetime) {
     this.model = model;
+    this.clock = clock;
+    this.epoch = 0;
     this.session = new DisplaySession(model, frame => {
       this.last = frame ? (frame.guidance ? 'Guidance' : 'Map') : 'Hidden';
       sink(frame);
@@ -15,12 +17,34 @@ class Display {
   }
 
   connect() {
-    if (this.closed) return null;
+    if (this.closed || this.epoch) return null;
     this.token = this.session.connect();
     return this.token;
   }
 
+  // Bind observed input separately from the legacy prevalidated fixture API.
+  // Never reuse an epoch after a display change, even across disconnects.
+  connectObserved(epoch) {
+    if (this.closed || !Number.isSafeInteger(epoch) || epoch <= this.epoch) return null;
+    this.epoch = epoch;
+    this.token = this.session.connect(this.clock.now());
+    return this.token;
+  }
+
+  observe(source, captured, link, snapshot) {
+    if (!this.epoch || !source || source !== this.token) return;
+    const valid = link && link.track === 'carplay-cluster' && link.epoch === this.epoch &&
+      link.observed === captured && Object.prototype.hasOwnProperty.call(link,'clusterContent');
+    const input = valid ? require('./provider.js').projected(
+      link, snapshot, this.session.visibleSince, this.clock.now()) : null;
+    this.session.update(source, captured, input);
+  }
+
   changing(source) {
+    if (this.epoch) {
+      this.disconnect(source);
+      return null;
+    }
     const next = this.session.changeView(source);
     if (next) this.token = next;
     return next;
@@ -31,7 +55,7 @@ class Display {
   }
 
   frame(source, captured, snapshot) {
-    this.session.update(source, captured, snapshot);
+    this.session.update(source, captured, this.epoch ? null : snapshot);
   }
 
   disconnect(source) {

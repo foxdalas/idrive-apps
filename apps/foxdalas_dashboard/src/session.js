@@ -25,8 +25,27 @@ class DisplaySession {
   connect() {
     this.token = {};
     this.latest = -1;
+    this.visibleSince = 0;
     this.clear();
     return this.token;
+  }
+
+  // Retire outstanding decodes as soon as the crop starts changing.
+  changeView(token) {
+    if (!token || token !== this.token) return null;
+    this.token = {};
+    this.visibleSince = null;
+    this.latest = -1;
+    this.clear();
+    return this.token;
+  }
+
+  // Confirm only after observing the new crop, never on a request alone.
+  confirmView(token) {
+    if (!token || token !== this.token || this.visibleSince !== null) return;
+    const now = this.clock.now();
+    if (!Number.isSafeInteger(now) || now < 0) return this.disconnect(token);
+    this.visibleSince = now;
   }
 
   disconnect(token) {
@@ -40,7 +59,7 @@ class DisplaySession {
     const now = this.clock.now();
     if (!Number.isSafeInteger(captured) || captured < 0 ||
         !Number.isSafeInteger(now) || captured > now) return this.disconnect(token);
-    if (captured < this.latest) return;
+    if (this.visibleSince === null || captured < this.visibleSince || captured < this.latest) return;
     // A conflicting snapshot at the same instant cannot restore a withdrawn layer.
     if (captured === this.latest) return this.clear();
     this.latest = captured;

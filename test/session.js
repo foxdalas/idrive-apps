@@ -42,3 +42,31 @@ session.update(third, 301, state);
 session.update(third, 300, state);
 assert.strictEqual(current, null);
 console.log('Frame expiry, assistance takeover and connection isolation passed');
+
+const initial = session.connect();
+session.update(initial, now, state);
+const previousTimer = timer;
+const narrow = session.changeView(initial);
+assert(current === null && timer === null);
+const wide = session.changeView(narrow);
+session.confirmView(narrow);
+session.update(wide, now, state);
+assert.strictEqual(current, null);
+now += 10;
+session.confirmView(wide);
+session.update(wide, now - 1, state);
+assert.strictEqual(current, null);
+session.update(wide, now, state);
+previousTimer.fire();
+session.update(initial, now, Object.assign({}, state, {assistView:true}));
+assert(current.guidance);
+assert.strictEqual(session.changeView(initial), null);
+const cropped = session.changeView(wide);
+session.confirmView(cropped);
+session.update(cropped, now, Object.assign({}, state, {
+  safeArea:{x:330, y:40, width:428, height:440}
+}));
+assert(current && !current.guidance);
+session.disconnect(cropped);
+assert.strictEqual(current, null);
+console.log('Rapid layout changes, delayed confirmation, old frames and clipped cues passed');

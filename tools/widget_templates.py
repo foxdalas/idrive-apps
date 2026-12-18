@@ -12,6 +12,30 @@ DIGEST='170d93d6aada02bbf4ea7b12137577f16a660be5c773ee6d8d65339f09260988'
 LABEL=b'LT_State_IC_Widget'
 
 
+def mappings(data):
+    path=b'/mnt/dataro/data/hmi/app/hmimappings/mappings.pbm\0'
+    if data.count(path)!=1:
+        raise ValueError('Ambiguous HMI mapping resource')
+    raw=zlib.decompress(data[data.index(path)+len(path)+27:])
+    text=subprocess.check_output(['protoc','--decode_raw'],input=raw)
+    # Keep the enclosing template name. Generic media, HUD and IC templates
+    # have similar property names but are distinct records.
+    wanted={'LT_State_IC_Widget','LT_Table_IC_MediaWidget','LT_Progressbar_IC_MediaWidget_TrackProgress',
+            'LT_Table_IC_DriveInfoWidget','LT_Table_IC_EfficiencyConsumptionWidget',
+            'LT_Table_IC_SportInstruments_GForce','LT_Table_MediaWidgetSmall','LT_Table_MediaWidgetBig'}
+    result={}
+    for block in re.split(rb'\n(?=\d+ \{)',text):
+        match=re.search(rb'^  3 \{\n    2: "(\w+)"\n  \}',block,re.M)
+        if not match or match[1].decode() not in wanted:
+            continue
+        name=match[1].decode()
+        if name in result:
+            raise ValueError('Duplicate template '+name)
+        labels=re.findall(rb'^      2: "(\w+)"$',block,re.M)
+        result[name]=sorted({x.decode() for x in labels})
+    return result
+
+
 def audit(image):
     data=read_verified(image,DIGEST)
     scanned=empty=0
@@ -44,7 +68,7 @@ def audit(image):
                 raise ValueError('Unrecognized widget hierarchy')
             templates.append(dict(package=Path(path[1].decode()).name,record=int(parent),
                                   children=list(map(int,children)),labels=labels))
-    return dict(build='001_034_044',nonempty=scanned,empty=empty,literalMatches=sorted(hits),
+    return dict(build='001_034_044',properties=mappings(data),nonempty=scanned,empty=empty,literalMatches=sorted(hits),
                 templates=sorted(templates,key=lambda t:t['record']),runtimeMapping=None)
 
 

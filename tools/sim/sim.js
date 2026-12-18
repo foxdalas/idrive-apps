@@ -131,7 +131,16 @@ const reasons = {
   map:'Road and lane metadata alone cannot identify a turn or its distance.'
 };
 el('profile').onchange=()=>input('profile',el('profile').value);
-el('widgetSize').onchange=el('panel').onchange=()=>last && draw(last);
+// Local preferences only. The three views are independent of the drive theme.
+const hiddenWidgets=new Set();
+const preferenceKey=()=>el('clusterView').value+'/'+el('widget').value;
+el('widgetPrefs').hidden=!window.cluster;
+el('widgetEnabled').onchange=()=>{
+  if (el('widgetEnabled').checked) hiddenWidgets.delete(preferenceKey());
+  else hiddenWidgets.add(preferenceKey());
+  if (last) draw(last);
+};
+el('clusterView').onchange=el('widgetSize').onchange=el('panel').onchange=()=>last && draw(last);
 let replayIndex=0;
 function projectionStep(index) {
   pause();
@@ -148,13 +157,21 @@ el('resetScene').onclick=()=>{
   el('profile').value='ready';
   el('panel').value='0';
   el('widgetSize').value='auto';
+  el('clusterView').value='ROAD';
+  hiddenWidgets.clear();
   input('profile','ready');
   select(1);
 };
 function draw(data) {
   const box=el('cluster');
   const [,title,i]=events[current];
-  const theme=el('theme').selectedIndex, widget=el('widget').selectedIndex, gap=Number(el('gap').value);
+  const theme=el('theme').selectedIndex, selection=el('widget').selectedIndex, gap=Number(el('gap').value);
+  const hidden=selection>0 && hiddenWidgets.has(preferenceKey());
+  const widget=hidden ? 0 : selection;
+  const viewName=el('clusterView').selectedOptions[0].text;
+  el('widgetEnabled').disabled=!selection;
+  el('widgetEnabled').checked=!!selection && !hidden;
+  el('widgetLabel').textContent=selection?'Show '+el('widget').value+' in '+viewName:'No widget selected';
   const panelChoice=Number(el('panel').value);
   const forced=i===21 || i===23 || i===22 || i===17;
   const fixedPanel=forced || i===0 || i===20;
@@ -181,8 +198,9 @@ function draw(data) {
   el('assistState').textContent=acc ? ({takeover:'Takeover',SPLITSCREEN:'Split view',
     'pending-view':'Pending','cluster-visible':'Cluster','cluster-latency':'Delayed','inactive-view':'Following'}[acc.reason] || 'Unknown') : [14,15,16].includes(i)?'Full view':i===17?'Warning':i===23?'Unknown':[0,20].includes(i)?'Off':'Compact';
   el('panelState').textContent=!window.cluster?'No shell':i===21?'Call':i===23?'Unknown':i===22&&widget===1?'Empty':
-    ['','Station list','Locked','Message','Waiting',''][panel] || el('widget').selectedOptions[0].text;
+    ['','Station list','Locked','Message','Waiting',''][panel] || (hidden?'Hidden in '+viewName:el('widget').value);
   el('occupant').textContent=!window.cluster?'Requires the local G4.1 model.':forced?'This event controls the right panel.':
+    hidden?'This view hides the selected widget. Calls and messages still take priority.':
     panel>0 && panel<5?'The selected widget returns when the panel is free.':
     slim?'Compact preview. The selected widget stays on the right.':
     'Only the simulator changes widget size.';

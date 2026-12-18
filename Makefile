@@ -123,3 +123,11 @@ widget-audit: layout-audit cluster-audit
 	python3 tools/widget_templates.py "$(HMI_IMAGE)" > build/widget-templates.tmp
 	python3 test/widget_templates.py build/widget-templates.tmp build/mgu-layouts.json build/cluster-states.json
 	mv build/widget-templates.tmp build/widget-templates.json
+
+.PHONY: widget-content
+widget-content: widget-audit oap-audit
+	python3 tools/widget_preferences.py "$(PREFERENCES_IMAGE)" > build/widget-preferences.tmp
+	python3 tools/cluster_sources.py "$(MGU_DIR)" > build/cluster-sources.tmp
+	python3 test/widget_preferences.py build/widget-preferences.tmp build/cluster-sources.tmp
+	mv build/cluster-sources.tmp build/cluster-sources.json
+	mv build/widget-preferences.tmp build/widget-preferences.json

@@ -137,9 +137,24 @@ def audit(image, archive):
     widgets['entryPoint']=dict(categories=sorted(types[slots['keyDataRef']]['items']),
                                keyType=values['keyDataRef'],resources=sorted(types[resource]['items']),
                                legacyMethod='setWidgetData' in interfaces[interface('EntryPoint')]['methods'])
+    # Trace declared input types instead of assuming like-named records share a renderer.
+    def payload(service, method):
+        params=interfaces[interface(service)]['methods'][method]['inputs']
+        ref,=[x['dataRef'] for x in params if x['name']=='value']
+        return ref
+
+    pad=payload('RICService2018','ric_setPadData')
+    listing=payload('RICServiceList','ric_setListData')
+    guidance=payload('RICServiceGuidance','ric_setGuidingData')
+    basic=member(pad,'mediaPad')
+    extended=member(pad,'mediaPad3')
+    widgets['media']=dict(basic=shape(types,basic),extended=shape(types,extended),
+                          embedsBasic=member(extended,'mediaPadData')==basic,
+                          sharedWithList=listing==pad,sharedWithGuidance=guidance==pad)
     roles = {}
     for short in ('CarPlayManager','ProjectedModeGuiding','FASuS','KombiIF','RemoteHmiApplication','SichtAbsicht',
-                  'HMIContext','HMIContext2','HMIControl','EntryPoint','EntryPoint2'):
+                  'HMIContext','HMIContext2','HMIControl','EntryPoint','EntryPoint2',
+                  'RICService2018','RICServiceList','RICServiceGuidance'):
         name = interface(short)
         roles[short] = dict(methodCount=len(interfaces[name]['methods']),
                             dashboardDeclared=name in dashboard[2]['proxies'],

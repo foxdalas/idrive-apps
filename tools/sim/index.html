@@ -41,7 +41,13 @@
 <option value="metadata">Guidance without metadata</option>
 <option value="video">No cluster video</option><option value="grant">No display grant</option>
 <option value="visibility">Mapped but hidden</option><option value="map">Road and lanes only</option>
-</select></label><p id="reason"></p></div>
+</select></label><p id="reason"></p>
+<div id="widgetPrefs" hidden>
+<label>Cluster view · simulation<select id="clusterView">
+<option value="ROAD">Road</option><option value="SPORT">Sport</option><option value="TRACK">Track</option>
+</select></label>
+<label class="widgetToggle"><input type="checkbox" id="widgetEnabled" checked><span id="widgetLabel">Show selected widget</span></label>
+</div></div>
 <div><label>Right panel interruption<select id="panel">
 <option value="0">Selected widget</option><option value="1">Station list</option>
 <option value="2">Panel locked</option><option value="3">Vehicle message</option>

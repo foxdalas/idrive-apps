@@ -202,3 +202,14 @@ Run `python3 tools/widget_observations.py trace.json` on normalized, independent
 Use a strictly increasing host time in milliseconds and a new positive epoch on reconnect. Supply the selected pair from currentICWidget and the visual pair from currentICGraphicalContext.VisualContext. Annotate occupant independently as widget, call, list, message or blank. Record a consistent content category for each visible widget. Do not copy previous readings into gaps.
 
 The report groups samples by epoch and both signed identifiers. It counts missing or conflicting contexts and records interruptions and distinct visible labels. Multiple labels challenge a one-to-one interpretation. A match never grants visibility, permission or a target container. The tool has no connection to the renderer or the vehicle.
+
+### Widget content and display preferences
+
+Run the offline comparison with the same HMI image and cluster directory as the widget identity audit. MGU_DIR must also contain the 000056E5 images for 030_016_002 and 036_010_004. IMAGE points to the 036_010_004 000056EE catalogue image, and PREFERENCES_IMAGE points to 000056EC from the same software version.
+
+```sh
+make widget-content HMI_IMAGE="$HMI_IMAGE" MGU_DIR="$MGU_DIR" RESOURCE_DIR="$RESOURCE_DIR" \
+  IMAGE="$IMAGE" PREFERENCES_IMAGE="$PREFERENCES_IMAGE"
+```
+
+Check the properties in `build/widget-templates.json`, the media structure in `build/oap-audit.json` under widgetContracts, the schema in `build/widget-preferences.json` and the selected AVB labels in `build/cluster-sources.json`. These reports describe independent observations. The checks do not join identifiers across builds or export graphics. See [the evidence and limits](FEASIBILITY.md#where-does-media-widget-content-come-from).

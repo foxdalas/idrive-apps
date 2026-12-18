@@ -68,6 +68,32 @@ async function run() {
     if (shell) {
       const slim=page.locator('#right-widget[data-size="slim"]');
       await slim.waitFor();
+      for (const view of ['SPORT','TRACK','ROAD']) {
+        await page.selectOption('#clusterView',view);
+        assert(await page.isChecked('#widgetEnabled'));
+        await page.uncheck('#widgetEnabled');
+        assert.equal(await page.locator('#right-widget').count(),0);
+        await cue('850 m');
+        await page.selectOption('#widget','Efficiency');
+        assert(await page.isChecked('#widgetEnabled'));
+        await slim.waitFor();
+        await page.selectOption('#widget','Media');
+        assert(!await page.isChecked('#widgetEnabled'));
+      }
+      await page.selectOption('#panel','3');
+      assert.equal(await page.locator('#panelState').innerText(),'Message');
+      assert.equal(await page.locator('#right-widget').count(),1);
+      await page.selectOption('#panel','5');
+      assert.equal(await page.locator('#right-widget').count(),0);
+      await page.check('#widgetEnabled');
+      await page.selectOption('#clusterView','SPORT');
+      assert(!await page.isChecked('#widgetEnabled'));
+      await page.click('#resetScene');
+      await slim.waitFor();
+      assert.equal(await page.inputValue('#clusterView'),'ROAD');
+      await page.selectOption('#clusterView','TRACK');
+      assert(await page.isChecked('#widgetEnabled'));
+      await page.selectOption('#clusterView','ROAD');
       await page.selectOption('#widgetSize','full');
       assert.equal(await slim.count(),0);
       assert.equal(await page.locator('#right-widget').count(),1);

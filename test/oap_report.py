@@ -108,3 +108,12 @@ assert entry['keyType']=='Utf8D' and {'RESOURCEHANDLE','UTF8STRING'}<=set(entry[
 assert not entry['legacyMethod'] and report['roles']['EntryPoint']['dashboardDeclared']
 assert not report['roles']['EntryPoint2']['dashboardDeclared']
 print('IC widget identity, next-widget request and entry-point slots checked independently')
+
+media=widget['media']
+assert media['basic']['members']==dict(title='Utf16D',subtitle='Utf16D',image='ricResourceId',
+                                      timebar='ricModelId',valid='ricBool')
+assert media['extended']['members']==dict(mediaPadData='MediaPadData',extraInfo='Utf16D')
+assert media['embedsBasic'] and media['sharedWithList'] and not media['sharedWithGuidance']
+for name in ['RICService2018','RICServiceList','RICServiceGuidance']:
+    assert not report['roles'][name]['dashboardDeclared'] and not report['roles'][name]['stockDeclarations']
+print('Remote cluster media payloads and sample proxy declarations verified')

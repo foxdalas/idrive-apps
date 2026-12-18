@@ -33,6 +33,12 @@ Open **Scene inspector** below the cluster. Select **Route** and pause video to 
 - **Guidance without metadata** suppresses the maneuver even if the demo contains a sample turn.
 - **Road and lanes only** keeps the video and removes the maneuver. This models incomplete metadata. No exact vehicle payload is assumed.
 
+### Right widget visibility
+
+With the G4.1 shell, choose **Media** under **Driving events → Right widget**. In **Scene inspector**, choose **Sport** under **Cluster view** and clear **Show Media in Sport**. The media panel disappears. Choose **Road** or **Track** to see it again. Each widget has its own setting in each view. A call or vehicle message can still occupy the panel. Returning from the interruption respects the latest choice.
+
+The three view names follow the [preference schema](BENCH.md#widget-content-and-display-preferences). They are independent of the drive theme. The simulator starts with all widgets enabled and retains choices only in this tab until reload or **Restore inputs**. A hidden widget leaves the space empty in this model. Real fallback behavior is unknown.
+
 ### Right widget size
 
 With the local G4.1 model, open **Scene inspector → Widget size · simulation**. **Compact with guidance** is the default. It uses the smaller widget while Dashboard displays a maneuver. **Compact with map** also keeps it small during free drive. **Full size** restores the original presentation. Choose the content under **Driving events → Right widget**. The media, torque and power, G meter, journey and efficiency views reuse the comparison model. The switch is disabled when the model is unavailable.

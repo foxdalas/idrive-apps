@@ -22,3 +22,17 @@ assert {k for k,v in markers('036_010_004').items() if v}=={
 assert cluster['widgetMarkers']==dict(AppletID=False,StateID=True,currentICWidget=False,
                                      LT_State_IC_Widget=False,RightContentWidgetBBM=True)
 print('Six legacy records, two CarPlay builds and G4.1 right panel labels verified separately')
+
+props=legacy['properties']
+assert props['LT_State_IC_Widget']==['BackgroundVisible','PositionOffsetX','PositionOffsetY']
+media,=rows[5]['labels']
+assert len(props[media])==12
+assert {'Text1stRow_Text','Text2ndRow_Text','Text2ndRow_Visible','Text3rdRow_Text',
+        'Coverart_Graphic','CoverBackgroundVisible','Progress_Progress','Progress_TimeTag'}<=set(props[media])
+assert props['LT_Progressbar_IC_MediaWidget_TrackProgress']==['Opacity','Progress','TimeStamp_Text']
+assert {'Distance_TextValueNumber','AVGSpeed_TextValueNumber'}<=set(props[rows[0]['labels'][0]])
+assert 'ConsumptionScale' in props[rows[1]['labels'][0]]
+assert {'GForceVisible','GraphicPower_Small','GraphicBoost_Small'}<=set(props[rows[3]['labels'][0]])
+for suffix in ('Small','Big'):
+    assert props['LT_Table_MediaWidget'+suffix]!=props[media]
+print('Widget offsets and separate cluster media, trip, consumption and sport property names verified')

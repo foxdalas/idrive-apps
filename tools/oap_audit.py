@@ -60,18 +60,22 @@ def audit(image, archive):
         apps.append(dashboard)
     if len(set(name for name, _, _ in apps)) != len(apps):
         raise ValueError('Ambiguous package names')
-    details = {}
-    for short, fields in FIELDS.items():
-        name, = [k for k in interfaces if k.split('.')[-1] == short]
-        for field in fields:
-            item = interfaces[name]['fields'][field]
-            ref = item['dataRef']
-            details[short + '.' + field] = dict(
-                type=ref.split('.')[-1], getter=bool(item.get('getter',{}).get('id')),
-                setter=bool(item.get('setter',{}).get('id')),
-                notification=bool(item.get('notifier',{}).get('id')),
-                shape=shape(types, ref),
-                declarations={key:selected(m['proxies'], name, field) for key, _, m in apps})
+    def interface(short):
+        key, = [name for name in interfaces if name.split('.')[-1]==short]
+        return key
+
+    def describe_field(short, field):
+        name=interface(short)
+        item=interfaces[name]['fields'][field]
+        ref=item['dataRef']
+        return dict(type=ref.split('.')[-1],shape=shape(types,ref),
+                    getter=bool(item.get('getter',{}).get('id')),
+                    setter=bool(item.get('setter',{}).get('id')),
+                    notification=bool(item.get('notifier',{}).get('id')),
+                    declarations={app:selected(m['proxies'],name,field) for app,_,m in apps})
+
+    details={short+'.'+field:describe_field(short,field)
+             for short, fields in FIELDS.items() for field in fields}
     projected, = [v for k, v in interfaces.items() if k.endswith('.ProjectedModeGuiding')]
     command, = projected['events']['streamCommandChanged']['outputs']
     command_type = command['dataRef']
@@ -119,12 +123,27 @@ def audit(image, archive):
         ref=kombi['fields'][field]['dataRef']
         choices[field]={m['name']:sorted(types.get(m['dataRef'],{}).get('items',{}))
                         for m in types[ref]['members']}
+    # Cluster identity, cycling and entry-point content have distinct contracts.
+    widgets={short:{key:describe_field(short,key) for key in ('currentICWidget','currentICGraphicalContext')}
+             for short in ('HMIContext','HMIContext2')}
+    cycle=interfaces[interface('HMIControl')]['methods']['showNextICWidget']
+    outcome,=cycle['outputs']
+    widgets['cycle']=dict(inputs=[m['name'] for m in cycle['inputs']],
+                          outcomes=sorted(types[outcome['dataRef']]['items']))
+    slot,=interfaces[interface('EntryPoint2')]['methods']['setWidgetData']['inputs']
+    slots=types[slot['dataRef']]
+    values=types[slots['valueDataRef']]
+    resource=member(values['valueDataRef'],'resourceType')
+    widgets['entryPoint']=dict(categories=sorted(types[slots['keyDataRef']]['items']),
+                               keyType=values['keyDataRef'],resources=sorted(types[resource]['items']),
+                               legacyMethod='setWidgetData' in interfaces[interface('EntryPoint')]['methods'])
     roles = {}
-    for short in ('CarPlayManager','ProjectedModeGuiding','FASuS','KombiIF','RemoteHmiApplication','SichtAbsicht'):
-        interface, = [name for name in interfaces if name.split('.')[-1] == short]
-        roles[short] = dict(methodCount=len(interfaces[interface]['methods']),
-                            dashboardDeclared=interface in dashboard[2]['proxies'],
-                            stockDeclarations=sum(interface in m['proxies'] for _,_,m in apps[:-1]))
+    for short in ('CarPlayManager','ProjectedModeGuiding','FASuS','KombiIF','RemoteHmiApplication','SichtAbsicht',
+                  'HMIContext','HMIContext2','HMIControl','EntryPoint','EntryPoint2'):
+        name = interface(short)
+        roles[short] = dict(methodCount=len(interfaces[name]['methods']),
+                            dashboardDeclared=name in dashboard[2]['proxies'],
+                            stockDeclarations=sum(name in m['proxies'] for _,_,m in apps[:-1]))
     declared = {kind:{name: name in interfaces for name in dashboard[2][kind]}
                 for kind in ('proxies','services')}
     return dict(catalogSHA256=hashlib.sha256(raw).hexdigest(),
@@ -133,7 +152,7 @@ def audit(image, archive):
                 fields=details, command=shape(types, command_type), config=shape(types,config),
                 safeArea=shape(types,area), polygon=shape(types,member(area,'polygon')),
                 lane=shape(types,lane), directions=sorted(types[member(lane,'directionToFollow')]['items']),
-                assistanceScene=scene_types, clusterChoices=choices,
+                assistanceScene=scene_types, clusterChoices=choices, widgetContracts=widgets,
                 projectionStates=sorted(types[projection['dataRef']]['items']),
                 channelStates=sorted(types[channel]['items']), longitudinal=signals, roles=roles,
                 runtimeAccess='unknown', vehicleVerified=False)

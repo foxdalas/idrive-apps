@@ -86,3 +86,25 @@ for name,prefix,action in [('statusConfigurationKombi5','status','ANZEIGE'),
         assert set(choices[prefix+field])=={verb+'_RADIOBUTTON_'+item+'_AKTIV' for item in items} | {
             'KEINE_AENDERUNG','SIGNAL_UNBEFUELLT'}
 print('Cluster configuration choices, separate status and operation fields and declarations verified')
+
+widget=report['widgetContracts']
+for name in ['HMIContext','HMIContext2']:
+    for field in widget[name].values():
+        assert field['getter'] and field['notification'] and not field['setter']
+        assert field['declarations'][dashboard]==('omitted' if name=='HMIContext' else 'no interface')
+        assert {k for k,v in field['declarations'].items() if v=='wildcard'}=={
+            'oap-cdc-2018@3.31.43','oap-cdc-2018@3.32.51'}
+assert widget['HMIContext']['currentICWidget']['type']=='UInt32'
+visual=widget['HMIContext2']['currentICWidget']
+assert visual['shape']['members']=={'StateID':'Int32','AppletID':'Int32'}
+assert widget['HMIContext2']['currentICGraphicalContext']['shape']['members']['VisualContext']==visual['type']
+assert widget['cycle']['inputs']==['initiator']
+assert {'NOT_ALLOWED','NO_CHANGE','OK'}<=set(widget['cycle']['outcomes'])
+assert report['roles']['HMIControl']['stockDeclarations']==0
+assert not report['roles']['HMIControl']['dashboardDeclared']
+entry=widget['entryPoint']
+assert entry['categories']==['CONFIG','ENTRY_POINT','PREVIEW']
+assert entry['keyType']=='Utf8D' and {'RESOURCEHANDLE','UTF8STRING'}<=set(entry['resources'])
+assert not entry['legacyMethod'] and report['roles']['EntryPoint']['dashboardDeclared']
+assert not report['roles']['EntryPoint2']['dashboardDeclared']
+print('IC widget identity, next-widget request and entry-point slots checked independently')

@@ -59,6 +59,8 @@ dd{text-align:right;margin:0}#frame{margin-left:auto;color:var(--muted)}footer{p
 summary{cursor:pointer;padding:14px 18px;font-weight:550;line-height:1.55}
 summary span{float:right;color:var(--sky);font-weight:400;font-size:13px}
 .inspection{display:grid;grid-template-columns:1fr 1fr 1fr;gap:24px;padding:8px 18px 18px}
+#widgetSizing{display:block;margin-top:12px}
+#widgetSize{min-height:44px}
 .inspection p{line-height:1.5;color:var(--muted);margin:10px 0 0;text-wrap:pretty}
 .inspection dl{border:0;padding:0;margin:0 0 12px;gap:7px}
 .inspection button{width:100%}

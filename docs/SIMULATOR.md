@@ -33,6 +33,12 @@ Open **Scene inspector** below the cluster. Select **Route** and pause video to 
 - **Guidance without metadata** suppresses the maneuver even if the demo contains a sample turn.
 - **Road and lanes only** keeps the video and removes the maneuver. This models incomplete metadata. No exact vehicle payload is assumed.
 
+### Right widget size
+
+With the local G4.1 model, open **Scene inspector → Widget size · simulation**. **Compact with guidance** is the default. It uses the smaller widget while Dashboard displays a maneuver. **Compact with map** also keeps it small during free drive. **Full size** restores the original presentation. Choose the content under **Driving events → Right widget**. The media, torque and power, G meter, journey and efficiency views reuse the comparison model. The switch is disabled when the model is unavailable.
+
+Widget size and the iDrive **Guidance layout** setting are independent. Only the simulator changes widget size. The application still controls its own cue. See [the catalogue evidence](FEASIBILITY.md#can-dashboard-identify-or-replace-a-right-hand-widget).
+
 With the local cluster model, choose Station list, Panel locked, Vehicle message, Waiting for assets and Restored. Switch the selected widget while the panel is locked. The restored panel should show the latest selection. **Restore inputs** returns to the Route event and the normal input and panel settings. See [the scene audit](SCENE.md).
 
 ## Projection replay

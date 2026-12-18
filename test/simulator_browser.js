@@ -66,14 +66,68 @@ async function run() {
     await page.click('#leaveReplay');
     await cue('850 m');
     if (shell) {
+      const slim=page.locator('#right-widget[data-size="slim"]');
+      await slim.waitFor();
+      await page.selectOption('#widgetSize','full');
+      assert.equal(await slim.count(),0);
+      assert.equal(await page.locator('#right-widget').count(),1);
+      await page.selectOption('#profile','map');
+      await status('Map only');
+      await page.selectOption('#widgetSize','compact');
+      await slim.waitFor();
+      await page.selectOption('#widgetSize','auto');
+      assert.equal(await slim.count(),0);
+      await page.selectOption('#profile','ready');
+      await cue('850 m');
+      // Exercise the existing shell with the actual Dashboard surface, including
+      // its sensor clearance, without injecting any new widget graphics.
+      const checks=await page.evaluate(()=>{
+        let count=0;
+        const choose=(id,index)=>{
+          const field=document.getElementById(id);
+          field.selectedIndex=index;
+          field.dispatchEvent(new Event('change'));
+        };
+        for (let t=0;t<document.querySelector('#theme').options.length;t++) {
+          choose('theme',t);
+          for (let w=1;w<document.querySelector('#widget').options.length;w++) {
+            choose('widget',w);
+            const panel=document.querySelector('#right-widget[data-size="slim"]').getBoundingClientRect();
+            const card=document.querySelector('#surface #guidance').getBoundingClientRect();
+            const box=document.querySelector('#cluster').getBoundingClientRect();
+            if (panel.width<=0 || panel.left<=card.right || panel.right>box.right ||
+                panel.top<box.top || panel.bottom>box.bottom) throw Error('Widget bounds '+t+'/'+w);
+            count++;
+          }
+        }
+        choose('theme',3);
+        choose('widget',1);
+        return count;
+      });
+      assert.equal(checks,65);
       for (let phase=1;phase<=5;phase++) {
         await page.selectOption('#panel',String(phase));
         if (phase===2) await page.selectOption('#widget','Efficiency');
+        assert.equal(await slim.count(),phase===5?1:0);
         assert.equal(await page.locator('#right-widget').count(),[2,4].includes(phase)?0:1);
         await cue('850 m');
       }
       assert.equal(await page.locator('#panelState').innerText(),'Efficiency');
       await page.selectOption('#widget','Media');
+      await page.selectOption('#widgetSize','compact');
+      await page.locator('#events button').nth(0).click();
+      await status('Map only');
+      await slim.waitFor();
+      await page.locator('#events button').nth(9).click();
+      await page.waitForFunction(()=>document.querySelector('#panelState').innerText==='Call');
+      assert.equal(await slim.count(),0);
+      await page.selectOption('#widget','Journey data');
+      await page.locator('#events button').nth(1).click();
+      await slim.waitFor();
+      assert.equal(await page.locator('#panelState').innerText(),'Journey data');
+      assert.equal(await page.locator('#widgetSize').inputValue(),'compact');
+      await page.selectOption('#widget','Media');
+      console.log('65 widget and theme combinations, lock, free drive, call and restoration passed');
     }
     await page.click('#resetScene');
     await page.click('#inspector summary');
@@ -84,6 +138,8 @@ async function run() {
       const map = [0,10,11].includes(i);
       await status(visible?'Map + guidance':map?'Map only':'Layer cleared');
       assert.equal(await page.locator('#cluster #guidance path').count()>0,visible);
+      if (shell) assert.equal(await page.locator('#right-widget[data-size="slim"]').count(),
+        [1,2,3,17].includes(i)?1:0);
       if (shell && [4,5,6].includes(i)) assert.equal(await page.locator('#assistance').count(),1);
     }
     await page.selectOption('#codec','hevc');

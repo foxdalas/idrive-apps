@@ -166,3 +166,18 @@ Both CDC manifests in the six-package sample list the status field. None lists t
 The operation and status structures name standard, reduced, individual and M presets, navigation off, map, board and vehicle surroundings, entertainment on the HUD or cluster, tachometer or power meter, and brightness offsets. The gauge status uses the same operation-labelled enum as the request. The instrument content word has no decoded layout here. No selection proves that a setting is supported on a specific car, active on screen or combinable with another view.
 
 The inspected configuration members expose no explicit widget coordinates, dimensions, textures or animation curves. The Width, Height and Opacity labels in the G4.1 right panel resources are evidence of internal properties only. A supported interface for changing them remains unverified. Keep the requested layout, acknowledged selection and visible result separate in any comparison. In particular, a map preference cannot establish a free surface or override an assistance warning.
+
+### Can Dashboard identify or replace a right-hand widget?
+
+The MGU 036 catalogue has three distinct interfaces of interest. Run the OAP audit and inspect `widgetContracts` and `roles` in `build/oap-audit.json`. These results describe the verified export and six reference packages only.
+
+| Question | Catalogue evidence | Limit |
+|---|---|---|
+| Which widget is selected? | HMIContext.currentICWidget returns UInt32. HMIContext2.currentICWidget returns VisualContext2 with signed StateID and AppletID. Both fields have getter and notification declarations. | No translation from the older number to the newer pair was established. Neither value establishes pixel visibility or position. |
+| Is the widget still in view? | HMIContext2.currentICGraphicalContext includes the same VisualContext2 type alongside focus and list information. | A shared type does not establish that the contexts refer to the same panel during an interruption. |
+| Can the selection change? | HMIControl.showNextICWidget takes an initiator. Possible outcomes include NOT_ALLOWED, NO_CHANGE and OK. | No target widget, placement or size argument appears. None of the six stock manifests declares this proxy. |
+| Can an app publish its own content? | EntryPoint2.setWidgetData groups named resources under ENTRY_POINT, PREVIEW and CONFIG. The resource types include strings and resource handles. | These categories identify no instrument cluster destination. Dashboard uses the older EntryPoint interface, which lacks this method. |
+
+The two CDC packages declare wildcard access to both HMIContext versions. Dashboard declares only currentDisplayLanguage on the original HMIContext. Its manifest was left unchanged. No read, selection or replacement of a real cluster widget has been demonstrated.
+
+A useful read-only comparison would record the widget identity, graphical context, active panel occupant and an optical observation on the same clock. Compare a stable widget, a call, a changed selection while the call is visible and the first unobstructed frame after the call. If the selected identity persists during the call, it cannot serve as a visibility check. The simulator tests this distinction with synthetic inputs.

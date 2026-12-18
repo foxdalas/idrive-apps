@@ -131,7 +131,7 @@ const reasons = {
   map:'Road and lane metadata alone cannot identify a turn or its distance.'
 };
 el('profile').onchange=()=>input('profile',el('profile').value);
-el('panel').onchange=()=>last && draw(last);
+el('widgetSize').onchange=el('panel').onchange=()=>last && draw(last);
 let replayIndex=0;
 function projectionStep(index) {
   pause();
@@ -147,6 +147,7 @@ el('resetScene').onclick=()=>{
   projectionStep(0);
   el('profile').value='ready';
   el('panel').value='0';
+  el('widgetSize').value='auto';
   input('profile','ready');
   select(1);
 };
@@ -155,9 +156,16 @@ function draw(data) {
   const [,title,i]=events[current];
   const theme=el('theme').selectedIndex, widget=el('widget').selectedIndex, gap=Number(el('gap').value);
   const panelChoice=Number(el('panel').value);
-  const forced=i===21 || i===23 || i===22 || i===0 || i===17;
-  const panel=forced ? 0 : panelChoice;
-  el('panel').disabled=forced || !window.cluster;
+  const forced=i===21 || i===23 || i===22 || i===17;
+  const fixedPanel=forced || i===0 || i===20;
+  const panel=fixedPanel ? 0 : panelChoice;
+  el('panel').disabled=fixedPanel || !window.cluster;
+  const size=el('widgetSize').value;
+  el('widgetSize').disabled=!window.cluster;
+  // Only the local comparison shell can resize a widget. Keep the preference
+  // separate from interruptions and never replace a call, list or warning.
+  const slim=!!(window.cluster && widget && !forced && (panel===0 || panel===5) &&
+    data.svg && (size==='compact' || (size==='auto' && data.status==='Guidance')));
   const phase=data.projection;
   el('leaveReplay').hidden=!phase;
   el('stepReplay').textContent=!phase?'Start replay':phase.index===phase.total?'Replay again':'Next step';
@@ -175,15 +183,17 @@ function draw(data) {
   el('panelState').textContent=!window.cluster?'No shell':i===21?'Call':i===23?'Unknown':i===22&&widget===1?'Empty':
     ['','Station list','Locked','Message','Waiting',''][panel] || el('widget').selectedOptions[0].text;
   el('occupant').textContent=!window.cluster?'Requires the local G4.1 model.':forced?'This event controls the right panel.':
-    'The widget selection is retained while another view occupies the panel.';
+    panel>0 && panel<5?'The selected widget returns when the panel is free.':
+    slim?'Compact preview. The selected widget stays on the right.':
+    'Only the simulator changes widget size.';
   const stock = data.profile==='stock' && !['stale','down','resize','offline','freeze'].includes(data.scene);
-  const key=[current,theme,widget,gap,panel,stock,!!data.svg].join('/');
+  const key=[current,theme,widget,gap,panel,stock,slim,!!data.svg].join('/');
   if (key!==shellKey) {
     shellKey=key;
     if (window.cluster) {
       // Only the shell is simulated. The application owns the complete inner map surface.
       const content=data.svg ? '<g id="surface"></g>' : stock || (i>=14 && i<=20) || i===22 || i===23 ? null : '';
-      box.innerHTML=window.cluster.render(i,stock?3:5,gap,theme,false,widget,false,0,panel,content,false,true);
+      box.innerHTML=window.cluster.render(i,stock?3:slim?1:5,gap,theme,false,widget,false,slim?2:0,panel,content,false,true);
     } else box.innerHTML='<div id="surface" style="display:contents"></div>';
     el('context').textContent=(window.cluster?'G4.1':'Map surface')+'   /   '+title;
     el('count').textContent=String(current+1).padStart(2,'0')+' / '+events.length;

@@ -97,7 +97,7 @@ for (const state of [0,1,2]) for (const plane of [0,1,2,3])
     const map=state===0?'none':name[plane];
     const mapCheck=state!==2?'blocked':map==='none'?'unconfirmed':'mapped';
     checks.push({record:sample(1+checks.length,{slots:list(...(reverse?pair.reverse():pair))}),
-      expected:{map,assistance:name[assist],mapCheck,occupiedMatches:Number(mapCheck==='mapped')}});
+      expected:{map,panel:'none',media:'none',assistance:name[assist],mapCheck,occupiedMatches:Number(mapCheck==='mapped')}});
   }
 review(checks.map(c=>c.record)).forEach((item,i)=>{
   assert.deepEqual(item.mapping,checks[i].expected);
@@ -107,8 +107,29 @@ review(checks.map(c=>c.record)).forEach((item,i)=>{
   }
 });
 const dual=review([sample(1,{slots:list(row(),row(256,78,9,2,2),row(273),row(273,123,1,2,2))})])[0];
-assert.deepEqual(dual.mapping,{map:'both',assistance:'both',mapCheck:'conflict',occupiedMatches:1});
+assert.deepEqual(dual.mapping,{map:'both',panel:'none',media:'none',assistance:'both',mapCheck:'conflict',occupiedMatches:1});
 assert.equal(dual.reason,'assistance');
+// The presence of either candidate layer is diagnostic. It cannot grant a map.
+const planeNames=['none','foreground','background','none'];
+const pairs=[];
+for (let panel=0;panel<4;panel++) for (let media=0;media<4;media++) {
+  for (const grant of [false,true]) {
+    const slots=list(row(),row(0x203,88,1,2,panel),row(0x200,89,1,2,media));
+    pairs.push({record:sample(1+pairs.length,{slots,granted:grant}),panel,media,grant});
+  }
+}
+review(pairs.map(p=>p.record)).forEach(({mapping,reason},i)=>{
+  const {panel,media,grant}=pairs[i];
+  assert.equal(mapping.panel,planeNames[panel]);
+  assert.equal(mapping.media,planeNames[media]);
+  assert.equal(reason,grant?'ready':'grant');
+});
+const contentSample=(at,kind,epoch=1)=>sample(at,{clusterContent:{kind,observed:at,epoch,confirmed:true}});
+const interrupted=review([contentSample(1,'navigation'),sample(2),contentSample(3,'map'),
+  sample(4,{epoch:2},'reconnect'),sample(5,{epoch:2,clusterContent:{kind:'map',observed:5,epoch:1,confirmed:true}})]);
+assert.deepEqual(interrupted.map(r=>r.reason),['map','cluster-content','ready','cluster-content','cluster-content']);
+assert(!interrupted[0].state.guidanceData);
+assert(!interrupted[1].state);
 const max='18446744073709551615';
 const exact=scene=>sample(1,{scene,slots:list(row(256,max))});
 assert.equal(review([exact(max)])[0].reason,'ready');

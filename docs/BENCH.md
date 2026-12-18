@@ -225,3 +225,9 @@ make widget-survey HMI_IMAGE="$HMI_IMAGE" MGU_DIR="$MGU_DIR" IMAGE="$IMAGE"
 The report in `build/widget-survey.json` counts records containing each ASCII string in a path or directly inflated payload. It skips nested archive decoding and numeric references. The 406-record legacy control must match all six search strings. Four 030_016_002 images (1,837 records) and fourteen 036_010_004 images (4,868 records) have zero matches. Neither later set includes 000056A7.
 
 The simulator checks declared container and component property names against the pinned 24.10.2 profile in `tools/rhmi_properties.json`. The package check also compares XML identifiers and values with JSON. These checks do not model runtime permissions, component-specific restrictions or the vehicle's installed SDK. See [the SDK comparison](FEASIBILITY.md#can-dashboard-move-a-stock-widget-through-rhmi-setproperty).
+
+### Panel and media comparison
+
+The offline slot report records panel (515) and media (512) as separate entries in mapping, using the same plane labels as map and assistance. These are candidate assignments from the [community renderer](RESEARCH.md#what-the-reference-implementation-establishes-for-dashboard). A missing or background mapping cannot establish what the driver saw. Compare the same widget before, during and after a panel transition with synchronized optical evidence. A change of widget, an incoming call or a missing sample makes attribution uncertain. The report never requests a layer.
+
+When a trace includes clusterContent, the reviewer requires it throughout the trace, including after reconnects. A missing sample produces cluster-content and withdraws output. A new complete sample can restore eligibility. Legacy traces without this field retain their original semantics.

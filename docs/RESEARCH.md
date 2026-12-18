@@ -102,3 +102,17 @@ Both samples contain TrafficJamAssist fields for lane markings, arrows and steer
 **Independent corroboration.** The [idv7lol signal definitions](https://github.com/ALMSTRA/idv7lol/blob/1479c8feadf72d731c6b34781174ef741a1628a4/apps/idv7lol/signals.js#L252-L296) interpret two generations of displayed set speed and status. This makes set-speed availability a testable hypothesis. It does not show access on this vehicle. No implementation was imported.
 
 **Unknown.** Permissions, instance selection, value encodings, speed units, update frequency, latency, vehicle distance in metres and the owner of the actual assistance graphic. A gap bar is not a range measurement. A speed indication alone cannot distinguish every cruise mode. Neither is sufficient to enable an overlay or replace a stock warning.
+
+## What the reference implementation establishes for Dashboard
+
+The [map service description](https://github.com/robertnisipeanu/idrive-apps/blob/f726a238ff0fd5933f6be4c9b9d73b533b4a7c73/native/waze-on-cluster/README.md) describes changing the running CarPlay service on supported head units to obtain a phone display. The project separately decodes video and draws layers. The [renderer documentation](https://github.com/robertnisipeanu/idrive-apps/blob/f726a238ff0fd5933f6be4c9b9d73b533b4a7c73/native/cluster-render/README.md) reports that showing the panel can displace the stock media widget and releasing it restores the widget. Neither finding demonstrates control of the widget's internal layout or the cluster's cruise graphics.
+
+| Question | Evidence | Dashboard decision |
+| --- | --- | --- |
+| Can a phone supply a persistent map independently of guidance? | [Observed in CarPlay Simulator](CARPLAY.md#free-drive-on-the-same-connection) | Permit free drive when a fresh map and independent display grant exist. |
+| Can this MGU select that image? | Both inspected builds contain cluster references. The newer configuration includes a map-specific suggestion. The installed build and actual negotiation are unknown. | Keep selection unverified until a matched observation. |
+| Can we add our own turn card? | The bench can compose it. The phone can also supply its own. | Require independent absence of phone and stock cues, reliable guidance and a clear region. |
+| Can drawing a panel preserve media? | The community report describes displacement. | Keep the panel out of the rendering path. Record both candidate mappings independently. |
+| Can we move stock widgets or change ACC through the same mechanism? | No evidence that the CarPlay service owns those elements. | Restrict experiments to Dashboard artwork and leave assistance and warnings to BMW. |
+
+A vehicle test would need the actual MGU and cluster software identifiers, the negotiated content, a synchronized view of the cluster and display ownership evidence. No live process modification is implemented or validated by these tests.

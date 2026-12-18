@@ -12,7 +12,7 @@ static int digit(char c) {
 }
 
 struct Mapping {
-    unsigned map=0, assistance=0, matches=0;
+    unsigned map=0, assistance=0, matches=0, panel=0, media=0;
 };
 
 static const char *check(const std::string &hex, uint64_t scene, uint32_t tag, Mapping &seen) {
@@ -31,6 +31,10 @@ static const char *check(const std::string &hex, uint64_t scene, uint32_t tag, M
         // Bit 0 means foreground and bit 1 means background.
         if (row.onScreen()) {
             const unsigned plane=row.map==MapStatus::Foreground ? 1u : 2u;
+            // These are candidate slot assignments from a community profile.
+            // Report both independently. They do not prove optical visibility.
+            if (row.slot==0x203) seen.panel |= plane;
+            if (row.slot==0x200) seen.media |= plane;
             if (row.slot==0x111) seen.assistance |= plane;
             if (row.slot==0x100) seen.map |= plane;
         }
@@ -57,7 +61,8 @@ int main(int argc, char **argv) {
         Mapping seen;
         const char *mapCheck=check(hex,scene,tag,seen);
         std::cout << (seen.assistance ? "assistance" : mapCheck);
-        if (details) std::cout << ' ' << seen.map << ' ' << seen.assistance << ' ' << seen.matches << ' ' << mapCheck;
+        if (details) std::cout << ' ' << seen.map << ' ' << seen.assistance << ' ' << seen.matches << ' ' << mapCheck
+                               << ' ' << seen.panel << ' ' << seen.media;
         std::cout << '\n';
     }
     return std::cin.eof() ? 0 : 1;

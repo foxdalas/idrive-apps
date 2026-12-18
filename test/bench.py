@@ -187,7 +187,7 @@ print('Clip-bound synthetic observations passed for H.264 and HEVC')
 
 assert reviews['h264'] == reviews['hevc']
 coexist=reviews['h264'][4]
-assert coexist['mapping']==dict(map='background',assistance='foreground',mapCheck='mapped',occupiedMatches=1)
+assert coexist['mapping']==dict(map='background',assistance='foreground',panel='none',media='none',mapCheck='mapped',occupiedMatches=1)
 assert coexist['output']=='Hidden' and coexist['reason']=='assistance'
 scenarios = ['Fresh map and maneuver', 'Main display video', 'Mapped but invisible',
              'BMW cue active', 'Both slots mapped', 'Previous connection',

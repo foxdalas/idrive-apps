@@ -1,0 +1,12 @@
+{
+  "fresh": true,
+  "mapLive": true,
+  "assistView": false,
+  "bmwGuiding": false,
+  "slotLocked": false,
+  "phoneGuiding": true,
+  "turnFresh": true,
+  "stockCue": false,
+  "bandClear": true,
+  "turn": {"kind":"exit", "meters":850, "road":"Exit 12 · C-31", "lanes":"right"}
+}

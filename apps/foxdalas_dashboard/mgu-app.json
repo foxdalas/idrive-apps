@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "id": "foxdalas_dashboard",
+  "version": "0.1.0",
+  "tree": "package",
+  "modules": ["src/dashboard.js", "src/controller.js", "src/map.js"],
+  "sdk": ["oap-sdk/src/core/OnlineApp.js"],
+  "mguHmi": ["ID7"]
+}

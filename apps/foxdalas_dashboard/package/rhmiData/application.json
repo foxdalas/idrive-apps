@@ -1,0 +1,35 @@
+{
+  "schemaVersion": "1.3.0",
+  "application": {
+    "uuid": "8be83d6c-2352-46ee-b266-ba8ad1e6ce4f",
+    "type": "OnlineApp",
+    "name": "foxdalas_dashboard",
+    "vendor": "foxdalas",
+    "version": "0.1.0",
+    "defaultLanguage": "en_GB",
+    "uiDescriptions": [{
+      "applicationFilePath": "./uiDescriptions/ID7/application.xml",
+      "uiDescriptionFilePath": "./uiDescriptions/ID7/uiDescription.json",
+      "hmi": ["ID7"]
+    }],
+    "stringBundleUuid": "c0cc69e0-824f-4f20-b895-594e147e67a2",
+    "resourceBundleUuid": "06508904-5705-4068-a39f-7e8d1c00a5fb",
+    "variantGroups": [{
+      "stringsPath": "./variantGroups/Common/texts",
+      "resourcesPath": "./variantGroups/Common/images",
+      "hmi": ["ID7"], "brands": ["BMW"]
+    }],
+    "entryPoints": [{
+      "name": "foxdalas_dashboard",
+      "uuid": "9dd69532-24c1-43cc-a2c7-bc5f8eeafdea",
+      "textId": "SID_DASHBOARD",
+      "icon": "dashboard.png",
+      "insertionStateId": 20974,
+      "insertionFocusId": 2,
+      "insertionMode": "INSERT_BELOW",
+      "insertionOrder": 0, "insertionPriority": 0, "previewType": "NONE",
+      "bookmarkable": true, "private": null, "appearance": "DEFAULT",
+      "isGroupHeader": false, "insertionGroup": 0
+    }]
+  }
+}

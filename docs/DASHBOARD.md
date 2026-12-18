@@ -1,0 +1,38 @@
+# Dashboard 0.1.0
+
+## Components
+
+The root manifest follows the [MGU Store source tree contract](https://github.com/robertnisipeanu/mgu-store/blob/main/docs/PUBLISHING.md#source-packages-mgu-appjson). The staged app uses an ID7 RHMI description and a single entry point. The loader must supply its own compatible OAP runner and SDK. The SDK version in the staged metadata is a compatibility target. No BMW software is redistributed.
+
+The RHMI controller holds session-only settings for maneuver visibility and brightness, cycles sample maneuvers and checks cue generation and fallback. The page has no vehicle controls. The launcher, permissions, SDK export shape and RHMI layout remain unverified on hardware. Host tests use a mock, including early entry activation and shutdown.
+
+The C++ receiver, codec and display policy remain independent host-tested components. The package does not include host executables. The JavaScript compositor uses the conservative Stock policy. Tests compare all 32 input combinations with the native implementation. Dim and Full assistance experiments are not exposed.
+
+## Display boundary
+
+The design uses a single 1088 × 480 area. Separate PHEV and combustion resource geometry gave matching local vertex spans for map (1088 × 480), junction (506 × 420) and assistance (704 × 480). These spans do not establish pixel placement or runtime access. The nominal maneuver bounds are x=314…774, y=58…154 in map coordinates. Gauge, widget, warning and ACC graphics are deliberately out of scope for this renderer.
+
+The illustrative map, icon, paths and labels are original. No firmware textures or phone screenshots are bundled. The example uses the system sans-serif font. Validate text fallback, long names, international scripts, actual clipping and day/night contrast before choosing a vehicle renderer.
+
+## Input and output
+
+`Dashboard.compose(snapshot)` accepts a trusted local PNG Buffer plus a coherent set of booleans. It returns an SVG string in `svg` and a `guidance` flag, or null to withdraw. PNG validation checks the envelope and dimensions only. This snapshot compositor is not a real-time video codec.
+
+| Input | Effect |
+|---|---|
+| fresh, mapLive | Both must be true. The caller owns timestamps and expiry. |
+| slotLocked, bmwGuiding, assistView | All must explicitly be false. Missing data withdraws the layer. |
+| phoneGuiding, turnFresh, bandClear | All must be true for a maneuver. The provider must confirm that the next bend and important labels lie outside the maneuver band. |
+| stockCue | Must be false for a maneuver. Unknown means map only. |
+| turn | kind is left, right, straight, exit or roundabout. meters is an integer from 0 to 999000. road is optional. Only the sample right-lane pattern is supported. |
+| guidance, night | Optional host settings. Both default to true. |
+
+The frame must be dropped on a timeout or interrupted source. There is no live watchdog here. A live implementation requires a verified source of display state, a decoder, actual frame timing and an authorized display adapter. A finished map image alone cannot establish clear space for the cue. Do not infer availability from an empty-looking panel.
+
+## Interface review
+
+- A fixed maneuver band keeps direction and distance steady while the right panel changes.
+- The example shows a 41 px distance, a 23 px road line and separate lane arrows. The secondary text is shortened before the lane region.
+- The map fades at both sides. No warning colors or moving ornaments are added to the maneuver.
+- The assisted-driving view takes the whole center. On withdrawal there is no replacement arrow in another slot.
+- A clean host build verifies metadata consistency, input handling, SDK event order, the state matrix and the rendered exit fixture. Vehicle integration remains untested.

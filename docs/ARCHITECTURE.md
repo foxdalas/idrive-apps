@@ -1,6 +1,6 @@
 # Architecture
 
-One package, one native service, one settings page. No code from other iDrive projects, and none of
+Target architecture with one package, one native service and one settings page. See [Dashboard](DASHBOARD.md) for implemented scope. No code from other iDrive projects, and none of
 them has to be installed.
 
 ## Independence
@@ -14,15 +14,15 @@ is written from a description of the interface, not from their implementation, a
 
 | Part | Job | State |
 |---|---|---|
-| Second-screen enabler | makes the car's CarPlay ask the phone for its cluster map | not started, needs the car's `carplay` file |
+| Second-screen enabler | makes the car's CarPlay ask the phone for its cluster map | live capability unverified |
 | `rtp_h264` | RTP packets to H.264 frames, damaged frames dropped | written, host-tested |
 | Decoder | H.264 to pictures on the Intel GPU | not started |
 | `dcsm_codec` | messages to the cluster's display manager | written, host-tested |
 | Display link | fetch, map and heartbeat over SOME/IP | not started |
-| Renderer | our scene: map, turn card, accents | not started |
+| Renderer | map with an optional maneuver | host SVG snapshots implemented |
 | `view_policy` | what is shown when | written, host-tested |
 | Car data | guidance, speed, units, day and night | not started |
-| Settings page | an iDrive page with our options | not started, needs the SDK from the car |
+| Settings page | an iDrive page with our options | ID7 source and mock lifecycle tests implemented, SDK verification pending |
 | Installer | install, crash recovery, full removal | not started |
 
 ## What the driver sees
@@ -30,8 +30,8 @@ is written from a description of the interface, not from their implementation, a
 The stock cluster, extended. The rules are in [DESIGN.md](DESIGN.md).
 
 - **Map** in the centre, under BMW's gauges.
-- **Turn card** with the next manoeuvre, arrival time and time left, styled to belong to the stock panel.
-- **Cruise control** drawn by BMW. The map steps aside, dims or stays, as chosen; stepping aside is the default.
+- **Turn card** with direction, distance and road, styled to belong to the stock panel.
+- **Cruise control** drawn by BMW. The first app build withdraws the map during the assistance view.
 - **Warnings** always win.
 
 We draw under the gauges. Replacing the gauges is technically possible in another display slot, but no

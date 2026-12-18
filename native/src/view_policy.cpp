@@ -1,6 +1,6 @@
 #include "view_policy.h"
 
-namespace meridian {
+namespace dashboard {
 
 const float kAssistDim = 0.65f;
 
@@ -15,4 +15,4 @@ View chooseView(const CarState &car, AssistMode mode) {
     return view;
 }
 
-}  // namespace meridian
+}  // namespace dashboard

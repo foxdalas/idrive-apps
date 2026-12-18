@@ -5,7 +5,7 @@
 #include "../src/rtp_h264.h"
 #include "../src/view_policy.h"
 
-using namespace meridian;
+using namespace dashboard;
 
 static int failures = 0;
 static void check(const char *name, bool ok) {

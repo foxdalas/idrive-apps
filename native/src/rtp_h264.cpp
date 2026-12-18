@@ -1,6 +1,6 @@
 #include "rtp_h264.h"
 
-namespace meridian {
+namespace dashboard {
 namespace {
 const uint8_t kIdr = 5, kStapA = 24, kFuA = 28;
 const size_t kMaxFrame = 4u << 20;
@@ -103,4 +103,4 @@ void RtpH264::finish() {
     open_ = broken_ = inFragment_ = false;
 }
 
-}  // namespace meridian
+}  // namespace dashboard

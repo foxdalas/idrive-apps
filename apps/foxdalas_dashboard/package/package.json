@@ -1,0 +1,24 @@
+{
+  "name": "foxdalas_dashboard",
+  "version": "0.1.0",
+  "description": "Dashboard for iDrive 7. Offline map composition and settings preview.",
+  "private": true,
+  "author": "Maxim Pogozhiy",
+  "main": "javascript/runner.js",
+  "mguHmi": ["ID7"],
+  "mguLocalOnly": true,
+  "engines": {"node": ">=8.16.2"},
+  "dependencies": {"oap-sdk": "24.10.2"},
+  "oapAppSettings": {
+    "loggingId": "FDSH",
+    "maxDiskUsage": 8388608,
+    "memoryThresholdKB": 98304,
+    "cpuLimit": 25,
+    "priority": "PRIO_MEDIUM",
+    "visibility": "FOREGROUND",
+    "latencyClass": "FOREGROUND",
+    "backgroundPriority": 150,
+    "userLoginRequired": false,
+    "someipManifest": "manifest.json"
+  }
+}

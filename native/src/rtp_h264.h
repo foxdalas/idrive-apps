@@ -5,7 +5,7 @@
 #include <functional>
 #include <vector>
 
-namespace meridian {
+namespace dashboard {
 
 class RtpH264 {
 public:
@@ -40,4 +40,4 @@ private:
     uint64_t lost_ = 0, damaged_ = 0;
 };
 
-}  // namespace meridian
+}  // namespace dashboard

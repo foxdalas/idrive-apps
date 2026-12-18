@@ -1,7 +1,7 @@
 // Decides what we show on the cluster. BMW's gauges, cruise control and warnings always win.
 #pragma once
 
-namespace meridian {
+namespace dashboard {
 
 // What the phone's map does while BMW shows its driver assistance view over it.
 enum class AssistMode { Stock, Dim, Full };
@@ -22,4 +22,4 @@ struct View {
 
 View chooseView(const CarState &car, AssistMode mode);
 
-}  // namespace meridian
+}  // namespace dashboard

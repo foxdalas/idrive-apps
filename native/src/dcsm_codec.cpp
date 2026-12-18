@@ -1,6 +1,6 @@
 #include "dcsm_codec.h"
 
-namespace meridian {
+namespace dashboard {
 namespace {
 
 const size_t kRowBytes = 32;
@@ -69,4 +69,4 @@ bool decodeSlotList(const uint8_t *data, size_t size, std::vector<SlotRow> *rows
     return true;
 }
 
-}  // namespace meridian
+}  // namespace dashboard

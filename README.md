@@ -1,14 +1,34 @@
-# Meridian (working name)
+# Dashboard
 
-One app for BMW iDrive 7 (MGU) that puts the phone's CarPlay map on the instrument cluster and
-extends the stock panel in its own style. BMW keeps drawing the gauges, cruise control and warnings.
+An independent iDrive 7 application for the central instrument-cluster map area. The app ID is `foxdalas_dashboard`.
 
-**Status:** foundation only. It cannot be installed yet and has never run on a car.
+**Development build 0.1.0.** The host renderer works with local PNG snapshots. The OAP source package contains a settings page and self-test tested against a simulated SDK. It has not been built with BMW's SDK or run on a head unit. Live CarPlay input and cluster output are not wired up. This is not a vehicle-ready release.
+
+![Dashboard exit guidance on a synthetic 1088 by 480 map](docs/images/dashboard.png)
+
+## Try it locally
+
+Use a C++14 compiler with ASan and UBSan, Make, Node.js, Python 3 and `rsvg-convert` from librsvg. No npm download or vehicle connection is required.
 
 ```sh
-make -C native test
+make test
+make preview
+make package
 ```
 
-- [Architecture and plan](docs/ARCHITECTURE.md)
+Open `build/dashboard.png` or `build/dashboard.svg`. The source archive is `build/dashboard-source.tar.gz`. It contains the repo manifest and the app tree for development. It is not a linked OAP binary.
+
+To render a trusted 1088 × 480 PNG from a file, use a matching snapshot of the display state. The included fixture describes the synthetic exit example only.
+
+```sh
+node tools/render.js build/map.png test/fixtures/exit.json > build/frame.svg
+```
+
+Exit 2 means withdraw the layer. The caller must clear the previous picture. Exit 1 indicates an input or execution error.
+
+## Project
+
+- [Application structure and integration boundary](docs/DASHBOARD.md)
+- [Architecture](docs/ARCHITECTURE.md)
 - [Design rules](docs/DESIGN.md)
 - [Platform research](docs/RESEARCH.md)

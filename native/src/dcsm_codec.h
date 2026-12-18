@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace meridian {
+namespace dashboard {
 
 using Bytes = std::vector<uint8_t>;
 
@@ -36,4 +36,4 @@ Bytes encodeHeartbeat(uint64_t client, uint32_t counter, uint64_t timestampNs);
 // False, with rows empty, for a payload that is not exactly a valid slot list.
 bool decodeSlotList(const uint8_t *data, size_t size, std::vector<SlotRow> *rows);
 
-}  // namespace meridian
+}  // namespace dashboard

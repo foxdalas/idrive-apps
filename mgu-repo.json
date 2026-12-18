@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "components": [{
+    "id": "foxdalas_dashboard",
+    "kind": "app",
+    "title": "Dashboard",
+    "description": "ID7 map-layer development build. Settings and self-test only on the head unit. No live cluster connection.",
+    "path": "apps/foxdalas_dashboard",
+    "build": "unit",
+    "mguHmi": ["ID7"]
+  }]
+}

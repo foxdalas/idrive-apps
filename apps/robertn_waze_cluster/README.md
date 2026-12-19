@@ -110,8 +110,11 @@ See the [iDrive 7 screenshots and controller recording](https://github.com/rober
   to return to the centred layout. The Android Auto setting is preserved.
 - **Size**, below the turn card position, scales our card from 75% to 150%
   in 5% steps; 100% is the original text size. It changes immediately and is
-  saved across restarts. Moving the slider shows an example on the cluster
-  for 10 seconds after the last size change. At the top, the road wraps into up to two lines
+  saved after 500 ms without a size change (also flushed on orderly service
+  shutdown). Moving the slider resizes active directions in place. Without
+  directions, it shows a full example for 10 seconds after the last change;
+  a real maneuver immediately replaces that automatic example. At the top,
+  the road wraps into up to two lines
   beside the arrow, with arrival and time left in a separate row below.
   The width stops growing at 450 pixels. Below the arrow the card stays
   on one line; larger text can cover part of the phone's street name.

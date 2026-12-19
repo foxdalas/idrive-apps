@@ -10,7 +10,7 @@ const TURN_CARD = {
     choices: [
         { label: 'Off', image: 'card-off', text: "Hide the app's turn card. Directions drawn by your phone can still appear." },
         { label: 'Below the arrow', image: 'card-bottom', text: 'Place directions on one line below your position, leaving the route ahead clear.' },
-        { label: 'At the top', image: 'card-top', text: 'See the next turn, distance and arrival time on the map during navigation.' }
+        { label: 'At the top', image: 'card-top', text: 'Place directions at the top. The street wraps beside the arrow, with trip times below.' }
     ]
 };
 const MAIN = {
@@ -27,7 +27,7 @@ const MAIN = {
     wocProfile: { image: 'profile', text: 'Save the display choice and HUD map settings separately for this driver.' },
     wocGuide: { image: 'turn-box', text: "Hide BMW's turn box over the map. The app's turn card stays available." },
     wocTurnCard: TURN_CARD,
-    wocTurnCardSize: { image: TURN_CARD.image, text: TURN_CARD.text },
+    wocTurnCardSize: { image: TURN_CARD.image, text: 'Resize our turn card. When no directions are active, an example appears for 10 seconds.' },
     wocTurnCardCp: Object.assign({}, TURN_CARD, {
         choices: TURN_CARD.choices.concat(
             { label: 'From map app (CarPlay)', image: 'card-carplay', text: 'Let the iPhone app draw directions on a wider map. Some apps show no turn card.' })

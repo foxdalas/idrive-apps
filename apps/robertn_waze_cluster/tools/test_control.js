@@ -1622,7 +1622,7 @@ test('resizing shows an example until ten seconds after the last change', async 
         await until('size available', () => c.canSetTurnCardSize());
         c.setTurnCardSizeStep(15);
         await until('resize example sent', () => (render.maneuvers || []).length === 1);
-        assert.strictEqual(render.maneuvers[0].kind, 'left');
+        assert.deepStrictEqual(render.maneuvers[0], {cmd: 'maneuver', kind: 'left', distance: '200 m', road: 'Example Avenue / Sample Road', arrival: '14:32', remaining: '12 min', if_idle: 1});
         await sleep(6000);
         c.setTurnCardSizeStep(14);
         await until('example refreshed', () => render.maneuvers.length === 2);

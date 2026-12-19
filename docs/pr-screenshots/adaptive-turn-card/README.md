@@ -2,6 +2,11 @@
 
 All captions and sample streets are in English.
 
+These captures document the initial implementation in `051690d`, before the
+review fixes. The current example includes a longer street and trip times,
+and automatic examples yield to real guidance. Refresh the recording and
+settings captions before marking the PR ready for review.
+
 | Case | Before and after |
 | --- | --- |
 | Top, long street, 150% | [Image](top-long-before-after.png) |

@@ -17,6 +17,7 @@
 #define WOC_TURN_CARD_H
 
 #include <stdint.h>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -24,8 +25,10 @@ namespace woc {
 
 const unsigned kTurnCardW = 360, kTurnCardH = 56, kTurnCardCompactH = 34;
 const unsigned kTurnCardMaxW = 450;
+const unsigned kTurnCardTextureH = 110;
 struct TurnCardSize {
     unsigned w, h;   // RGBA texture pixels, before the layer's percentage scale
+    unsigned content_h;   // visible plate; the remaining rows are transparent
 };
 /* Where the card goes in the 1088x480 map, by its top-left corner: centred
  * on the part the cluster shows in full (x 306-782). On photos of a car's
@@ -85,8 +88,11 @@ struct Maneuver {
  * "roundabout", "arrive", "arrive_left", "arrive_right", "other", "none");
  * false for another name. */
 bool maneuver_kind(const std::string &name, Maneuver::Kind *out);
+bool maneuver_from_command(const std::map<std::string, std::string> &msg, Maneuver *out);
 
-/* Returns the RGBA texture size. The layer applies size_pct (75–150,
+/* Returns the RGBA texture size and the visible plate's height. Top textures
+ * keep 110 rows, transparently padded, to update text without a new layer.
+ * The layer applies size_pct (75–150,
  * default 100). Above 125%, reduce the texture width and reflow the text
  * so the scaled card stays within 450 px. Coordinates refer to the final
  * cluster map texture, never the phone stream's resolution (PR #393). */

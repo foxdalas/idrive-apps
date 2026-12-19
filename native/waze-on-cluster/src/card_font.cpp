@@ -449,18 +449,18 @@ int width16(const std::vector<CardRun> &runs)
     return right;
 }
 
-std::vector<uint32_t> normal_points(const std::string &utf8)
+std::vector<uint32_t> normal_points(const std::string &utf8, bool keep_nbsp = false)
 {
     std::vector<uint32_t> cps;
     bool space = true;   /* drops leading spaces and runs of them */
     for (uint32_t cp : utf8_points(utf8)) {
-        if (blank(cp))
+        if (blank(cp) && !(keep_nbsp && cp == 0xA0))
             cp = ' ';
         if (cp >= 0xFF01 && cp <= 0xFF5E)
             cp -= 0xFEE0;   /* fullwidth ASCII */
         if (dropped(cp) && (cp != 0x200C || space))
             continue;
-        if (cp == ' ') {
+        if (cp == ' ' || cp == 0xA0) {
             if (space)
                 continue;
             space = true;
@@ -469,7 +469,7 @@ std::vector<uint32_t> normal_points(const std::string &utf8)
         }
         cps.push_back(cp);
     }
-    while (!cps.empty() && (cps.back() == ' ' || cps.back() == 0x200C))
+    while (!cps.empty() && (cps.back() == ' ' || cps.back() == 0xA0 || cps.back() == 0x200C))
         cps.pop_back();
 
     return cps;
@@ -531,7 +531,11 @@ std::vector<CardRun> card_line(const CardFont &f, const std::string &utf8, int m
 
 std::vector<std::vector<CardRun>> card_wrap(const CardFont &f, const std::string &utf8, int max_px)
 {
-    const std::vector<uint32_t> cps = normal_points(utf8);
+    const std::vector<uint32_t> logical = normal_points(utf8, true);
+    std::vector<uint32_t> cps = logical;
+    for (auto &cp : cps)
+        if (cp == 0xA0)
+            cp = ' ';   // same glyph, but not a legal wrapping boundary
     if (cps.empty() || max_px <= 0)
         return {};
     Layout lay = line_layout(f, cps);
@@ -543,7 +547,8 @@ std::vector<std::vector<CardRun>> card_wrap(const CardFont &f, const std::string
     // Like truncation, keep Thai vowels and tone marks with their letter.
     std::vector<size_t> cuts;
     for (size_t k = 1; k < cps.size(); k++)
-        if (!thai_mark(cps[k]) && cps[k] != 0xE33 && cps[k - 1] != 0x200C)
+        if (!thai_mark(cps[k]) && cps[k] != 0xE33 && cps[k - 1] != 0x200C &&
+            logical[k] != 0xA0 && logical[k - 1] != 0xA0)
             cuts.push_back(k);
     size_t lo = 0, hi = cuts.size();
     while (lo < hi) {
@@ -556,13 +561,16 @@ std::vector<std::vector<CardRun>> card_wrap(const CardFont &f, const std::string
     if (!lo)
         return {fit_line(lay, cps, max_px, nullptr)};
     size_t split = cuts[lo - 1];
-    // Prefer a whole word; scripts without spaces and long words use the
-    // last character boundary that fits. Only the second line gets ellipsis.
-    for (size_t k = split; k > 0; k--)
-        if (cps[k] == ' ') {
+    // Prefer a word, hyphen or slash boundary only when it uses at least
+    // half the line. A short road-number prefix must not waste the first row.
+    for (size_t n = lo; n > 0; n--) {
+        const size_t k = cuts[n - 1];
+        if ((logical[k] == ' ' || logical[k - 1] == '-' || logical[k - 1] == '/') &&
+            width16(lay.lay(cps, k, false)) >= max_px * 8) {
             split = k;
             break;
         }
+    }
     size_t next = split;
     while (next < cps.size() && cps[next] == ' ')
         next++;

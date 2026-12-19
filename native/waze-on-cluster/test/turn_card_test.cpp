@@ -402,9 +402,23 @@ int main()
         ok("wrap: overflow ends only the second line with ellipsis", more.size() == 2 &&
            more[0].back().g->cp != 0x2026 && more[1].back().g->cp == 0x2026);
         ok("wrap: blank text has no lines", card_wrap(road, " \t\n", room).empty());
+        ok("wrap: non-breaking whitespace alone has no lines", card_wrap(road, u8"\u00a0\u00a0", room).empty());
         const auto word = card_wrap(road, "ABCDEFGHIJKLMNOPQRSTUVWXYZ", room);
         ok("wrap: a word longer than a line continues, not lost", word.size() == 2 && word[0].front().g->cp == 'A' &&
            word[0].back().g->cp != 0x2026 && word[1].front().g->cp == word[0].back().g->cp + 1);
+        const auto prefix = card_wrap(road, "A1 Leningradskiyprospektverylongname", 226);
+        ok("wrap: a short road number does not waste the first row", prefix.size() == 2 &&
+           prefix[0].size() > 10 && prefix[1].back().g->cp != 0x2026);
+        const auto hyphen = card_wrap(road, "B Kaiserin-Augusta-Allee-Kreuzung-Nord", 226);
+        ok("wrap: compound streets break after a hyphen", hyphen.size() == 2 &&
+           hyphen[0].size() > 10 && hyphen[0].back().g->cp == '-');
+        const auto slash = card_wrap(road, "CambridgeRoad/LongerSampleRoad", 180);
+        ok("wrap: a slash is a useful break", slash.size() == 2 && slash[0].back().g->cp == '/');
+        int joined_w = 0;
+        card_line(road, "Alpha Beta", 999, &joined_w);
+        const auto joined = card_wrap(road, u8"Alpha\u00a0BetaGammaDelta", joined_w);
+        ok("wrap: a non-breaking space stays inside the line", joined.size() == 2 &&
+           joined[0].size() > 6 && joined[0].back().g->cp != ' ' && joined[1].front().g->cp != ' ');
         const auto cyr = card_wrap(road, u8"Ленинградский проспект / Волоколамское шоссе", 226);
         ok("wrap: Cyrillic survives the line boundary", cyr.size() == 2 && cyr[0].front().g->cp == 0x41b);
         for (const char *name : {u8"首都高速都心環状線霞が関出口さくら通り方面", u8"شارع الشيخ زايد طريق المدينة شارع طويل",
@@ -428,7 +442,7 @@ int main()
     std::vector<uint8_t> none, left, right, far;
     Maneuver m;
     render_turn_card(m, &none);
-    bool empty = none.size() == (size_t)kTurnCardW * kTurnCardH * 4;
+    bool empty = none.size() == (size_t)kTurnCardW * kTurnCardTextureH * 4;
     for (uint8_t b : none)
         empty = empty && b == 0;
     ok("no manoeuvre: a clear card", empty);
@@ -508,10 +522,10 @@ int main()
         const TurnCardSize plain_size = render_turn_card(a, &plain);
         a.remaining = "12 min";
         render_turn_card(a, &left_only);
-        ok("no arrival time: no footer even with time left", left_only == plain && plain_size.h == 78);
+        ok("no arrival time: no footer even with time left", left_only == plain && plain_size.content_h == 78);
         a.arrival = "14:05";
         const TurnCardSize eta_size = render_turn_card(a, &eta);
-        ok("arrival: adds one footer row", eta_size.w == plain_size.w && eta_size.h == plain_size.h + 32);
+        ok("arrival: adds one footer row", eta_size.w == plain_size.w && eta_size.content_h == plain_size.content_h + 32);
         ok("arrival: horizontal divider below the instruction", divider(eta, 12, 78, 348, 79) == 336);
         ok("arrival: time on the left, remaining time on the right",
            white(eta, 12, 82, 100, 103) > 40 && light(eta, end - lw, 82, end, 103) > 25);
@@ -523,13 +537,13 @@ int main()
         a.road.clear();
         const TurnCardSize empty_road = render_turn_card(a, &eta_alone);
         ok("without a road: shorter card, distance centred next to arrow",
-           empty_road.h == 88 && white(eta_alone, 62, 18, 200, 40) > 60);
+           empty_road.content_h == 88 && white(eta_alone, 62, 18, 200, 40) > 60);
         a.road = "Rua Exemplo";
         a.remaining.clear();
         std::vector<uint8_t> no_left;
         const TurnCardSize no_left_size = render_turn_card(a, &no_left);
         ok("arrival without a time left: one time in the footer",
-           no_left_size.h == 88 && white(no_left, 12, 61, 100, 81) > 40 && light(no_left, 260, 61, 348, 81) == 0);
+           no_left_size.content_h == 88 && white(no_left, 12, 61, 100, 81) > 40 && light(no_left, 260, 61, 348, 81) == 0);
 
         /* compact: one line, the time left where some of the road still fits */
         std::vector<uint8_t> low_eta, low_long, low_long_time;
@@ -539,7 +553,7 @@ int main()
         const int lseg = end - tw - 8 - lw;
         ok("compact: divider, time and time left at the line's end, the road before them",
            divider(low_eta, lseg - 10, 7, lseg - 9, 28) >= 15 && white(low_eta, lseg, 4, lseg + tw, 27) > 30 &&
-               light(low_eta, end - lw, 4, end, 30) > 20 && light(low_eta, 150, 4, lseg - 20, 30) > 20);
+               light(low_eta, end - lw, 4, end, 30) > 20 && light(low_eta, 125, 4, lseg - 20, 30) > 20);
         a.distance = "1.234,5 km";
         a.road = "Avenida Muito Comprida do Exemplo";
         render_turn_card(a, &low_long, true);
@@ -560,7 +574,7 @@ int main()
     ok("compact: the arrow smaller, in its left square",
        white(low, 6, 3, 34, 31) > 60 && white(low, 0, 0, 6, kTurnCardCompactH) == 0);
     ok("compact: the distance in bold right of the arrow", white(low, 42, 4, 120, 27) > 60);
-    ok("compact: the road after the distance, on the same line", light(low, 150, 8, 348, 30) > 40);
+    ok("compact: the road after the distance, on the same line", light(low, 125, 8, 348, 30) > 40);
     ok("compact: nothing written below the line", white(low, 36, 31, kTurnCardW, kTurnCardCompactH) == 0 &&
                                                         light(low, 36, 31, kTurnCardW, kTurnCardCompactH) == 0);
     m.distance.clear();
@@ -586,18 +600,23 @@ int main()
         for (unsigned pct = 75; pct <= 150; pct += 5) {
             const TurnCardSize size = render_turn_card(a, &px, false, pct);
             ok(("adaptive: final width fits at " + std::to_string(pct)).c_str(), size.w * pct <= 45000 && px.size() == size.w * size.h * 4);
-            ok("adaptive: at most two road lines and a footer", size.h <= 110 && size.h >= 88);
+            ok("adaptive: at most two road lines and a footer", size.h == kTurnCardTextureH && size.content_h <= 110 && size.content_h >= 88);
             const TurnCardSize compact = render_turn_card(a, &px, true, pct);
             ok("adaptive: bottom stays one line", compact.h == 34 && compact.w * pct <= 45000);
         }
         const TurnCardSize long_size = render_turn_card(a, &px, false, 150);
         a.road = "Rua Exemplo";
         const TurnCardSize short_size = render_turn_card(a, &px, false, 150);
-        ok("adaptive: shorter road reduces the height, keeps width", short_size.w == 300 && long_size.w == short_size.w && long_size.h == short_size.h + 22);
+        ok("adaptive: shorter road reduces the height, keeps width", short_size.w == 300 && long_size.w == short_size.w && long_size.content_h == short_size.content_h + 22);
+        bool padding_clear = true;
+        for (size_t i = short_size.w * short_size.content_h * 4; i < px.size(); i++)
+            padding_clear = padding_clear && px[i] == 0;
+        ok("adaptive: texture height stays fixed and unused rows are transparent",
+           long_size.h == short_size.h && short_size.h == kTurnCardTextureH && padding_clear);
         a.distance.clear();
         a.road = u8"Ленинградский проспект / Волоколамское шоссе";
         const TurnCardSize no_distance = render_turn_card(a, &px, false, 150);
-        ok("adaptive: an instruction without distance fits beside the arrow", no_distance.h == 88);
+        ok("adaptive: an instruction without distance fits beside the arrow", no_distance.content_h == 88);
     }
 
     /* the app's example over the navigation's, and its end (card_choice.h) */
@@ -623,6 +642,31 @@ int main()
         g.distance = "100 m";
         ch.set_guided(g);
         ok("choice: the navigation's next one", ch.shown().distance == "100 m");
+        ch.set_example(ex, 80000, true);
+        ok("choice: automatic preview never replaces real guidance", ch.shown() == g && !ch.example());
+        ch.set_guided(Maneuver());
+        ch.set_example(ex, 81000, true);
+        ch.set_example(ex, 82000, true);
+        ok("choice: automatic preview refreshes while idle", ch.shown() == ex && !ch.expire(81000 + CardChoice::kExampleMs));
+        ch.set_guided(g);
+        ok("choice: navigation starting ends an automatic preview immediately", ch.shown() == g && !ch.example());
+        ch.set_guided(Maneuver());
+        ok("choice: a cancelled automatic preview never comes back", ch.shown().kind == Maneuver::None);
+        ch.set_guided(g);
+        ch.set_example(ex, 84000);
+        ch.set_guided(g);
+        ok("choice: the explicit example button still overrides guidance", ch.shown() == ex);
+    }
+    {
+        Maneuver example;
+        ok("command: example includes the complete trip footer", maneuver_from_command({{"kind", "left"},
+           {"distance", "200 m"}, {"road", "Example Avenue / Sample Road"}, {"arrival", "14:32"}, {"remaining", "12 min"}}, &example) &&
+           example.arrival == "14:32" && example.remaining == "12 min");
+        std::vector<uint8_t> px;
+        const auto shape = render_turn_card(example, &px, false, 150);
+        ok("command: the example demonstrates wrapping and footer at 150 percent", shape.content_h == 110);
+        ok("command: an older example without trip fields is accepted", maneuver_from_command({{"kind", "left"}}, &example) && example.arrival.empty());
+        ok("command: unsupported kinds are refused", !maneuver_from_command({{"kind", "unknown"}}, &example));
     }
 
     const std::string path = "/tmp/woc-turn-card-test-" + std::to_string(getpid()) + ".conf";
@@ -631,9 +675,14 @@ int main()
     {
         TurnCardSetting s("top", path);
         ok("size: default 100 percent", s.size_pct() == 100);
-        ok("size: rejects invalid values", !s.set_size("74") && !s.set_size("155") && !s.set_size("101") &&
-           !s.set_size("100x") && !s.set_size("-75") && s.size_pct() == 100);
-        ok("size: accepts both ends", s.set_size("75") && s.size_pct() == 75 && s.set_size("150"));
+        ok("size: rejects invalid values", !s.set_size("74", 1000) && !s.set_size("155", 1000) && !s.set_size("101", 1000) &&
+           !s.set_size("100x", 1000) && !s.set_size("-75", 1000) && s.size_pct() == 100);
+        ok("size: accepts both ends", s.set_size("75", 1000) && s.size_pct() == 75 && s.set_size("150", 1400));
+        s.tick(1500);
+        ok("size: another step postpones persistence", TurnCardSetting("top", path).size_pct() == 100);
+        s.tick(1899);
+        ok("size: no write before the final idle deadline", access((path + ".size").c_str(), F_OK) != 0);
+        s.tick(1900);
         TurnCardSetting restored("top", path);
         ok("size: survives restart without changing projection defaults", restored.size_pct() == 150 &&
            restored.mode() == TurnCardSetting::Top && restored.set_projection(true, false) && restored.mode() == TurnCardSetting::Off);
@@ -644,6 +693,16 @@ int main()
         unlink((path + ".size").c_str());
     }
     ok("no saved choice: the configuration's top, as shipped", TurnCardSetting("top", path).mode() == TurnCardSetting::Top);
+    {
+        TurnCardSetting s("top", path);
+        s.set_size("150", 1000);
+        s.set_size("100", 1100);
+        s.tick(2000);
+        ok("size: returning to the saved value avoids a write", access((path + ".size").c_str(), F_OK) != 0);
+        s.set_size("125", 2100);
+    }
+    ok("size: orderly shutdown flushes the last pending choice", TurnCardSetting("top", path).size_pct() == 125);
+    unlink((path + ".size").c_str());
     ok("no saved choice: the configuration's off", TurnCardSetting("off", path).mode() == TurnCardSetting::Off);
     {
         TurnCardSetting s("top", path);

@@ -1920,12 +1920,12 @@ static void turn_card()
     m.road = "Av. Brasil";
     std::vector<uint8_t> card;
     render_turn_card(m, &card);
-    r.feed->set_card(&card, kTurnCardW, kTurnCardH, kTurnCardX, kTurnCardBottomY);
+    r.feed->set_card(&card, kTurnCardW, kTurnCardTextureH, kTurnCardX, kTurnCardBottomY);
     r.pump(500, &f);
     const crs::Layer *c = card_layer(&r);
-    ok("turn card: an image layer over the map, 360x56 where it was put, shown, the map still showing",
+    ok("turn card: an image layer over the map, 360x110 where it was put, shown, the map still showing",
        c && c->params.visible && c->params.rect.x == kTurnCardX && c->params.rect.y == kTurnCardBottomY &&
-           c->params.rect.w == 360 && c->params.rect.h == 56 && c->params.z == 1 && r.st().state == "showing" &&
+           c->params.rect.w == 360 && c->params.rect.h == 110 && c->params.z == 1 && r.st().state == "showing" &&
            r.feed->card_drawn());
     ok("turn card: it neither asks for nor holds the slot, BMW's turn box or the target over pop-ups",
        c && !c->params.contend && c->params.guide_hold && c->params.yield);
@@ -1935,30 +1935,30 @@ static void turn_card()
         for (const auto &kv : g->shown.buffers)
             pixels = pixels || kv.second.px == card;
     ok("turn card: its pixels in the map's scene", pixels);
-    r.feed->set_card(&card, kTurnCardW, kTurnCardH, kTurnCardX, kTurnCardTopY, 150);
+    r.feed->set_card(&card, kTurnCardW, kTurnCardTextureH, kTurnCardX, kTurnCardTopY, 150);
     r.pump(300, &f);
     c = card_layer(&r);
     ok("turn card: grows around top centre without changing the map",
        c && c->params.sx == 1.5f && c->params.sy == 1.5f && c->params.px == 180 && c->params.py == 0 &&
        c->params.rect.x == kTurnCardX && c->params.rect.y == kTurnCardTopY && r.st().state == "showing");
-    r.feed->set_card(&card, kTurnCardW, kTurnCardH, kTurnCardX, kTurnCardBottomY, 75, true);
+    r.feed->set_card(&card, kTurnCardW, kTurnCardTextureH, kTurnCardX, kTurnCardBottomY, 75, true);
     r.pump(300, &f);
     c = card_layer(&r);
-    ok("turn card: shrinks around bottom centre", c && c->params.sx == 0.75f && c->params.sy == 0.75f && c->params.py == kTurnCardH);
-    r.feed->set_card(&card, kTurnCardW, kTurnCardH, kTurnCardX, kTurnCardBottomY);
+    ok("turn card: shrinks around bottom centre", c && c->params.sx == 0.75f && c->params.sy == 0.75f && c->params.py == kTurnCardTextureH);
+    r.feed->set_card(&card, kTurnCardW, kTurnCardTextureH, kTurnCardX, kTurnCardBottomY);
     r.pump(300, &f);
     c = card_layer(&r);
     ok("turn card: restores original size", c && c->params.sx == 1 && c->params.sy == 1);
     m.distance = "150 m";
     std::vector<uint8_t> next;
     render_turn_card(m, &next);
-    r.feed->set_card(&next, kTurnCardW, kTurnCardH, kTurnCardX, kTurnCardBottomY);
+    r.feed->set_card(&next, kTurnCardW, kTurnCardTextureH, kTurnCardX, kTurnCardBottomY);
     r.pump(1000, &f);
     pixels = false;
     for (const auto &kv : g->shown.buffers)
         pixels = pixels || kv.second.px == next;
     ok("turn card: another distance replaces the pixels, the same layer", pixels && card_layer(&r) == c);
-    r.feed->set_card(&next, kTurnCardW, kTurnCardH, kTurnCardX, kTurnCardTopY);
+    r.feed->set_card(&next, kTurnCardW, kTurnCardTextureH, kTurnCardX, kTurnCardTopY);
     r.pump(300, &f);
     c = card_layer(&r);
     ok("turn card: moved to the top", c && c->params.rect.y == kTurnCardTopY && c->params.visible);
@@ -1970,11 +1970,11 @@ static void turn_card()
     c = card_layer(&r);
     ok("turn card: the compact one below the arrow, its own height, shown",
        c && c->params.rect.y == kTurnCardBottomY && c->params.rect.h == (int)kTurnCardCompactH && c->params.visible);
-    r.feed->set_card(&next, kTurnCardW, kTurnCardH, kTurnCardX, kTurnCardTopY);
+    r.feed->set_card(&next, kTurnCardW, kTurnCardTextureH, kTurnCardX, kTurnCardTopY);
     r.pump(300, &f);
     c = card_layer(&r);
     ok("turn card: and back at the top, two lines again",
-       c && c->params.rect.y == kTurnCardTopY && c->params.rect.h == 56 && c->params.visible);
+       c && c->params.rect.y == kTurnCardTopY && c->params.rect.h == 110 && c->params.visible);
     m.road = u8"Ленинградский проспект / Волоколамское шоссе";
     m.arrival = "14:32";
     m.remaining = "12 min";
@@ -1987,13 +1987,31 @@ static void turn_card()
     ok("adaptive card: reflowed image is 450 px wide on the output map",
        c && c->params.rect.w == 300 && c->params.rect.h == 110 && c->params.sx == 1.5f &&
        c->params.rect.x + c->params.px == 544 && c->params.rect.y == 16);
+    const auto layer_id = c ? c->id() : 0;
     m.road = "Rua Exemplo";
     const TurnCardSize shorter = render_turn_card(m, &adaptive, false, 150);
     r.feed->set_card(&adaptive, shorter.w, shorter.h, ax, kTurnCardTopY, 150);
     r.pump(300, &f);
     c = card_layer(&r);
-    ok("adaptive card: a shorter road resizes its texture while the video stays shown",
-       c && c->params.rect.h == 88 && c->params.sx == 1.5f && r.st().state == "showing");
+    ok("adaptive card: a shorter road keeps its texture and layer while the video stays shown",
+       c && c->id() == layer_id && c->params.rect.h == 110 && c->params.sx == 1.5f && r.st().state == "showing");
+    m.arrival.clear();
+    const TurnCardSize no_footer = render_turn_card(m, &adaptive, false, 150);
+    r.feed->set_card(&adaptive, no_footer.w, no_footer.h, ax, kTurnCardTopY, 150);
+    r.pump(300, &f);
+    c = card_layer(&r);
+    bool replaced = false;
+    for (const auto &kv : g->shown.buffers)
+        replaced = replaced || kv.second.px == adaptive;
+    ok("adaptive card: removing its footer keeps the layer and clears its old pixels",
+       c && c->id() == layer_id && replaced && c->params.rect.h == 110);
+    m.road = "North Circular Road / Great Cambridge Road";
+    m.arrival = "14:32";
+    const auto tall_again = render_turn_card(m, &adaptive, false, 150);
+    r.feed->set_card(&adaptive, tall_again.w, tall_again.h, ax, kTurnCardTopY, 150);
+    r.pump(300, &f);
+    c = card_layer(&r);
+    ok("adaptive card: wrapping and the footer return without a new layer", c && c->id() == layer_id);
     // PR #393 reconnects the phone and keeps the decoder output at 1088x480.
     // The card follows that output, with its geometry saved across the gap.
     r.feed->set_stream(true, false, Picture::Blank);
@@ -2003,7 +2021,7 @@ static void turn_card()
     r.pump(1500, &f);
     c = card_layer(&r);
     ok("turn card: shown again with the map, adaptive size kept through reconnect",
-       c && c->params.visible && r.st().state == "showing" && c->params.rect.w == 300 && c->params.rect.h == 88 &&
+       c && c->params.visible && r.st().state == "showing" && c->params.rect.w == 300 && c->params.rect.h == 110 &&
        c->params.sx == 1.5f && c->params.rect.x + c->params.px == 544);
     /* The video stalls (no frame for stall_ms) with the card set: the card
      * goes, so nothing keeps the slot, which the map releases after its

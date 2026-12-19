@@ -369,7 +369,8 @@ void MapFeed::sync_card()
         log_info("render: turn card on %s, %ux%u at %d,%d", lo.target.c_str(), lo.w, lo.h, lo.x, lo.y);
         return;
     }
-    if (lo.x != card_lo_.x || lo.y != card_lo_.y || lo.sx != card_lo_.sx || lo.py != card_lo_.py) {
+    if (lo.x != card_lo_.x || lo.y != card_lo_.y || lo.sx != card_lo_.sx || lo.sy != card_lo_.sy ||
+        lo.px != card_lo_.px || lo.py != card_lo_.py) {
         card_lo_ = lo;
         client_.set(card_layer_, lo);
     }

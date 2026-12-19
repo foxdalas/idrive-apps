@@ -132,23 +132,17 @@ public:
         } else if (cmd == "turn_card" && msg.count("mode") && card_->set(msg.at("mode"))) {
             log_info("turn card: %s", msg.at("mode").c_str());
             feeds_->set_turn_card(card_->mode() != TurnCardSetting::Off, card_->mode() == TurnCardSetting::Top, card_->size_pct());
-        } else if (cmd == "turn_card_size" && msg.count("pct") && card_->set_size(msg.at("pct"))) {
+        } else if (cmd == "turn_card_size" && msg.count("pct") && card_->set_size(msg.at("pct"), now_ms())) {
             feeds_->set_turn_card(card_->mode() != TurnCardSetting::Off, card_->mode() == TurnCardSetting::Top, card_->size_pct());
         } else if (cmd == "maneuver" && msg.count("kind")) {
             /* a manoeuvre for the turn card, the app's example: shown over
              * the navigation's until kind none comes, or for
              * CardChoice::kExampleMs at most (card_choice.h) */
             Maneuver m;
-            if (!maneuver_kind(msg.at("kind"), &m.kind)) {
+            if (!maneuver_from_command(msg, &m)) {
                 log_warn("maneuver: unknown kind %s", msg.at("kind").c_str());
             } else {
-                if (msg.count("distance"))
-                    m.distance = msg.at("distance");
-                if (msg.count("road"))
-                    m.road = msg.at("road");
-                if (msg.count("exit"))
-                    m.exit_deg = (int)std::strtol(msg.at("exit").c_str(), nullptr, 10) % 360;
-                choice_.set_example(m, now_ms());
+                choice_.set_example(m, now_ms(), msg.count("if_idle") && msg.at("if_idle") == "1");
                 show_maneuver();
             }
         } else if (cmd == "layout") {
@@ -222,6 +216,7 @@ public:
      * up, whether or not the app's own end came. */
     void tick(int64_t now)
     {
+        card_->tick(now);
         if (choice_.expire(now)) {
             log_info("turn card: the app's example ends");
             show_maneuver();

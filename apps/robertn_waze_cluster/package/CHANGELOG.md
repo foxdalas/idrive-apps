@@ -7,7 +7,10 @@ The size changes immediately and is kept after restarting iDrive. At the
 top, the street wraps beside the arrow and the trip times have their own
 row below. The card stays within 450 pixels as text grows; below the
 position arrow it remains one compact line. Adjusting the size shows an
-example on the cluster for 10 seconds after the last change.
+example with a long street and trip times for 10 seconds after the last
+change, unless real directions are available. Size is saved after a short
+pause in adjustment. Text changes keep the same image layer; long compound
+street names use the available space more fully.
 
 ## 0.10.1
 

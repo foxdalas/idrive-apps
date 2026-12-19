@@ -1048,7 +1048,7 @@ class WazeClusterControl extends EventEmitter {
         if (pct === this.turnCardSize()) return;
         this._turnCardSizeAsked = pct;
         this.render.send({ cmd: 'turn_card_size', pct });
-        this.showTurnCardExample();
+        this.showTurnCardExample(true);
         this.emit('change');
     }
 
@@ -1058,11 +1058,14 @@ class WazeClusterControl extends EventEmitter {
 
     /* An example manoeuvre on the card for TURN_CARD_EXAMPLE_MS, to see
      * where it lands on the cluster. */
-    showTurnCardExample() {
+    showTurnCardExample(ifIdle = false) {
         if (!this.canShowTurnCardExample()) {
             return;
         }
-        this.render.send({ cmd: 'maneuver', kind: 'left', distance: '200 m', road: t('Example street') });
+        const example = { cmd: 'maneuver', kind: 'left', distance: '200 m',
+            road: t('Example Avenue / Sample Road'), arrival: '14:32', remaining: t('{0} min', 12) };
+        if (ifIdle) example.if_idle = 1;
+        this.render.send(example);
         clearTimeout(this._turnCardExample);
         this._turnCardExample = setTimeout(() => {
             this._turnCardExample = null;

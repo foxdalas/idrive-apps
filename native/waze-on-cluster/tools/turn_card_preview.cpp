@@ -109,7 +109,7 @@ int main(int argc, char **argv)
         std::vector<uint8_t> card;
         const TurnCardSize shape = render_turn_card(m, &card, compact);
         const int ox = pad + (k % cols) * ((int)kTurnCardW + pad), oy = pad + (k / cols) * ((int)ch + pad);
-        for (unsigned y = 0; y < shape.h; y++)
+        for (unsigned y = 0; y < shape.content_h; y++)
             for (unsigned x = 0; x < shape.w; x++) {
                 const uint8_t *s = &card[(y * shape.w + x) * 4];
                 uint8_t *d = &img[((size_t)(oy + y) * W + ox + x) * 4];

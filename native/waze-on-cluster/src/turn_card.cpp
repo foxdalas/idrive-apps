@@ -2,6 +2,7 @@
 #include "turn_card.h"
 
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 #include "card_font.h"
@@ -378,6 +379,25 @@ bool maneuver_kind(const std::string &name, Maneuver::Kind *out)
     return false;
 }
 
+bool maneuver_from_command(const std::map<std::string, std::string> &msg, Maneuver *out)
+{
+    Maneuver m;
+    const auto kind = msg.find("kind");
+    if (kind == msg.end() || !maneuver_kind(kind->second, &m.kind))
+        return false;
+    for (const auto &field : {std::make_pair("distance", &m.distance), {"road", &m.road},
+                              {"arrival", &m.arrival}, {"remaining", &m.remaining}}) {
+        const auto value = msg.find(field.first);
+        if (value != msg.end())
+            *field.second = value->second;
+    }
+    const auto exit = msg.find("exit");
+    if (exit != msg.end())
+        m.exit_deg = (int)(std::strtol(exit->second.c_str(), nullptr, 10) % 360);
+    *out = m;
+    return true;
+}
+
 TurnCardSize render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compact, unsigned size_pct)
 {
     if (size_pct < 75 || size_pct > 150)
@@ -389,11 +409,12 @@ TurnCardSize render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, boo
     const bool arrival_row = !compact && m.kind != Maneuver::None && !card_line(rf, m.arrival, 100, nullptr).empty();
     const unsigned main_h = kTurnCardH + (distance && roads.size() > 1 ? 22 : 0);
     const unsigned h = compact ? kTurnCardCompactH : main_h + (arrival_row ? 32 : 0);
-    const TurnCardSize size{w, h};
-    rgba->assign((size_t)w * h * 4, 0);
+    const unsigned texture_h = compact ? kTurnCardCompactH : kTurnCardTextureH;
+    const TurnCardSize size{w, texture_h, h};
+    rgba->assign((size_t)w * texture_h * 4, 0);
     if (m.kind == Maneuver::None)
         return size;
-    Canvas c{rgba, h, w};
+    Canvas c{rgba, texture_h, w};
     /* the plate: dark, a little see-through, its corners rounded */
     const float rad = compact ? 10 : 12;
     for (int y = 0; y < (int)h; y++)

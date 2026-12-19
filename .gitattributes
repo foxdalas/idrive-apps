@@ -1,3 +1,7 @@
 # A pull request adds its lines under "## Unreleased"; two of them merge
 # with both sets of lines kept.
 CHANGELOG.md merge=union
+
+# Generated from the editable locales/ files by tools/gen_locales.js.
+# Collapse the compact runtime copies in GitHub diffs.
+apps/robertn_waze_cluster/package/locales/*.json linguist-generated=true

@@ -4,14 +4,11 @@
  * (MapFeed::set_card), below the phone's own UI or over the top of it, as
  * turn_card_setting.h says.
  *
- * The card is kTurnCardW x kTurnCardH, straight alpha: a dark rounded plate,
- * the arrow in its left square, the distance on the first line and the road
- * on the second. With an arrival time, a segment of its own at the right,
- * after a thin grey divider: the time in the distance's bold over the time
- * left in grey; the text left of it ends before the divider. Below the
- * arrow it is compact, kTurnCardCompactH high: the arrow smaller and the
- * distance and road side by side on one line, the segment at its end (the
- * time left after the time only where some of the road still fits). The
+ * The top card adapts to the chosen text scale: an arrow on the left,
+ * distance and up to two road lines on the right, and an optional arrival
+ * row below a divider. It grows in height as the road wraps. Its displayed
+ * width never exceeds kTurnCardMaxW. Below the position arrow it stays a
+ * compact single line, to leave the phone's position marker visible. The
  * arrows are drawn as BMW's own are: a heavy white way to go, the roads not
  * taken grey, a right-hand kind the mirror of its left-hand one. The text
  * is antialiased Roboto (card_font.h), accents and all; a line that does
@@ -26,6 +23,10 @@
 namespace woc {
 
 const unsigned kTurnCardW = 360, kTurnCardH = 56, kTurnCardCompactH = 34;
+const unsigned kTurnCardMaxW = 450;
+struct TurnCardSize {
+    unsigned w, h;   // RGBA texture pixels, before the layer's percentage scale
+};
 /* Where the card goes in the 1088x480 map, by its top-left corner: centred
  * on the part the cluster shows in full (x 306-782). On photos of a car's
  * cluster (iDrive 7, Google Maps over CarPlay, 2026-11-21) the map shows
@@ -85,9 +86,12 @@ struct Maneuver {
  * false for another name. */
 bool maneuver_kind(const std::string &name, Maneuver::Kind *out);
 
-/* The card for m as kTurnCardW * kTurnCardH * 4 bytes of RGBA; compact,
- * kTurnCardW * kTurnCardCompactH, all on one line. */
-void render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compact = false);
+/* Returns the RGBA texture size. The layer applies size_pct (75–150,
+ * default 100). Above 125%, reduce the texture width and reflow the text
+ * so the scaled card stays within 450 px. Coordinates refer to the final
+ * cluster map texture, never the phone stream's resolution (PR #393). */
+TurnCardSize render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compact = false,
+                              unsigned size_pct = 100);
 
 }  // namespace woc
 

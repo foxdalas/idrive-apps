@@ -14,16 +14,17 @@ const float kPi = 3.14159265f;
 
 struct Canvas {
     std::vector<uint8_t> *px;
-    unsigned h;   /* rows: kTurnCardH, or kTurnCardCompactH */
+    unsigned h;
+    unsigned w;
 
     /* colour over what is there, at coverage a (0-1). */
     void blend(int x, int y, uint8_t r, uint8_t g, uint8_t b, float a)
     {
-        if (x < 0 || y < 0 || x >= (int)kTurnCardW || y >= (int)h || a <= 0)
+        if (x < 0 || y < 0 || x >= (int)w || y >= (int)h || a <= 0)
             return;
         if (a > 1)
             a = 1;
-        uint8_t *p = &(*px)[((size_t)y * kTurnCardW + x) * 4];
+        uint8_t *p = &(*px)[((size_t)y * w + x) * 4];
         const float da = p[3] / 255.0f, oa = a + da * (1 - a);
         const uint8_t c[3] = {r, g, b};
         for (int i = 0; i < 3; i++)
@@ -377,37 +378,42 @@ bool maneuver_kind(const std::string &name, Maneuver::Kind *out)
     return false;
 }
 
-void render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compact)
+TurnCardSize render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compact, unsigned size_pct)
 {
-    const unsigned h = compact ? kTurnCardCompactH : kTurnCardH;
-    rgba->assign((size_t)kTurnCardW * h * 4, 0);
+    if (size_pct < 75 || size_pct > 150)
+        size_pct = 100;
+    const unsigned w = size_pct <= 125 ? kTurnCardW : kTurnCardMaxW * 100 / size_pct;
+    const CardFont &df = card_font_distance(), &rf = card_font_road();
+    const auto roads = compact || m.kind == Maneuver::None ? std::vector<std::vector<CardRun>>() : card_wrap(rf, m.road, w - 74);
+    const bool distance = !card_line(df, m.distance, w - 74, nullptr).empty();
+    const bool arrival_row = !compact && m.kind != Maneuver::None && !card_line(rf, m.arrival, 100, nullptr).empty();
+    const unsigned main_h = kTurnCardH + (distance && roads.size() > 1 ? 22 : 0);
+    const unsigned h = compact ? kTurnCardCompactH : main_h + (arrival_row ? 32 : 0);
+    const TurnCardSize size{w, h};
+    rgba->assign((size_t)w * h * 4, 0);
     if (m.kind == Maneuver::None)
-        return;
-    Canvas c{rgba, h};
+        return size;
+    Canvas c{rgba, h, w};
     /* the plate: dark, a little see-through, its corners rounded */
     const float rad = compact ? 10 : 12;
     for (int y = 0; y < (int)h; y++)
-        for (int x = 0; x < (int)kTurnCardW; x++) {
+        for (int x = 0; x < (int)w; x++) {
             const float fx = x + 0.5f, fy = y + 0.5f;
-            const float cx = fx < rad ? rad : fx > kTurnCardW - rad ? kTurnCardW - rad : fx;
+            const float cx = fx < rad ? rad : fx > w - rad ? w - rad : fx;
             const float cy = fy < rad ? rad : fy > h - rad ? h - rad : fy;
             const float d = std::sqrt((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy));
             c.blend(x, y, 16, 20, 28, edge(rad - d) * 0.88f);
         }
-    const CardFont &df = card_font_distance(), &rf = card_font_road();
-    /* The arrival time's segment at the right end, after a thin divider:
-     * the time in the distance's bold, the time left in grey (on the
-     * second line; on the compact card after the time, where it fits). The
-     * text left of the divider ends before it. No arrival time: no segment. */
-    const int text_end = (int)kTurnCardW - 12, gap = 10;
-    int arrival_w = 0, left_w = 0;
-    const std::vector<CardRun> arrival = card_line(df, m.arrival, 100, &arrival_w);
-    std::vector<CardRun> left = arrival.empty() ? std::vector<CardRun>() : card_line(rf, m.remaining, 100, &left_w);
-    auto divider = [&](int x, int y0, int y1) {
-        for (int y = y0; y < y1; y++)
-            c.blend(x, y, 96, 102, 112, 1);
-    };
     if (compact) {
+        // The compact card keeps arrival on the same line, after a divider.
+        const int text_end = (int)w - 12, gap = 10;
+        int arrival_w = 0, left_w = 0;
+        const std::vector<CardRun> arrival = card_line(df, m.arrival, 100, &arrival_w);
+        std::vector<CardRun> left = arrival.empty() ? std::vector<CardRun>() : card_line(rf, m.remaining, 100, &left_w);
+        auto divider = [&](int x, int y0, int y1) {
+            for (int y = y0; y < y1; y++)
+                c.blend(x, y, 96, 102, 112, 1);
+        };
         /* one line: the arrow smaller, then the distance in bold and the
          * road after it, on one baseline */
         draw_icon(&c, m, 6, 3, 28);
@@ -436,26 +442,29 @@ void render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compac
             if (!left.empty())
                 draw_line(&c, left, text_end - left_w, base, 176, 182, 190);
         }
-        return;
+        return size;
     }
     draw_icon(&c, m, 6, 4, 48);
-    /* the text right of the arrow: the distance in bold on top, the road
-     * below; the distance alone in the middle */
-    const int tx = 62;
-    const int seg_w = arrival_w > left_w ? arrival_w : left_w;
-    const int div_x = text_end - seg_w - 12, room_end = arrival.empty() ? text_end : div_x - gap;
-    const std::vector<CardRun> road = card_line(rf, m.road, room_end - tx, nullptr);
-    const int base = road.empty() ? 37 : 27;
-    const std::vector<CardRun> dist = card_line(df, m.distance, room_end - tx, nullptr);
-    draw_line(&c, dist, tx, base, 255, 255, 255);
-    if (!road.empty())
-        draw_line(&c, road, tx, 48, 200, 208, 220);
-    if (!arrival.empty()) {
-        divider(div_x, 10, (int)kTurnCardH - 10);
-        draw_line(&c, arrival, text_end - arrival_w, left.empty() ? 37 : 27, 255, 255, 255);
-        if (!left.empty())
-            draw_line(&c, left, text_end - left_w, 48, 176, 182, 190);
+    // The main instruction uses all the width beside the arrow. The trip
+    // times have their own row, so they cannot squeeze out the road name.
+    if (distance)
+        draw_line(&c, card_line(df, m.distance, w - 74, nullptr), 62, roads.empty() ? 37 : 27, 255, 255, 255);
+    int baseline = distance ? 48 : roads.size() > 1 ? 27 : 37;
+    for (const auto &road : roads) {
+        draw_line(&c, road, 62, baseline, 200, 208, 220);
+        baseline += 22;
     }
+    if (arrival_row) {
+        for (int x = 12; x < (int)w - 12; x++)
+            c.blend(x, main_h, 96, 102, 112, 1);
+        const int room = ((int)w - 36) / 2;
+        int remaining_w = 0;
+        const auto time = card_line(rf, m.arrival, room, nullptr);
+        const auto remaining = card_line(rf, m.remaining, room, &remaining_w);
+        draw_line(&c, time, 12, h - 10, 255, 255, 255);
+        draw_line(&c, remaining, w - 12 - remaining_w, h - 10, 176, 182, 190);
+    }
+    return size;
 }
 
 }  // namespace woc

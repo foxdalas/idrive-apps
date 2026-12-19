@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+Resize the turn card over the cluster map from 75% to 150% in 5% steps.
+The size changes immediately and is kept after restarting iDrive. At the
+top, the street wraps beside the arrow and the trip times have their own
+row below. The card stays within 450 pixels as text grows; below the
+position arrow it remains one compact line.
+
 ## 0.18.3
 
 The boot check waits for an ongoing restore to finish if a stop arrives

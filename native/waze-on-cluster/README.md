@@ -163,7 +163,8 @@ the cluster is hidden (cluster-render README, "Guide hold"). The app's
 
 **Turn card.** The next manoeuvre (an arrow, the distance and the road),
 the arrival time and the time left as an image layer over the cluster map
-(`src/turn_card.h`): at the top of the map, on two lines (the default);
+(`src/turn_card.h`): at the top of the map, with up to two road lines
+beside the arrow and an arrival footer (the default);
 below the phone's position arrow and the street name it writes there,
 compact (all on one line); or none. It shows and hides with the map, on
 the map slot only (not while hosted, not on the HUD). The app's **Turn
@@ -254,9 +255,9 @@ whether it guides (Guidance 0xFB1A: guidanceState, event 0x8002, for BMW's
 own route, and guidingProvider, event 0x8015, for CarPlay's or Android
 Auto's), and while it does the card keeps an instruction with no distance
 (the way out) through those spells and one with a distance for 2.5 s
-(`src/guided_card.h`). The arrival time, `HH:MM` in bold, over the time
-left (`12 min`, `1 h 05`) in a segment of its own after a thin divider at
-the card's right end (on the compact card the time left only where the
+(`src/guided_card.h`). The arrival time, `HH:MM`, alongside the time
+left (`12 min`, `1 h 05`) in a footer below the main instruction
+(on the compact card, at the right end, with the time left only where the
 road still fits), is the destination's as the navigation has it
 (Guidance's finalDestinationInfo, event 0x8005, `src/arrival.h`). Nothing
 in it says whether its hour is the car's (CarPlay's is UTC until the phone
@@ -908,3 +909,27 @@ GPL-3.0-or-later (`LICENSE`); `js/cluster_map_layouts.js` and
 apps may copy them. `abi/include/mfx/` is a subset of the Intel
 Media SDK headers under the MIT license (`abi/include/mfx/LICENSE`).
 Third-party files keep their own licenses.
+
+### Turn card size
+
+`{"cmd":"turn_card_size","pct":150}` scales the overlay immediately; accepted
+values are 75–150 in steps of 5, with 100 as the default. Status reports
+`turn_card_size_pct`. The size is saved atomically in `turn_card_state_file`
+with `.size` appended, independently of position and the phone-card choice.
+The layer scales around its horizontal centre and its top or bottom edge,
+so resizing does not move that edge or change the map stream. Its final width is capped at 450 pixels: above 125% the RGBA texture
+gets narrower and the text is laid out again before the renderer applies
+the scale. At the top, the road uses up to two lines beside the arrow;
+arrival and remaining time use a separate footer when arrival is known.
+The card becomes shorter with a short road or no arrival. The compact
+bottom card keeps one line; at larger sizes it can cover the phone's street
+name. Phone-drawn cards and the HUD are unaffected.
+
+Compatibility with [PR #393](https://github.com/robertnisipeanu/idrive-apps/pull/393)
+(reviewed at `61b9ee728e1923fe3a44b8a5b1de579a53495a48`): that PR changes the
+phone stream size and crop, retaining the decoder's `tex_size` output.
+The card uses those output-map coordinates, not `stream_size`, `map_size`
+or the phone's safe area. Reconnecting the phone hides the card along with
+the unavailable map and restores its chosen size when the map returns.
+This does not add support for a future resizable output texture or hosted
+cards; the existing host/layout restrictions still apply.

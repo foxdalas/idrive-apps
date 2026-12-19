@@ -9,6 +9,7 @@
  *                  {"cmd":"hud","hud_x":"-800".."800","hud_y":...}  where it is, from the centre
  *                  {"cmd":"hud","hud_keep_shown":"0"|"1"}  kept shown over BMW's pop-ups, or not
  *                  {"cmd":"guide","hide":0|1}  BMW's turn box hidden or not (guide_setting.h)
+ *                  {"cmd":"turn_card_size","pct":75..150}  steps of 5; status turn_card_size_pct
  *                  {"cmd":"turn_card","mode":"off"|"bottom"|"top"|"phone"}  the turn card (turn_card_setting.h)
  *                  {"cmd":"maneuver","kind":...,"distance":...,"road":...,"exit":...}  what the card shows
  *                  (turn_card.h's kinds; "exit": a roundabout's, in degrees); kind "none": nothing

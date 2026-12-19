@@ -78,6 +78,11 @@ struct CardRun {
  * cut joined as a last one. *width_px gets the line's width. */
 std::vector<CardRun> card_line(const CardFont &f, const std::string &utf8, int max_px, int *width_px);
 
+/* Up to two lines, breaking at a word where possible, otherwise at a
+ * character boundary. Shape each line separately; ellipsis on the last
+ * line only. Thai marks stay with their letter. Blank input: no lines. */
+std::vector<std::vector<CardRun>> card_wrap(const CardFont &f, const std::string &utf8, int max_px);
+
 }  // namespace woc
 
 #endif

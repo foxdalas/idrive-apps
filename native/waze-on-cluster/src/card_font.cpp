@@ -449,9 +449,7 @@ int width16(const std::vector<CardRun> &runs)
     return right;
 }
 
-}  // namespace
-
-std::vector<CardRun> card_line(const CardFont &f, const std::string &utf8, int max_px, int *width_px)
+std::vector<uint32_t> normal_points(const std::string &utf8)
 {
     std::vector<uint32_t> cps;
     bool space = true;   /* drops leading spaces and runs of them */
@@ -474,6 +472,11 @@ std::vector<CardRun> card_line(const CardFont &f, const std::string &utf8, int m
     while (!cps.empty() && (cps.back() == ' ' || cps.back() == 0x200C))
         cps.pop_back();
 
+    return cps;
+}
+
+Layout line_layout(const CardFont &f, const std::vector<uint32_t> &cps)
+{
     Layout lay{f, &f == &card_font_road(), {CardPack::ZhHans, CardPack::ZhHant, CardPack::Ja}};
     if (lay.packs) {
         std::vector<uint32_t> line_cjk;
@@ -484,6 +487,11 @@ std::vector<CardRun> card_line(const CardFont &f, const std::string &utf8, int m
             card_cjk_order(line_cjk, lay.cjk_order);
     }
 
+    return lay;
+}
+
+std::vector<CardRun> fit_line(Layout &lay, const std::vector<uint32_t> &cps, int max_px, int *width_px)
+{
     std::vector<CardRun> runs = lay.lay(cps, cps.size(), false);
     if (width16(runs) > max_px * 16) {
         /* the longest start that fits with the ellipsis, cut before a
@@ -510,6 +518,56 @@ std::vector<CardRun> card_line(const CardFont &f, const std::string &utf8, int m
     if (width_px)
         *width_px = (width16(runs) + 15) / 16;
     return runs;
+}
+
+}  // namespace
+
+std::vector<CardRun> card_line(const CardFont &f, const std::string &utf8, int max_px, int *width_px)
+{
+    const std::vector<uint32_t> cps = normal_points(utf8);
+    Layout lay = line_layout(f, cps);
+    return fit_line(lay, cps, max_px, width_px);
+}
+
+std::vector<std::vector<CardRun>> card_wrap(const CardFont &f, const std::string &utf8, int max_px)
+{
+    const std::vector<uint32_t> cps = normal_points(utf8);
+    if (cps.empty() || max_px <= 0)
+        return {};
+    Layout lay = line_layout(f, cps);
+    std::vector<CardRun> full = lay.lay(cps, cps.size(), false);
+    if (width16(full) <= max_px * 16)
+        return {full};
+
+    // Choose a logical-text boundary, before shaping/reordering each line.
+    // Like truncation, keep Thai vowels and tone marks with their letter.
+    std::vector<size_t> cuts;
+    for (size_t k = 1; k < cps.size(); k++)
+        if (!thai_mark(cps[k]) && cps[k] != 0xE33 && cps[k - 1] != 0x200C)
+            cuts.push_back(k);
+    size_t lo = 0, hi = cuts.size();
+    while (lo < hi) {
+        const size_t mid = (lo + hi + 1) / 2;
+        if (width16(lay.lay(cps, cuts[mid - 1], false)) <= max_px * 16)
+            lo = mid;
+        else
+            hi = mid - 1;
+    }
+    if (!lo)
+        return {fit_line(lay, cps, max_px, nullptr)};
+    size_t split = cuts[lo - 1];
+    // Prefer a whole word; scripts without spaces and long words use the
+    // last character boundary that fits. Only the second line gets ellipsis.
+    for (size_t k = split; k > 0; k--)
+        if (cps[k] == ' ') {
+            split = k;
+            break;
+        }
+    size_t next = split;
+    while (next < cps.size() && cps[next] == ' ')
+        next++;
+    const std::vector<uint32_t> rest(cps.begin() + next, cps.end());
+    return {lay.lay(cps, split, false), fit_line(lay, rest, max_px, nullptr)};
 }
 
 }  // namespace woc

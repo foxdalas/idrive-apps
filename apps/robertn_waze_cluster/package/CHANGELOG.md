@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+Resize the turn card over the cluster map from 75% to 150% in 5% steps.
+The size changes immediately and is kept after restarting iDrive. At the
+top, the street wraps beside the arrow and the trip times have their own
+row below. The card stays within 450 pixels as text grows; below the
+position arrow it remains one compact line. Adjusting the size shows an
+example on the cluster for 10 seconds after the last change.
+
 ## 0.10.1
 
 On iDrive 8, choose Cluster or Cluster and HUD for CarPlay. Size and

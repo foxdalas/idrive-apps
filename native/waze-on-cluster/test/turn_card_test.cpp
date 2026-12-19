@@ -391,6 +391,38 @@ int main()
     }
     ok("text: nothing, no glyphs", card_line(road, "  ", 999, &w).empty() && w == 0);
 
+    {
+        int room = 0;
+        card_line(road, "Alpha Beta", 999, &room);
+        const auto lines = card_wrap(road, "Alpha Beta Gamma", room);
+        ok("wrap: whole words, no ellipsis on a complete second line", lines.size() == 2 &&
+           points(lines[0]) == points(card_line(road, "Alpha Beta", 999, nullptr)) &&
+           points(lines[1]) == points(card_line(road, "Gamma", 999, nullptr)));
+        const auto more = card_wrap(road, "Alpha Beta Gamma Delta Epsilon Zeta", room);
+        ok("wrap: overflow ends only the second line with ellipsis", more.size() == 2 &&
+           more[0].back().g->cp != 0x2026 && more[1].back().g->cp == 0x2026);
+        ok("wrap: blank text has no lines", card_wrap(road, " \t\n", room).empty());
+        const auto word = card_wrap(road, "ABCDEFGHIJKLMNOPQRSTUVWXYZ", room);
+        ok("wrap: a word longer than a line continues, not lost", word.size() == 2 && word[0].front().g->cp == 'A' &&
+           word[0].back().g->cp != 0x2026 && word[1].front().g->cp == word[0].back().g->cp + 1);
+        const auto cyr = card_wrap(road, u8"Ленинградский проспект / Волоколамское шоссе", 226);
+        ok("wrap: Cyrillic survives the line boundary", cyr.size() == 2 && cyr[0].front().g->cp == 0x41b);
+        for (const char *name : {u8"首都高速都心環状線霞が関出口さくら通り方面", u8"شارع الشيخ زايد طريق المدينة شارع طويل",
+                                u8"כביש החוף תל אביב ירושלים כביש ארוך", u8"ทางพิเศษศรีรัช ที่น้ำ ป้าย ฝั่งธนบุรี"}) {
+            const auto wrapped = card_wrap(road, name, 140);
+            bool fits = !wrapped.empty() && wrapped.size() <= 2;
+            for (const auto &line : wrapped) {
+                int right = 0;
+                for (const auto &run : line)
+                    right = std::max(right, run.x16 + run.g->adv16);
+                fits = fits && right <= 140 * 16;
+            }
+            ok("wrap: CJK, Arabic, Hebrew and Thai stay within two bounded lines", fits);
+        }
+        // Font packs used here must not change the lazy-loading tests below.
+        card_pack_dir(WOC_FONTS);
+    }
+
     scripts_test();
 
     std::vector<uint8_t> none, left, right, far;
@@ -460,7 +492,7 @@ int main()
     ok("sharp right: up the left, the head down on the right",
        white(sharp, 12, 30, 26, 50) > 40 && white(sharp, 36, 26, 54, 46) > 25);
 
-    /* the arrival time's segment: a divider, the time in bold over the time left */
+    /* The trip's footer never takes width from the road. */
     {
         auto width = [](const CardFont &f, const char *t) {
             int w = 0;
@@ -468,36 +500,36 @@ int main()
             return w;
         };
         const int tw = width(dist, "14:05"), lw = width(road, "12 min"), end = (int)kTurnCardW - 12;
-        const int div = end - (tw > lw ? tw : lw) - 12;
         Maneuver a;
         a.kind = Maneuver::Left;
         a.distance = "200 m";
         a.road = "Avenida Muito Comprida do Exemplo Distante";
         std::vector<uint8_t> plain, left_only, eta, eta_alone;
-        render_turn_card(a, &plain);
+        const TurnCardSize plain_size = render_turn_card(a, &plain);
         a.remaining = "12 min";
         render_turn_card(a, &left_only);
-        ok("no arrival time: no segment, the card as without one, its road to the end",
-           left_only == plain && divider(plain, 200, 10, 348, 46) == 0 && light(plain, 300, 32, 348, 52) > 20);
+        ok("no arrival time: no footer even with time left", left_only == plain && plain_size.h == 78);
         a.arrival = "14:05";
-        render_turn_card(a, &eta);
-        ok("arrival: a thin grey divider down the card's right part", divider(eta, div, 10, div + 1, 46) >= 30 &&
-                                                                       divider(eta, 62, 0, div, kTurnCardH) == 0);
-        ok("arrival: the time in white bold at the first line's end", white(eta, end - tw, 7, end, 28) > 40);
-        ok("arrival: the time left in grey below it, right-aligned", light(eta, end - lw, 32, end, 52) > 25);
-        ok("arrival: the road ends before the divider", light(eta, 62, 32, div - 9, 52) > 60 && light(eta, div - 9, 32, div, 52) == 0);
+        const TurnCardSize eta_size = render_turn_card(a, &eta);
+        ok("arrival: adds one footer row", eta_size.w == plain_size.w && eta_size.h == plain_size.h + 32);
+        ok("arrival: horizontal divider below the instruction", divider(eta, 12, 78, 348, 79) == 336);
+        ok("arrival: time on the left, remaining time on the right",
+           white(eta, 12, 82, 100, 103) > 40 && light(eta, end - lw, 82, end, 103) > 25);
+        bool same_road = true;
+        for (int y = 32; y < 74; y++)
+            for (int x = 62; x < 340; x++)
+                same_road = same_road && std::memcmp(at(plain, x, y), at(eta, x, y), 4) == 0;
+        ok("arrival: road text and its wrapping stay unchanged", same_road);
         a.road.clear();
-        render_turn_card(a, &eta_alone);
-        ok("arrival: with the distance alone in the middle, the segment as it is",
-           white(eta_alone, 62, 18, 200, 40) > 60 && divider(eta_alone, div, 10, div + 1, 46) >= 30 &&
-               light(eta_alone, end - lw, 32, end, 52) > 25);
+        const TurnCardSize empty_road = render_turn_card(a, &eta_alone);
+        ok("without a road: shorter card, distance centred next to arrow",
+           empty_road.h == 88 && white(eta_alone, 62, 18, 200, 40) > 60);
         a.road = "Rua Exemplo";
         a.remaining.clear();
         std::vector<uint8_t> no_left;
-        render_turn_card(a, &no_left);
-        ok("arrival without a time left: the time alone, in the middle of the segment's height",
-           white(no_left, end - tw, 18, end, 40) > 40 && white(no_left, end - tw, 0, end, 16) == 0 &&
-               light(no_left, end - tw, 44, end, 52) == 0);
+        const TurnCardSize no_left_size = render_turn_card(a, &no_left);
+        ok("arrival without a time left: one time in the footer",
+           no_left_size.h == 88 && white(no_left, 12, 61, 100, 81) > 40 && light(no_left, 260, 61, 348, 81) == 0);
 
         /* compact: one line, the time left where some of the road still fits */
         std::vector<uint8_t> low_eta, low_long, low_long_time;
@@ -507,7 +539,7 @@ int main()
         const int lseg = end - tw - 8 - lw;
         ok("compact: divider, time and time left at the line's end, the road before them",
            divider(low_eta, lseg - 10, 7, lseg - 9, 28) >= 15 && white(low_eta, lseg, 4, lseg + tw, 27) > 30 &&
-               light(low_eta, end - lw, 4, end, 30) > 20 && light(low_eta, 125, 4, lseg - 20, 30) > 20);
+               light(low_eta, end - lw, 4, end, 30) > 20 && light(low_eta, 150, 4, lseg - 20, 30) > 20);
         a.distance = "1.234,5 km";
         a.road = "Avenida Muito Comprida do Exemplo";
         render_turn_card(a, &low_long, true);
@@ -528,7 +560,7 @@ int main()
     ok("compact: the arrow smaller, in its left square",
        white(low, 6, 3, 34, 31) > 60 && white(low, 0, 0, 6, kTurnCardCompactH) == 0);
     ok("compact: the distance in bold right of the arrow", white(low, 42, 4, 120, 27) > 60);
-    ok("compact: the road after the distance, on the same line", light(low, 125, 8, 348, 30) > 40);
+    ok("compact: the road after the distance, on the same line", light(low, 150, 8, 348, 30) > 40);
     ok("compact: nothing written below the line", white(low, 36, 31, kTurnCardW, kTurnCardCompactH) == 0 &&
                                                         light(low, 36, 31, kTurnCardW, kTurnCardCompactH) == 0);
     m.distance.clear();
@@ -541,6 +573,32 @@ int main()
     for (uint8_t b : low_none)
         clear = clear && b == 0;
     ok("compact: no manoeuvre, no card", clear);
+
+    /* Width is a constraint on the final layer, not a crop of a larger card. */
+    {
+        Maneuver a;
+        a.kind = Maneuver::Right;
+        a.distance = "200 m";
+        a.road = u8"Ленинградский проспект / Волоколамское шоссе";
+        a.arrival = "14:32";
+        a.remaining = "12 min";
+        std::vector<uint8_t> px;
+        for (unsigned pct = 75; pct <= 150; pct += 5) {
+            const TurnCardSize size = render_turn_card(a, &px, false, pct);
+            ok(("adaptive: final width fits at " + std::to_string(pct)).c_str(), size.w * pct <= 45000 && px.size() == size.w * size.h * 4);
+            ok("adaptive: at most two road lines and a footer", size.h <= 110 && size.h >= 88);
+            const TurnCardSize compact = render_turn_card(a, &px, true, pct);
+            ok("adaptive: bottom stays one line", compact.h == 34 && compact.w * pct <= 45000);
+        }
+        const TurnCardSize long_size = render_turn_card(a, &px, false, 150);
+        a.road = "Rua Exemplo";
+        const TurnCardSize short_size = render_turn_card(a, &px, false, 150);
+        ok("adaptive: shorter road reduces the height, keeps width", short_size.w == 300 && long_size.w == short_size.w && long_size.h == short_size.h + 22);
+        a.distance.clear();
+        a.road = u8"Ленинградский проспект / Волоколамское шоссе";
+        const TurnCardSize no_distance = render_turn_card(a, &px, false, 150);
+        ok("adaptive: an instruction without distance fits beside the arrow", no_distance.h == 88);
+    }
 
     /* the app's example over the navigation's, and its end (card_choice.h) */
     {
@@ -569,6 +627,22 @@ int main()
 
     const std::string path = "/tmp/woc-turn-card-test-" + std::to_string(getpid()) + ".conf";
     unlink(path.c_str());
+    unlink((path + ".size").c_str());
+    {
+        TurnCardSetting s("top", path);
+        ok("size: default 100 percent", s.size_pct() == 100);
+        ok("size: rejects invalid values", !s.set_size("74") && !s.set_size("155") && !s.set_size("101") &&
+           !s.set_size("100x") && !s.set_size("-75") && s.size_pct() == 100);
+        ok("size: accepts both ends", s.set_size("75") && s.size_pct() == 75 && s.set_size("150"));
+        TurnCardSetting restored("top", path);
+        ok("size: survives restart without changing projection defaults", restored.size_pct() == 150 &&
+           restored.mode() == TurnCardSetting::Top && restored.set_projection(true, false) && restored.mode() == TurnCardSetting::Off);
+        ok("size: mode changes preserve it", s.set("bottom") && TurnCardSetting("top", path).size_pct() == 150);
+        unlink(path.c_str());
+        std::ofstream(path + ".size") << "999\n";
+        ok("size: corrupt saved value uses 100 percent", TurnCardSetting("top", path).size_pct() == 100);
+        unlink((path + ".size").c_str());
+    }
     ok("no saved choice: the configuration's top, as shipped", TurnCardSetting("top", path).mode() == TurnCardSetting::Top);
     ok("no saved choice: the configuration's off", TurnCardSetting("off", path).mode() == TurnCardSetting::Off);
     {

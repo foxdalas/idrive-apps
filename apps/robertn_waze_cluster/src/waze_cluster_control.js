@@ -430,7 +430,8 @@ class WazeClusterControl extends EventEmitter {
         this._forget();
         this.captureState = { state: 'unavailable' };
         this.renderStatus = null;   /* the render tool's last status while connected */
-        this._turnCardAsked = null; /* the turn card a pick asked for, until the render's status has it */
+        this._turnCardAsked = null; /* the position asked for, until the render confirms it */
+        this._turnCardSizeAsked = null; /* the size asked for, until the render confirms it */
         /* what a map setting written now is for ({profile, own}), null while
          * none may be written; {} names none (a page without driver profiles) */
         this._writeTarget = () => ({});
@@ -460,6 +461,7 @@ class WazeClusterControl extends EventEmitter {
             this.renderStatus = null;
             this._askedShownOn = null;
             this._turnCardAsked = null;
+            this._turnCardSizeAsked = null;
             this._clearAskedHud();
             this.emit('change');
         };
@@ -578,6 +580,7 @@ class WazeClusterControl extends EventEmitter {
         this._turnCardExample = null;
         this._askedPos = null;
         this._turnCardAsked = null;
+        this._turnCardSizeAsked = null;
         this._stored = null;
         this._isOpen = false;
         this._storedShown(null, true);
@@ -1017,6 +1020,36 @@ class WazeClusterControl extends EventEmitter {
             this.render.send({ cmd: 'turn_card', mode });
             this.emit('change');
         }
+    }
+
+    turnCardSize() {
+        const v = this.renderStatus && this.renderStatus.turn_card_size_pct;
+        if (!Number.isInteger(v) || v < 75 || v > 150 || v % 5 !== 0) return null;
+        return this._turnCardSizeAsked == null ? v : this._turnCardSizeAsked;
+    }
+
+    canSetTurnCardSize() {
+        return this.canShowTurnCardExample() && this.turnCardSize() !== null;
+    }
+
+    turnCardSizeStep() {
+        const pct = this.turnCardSize();
+        return pct == null ? null : (pct - 75) / 5;
+    }
+
+    turnCardSizeText() {
+        const pct = this.turnCardSize();
+        return t('Size: {0}', pct == null ? '—' : t('{0} %', pct));
+    }
+
+    setTurnCardSizeStep(step) {
+        if (!Number.isInteger(step) || step < 0 || step > 15 || !this.canSetTurnCardSize()) return;
+        const pct = 75 + step * 5;
+        if (pct === this.turnCardSize()) return;
+        this._turnCardSizeAsked = pct;
+        this.render.send({ cmd: 'turn_card_size', pct });
+        this.showTurnCardExample();
+        this.emit('change');
     }
 
     canShowTurnCardExample() {
@@ -1547,6 +1580,9 @@ class WazeClusterControl extends EventEmitter {
         if (msg.ev === 'status') {
             const hadPhoneCard = this.hasPhoneCard();
             this.renderStatus = msg;
+            if (msg.turn_card_size_pct === this._turnCardSizeAsked || !Number.isInteger(msg.turn_card_size_pct)) {
+                this._turnCardSizeAsked = null;
+            }
             if (this._turnCardAsked && (this._turnCardAsked === this._reportedTurnCard() || hadPhoneCard !== this.hasPhoneCard())) {
                 this._turnCardAsked = null;
             }

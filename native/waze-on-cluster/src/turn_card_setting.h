@@ -27,6 +27,9 @@ public:
     bool phone() const { return offers_phone() && phone_; }
     /* The app's choice, "off", "bottom", "top" or, on CarPlay, "phone". */
     bool set(const std::string &value);
+    unsigned size_pct() const { return size_pct_; }
+    /* 75–150%, in steps of 5. Kept separately for rollback compatibility. */
+    bool set_size(const std::string &value);
     /* True when a change of map or available layouts changes the overlay. */
     bool set_projection(bool aa, bool phone_layout);
 
@@ -36,6 +39,7 @@ private:
     bool saved_ = false;
     bool android_auto_ = false;
     bool phone_layout_ = false, phone_ = false;
+    unsigned size_pct_ = 100;
 };
 
 }  // namespace woc

@@ -26,7 +26,7 @@ int main(int argc, char **argv)
         scripts = scripts || std::string(argv[i]) == "scripts";
     }
     card_pack_dir(WOC_FONTS);
-    const unsigned ch = compact ? kTurnCardCompactH : kTurnCardH;
+    const unsigned ch = compact ? kTurnCardCompactH : kTurnCardH + 22 + (eta ? 32 : 0);
     struct Case {
         Maneuver::Kind kind;
         int exit;
@@ -107,11 +107,11 @@ int main(int argc, char **argv)
             m.remaining = ls;
         }
         std::vector<uint8_t> card;
-        render_turn_card(m, &card, compact);
+        const TurnCardSize shape = render_turn_card(m, &card, compact);
         const int ox = pad + (k % cols) * ((int)kTurnCardW + pad), oy = pad + (k / cols) * ((int)ch + pad);
-        for (unsigned y = 0; y < ch; y++)
-            for (unsigned x = 0; x < kTurnCardW; x++) {
-                const uint8_t *s = &card[(y * kTurnCardW + x) * 4];
+        for (unsigned y = 0; y < shape.h; y++)
+            for (unsigned x = 0; x < shape.w; x++) {
+                const uint8_t *s = &card[(y * shape.w + x) * 4];
                 uint8_t *d = &img[((size_t)(oy + y) * W + ox + x) * 4];
                 const float a = s[3] / 255.0f;
                 for (int c = 0; c < 3; c++)

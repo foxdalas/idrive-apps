@@ -1,0 +1,96 @@
+diff --git a/apps/robertn_waze_cluster/mgu-app.json b/apps/robertn_waze_cluster/mgu-app.json
+index 8bf25a6..8196018 100644
+--- a/apps/robertn_waze_cluster/mgu-app.json
++++ b/apps/robertn_waze_cluster/mgu-app.json
+@@ -1,7 +1,7 @@
+ {
+   "schema": 1,
+   "id": "robertn_waze_cluster",
+-  "version": "0.10.1",
++  "version": "0.10.2",
+   "tree": "package",
+   "modules": [
+     "src/robertn_waze_cluster.js",
+diff --git a/apps/robertn_waze_cluster/package/CHANGELOG.md b/apps/robertn_waze_cluster/package/CHANGELOG.md
+index aa50903..543b4e6 100644
+--- a/apps/robertn_waze_cluster/package/CHANGELOG.md
++++ b/apps/robertn_waze_cluster/package/CHANGELOG.md
+@@ -2,6 +2,8 @@
+ 
+ ## Unreleased
+ 
++## 0.10.2
++
+ Resize the turn card over the cluster map from 75% to 150% in 5% steps.
+ The size changes immediately and is kept after restarting iDrive. At the
+ top, the street wraps beside the arrow and the trip times have their own
+diff --git a/apps/robertn_waze_cluster/package/npm-shrinkwrap.json b/apps/robertn_waze_cluster/package/npm-shrinkwrap.json
+index b0c7822..7cd9ae2 100644
+--- a/apps/robertn_waze_cluster/package/npm-shrinkwrap.json
++++ b/apps/robertn_waze_cluster/package/npm-shrinkwrap.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "robertn_waze_cluster",
+-  "version": "0.10.1",
++  "version": "0.10.2",
+   "lockfileVersion": 1,
+   "requires": true,
+   "dependencies": {}
+diff --git a/apps/robertn_waze_cluster/package/package.json b/apps/robertn_waze_cluster/package/package.json
+index 27c9cb7..cb12f39 100644
+--- a/apps/robertn_waze_cluster/package/package.json
++++ b/apps/robertn_waze_cluster/package/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "robertn_waze_cluster",
+-  "version": "0.10.1",
++  "version": "0.10.2",
+   "description": "Shows the CarPlay or Android Auto map on the instrument cluster, and on the HUD if you choose. On supported cars it turns on by itself after you install it and restart the head unit.",
+   "private": false,
+   "main": "javascript/runner.js",
+diff --git a/apps/robertn_waze_cluster/package/rhmiData/application.json b/apps/robertn_waze_cluster/package/rhmiData/application.json
+index 4d269ed..ac7c262 100644
+--- a/apps/robertn_waze_cluster/package/rhmiData/application.json
++++ b/apps/robertn_waze_cluster/package/rhmiData/application.json
+@@ -5,7 +5,7 @@
+     "type": "OnlineApp",
+     "name": "robertn_waze_cluster",
+     "vendor": "Robert Nisipeanu",
+-    "version": "0.10.1",
++    "version": "0.10.2",
+     "defaultLanguage": "en_GB",
+     "uiDescriptions": [
+       {
+diff --git a/apps/robertn_waze_cluster/release.json b/apps/robertn_waze_cluster/release.json
+index 8e0bd43..597c14f 100644
+--- a/apps/robertn_waze_cluster/release.json
++++ b/apps/robertn_waze_cluster/release.json
+@@ -1 +1 @@
+-{ "build": "node tools/build.js", "requires": { "waze-on-cluster": "next" }, "uninstallable": true, "mguHmi": ["ID7", "ID8"] }
++{ "build": "node tools/build.js", "requires": { "waze-on-cluster": "0.18.4" }, "uninstallable": true, "mguHmi": ["ID7", "ID8"] }
+diff --git a/native/waze-on-cluster/CHANGELOG.md b/native/waze-on-cluster/CHANGELOG.md
+index fe00fab..e07c511 100644
+--- a/native/waze-on-cluster/CHANGELOG.md
++++ b/native/waze-on-cluster/CHANGELOG.md
+@@ -2,6 +2,8 @@
+ 
+ ## Unreleased
+ 
++## 0.18.4
++
+ Resize the turn card over the cluster map from 75% to 150% in 5% steps.
+ The size changes immediately and is kept after restarting iDrive. At the
+ top, the street wraps beside the arrow and the trip times have their own
+diff --git a/native/waze-on-cluster/component.json b/native/waze-on-cluster/component.json
+index 6c88f6e..cfc7bba 100644
+--- a/native/waze-on-cluster/component.json
++++ b/native/waze-on-cluster/component.json
+@@ -1,7 +1,7 @@
+ {
+   "id": "waze-on-cluster",
+   "kind": "tool",
+-  "version": "0.18.3",
++  "version": "0.18.4",
+   "license": "GPL-3.0-or-later",
+   "title": "Maps on cluster",
+   "description": "Runs the cluster map in the background. It is installed with the Maps on cluster app, which you use to control it.",

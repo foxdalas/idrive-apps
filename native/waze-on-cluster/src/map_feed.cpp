@@ -69,10 +69,14 @@ MapFeed::MapFeed(const FeedConfig &cfg)
         }
     };
     client_.on_layer = [this](uint32_t ref, const std::string &state, const std::string &reason) {
-        if (ref && ref == trip_.layer && trip_.lo.target == "eta102") {
-            if (state == "shown")
-                slot_shown_ = true;
-            else if (slot_shown_ || state == "error" || state == "suspended")
+        if (ref && ref == trip_.layer && trip_.lo.target == "guide_auto") {
+            // Stay on the same layer through stock alerts. A park can
+            // arrive before the display names the alert, so also give
+            // ordinary transitions the initial acquisition grace period.
+            slot_timer_paused_ = state == "shown" || state == "suspended";
+            if (slot_timer_paused_)
+                slot_since_ = -1;
+            if (state == "error")
                 slot_failed_ = true;
         }
         if (ref && ref == trip_.layer)
@@ -111,7 +115,7 @@ MapFeed::MapFeed(const FeedConfig &cfg)
             log_warn("render: %s: %s refused: %s", image == &trip_ ? "trip bar" : "turn card", op.c_str(), reason.c_str());
             client_.drop(image->layer);
             image->layer = 0;
-            if (image == &trip_ && image->lo.target == "eta102")
+            if (image == &trip_ && image->lo.target == "guide_auto")
                 slot_failed_ = true;
             else
                 image->refused = true;
@@ -129,11 +133,6 @@ MapFeed::MapFeed(const FeedConfig &cfg)
         }
     };
     client_.on_status = [this](const std::string &text) {
-        if (trip_slot_ && !slot_failed_) {
-            const size_t pos = text.find("slot 0x102 status ");
-            if (pos != std::string::npos)
-                log_info("trip bar: %s", text.substr(pos, text.find('\n', pos) - pos).c_str());
-        }
         report_ = text;
         status_asked_ = false;
     };
@@ -378,7 +377,7 @@ void MapFeed::set_trip_slot(bool enabled)
     if (trip_slot_ == enabled)
         return;
     trip_slot_ = enabled;
-    slot_failed_ = slot_shown_ = false;
+    slot_failed_ = slot_timer_paused_ = false;
     slot_retries_ = 0;
     slot_retry_at_ = -1;
     slot_since_ = -1;
@@ -410,13 +409,13 @@ void MapFeed::sync_overlay(Overlay &image, bool visible)
     const bool live = lo_.visible && layer_state_ != "stalled" && layer_state_ != "error" && layer_state_ != "hidden";
     const bool want = visible && !image.px.empty() && !image.refused && layer_ && live && !hosted() &&
                       !scaling_ && !layout() && cfg_.target != "hud" && lo_.w == cfg_.video.w && lo_.h == cfg_.video.h;
-    // Use only the dedicated target advertised by the preview renderer.
+    // Draw only on the existing turn-box hold advertised by the preview renderer.
     // No panel fallback: keep the stock media widget available.
     uint32_t pw = 0, ph = 0;
-    const bool strip = &image == &trip_ && trip_slot_ && !slot_failed_ && lo_.target == "map" &&
-                       client_.backend == "id7" && target_size(client_.targets, "eta102", &pw, &ph) &&
-                       pw == 526 && ph == 34;
-    const std::string target = strip ? "eta102" : lo_.target;
+    const bool strip = &image == &trip_ && trip_slot_ && cfg_.guide_hold && !slot_failed_ && lo_.target == "map" &&
+                       client_.backend == "id7" && target_size(client_.targets, "guide_auto", &pw, &ph) &&
+                       pw == 1920 && ph == 720;
+    const std::string target = strip ? "guide_auto" : lo_.target;
     const bool show = want && (!strip || layer_state_ == "shown");
     if (!show || (image.layer && image.lo.target != target)) {
         if (image.layer)
@@ -436,8 +435,8 @@ void MapFeed::sync_overlay(Overlay &image, bool visible)
     lo.contend = false;
     lo.guide_hold = true;
     lo.yield = true;
-    lo.x = strip ? (526 - (int)image.w) / 2 : lo_.x + image.x;
-    lo.y = strip ? 0 : lo_.y + image.y;
+    lo.x = strip ? (1920 - (int)image.w) / 2 : lo_.x + image.x;
+    lo.y = strip ? 642 : lo_.y + image.y;
     lo.w = image.w;
     lo.h = image.h;
     if (&image == &card_) {
@@ -453,7 +452,7 @@ void MapFeed::sync_overlay(Overlay &image, bool visible)
         io.fps = 5;
         if (strip) {
             slot_since_ = -1;
-            slot_shown_ = false;
+            slot_timer_paused_ = false;
             request_report();
         }
         image.layer = client_.image(lo, io);
@@ -640,6 +639,7 @@ void MapFeed::set_guide_hold(bool hold)
     if (layer_ && lo_.guide_hold != hold) {
         lo_.guide_hold = hold;
         client_.set(layer_, lo_);
+        sync_card();
     }
 }
 
@@ -674,11 +674,11 @@ void MapFeed::poll(int64_t now_ms, short revents)
         down_long_ = false;
     }
     show_when_sent();
-    if (trip_.layer && trip_.lo.target == "eta102" && !slot_shown_) {
+    if (trip_.layer && trip_.lo.target == "guide_auto" && !slot_timer_paused_) {
         if (slot_since_ < 0)
             slot_since_ = now_ms;
         if (now_ms - slot_since_ >= 2500) {
-            log_warn("trip bar: slot 0x102 not shown, returning to map");
+            log_warn("trip bar: guide_auto not shown, returning to map");
             slot_failed_ = true;
         }
     }
@@ -691,7 +691,7 @@ void MapFeed::poll(int64_t now_ms, short revents)
             ++slot_retries_;
             slot_failed_ = false;
             slot_retry_at_ = -1;
-            log_info("trip bar: retry %u on slot 0x102", slot_retries_);
+            log_info("trip bar: retry %u on guide_auto", slot_retries_);
         }
     }
     sync_card();

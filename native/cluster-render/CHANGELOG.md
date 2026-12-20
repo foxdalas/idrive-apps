@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.10.3
+
+Allow a fixed trip summary on the existing automatic turn-box hold on
+CarPlay 030_016_002. Stop requesting a separate current-road slot.
+
 ## 0.10.2
 
 Keep preloaded panels intact and release the experimental trip strip if the

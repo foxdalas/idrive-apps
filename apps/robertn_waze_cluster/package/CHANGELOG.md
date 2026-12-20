@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.10.7
+
+On CarPlay 030_016_002, update cluster-render to 0.10.3 for the clock-area
+trip summary. Select At the top and enable Hide BMW's turn box. The summary
+hides during stock alerts. Check the media widget while parked and save logs.
+
 ## 0.10.6
 
 Arrival times follow the iDrive clock format. Test the trip strip and media

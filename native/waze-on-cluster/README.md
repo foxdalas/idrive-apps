@@ -2,10 +2,17 @@
 
 ### 030 trip strip experiment
 
-Test while parked. On CarPlay 030_016_002 the top card tries slot 0x102
-only when the cluster reports it available. Check the media widget and
-save logs. If the strip cannot be shown it returns to the map. Select
-Below the arrow or Off to stop using this slot. No change to iDrive 8 layout.
+On iDrive 7 with CarPlay 030_016_002, the top card can draw trip details
+near the clock on the existing automatic turn-box hold. Enable Hide BMW's
+turn box and use the matching preview renderer. The strip never requests
+the panel or the current-road slot. A higher-priority stock event hides
+the strip until the hold resumes. ETA updates continue in the meantime.
+If the hold itself is unavailable the strip falls back to the map.
+Other CarPlay builds and iDrive 8 keep their usual layout.
+
+Test while parked. Check for clipping or overlap near the clock, verify
+that the media widget remains visible and save logs. A shown scene alone
+cannot confirm the position of its pixels on the cluster.
 
 The part of [Maps on cluster](../../apps/robertn_waze_cluster) that runs in
 the background: it puts the CarPlay or Android Auto map on the instrument

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.18.9
+
+Try the trip summary near the clock on the automatic turn-box hold on
+CarPlay 030_016_002. Hide it during stock alerts and resume in place.
+Fall back to the map when the hold itself is unavailable.
+
 ## 0.18.8
 
 Clear stale turn distances and lane hints. Keep receiving manoeuvres on

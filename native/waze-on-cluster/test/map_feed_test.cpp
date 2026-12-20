@@ -190,10 +190,10 @@ struct Rig {
         u.yield_ms = 1500;
         sc.targets = {m, p};
         if (id7) {
-            crs::TargetSpec eta;
-            eta.name = "eta102"; eta.slot = 0x102; eta.scene_id = p.scene_id;
-            eta.width = 526; eta.height = 34; eta.linger_ms = 0;
-            sc.targets.push_back(eta);
+            g.name = "guide_auto";
+            g.width = 1920; g.height = 720;
+            g.slot = 0;
+            g.table_slots = {0x105, 0x103};
         }
         if (hud)
             sc.targets.push_back(u);
@@ -1913,7 +1913,10 @@ static const crs::Layer *card_layer(Rig *r)
 
 static void trip_slot_030()
 {
-    Rig r(false, 6000, false, true, false, true);
+    Rig r(false, 6000, true, true, false, true);
+    r.port.stock_map(0x102, 0x01000313);
+    r.port.stock_map(0x200, 0x01000500);
+    r.port.stock_map(0x105, kBox);
     const auto f = atlas(21);
     r.pump(1500, &f);
     Maneuver m;
@@ -1926,7 +1929,7 @@ static void trip_slot_030()
         int n = 0;
         for (auto *l : r.svc->compositor().layers())
             if (l->target() == target && std::string(l->kind()) == "image" &&
-                (y < 0 || (l->params.rect.y == y && l->params.rect.x == (target ? 83 : 364))))
+                (y < 0 || (l->params.rect.y == y && l->params.rect.x == (target ? 780 : 364))))
                 ++n;
         return n;
     };
@@ -1934,42 +1937,67 @@ static void trip_slot_030()
     r.other = &other;
     r.pump(100, &f);
     ok("030: other clients do not discover the strip", other.connected() &&
-       other.targets.find("eta102") == std::string::npos);
+       other.targets.find("guide_auto") == std::string::npos);
     r.other = nullptr;
-    r.port.stock_map(0x200, 0x01000500);
-    r.port.free_slot(r.sc.targets[2]);
+    ok("030: hold active before ETA", r.in_box_slot(kGuide) == 1);
     r.feed->set_trip_slot(true);
     r.feed->set_card(m, false);
     r.pump(1000, &f);
-    ok("030: only ETA moves to slot 0x102", count(2, 0) == 1 && count(0, 16) == 1 && count(0, -1) == 1);
+    ok("030: only ETA moves to existing hold", count(2, 642) == 1 && count(0, 16) == 1 && count(0, -1) == 1);
     ok("030: never request panel, retain media", !r.svc->slots().requested(1) &&
        r.svc->slots().requested(2) && r.port.row(0x200, 0x01000500) && r.port.row(0x200, 0x01000500)->map_status == 1);
     r.feed->set_stream(true, false, Picture::Blank);
     r.pump(500, &f);
-    ok("030: blank map releases slot 0x102", count(2, -1) == 0);
+    ok("030: blank map clears strip", count(2, -1) == 0);
     r.feed->set_stream(true, false, Picture::Shown);
     r.pump(1500, &f);
-    ok("030: slot comes back with live map", count(2, 0) == 1);
+    ok("030: slot comes back with live map", count(2, 642) == 1);
     r.feed->set_trip_slot(false);
     r.pump(500, &f);
-    ok("030: other provider leaves slot 0x102", count(2, -1) == 0 && count(0, 418) == 1);
-    r.port.stock_map(0x102, 0x01000300);
+    ok("030: other provider leaves hold clear", count(2, -1) == 0 && count(0, 418) == 1);
+    r.feed->set_guide_hold(false);
     r.feed->set_trip_slot(true);
+    r.pump(1500, &f);
+    ok("030: disabled hold keeps ETA on map", count(0, 418) == 1 && !r.svc->slots().requested(2));
+    r.feed->set_guide_hold(true);
+    r.pump(1500, &f);
+    ok("030: enabled hold displays strip again", count(2, 642) == 1 && r.in_box_slot(kGuide) == 1);
+    r.port.stock_map(0x105, crs::kGuideWarning);
+    r.pump(300, &f);
+    ok("030: parked warning leaves strip shown", r.in_box_slot(crs::kGuideWarning) == 3 &&
+       r.in_box_slot(kGuide) == 1 && count(2, 642) == 1);
+    // BMW brings the warning to the foreground, parking the guide.
+    for (auto &row : r.port.table)
+        if (row.slot == 0x105)
+            row.map_status = row.content == crs::kGuideWarning ? 1 : 3;
+    r.port.refresh_slots();
+    auto strip_id = [&](crs::LayerState state) -> uint32_t {
+        std::string reason;
+        for (auto *l : r.svc->compositor().layers())
+            if (l->target() == 2 && r.svc->compositor().state(l->id(), &reason) == state)
+                return l->id();
+        return 0;
+    };
     r.pump(3500, &f);
-    ok("030: busy slot leaves ETA on map", count(0, 418) == 1 && count(2, -1) == 0 &&
-       !r.svc->slots().requested(2) && !r.svc->slots().requested(1));
-    r.pump(58000, &f);
-    r.port.free_slot(r.sc.targets[2]);
-    r.pump(2500, &f);
-    ok("030: retry a transiently busy slot without changing provider", count(2, 0) == 1 &&
-       r.svc->slots().requested(2));
-    r.port.stock_unmap(0x200, 0x01000500);
-    r.pump(500, &f);
-    ok("030: media loss returns ETA to the map", count(0, 418) == 1 && count(2, -1) == 0 &&
-       !r.svc->slots().requested(2));
-    r.port.stock_map(0x200, 0x01000500);
-    r.pump(61000, &f);
-    ok("030: media recovered and strip can return", count(2, 0) == 1 && r.svc->slots().requested(2));
+    const uint32_t paused = strip_id(crs::LayerState::Suspended);
+    ok("030: stock warning suspends ETA without moving it to the map", paused && count(0, -1) == 1 &&
+       count(0, 16) == 1 && r.in_box_slot(crs::kGuideWarning) == 1 && !r.svc->slots().requested(2));
+    m.arrival = "15:25";
+    r.feed->set_card(m, false);
+    r.pump(62000, &f);
+    ok("030: long warning keeps updated ETA hidden", strip_id(crs::LayerState::Suspended) == paused &&
+       count(0, 418) == 0 && !r.svc->slots().requested(2));
+    r.port.stock_unmap(0x105, crs::kGuideWarning);
+    r.pump(1500, &f);
+    ok("030: same strip resumes immediately after warning", paused && strip_id(crs::LayerState::Shown) == paused &&
+       count(2, 642) == 1 && r.in_box_slot(kGuide) == 1);
+    ok("030: road and media remain mapped", r.port.row(0x102, 0x01000313) &&
+       r.port.row(0x102, 0x01000313)->map_status == 1 && r.port.row(0x200, 0x01000500) &&
+       r.port.row(0x200, 0x01000500)->map_status == 1 && !r.svc->slots().requested(1));
+    r.port.stock_unmap(0x105, kBox);
+    r.pump(6000, &f);  // 3 s box grace, then 2.5 s display timeout
+    ok("030: no box, ETA cannot keep the slot", !r.svc->slots().requested(2) &&
+       count(0, 418) == 1 && count(2, -1) == 0);
     r.feed->set_card(Maneuver(), false);
     r.pump(500, &f);
     ok("030: no layers left after route ends", count(2, -1) == 0 && count(0, -1) == 0);

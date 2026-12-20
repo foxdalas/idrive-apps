@@ -2368,7 +2368,9 @@ void Compositor::arrange(int64_t now_ms)
             t.arr.contend = t.arr.contend || scenes_[sc].contend;
         }
         fade((int)ti, t, now_ms);
-        slots_->want((int)ti, t.arr.wanted, t.arr.contend, t.arr.guide_hold, t.arr.yield, t.arr.preload, t.arr.remember);
+        // An image on a guide hold must never request the hold itself.
+        if (slots_->targets()[ti].follows.empty())
+            slots_->want((int)ti, t.arr.wanted, t.arr.contend, t.arr.guide_hold, t.arr.yield, t.arr.preload, t.arr.remember);
         if (!t.graph)
             continue;
         const bool cv = t.composite && t.composite->attached();
@@ -3546,6 +3548,10 @@ LayerState Compositor::state(uint32_t id, std::string *reason) const
     }
     if (!l.params.visible)
         return LayerState::Hidden;
+    // A stock alert can outlast the client's initial display timeout.
+    // Keep the layer pending on the hold until the alert leaves.
+    if (slots_->hold_yielding(l.target()))
+        return LayerState::Suspended;
     if (!l.ready(now_ms_) || !assets_have(e))
         return LayerState::Stalled;
     if (e.fx_wait && shaders_turn(l.target())) {

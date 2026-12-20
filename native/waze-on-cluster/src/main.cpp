@@ -535,7 +535,7 @@ int serve(Config cfg)
     FeedConfig fc;
     const bool eta030 = !id8 && carplay_030("/usr/bin/carplay");
     if (eta030)
-        log_info("trip bar: CarPlay 030_016_002 detected, checking slot 0x102 during guidance");
+        log_info("trip bar: CarPlay 030_016_002 detected, checking guide_auto during guidance");
     fc.socket = cfg.str("render_socket");
     if (const char *why = parse_map_rect(cfg.str("map_rect"), &fc.rect))
         log_warn("map_rect = %s is ignored: %s; the map area instead", cfg.str("map_rect").c_str(), why);

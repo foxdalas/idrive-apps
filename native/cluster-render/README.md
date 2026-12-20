@@ -183,6 +183,10 @@ Every client's layers on a target are drawn in that target's scene.
   the map shows. BMW's seat-belt warning takes priority. The hold resumes
   when the warning clears and the box returns. A layer on `map` with
   `guide_hold` 0 keeps the box shown.
+  On CarPlay 030_016_002 the preview renderer lets Maps on cluster draw
+  one trip summary rectangle on this otherwise empty automatic hold.
+  Only the map and stock box determine when it is held. The summary
+  cannot request a slot or prevent the hold from yielding.
   A car that needs a fixed slot sets `guide_slots = 0x103` (or any slot) in
   `cluster-render.local.conf`.
 - **Scene ids** come from `scene_ids_allowed`: `map` 0x010004f0, the guide

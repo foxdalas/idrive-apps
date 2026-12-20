@@ -1089,11 +1089,29 @@ std::string Server::scene_reason(const Client &c, uint32_t layer) const
     return "scene";
 }
 
+// The app label selects a protocol extension, not an authentication boundary.
+static bool trip_guide(const TargetSpec &t, const std::string &backend, const std::string &app)
+{
+    return backend == "id7" && app == "waze-on-cluster" && t.name == "guide_auto" &&
+           t.follows == "map" && t.scene_id == 0x010004f1 && t.width == 1920 && t.height == 720;
+}
+
+static bool trip_rect(const LayerParams &p)
+{
+    return p.rect.x == 780 && p.rect.y == 642 && p.rect.w == 360 && p.rect.h == 34 &&
+           !p.preload && !p.prewarm && !p.contend && !p.exclusive && !p.canvas && p.hosted.empty() &&
+           !p.others_fps && p.yield && p.sx == 1 && p.sy == 1 && !p.rotate;
+}
+
 bool Server::apply(Layer *l, const cr::Json &j, std::string *err)
 {
     LayerParams p = l->params;
     if (!layer_params(j, &p, err))
         return false;
+    if (l->target() >= 0 && !slots_->targets()[l->target()].follows.empty() && !trip_rect(p)) {
+        *err = "invalid trip strip";
+        return false;
+    }
     /* An effect layer's render state; on other layers its fields are
      * ignored (a mesh part's is set by its part message). */
     EffectLayer *fx = l->layer_kind() == LayerKind::Effect ? static_cast<EffectLayer *>(l) : nullptr;
@@ -1136,7 +1154,8 @@ void Server::op_layer(Client &c, const cr::Json &j, int64_t now_ms)
         return;
     }
     const int target = slots_->index(str(j, "target"));
-    if (target < 0 || !slots_->targets()[target].follows.empty()) {
+    if (target < 0 || (!slots_->targets()[target].follows.empty() &&
+                       !trip_guide(slots_->targets()[target], backend_, c.app))) {
         error(c, "layer", ref, "unknown target " + str(j, "target"));
         return;
     }
@@ -1165,6 +1184,10 @@ void Server::op_layer(Client &c, const cr::Json &j, int64_t now_ms)
     }
     if (!layer_params(j, &lp, &err)) {
         error(c, "layer", ref, err);
+        return;
+    }
+    if (!spec.follows.empty() && (kind != "image" || !trip_rect(lp))) {
+        error(c, "layer", ref, "invalid trip strip");
         return;
     }
     uint32_t id = 0;
@@ -1301,16 +1324,6 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
         if (park_if_held(c))
             return;
     }
-    // Keep the experimental surface out of normal client discovery.
-    // The app label is a protocol convention, not authentication.
-    const bool preview = c.app == "waze-on-cluster";
-    if (!preview && (str(j, "target") == "eta102" || str(j, "into") == "eta102")) {
-        double ref = 0;
-        std::string err;
-        num(j, "ref", 0, 4294967295.0, &ref, &err);
-        error(c, op, (uint32_t)ref, "unknown target eta102");
-        return;
-    }
     if (guard_.on() && (op == "layer" || op == "asset" || op == "canvas" || op == "scene")) {
         const int t = slots_->index(str(j, "target"));
         if (t >= 0)
@@ -1319,7 +1332,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
     if (op == "hello") {
         std::string targets;
         for (const TargetSpec &t : slots_->targets())
-            if (t.follows.empty() && (preview || t.name != "eta102"))
+            if (t.follows.empty() || trip_guide(t, backend_, c.app))
                 targets += (targets.empty() ? "" : ",") + t.name + ":" + std::to_string(t.width) + "x" +
                            std::to_string(t.height);
         send(c, cr::json_object({{"ev", cr::json_quote("hello")},

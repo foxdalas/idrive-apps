@@ -648,6 +648,7 @@ public:
     const TargetStatus &status(int target) const { return t_[target].status; }
     /* True when the target is requested (Acquiring, Parked, Shown,
      * Lingering): its layers are staged and flushed. */
+    bool hold_yielding(int target) const { return t_[target].yielding != 0; }
     bool requested(int target) const { return t_[target].requested; }
     /* A layer or scene content wants the target (want()). */
     bool wanted(int target) const { return t_[target].wanted; }
@@ -1033,10 +1034,6 @@ private:
     bool settling_ = false;   /* settling(), as of the last tick() */
     int preparing_ = -1;      /* the target acquire() or load() publishes now */
     int64_t reconnect_ms_ = kNoMapping;   /* the last on_renderer_stuck */
-    // The preview strip can ask for a table refresh without asking for a slot.
-    bool eta_intent_ = false, media_visible_ = false, media_lost_ = false;
-    int64_t eta_report_ms_ = -1;
-    bool allow_eta(int i, int64_t now_ms, bool *poll);
     int64_t slot_poll_ms_ = 0;
     std::map<uint64_t, int64_t> released_;   /* scene id -> its release not yet followed by a request */
     std::map<uint64_t, Subscribers> subs_;   /* by published scene id */

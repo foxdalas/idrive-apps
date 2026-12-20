@@ -161,7 +161,7 @@ void Service::after_poll(const std::vector<pollfd> &fds, size_t first, int64_t n
         check_sleep(now_ms);
     server_->handle(fds, first, now_ms);
     comp_->arrange(now_ms);
-    slots_.follow(now_ms);
+    slots_.follow(now_ms, comp_->lanes_shown());
     slots_.tick(now_ms);
     server_->tick(now_ms);
     comp_->render(now_ms);

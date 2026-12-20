@@ -185,8 +185,19 @@ Every client's layers on a target are drawn in that target's scene.
   `guide_hold` 0 keeps the box shown.
   On CarPlay 030_016_002 the preview renderer lets Maps on cluster draw
   one trip summary rectangle on this otherwise empty automatic hold.
-  Only the map and stock box determine when it is held. The summary
-  cannot request a slot or prevent the hold from yielding.
+  For the first 1.2 seconds of a trip layer, the hold may start as
+  soon as the display lists the unmapped turn box in free slot 0x105.
+  The normal rules still govern take-over and yielding. Drawing the
+  summary also requires the stock road row in the foreground on 0x102
+  and no reduced Check Control lane layout visible on 0x101.
+  On 030, Roadbook IC maps the normal lane layout (50104) to
+  0x01000311 and the reduced layout (50105) to 0x01000312. The latter
+  signals a layout change, not the message itself. Either can remain
+  mapped without arrows. With automatic guidance on 030, the private
+  0x010004f2 hold in 0x101 replaces only normal lanes while the CarPlay
+  card shows recommendations. The reduced layout stays available and
+  suspends both the hold and the trip strip. Removing 0x010004f2 from
+  scene_ids_allowed disables this experiment. Verify on a parked car.
   A car that needs a fixed slot sets `guide_slots = 0x103` (or any slot) in
   `cluster-render.local.conf`.
 - **Scene ids** come from `scene_ids_allowed`: `map` 0x010004f0, the guide

@@ -292,6 +292,7 @@ void MapFeed::set_card(const std::vector<uint8_t> *rgba, unsigned w, unsigned h,
     inline_fallback_ = Maneuver();
     update_overlay(trip_, nullptr, 0, 0, 0, 0);
     card_size_pct_ = size_pct >= 75 && size_pct <= 150 ? size_pct : 100;
+    card_lanes_ = false;
     card_bottom_anchor_ = bottom_anchor;
     update_overlay(card_, rgba, w, h, x, y);
     sync_card();
@@ -327,6 +328,7 @@ void MapFeed::set_card(const Maneuver &m, bool compact, unsigned size_pct)
     }
     std::vector<uint8_t> pixels;
     card_size_pct_ = size_pct >= 75 && size_pct <= 150 ? size_pct : 100;
+    card_lanes_ = !compact && top.has_lanes();
     card_bottom_anchor_ = compact;
     const auto size = render_turn_card(top, &pixels, compact, card_size_pct_);
     update_overlay(card_, &pixels, size.w, size.h, kTurnCardX + (kTurnCardW - size.w) / 2,
@@ -465,6 +467,7 @@ void MapFeed::sync_overlay(Overlay &image, bool visible)
     lo.w = image.w;
     lo.h = image.h;
     if (&image == &card_) {
+        lo.lane_card = trip_slot_ && card_lanes_ && lo.target == "map";
         lo.sx = lo.sy = card_size_pct_ / 100.0f;
         lo.pivot = true;
         lo.px = image.w / 2.0f;
@@ -491,7 +494,7 @@ void MapFeed::sync_overlay(Overlay &image, bool visible)
                  lo.target.c_str(), lo.w, lo.h, lo.x, lo.y);
         return;
     }
-    if (lo.x != image.lo.x || lo.y != image.lo.y || lo.sx != image.lo.sx || lo.sy != image.lo.sy ||
+    if (lo.lane_card != image.lo.lane_card || lo.x != image.lo.x || lo.y != image.lo.y || lo.sx != image.lo.sx || lo.sy != image.lo.sy ||
         lo.px != image.lo.px || lo.py != image.lo.py) {
         image.lo = lo;
         client_.set(image.layer, lo);

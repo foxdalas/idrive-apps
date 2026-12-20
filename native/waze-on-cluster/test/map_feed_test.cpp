@@ -200,6 +200,14 @@ struct Rig {
             sc.targets.push_back(u);
         if (hold)
             sc.targets.push_back(g);
+        if (id7 && hold) {
+            crs::TargetSpec lane;
+            lane.name = "guide_0x101"; lane.slot = 0x101; lane.scene_id = 0x010004f2;
+            lane.width = lane.height = 16; lane.linger_ms = 0; lane.follows = "map";
+            lane.take_over_stock = lane.lane_preview = true;
+            lane.take_over_contents = {0x01000311};
+            sc.targets.push_back(lane);
+        }
         sc.socket_path = path;
         sc.backend = id7 ? "id7" : "fake";
         start();
@@ -1912,6 +1920,80 @@ static const crs::Layer *card_layer(Rig *r)
     return nullptr;
 }
 
+// 22:49:19 on 030: the road slot is disabled and the turn box is
+// listed 380 ms before BMW maps it. The transparent hold can start first.
+static void trip_start_030()
+{
+    Rig r(false, 6000, true, true, false, true);
+    const auto f = atlas(21);
+    r.pump(1500, &f);
+    r.feed->set_trip_slot(true);
+    Maneuver m;
+    m.kind = Maneuver::Straight;
+    m.arrival = "22:56";
+    r.feed->set_card(m, false);
+    r.pump(420, &f);
+    crs::SlotInfo box;
+    box.slot = 0x105;
+    box.status = 1;
+    box.content = kBox;
+    r.port.table.push_back(box);
+    r.port.refresh_slots();
+    r.pump(380, &f);
+    ok("030: guide ready before the stock box while clock is unavailable", r.in_box_slot(kGuide) == 1);
+    const auto before = r.port.taken_over.size();
+    r.port.stock_map(0x105, kBox);
+    r.pump(300, &f);
+    ok("030: stock box parks without a foreground takeover",
+       r.in_box_slot(kBox) == 3 && r.in_box_slot(kGuide) == 1 && r.port.taken_over.size() == before);
+}
+
+static void lane_slot_030()
+{
+    Rig r(false, 6000, true, true, false, true);
+    const auto f = atlas(21);
+    const uint64_t normal = 0x01000311, hold = 0x010004f2;
+    auto front = [&](uint64_t id) {
+        const auto *s = r.port.row(0x101, id);
+        return s && s->map_status == 1;
+    };
+    r.port.stock_map(0x102, 0x01000313);
+    r.port.stock_map(0x101, normal);
+    r.port.stock_map(0x105, kBox);
+    r.pump(1500, &f);
+    Maneuver m;
+    m.kind = Maneuver::Right;
+    m.distance = "200 m";
+    r.feed->set_trip_slot(true);
+    r.feed->set_card(m, false);
+    r.pump(800, &f);
+    ok("030 lanes: a turn alone leaves BMW lanes visible", front(normal));
+    m.lanes = {{Lane::Straight, false}, {Lane::Right, true}};
+    r.feed->set_card(m, false);
+    r.pump(1000, &f);
+    ok("030 lanes: rendered recommendations replace normal BMW lanes", front(hold) && !front(normal));
+    const auto claims = r.port.taken_over.size();
+    m.distance = "175 m";
+    r.feed->set_card(m, false);
+    r.pump(500, &f);
+    ok("030 lanes: countdown keeps the same hold", front(hold) && r.port.taken_over.size() == claims);
+    r.feed->set_trip_slot(false);
+    r.pump(500, &f);
+    ok("030 lanes: leaving CarPlay restores BMW lanes", front(normal));
+    r.feed->set_trip_slot(true);
+    r.pump(1000, &f);
+    ok("030 lanes: active card can resume", front(hold));
+    r.feed->set_card(m, true);
+    r.pump(500, &f);
+    ok("030 lanes: compact card restores BMW lanes", front(normal));
+    r.feed->set_card(m, false);
+    r.pump(1000, &f);
+    ok("030 lanes: top card resumes after compact", front(hold));
+    r.feed->set_card(nullptr, 0, 0, 0, 0);
+    r.pump(500, &f);
+    ok("030 lanes: no overlay leaves the original arrows", front(normal));
+}
+
 static void trip_slot_030()
 {
     Rig r(false, 6000, true, true, false, true);
@@ -1959,6 +2041,24 @@ static void trip_slot_030()
         return 0;
     };
     const auto first_strip = strip_id(crs::LayerState::Shown);
+    r.port.stock_map(0x101, 0x01000312);
+    r.pump(3200, &f);
+    ok("030: priority lane row hides only ETA even beyond fallback timeout",
+       first_strip && strip_id(crs::LayerState::Suspended) == first_strip &&
+       count(0, -1) == 1 && count(0, 16) == 1 && r.in_box_slot(kGuide) == 1);
+    for (auto &row : r.port.table)
+        if (row.slot == 0x102)
+            row.status = 0;
+    r.port.stock_unmap(0x101, 0x01000312);
+    r.port.stock_map(0x101, 0x01000311);
+    r.pump(250, &f);
+    ok("030: disabled road row still hides ETA", strip_id(crs::LayerState::Suspended) == first_strip);
+    for (auto &row : r.port.table)
+        if (row.slot == 0x102)
+            row.status = 2;
+    r.port.refresh_slots();
+    r.pump(300, &f);
+    ok("030: restored road row resumes ETA", strip_id(crs::LayerState::Shown) == first_strip);
     Maneuver gap;
     gap.arrival = m.arrival;
     gap.remaining = m.remaining;
@@ -2230,6 +2330,8 @@ int main()
     idrive8_hud();
     hud_layout_part();
     unseen_map();
+    trip_start_030();
+    lane_slot_030();
     trip_slot_030();
     turn_card();
     Rig r;

@@ -101,7 +101,7 @@ public:
     /* The hooks' socket (guidance_socket); "" none. Before start(). */
     void set_hook_socket(const std::string &path) { hook_path_ = path; }
 
-    void set_clock_preview(bool enabled) { clock_preview_ = enabled; }
+    void set_preview_030(bool enabled) { preview_030_ = enabled; }
     void set_lane_profile(const std::string &profile);
     /* Starts the application and its thread. false (and why) if vsomeip
      * cannot be loaded or does not initialise: the card then shows only the
@@ -181,8 +181,9 @@ private:
     int64_t lane_window_ms_ = -1;
     unsigned lane_events_ = 0, lane_nonempty_ = 0, lane_repeats_ = 0;
     std::vector<Lane> last_row_;
+    std::string last_decode_;
     RouteBoxDelay box_delay_;
-    bool clock_preview_ = false;
+    bool preview_030_ = false;
     PhoneGuidance phone_;   /* shared with the lane callback under mutex_ */
     GuidedCard card_;
     LocalClock clock_;       /* the car's local time of day (arrival.h) */

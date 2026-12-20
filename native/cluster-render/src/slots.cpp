@@ -297,7 +297,43 @@ bool SlotManager::fall_back(int i, const std::string &why, int64_t now_ms)
     return true;
 }
 
-void SlotManager::follow(int64_t now_ms)
+// The clock area belongs to KOMBI. Require positive evidence that
+// the road row is available, even when our turn-box hold is shown.
+bool SlotManager::trip_blocked(int i) const
+{
+    if (!specs_[i].trip_preview)
+        return false;
+    // Roadbook IC 50105 (LaneGuiding_ReducedCCM) signals that the
+    // normal lower layout has yielded space to Check Control.
+    auto lanes = slots_.find(0x101);
+    if (lanes != slots_.end())
+        for (const SlotInfo &s : lanes->second)
+            if (s.content == 0x01000312 && (s.map_status == 1 || s.map_status == 2))
+                return true;
+    auto road = slots_.find(0x102);
+    if (road == slots_.end() || slot_status(0x102) != 2)
+        return true;
+    bool available = false;
+    for (const SlotInfo &s : road->second) {
+        if (s.map_status != 1 && s.map_status != 2)
+            continue;
+        if (s.content != 0x01000313)
+            return true;
+        available = s.map_status == 1;
+    }
+    return !available;
+}
+
+void SlotManager::trip_layer(int i, bool present, int64_t now_ms)
+{
+    Target &t = t_[i];
+    if (!present)
+        t.trip_start = -1;
+    else if (t.trip_start < 0)
+        t.trip_start = now_ms;
+}
+
+void SlotManager::follow(int64_t now_ms, bool lanes_shown)
 {
     for (size_t k = 0; k < specs_.size(); k++) {
         const int i = (int)k;
@@ -314,6 +350,30 @@ void SlotManager::follow(int64_t now_ms)
         /* The box mapped in the slot, or, while held, within kNotMappedMs of
          * the last pass it was: a take-over's unmap and the HMI's map again
          * behind ours are reported apart. */
+        // On 030 the display lists the turn box before mapping it.
+        // On a fresh trip, start the transparent hold in that free slot.
+        // Never evict anything based on a reservation alone.
+        const TargetSpec &spec = specs_[i];
+        bool prepare = false;
+        if (spec.trip_preview && t.trip_start >= 0 && now_ms - t.trip_start < 1200 &&
+            !declined && !t.given_up && lead >= 0 && t_[lead].status.state == TargetState::Shown &&
+            (!spec.slot || spec.slot == 0x105) && takes(i, 0x01000310) &&
+            std::find(spec.table_slots.begin(), spec.table_slots.end(), 0x105) != spec.table_slots.end()) {
+            auto rows = slots_.find(0x105);
+            if (rows != slots_.end()) {
+                bool named = false, free = true;
+                for (const SlotInfo &s : rows->second) {
+                    named |= s.content == 0x01000310 && !s.map_status;
+                    free &= s.status && (s.content == spec.scene_id || !s.map_status || s.map_status == 3);
+                }
+                prepare = named && free && (t.preparing || (!t.requested && slot_status(0x105) == 1));
+                if (prepare && !spec.slot)
+                    move_hold(i, 0x105, "030 turn box listed before mapping", now_ms);
+            }
+        }
+        if (prepare != t.preparing)
+            log_info("target %s: early trip hold %s", spec.name.c_str(), prepare ? "start" : "end");
+        t.preparing = prepare;
         const bool mapped = box_mapped(i);
         if (mapped)
             t.box_ms = now_ms;
@@ -334,7 +394,17 @@ void SlotManager::follow(int64_t now_ms)
             t.lock_hold = true;
         const bool lead_on = lead >= 0 && (t_[lead].status.state == TargetState::Shown ||
                                            (lead_kept && (t.kept || (t.requested && (t.lock_hold || locked(i))))));
-        const bool shown = lead_on && !declined && boxed;
+        bool shown = lead_on && !declined && (boxed || prepare);
+        if (spec.lane_preview) {
+            const int guide = index("guide_auto");
+            // Do not infer a replacement from the map, ETA or a parked row.
+            // Check Control and a missing road status both restore BMW lanes.
+            const SlotInfo *front = holder_row(i);
+            const bool normal = front && front->content == 0x01000311 && front->map_status == 1 && !front->klass;
+            shown = shown && lanes_shown && guide >= 0 && specs_[guide].trip_preview &&
+                    !trip_blocked(guide) && !locked(i) && t_[lead].status.state == TargetState::Shown &&
+                    t_[lead].wanted && slot_status(spec.slot) == 2 && (normal || (t.requested && !front));
+        }
 
         SlotInfo row;
         const uint64_t y = yield_to(i, &row);
@@ -355,9 +425,9 @@ void SlotManager::follow(int64_t now_ms)
             note_loss(i, "parked again behind other content", t.since_ms);
             t.park_loss = ParkLoss::Counted;
         }
-        if (y && y != kGuideWarning && t.requested && t.park_loss != ParkLoss::Counted)
+        if (y && y != kGuideWarning && !(spec.lane_preview && y == 0x01000312) && t.requested && t.park_loss != ParkLoss::Counted)
             note_loss(i, "yielded to other content", now_ms);
-        if ((y || t.given_up) && (t.requested || t.kept))
+        if ((y || t.given_up || (spec.lane_preview && !shown)) && (t.requested || t.kept))
             release(i, now_ms);
         want(i, shown && !y && !t.given_up, true);
     }

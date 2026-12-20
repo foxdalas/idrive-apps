@@ -149,8 +149,10 @@ public:
     int pick(int provider) const;
     int carplay_state() const { return (update_.fields & 1) ? update_.state : -1; }
     // A row belongs only to the currently active CarPlay instruction.
-    void set_lanes(const std::vector<Lane> &row, int64_t now, uint64_t id = 0);
-    void clear_lanes() { lanes_.retire(); }
+    void set_lanes(const std::vector<Lane> &row, int64_t now, uint64_t id = 0,
+                   bool bind_turn = false, const std::vector<Lane> &next = {}, double gap = 0);
+    void clear_lanes() { lanes_.retire(); pending_ = {}; next_lanes_.clear(); }
+    const std::vector<Lane> &next_lanes() const { return next_lanes_; }
     const char *lane_reason(int64_t now) const { return lanes_.reason(now); }
     const std::vector<Lane> &lanes(int64_t now);
     /* A source's manoeuvres, the next first (none while it guides nowhere). */
@@ -169,6 +171,11 @@ private:
 
     State src_[2];
     LaneHistory lanes_;
+    // Only buffer while the current index is known but its description
+    // has not arrived. Any turn boundary discards the pending event.
+    LaneRows pending_;
+    int64_t pending_ms_ = 0;
+    std::vector<Lane> next_lanes_;
     CarPlayUpdate update_;
     std::map<uint16_t, CarPlayManeuver> maneuvers_;
 };

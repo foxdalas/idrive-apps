@@ -111,6 +111,7 @@ Layer fields for `layer` and `set` (all optional):
 | `prewarm` | 0 | 1 asks for the slot before the layer's first content |
 | `preload` | 0 | 1, visible or not: while any layer on the target has it, the display keeps the target's scene loaded without showing it (`loading`, then `loaded`), so a layer that wants the target later is shown with no load (README.md "Arbitration"). No effect where the display cannot keep a scene loaded unshown (iDrive 8): there the target never reports `loading` or `loaded` |
 | `contend` | 0 | 1 retries the slot after the stock HMI takes it (2, 5, 10, 20, then every 30 s), and on a target that takes over from the stock HMI (`map`), takes it from the stock content; 0 waits until it is free |
+| `lane_card` | 0 | 030 preview only, advertised in hello. Maps on cluster marks a map image with visible lane recommendations. Only a drawn, uploaded card can request the normal lane hold. |
 | `guide_hold` | 1 | on a target guide holds follow (`map`, iDrive 7): 0 keeps them released while this layer wants the target, so the stock HMI's turn box shows (README.md "Arbitration") |
 | `yield` | 1 | on a target with yield slots (`hud`; `map`, iDrive 7): 0 keeps the target shown over the stock HMI's pop-ups, and under its assisted driving view, while this layer wants it (README.md "Arbitration") |
 | `remember` | 0 | an iDrive 8 dynamic widget remembers its selection in each layout while any visible layer with this option is ready or prewarmed. Static-focus widgets ignore it. |

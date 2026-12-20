@@ -187,12 +187,32 @@ actual order on a car. Verify against the phone while parked.
 Save logs includes the detected profile and supported lane counts when
 available. Set lane_profile to off in a build to disable the feature.
 
-The top card accepts one reliable row of two to six lanes. Shared lanes
+The top card accepts two to six lanes per reliable row. Shared lanes
 can combine left, straight and right on one stem. Only the direction the
 car recommends on a highlighted lane is white. Other branches stay grey.
 Multiple recommended directions on one lane, special lanes, ambiguous
-rows or conflicting turns suppress the strip. A new instruction,
-reroute, provider change or five seconds without updates clears it.
+rows or conflicting turns suppress the strip. On the 030 CarPlay preview,
+a matched row stays until the field clears, guidance changes, the turn
+changes or the provider disconnects. Pending rows can wait up to five
+seconds for an announced turn description. Other profiles and the route
+box retain the five-second timeout.
+
+With automatic guide hold on 030, a compatible preview renderer hides
+ordinary BMW lane arrows while the top CarPlay card shows lane guidance.
+Compact mode, missing recommendations and Check Control leave the lower
+row to BMW. The reduced BMW layout can still show arrows during a message.
+
+For two events the preview requires distinct IDs, decreasing distances to
+destination and matching current and recommended position indices in the
+first row. A second row needs a matching close turn and a gap within one
+metre of the phone's raw distance. Its +distance starts at the first turn.
+Each turn shows its arrow and distance on the left. The street name
+sits above the recommended lanes on the right. Without a street name
+the lanes are centred vertically. Both turns share one divider position.
+Long street names shorten before the lane arrows or distances. If the
+two distances and lane strips cannot fit, keep the immediate row.
+A lane change within one junction is not interpreted as two turns. Stock cluster lanes remain enabled.
+
 The field lacks a confirmed CarPlay maneuver ID. A matching direction
 alone cannot prove association, so this is for controlled testing only.
 The compact card never shows lanes.

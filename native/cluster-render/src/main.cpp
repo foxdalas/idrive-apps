@@ -65,11 +65,12 @@ bool crs::service_config(const cld::Config &cfg, int generation, ServiceConfig *
         cld::log('I', "%s removed: its strikes are not used", kOldStateFile);
     else if (errno != ENOENT)
         cld::log('W', "%s: not removed: %s", kOldStateFile, strerror(errno));
-    if (!load_targets(cfg, generation, &sc.targets, err))
+    const bool preview030 = generation == 7 && woc::carplay_030("/usr/bin/carplay");
+    if (!load_targets(cfg, generation, &sc.targets, err, preview030))
         return false;
     // Enlarge only the existing automatic hold. Its slot and lifetime
     // are still determined exclusively by the stock turn box and map.
-    if (generation == 7 && woc::carplay_030("/usr/bin/carplay")) {
+    if (preview030) {
         for (TargetSpec &t : sc.targets)
             if (t.name == "guide_auto" && t.follows == "map" && t.scene_id == 0x010004f1) {
                 t.trip_preview = true;

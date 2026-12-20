@@ -577,16 +577,36 @@ void GuidanceLink::on_guiding(const std::shared_ptr<vsomeip::message> &msg, bool
 void GuidanceLink::on_lanes(const std::shared_ptr<vsomeip::message> &msg)
 {
     const auto pl = msg ? msg->get_payload() : nullptr;
-    uint64_t event = 0;
-    auto row = pl ? lane_row(pl->get_data(), pl->get_length(), lane_order_ == 3, &event) : std::vector<Lane>();
-    if (lane_order_ >= 2 && !conventional_row(row))
+    auto rows = pl ? lane_rows(pl->get_data(), pl->get_length(), lane_order_ == 3) : LaneRows();
+    const uint64_t event = rows.id;
+    auto &row = rows.current;
+    const bool two = !rows.next.empty();
+    const char *reason = row.empty() ? (pl && pl->get_length() == 5 ? "empty" : "unsupported") :
+                         two ? "two-rows" : "one-row";
+    if (two && (!preview_030_ || !rows.ordered)) {
+        reason = "unconfirmed-sequence";
         row.clear();
-    if (lane_order_ < 0)
+    }
+    if (lane_order_ >= 2 && !conventional_row(row)) {
+        reason = "ambiguous-order";
+        row.clear();
+    }
+    if (lane_order_ >= 2 && !conventional_row(rows.next))
+        rows.next.clear();
+    if (lane_order_ < 0) {
         std::reverse(row.begin(), row.end());
+        std::reverse(rows.next.begin(), rows.next.end());
+    }
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (!guide_up_ || card_.provider() != 1)
+        if (!guide_up_ || card_.provider() != 1) {
             row.clear();
+            reason = "inactive-provider";
+        }
+        if (last_decode_ != reason) {
+            last_decode_ = reason;
+            log_info("guidance: lane field %s, %zu bytes", reason, pl ? (size_t)pl->get_length() : 0);
+        }
         if (lane_window_ms_ < 0)
             lane_window_ms_ = steady_ms();
         ++lane_events_;
@@ -604,7 +624,7 @@ void GuidanceLink::on_lanes(const std::shared_ptr<vsomeip::message> &msg)
         if (!lane_order_)
             return;
         const auto now = steady_ms();
-        phone_.set_lanes(row, now, event);
+        phone_.set_lanes(row, now, event, preview_030_, rows.next, rows.gap);
         if (phone_.pick(card_.provider()) < 0)
             card_.set_lanes(row, now, event);
         else
@@ -723,7 +743,7 @@ bool GuidanceLink::take(Maneuver *m)
         read_hook(now_ms);
         source = phone_.pick(card_.provider());
         const int pid = phone_.pid(PhoneGuidance::CarPlay);
-        const bool waiting = clock_preview_ &&
+        const bool waiting = preview_030_ &&
             box_delay_.waiting(card_.provider(), source == PhoneGuidance::CarPlay, pid, now_ms);
         if (waiting)
             source = -2;   // no instruction until CarPlay resumes or the delay ends
@@ -737,8 +757,11 @@ bool GuidanceLink::take(Maneuver *m)
             const std::vector<Maneuver> &list = phone_.list((PhoneGuidance::Source)source);
             if (!list.empty())
                 shown = list.front();
-            if (source == PhoneGuidance::CarPlay)
+            if (source == PhoneGuidance::CarPlay) {
                 shown.lanes = phone_.lanes(now_ms);
+                if (shown.has_lanes())
+                    shown.next_lanes = phone_.next_lanes();
+            }
         } else if (!waiting) {
             shown = card_.shown(now_ms);
         }
@@ -756,11 +779,11 @@ bool GuidanceLink::take(Maneuver *m)
                              source == PhoneGuidance::CarPlay ? phone_.lane_reason(now_ms) :
                              source < 0 ? card_.lane_reason(now_ms) : "other-provider";
         if (last_lane_count_ != reported_lane_count_ || shown.lanes != published_.lanes ||
-            reported_lane_reason_ != reason || (last_lane_count_ > 0 && shown.kind != published_.kind)) {
+            shown.next_lanes != published_.next_lanes || reported_lane_reason_ != reason || (last_lane_count_ > 0 && shown.kind != published_.kind)) {
             reported_lane_count_ = last_lane_count_;
             reported_lane_reason_ = reason;
-            log_info("guidance: card input: maneuver %d, received %d lanes, selected %zu, source %d, %s",
-                     (int)shown.kind, last_lane_count_, shown.lanes.size(), source, reason);
+            log_info("guidance: card input: maneuver %d, received %d lanes, selected %zu, following %zu, source %d, %s",
+                     (int)shown.kind, last_lane_count_, shown.lanes.size(), shown.next_lanes.size(), source, reason);
         }
         if (lane_window_ms_ >= 0 && (now_ms - lane_window_ms_ >= 60000 || card_.provider() != 1)) {
             log_info("guidance: lanes over %lld ms: %u notifications, %u supported rows, %u identical repeats",

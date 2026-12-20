@@ -335,7 +335,7 @@ void exit_label(Canvas *c, unsigned number, int x, int y)
 /* m's icon, drawn size x size pixels (48: the icon's own units) at ox, oy:
  * each pixel's centre taken back to the 48x48 drawing, and each edge's
  * distance to pixels again, so a smaller icon stays as smooth. */
-void draw_shape(Canvas *c, const Icon &ic, int ox, int oy, int size, bool mirror, bool muted)
+void draw_shape(Canvas *c, const Icon &ic, int ox, int oy, int size, bool mirror, bool muted, bool secondary = false)
 {
     const float k = size / 48.0f;   /* pixels per unit of the drawing */
     for (int y = 0; y < size; y++) {
@@ -381,32 +381,44 @@ void draw_shape(Canvas *c, const Icon &ic, int ox, int oy, int size, bool mirror
              * to go does not */
             if (grey > 0)
                 c->blend(ox + x, oy + y, 118, 126, 140, grey);
-            if (white > 0)
-                c->blend(ox + x, oy + y, muted ? 118 : 255, muted ? 126 : 255, muted ? 140 : 255, white);
+            if (white > 0) {
+                if (secondary)
+                    c->blend(ox + x, oy + y, 212, 219, 229, white);
+                else
+                    c->blend(ox + x, oy + y, muted ? 118 : 255, muted ? 126 : 255, muted ? 140 : 255, white);
+            }
         }
     }
 }
 
-void draw_icon(Canvas *c, const Maneuver &m, int ox, int oy, int size)
+void draw_icon(Canvas *c, const Maneuver &m, int ox, int oy, int size, bool secondary = false)
 {
     bool mirror = false;
     const Icon ic = icon_of(m, size < 48, &mirror);
-    draw_shape(c, ic, ox, oy, size, mirror, false);
+    draw_shape(c, ic, ox, oy, size, mirror, false, secondary);
 }
 
 // Shared lanes have one stem. Paint legal alternatives first, then
 // the recommended branch on top, including its part of the stem.
-void draw_lane(Canvas *c, const Lane &lane, int x, int y)
+void draw_lane(Canvas *c, const Lane &lane, int x, int y, int size = 28, bool paired = false)
 {
     auto branch = [&](Lane::Direction d, bool muted) {
         Icon ic;
-        if (d == Lane::Straight)
+        if (paired && (d == Lane::Left || d == Lane::Right)) {
+            // Centre the whole silhouette, including the arrowhead.
+            if (lane.alternatives.empty())
+                arrow(&ic, {{13, 44}, {13, 14}, {26, 14}}, 9);
+            else
+                arrow(&ic, {{24, 44}, {24, 24}, {34, 24}}, 7);
+        } else if (paired && (d == Lane::SlightLeft || d == Lane::SlightRight))
+            arrow(&ic, {{15, 44}, {15, 28}, {29, 14}}, 8);
+        else if (d == Lane::Straight)
             arrow(&ic, {{24, 45}, {24, 15}}, 0);
         else if (d == Lane::SlightLeft || d == Lane::SlightRight)
             arrow(&ic, {{18, 45}, {18, 31}, {29, 20}}, 9);
         else
             arrow(&ic, {{24, 45}, {24, 26}, {34, 26}}, 6);
-        draw_shape(c, ic, x, y, 28, d == Lane::Left || d == Lane::SlightLeft, muted);
+        draw_shape(c, ic, x, y, size, d == Lane::Left || d == Lane::SlightLeft, muted);
     };
     for (auto d : lane.alternatives)
         branch(d, true);
@@ -496,14 +508,14 @@ static void plate(Canvas &c, int begin, int end, float rad)
 }
 
 // Keep the clock suffix in the smaller road font, as on the stock-size card.
-static std::vector<CardRun> arrival_runs(const std::string &text, int *width, bool large = false)
+static std::vector<CardRun> arrival_runs(const std::string &text, int *width)
 {
     const size_t space = text.find(' ');
-    auto runs = card_line(large ? card_font_clock() : card_font_distance(), text.substr(0, space), large ? 120 : 100, width);
+    auto runs = card_line(card_font_distance(), text.substr(0, space), 100, width);
     if (space != std::string::npos && !runs.empty()) {
         int suffix_w = 0;
         *width += 4;
-        for (CardRun run : card_line(large ? card_font_trip() : card_font_road(), text.substr(space + 1), large ? 50 : 40, &suffix_w)) {
+        for (CardRun run : card_line(card_font_road(), text.substr(space + 1), 40, &suffix_w)) {
             run.x16 += *width * 16;
             runs.push_back(run);
         }
@@ -517,36 +529,59 @@ void render_trip_bar(const Maneuver &m, std::vector<uint8_t> *rgba, bool large)
     rgba->clear();
     if (m.kind == Maneuver::None || m.arrival.empty())
         return;
-    const CardFont &rf = large ? card_font_trip() : card_font_road();
     const unsigned w = large ? kClockW : kTurnCardW, h = large ? kClockH : kTurnCardCompactH;
-    const int gap = large ? 30 : 24, lead = large ? 50 : 40;
+    // The cluster already supplies the dark background by the clock.
+    // Balance the visible group without the map plate's outer padding.
+    const int gap = large ? 30 : 24, lead = large ? 34 : 40;
     int tw = 0, dw = 0, lw = 0;
-    const auto time = arrival_runs(m.arrival, &tw, large);
-    const auto left = card_line(rf, m.remaining, large ? 125 : 100, &lw);
-    auto distance = card_line(rf, m.trip_distance, 300, &dw);
-    if (time.empty())
+    std::vector<CardRun> time, left, distance;
+    auto layout = [&](const CardFont &font) {
+        time = large ? card_line(font, m.arrival, 220, &tw) : arrival_runs(m.arrival, &tw);
+        left = card_line(font, m.remaining, large ? 220 : 100, &lw);
+        distance = card_line(font, m.trip_distance, large ? 450 : 300, &dw);
+        return lead + (large ? 0 : 14) + tw + (left.empty() ? 0 : gap + lw);
+    };
+    // Size all fields together before omitting an optional distance.
+    int base = layout(large ? card_font_clock() : card_font_road());
+    const bool smaller = large && base + (distance.empty() ? 0 : gap + dw) > (int)w;
+    if (smaller)
+        base = layout(card_font_trip());
+    if (time.empty() || base > (int)w)
         return;
-    // Keep numbers and their units whole. Drop the distance first.
-    const int base = lead + (large ? 18 : 14) + tw + (left.empty() ? 0 : gap + lw);
     if (base + gap + dw > (int)w)
         distance.clear();
     const int width = base + (distance.empty() ? 0 : gap + dw);
+    const int baseline = smaller ? 31 : 33;
     const int start = ((int)w - width) / 2;
     rgba->assign(w * h * 4, 0);
     Canvas c{rgba, h, w};
-    plate(c, start, start + width, 10);
-    Icon finish;
-    flag(&finish, 5);
-    draw_shape(&c, finish, start + (large ? 12 : 10), large ? 6 : 5, large ? 30 : 24, false, false);
     int x = start + lead;
-    draw_line(&c, time, x, large ? 32 : 25, 255, 255, 255);
+    if (large) {
+        // Integer-aligned checks stay legible at the cluster's native resolution.
+        for (int y = 9; y < 35; ++y)
+            for (int dx = 0; dx < 2; ++dx)
+                c.blend(start + dx, y, 222, 230, 238, 1);
+        for (int y = 0; y < 15; ++y)
+            for (int dx = 0; dx < 20; ++dx)
+                c.blend(start + 2 + dx, 9 + y, 222, 230, 238, (dx / 5 + y / 5) % 2 ? 0.32f : 1);
+        draw_line(&c, time, x, baseline, 237, 242, 246);
+    } else {
+        plate(c, start, start + width, 10);
+        Icon finish;
+        flag(&finish, 5);
+        draw_shape(&c, finish, start + 10, 5, 24, false, false);
+        draw_line(&c, time, x, 25, 255, 255, 255);
+    }
     x += tw;
     auto segment = [&](const std::vector<CardRun> &runs, int w) {
         if (runs.empty())
             return;
-        for (int y = large ? 10 : 8; y < (large ? 32 : 26); ++y)
+        for (int y = large ? 13 : 8; y < (large ? 31 : 26); ++y)
             c.blend(x + gap / 2, y, 96, 102, 112, 1);
-        draw_line(&c, runs, x + gap, large ? 29 : 24, 214, 222, 234);
+        if (large)
+            draw_line(&c, runs, x + gap, baseline, 237, 242, 246);
+        else
+            draw_line(&c, runs, x + gap, 24, 214, 222, 234);
         x += gap + w;
     };
     segment(distance, dw);
@@ -562,9 +597,28 @@ TurnCardSize render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, boo
     const auto roads = compact || m.kind == Maneuver::None ? std::vector<std::vector<CardRun>>() : card_wrap(rf, m.road, w - 74);
     const bool distance = !card_line(df, m.distance, w - 74, nullptr).empty();
     const bool arrival_row = !compact && m.kind != Maneuver::None && !card_line(rf, m.arrival, 100, nullptr).empty();
-    const unsigned main_h = kTurnCardH + (distance && roads.size() > 1 ? 22 : 0);
+    const unsigned ordinary_h = kTurnCardH + (distance && roads.size() > 1 ? 22 : 0);
     const bool extra = !compact && (m.has_lanes() || m.following != Maneuver::None);
-    const unsigned extra_h = extra ? (main_h > kTurnCardH ? 32 : 38) : 0;
+    // Two close turns share a grid. Reserve enough space for complete
+    // distances and all the lane arrows before shortening either street.
+    const std::string gap = m.following_distance.empty() ? "" : "+" + m.following_distance;
+    const bool pair = !compact && distance && m.has_lanes() && m.next_lanes.size() >= 2 &&
+                      m.next_lanes.size() <= 6 && m.following != Maneuver::None && !gap.empty();
+    int first_w = 0, second_w = 0;
+    std::vector<CardRun> first_distance, next_distance;
+    if (pair) {
+        first_distance = card_line(df, m.distance, 999, &first_w);
+        next_distance = card_line(df, gap, 999, &second_w);
+    }
+    // Both rows share the divider. The distance starts after the main
+    // icon, with 15 px between the end of the longer label and the street.
+    const int distance_x = 53;
+    const int street_x = std::max(145, distance_x + std::max(first_w, second_w) + 15);
+    const int lane_room = (int)w - street_x - 8;
+    const int count = (int)std::max(m.lanes.size(), m.next_lanes.size());
+    const bool paired = pair && !first_distance.empty() && !next_distance.empty() && lane_room >= count * 22;
+    const unsigned main_h = paired ? kTurnCardTextureH / 2 : ordinary_h;
+    const unsigned extra_h = !extra ? 0 : paired ? main_h : main_h > kTurnCardH ? 32 : m.has_lanes() ? 38 : 42;
     const unsigned h = compact ? kTurnCardCompactH : main_h + extra_h + (arrival_row ? 32 : 0);
     const unsigned texture_h = compact ? kTurnCardCompactH : std::max(kTurnCardTextureH, h);
     const TurnCardSize size{w, texture_h, h};
@@ -622,23 +676,24 @@ TurnCardSize render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, boo
         }
         return size;
     }
-    if (extra) {
+    if (extra && !paired) {
+        for (int x = 12; x < (int)w - 12; ++x)
+            c.blend(x, main_h, 74, 84, 99, 1);
         const int text_end = (int)w - 12;
         const int bottom = main_h + extra_h;
         const int inset = extra_h == 32 ? 1 : 4;
         const int pitch = 46, n = m.has_lanes() ? (int)m.lanes.size() : 0;
-        for (int x = 12; x < (int)w - 12; ++x)
-            c.blend(x, main_h, 74, 84, 99, 1);
         if (!n) {
             Maneuver next;
             next.kind = m.following;
-            draw_icon(&c, next, 16, main_h + inset, 28);
+            const int side = extra_h == 32 ? 28 : 36;
+            draw_icon(&c, next, 30 - side / 2, main_h + (extra_h - side) / 2 - 2, side);
             int width = 0;
-            const auto distance = card_line(rf, m.following_distance, 112, &width);
-            draw_line(&c, distance, 62, main_h + inset + 21, 222, 231, 244);
+            const auto distance = card_line(rf, gap, 112, &width);
+            draw_line(&c, distance, 62, main_h + extra_h / 2 + 7, 222, 231, 244);
             const int x = 62 + width + 14;
             draw_line(&c, card_line(rf, m.following_road, text_end - x, nullptr),
-                      x, main_h + inset + 21, 176, 182, 190);
+                      x, main_h + extra_h / 2 + 7, 176, 182, 190);
         }
         for (int i = 0; i < n; ++i) {
             const Lane &lane = m.lanes[i];
@@ -653,17 +708,53 @@ TurnCardSize render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, boo
                         c.blend(x, y, 73, 198, 255, 1);
         }
     }
-    draw_icon(&c, m, 6, 4, 48);
-    if (numbered_exit(m))
-        exit_label(&c, m.exit_number, 30, 29);
-    // The main instruction uses all the width beside the arrow. The trip
-    // times have their own row, so they cannot squeeze out the road name.
-    if (distance)
-        draw_line(&c, card_line(df, m.distance, w - 74, nullptr), 62, roads.empty() ? 37 : 27, 255, 255, 255);
-    int baseline = distance ? 48 : roads.size() > 1 ? 27 : 37;
-    for (const auto &road : roads) {
-        draw_line(&c, road, 62, baseline, 200, 208, 220);
-        baseline += 22;
+    if (paired) {
+        for (int x = 12; x < (int)w - 12; ++x)
+            c.blend(x, main_h, 80, 93, 110, 1);
+        Maneuver next;
+        next.kind = m.following;
+        for (int r = 0; r < 2; ++r) {
+            const int y = r ? main_h : 0;
+            const auto &lanes = r ? m.next_lanes : m.lanes;
+            const int n = (int)lanes.size();
+            draw_icon(&c, r ? next : m, 4, y - 2, 46, r != 0);
+            if (!r && numbered_exit(m))
+                exit_label(&c, m.exit_number, 27, y + 22);
+            if (r)
+                draw_line(&c, next_distance, distance_x, y + 36, 212, 219, 229);
+            else
+                draw_line(&c, first_distance, distance_x, y + 36, 255, 255, 255);
+            for (int dy = 9; dy < 46; ++dy)
+                c.blend(street_x - 8, y + dy, 80, 93, 110, 1);
+            int road_width = 0;
+            const auto road = card_line(rf, r ? m.following_road : m.road, lane_room, &road_width);
+            draw_line(&c, road, street_x + (lane_room - road_width) / 2, y + 20, 207, 216, 229);
+            const int pitch = std::min(36, lane_room / n);
+            const int side = 23, lane_size = std::min(side, pitch);
+            const int top = y + (road.empty() ? 14 : 24);
+            const int underline = lane_size / 2 - 1;
+            for (int j = 0; j < n; ++j) {
+                const int cx = street_x + (lane_room + (2 * j + 1 - n) * pitch) / 2;
+                draw_lane(&c, lanes[j], cx - lane_size / 2, top + (side - lane_size) / 2, lane_size, true);
+                if (lanes[j].highlighted)
+                    for (int x = cx - underline; x < cx + underline; ++x)
+                        for (int dy = side + 2; dy < side + 4; ++dy)
+                            c.blend(x, top + dy, 73, 198, 255, 1);
+            }
+        }
+    } else {
+        draw_icon(&c, m, 6, 4, 48);
+        if (numbered_exit(m))
+            exit_label(&c, m.exit_number, 30, 29);
+        // The main instruction uses all the width beside the arrow. The trip
+        // times have their own row, so they cannot squeeze out the road name.
+        if (distance)
+            draw_line(&c, card_line(df, m.distance, w - 74, nullptr), 62, roads.empty() ? 37 : 27, 255, 255, 255);
+        int baseline = distance ? 48 : roads.size() > 1 ? 27 : 37;
+        for (const auto &road : roads) {
+            draw_line(&c, road, 62, baseline, 200, 208, 220);
+            baseline += 22;
+        }
     }
     if (arrival_row) {
         for (int x = 12; x < (int)w - 12; x++)

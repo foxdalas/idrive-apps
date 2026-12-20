@@ -607,7 +607,7 @@ int serve(Config cfg)
      * the signal mask: vsomeip's threads leave SIGINT and SIGTERM to
      * sig_fd). */
     GuidanceLink guidance;
-    guidance.set_clock_preview(eta030);
+    guidance.set_preview_030(eta030);
     guidance.set_hook_socket(cfg.str("guidance_socket"));
     guidance.set_lane_profile(cfg.str("lane_profile"));
     bool guided = false, guidance_tried = cfg.num("guidance") != 1;

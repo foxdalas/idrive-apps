@@ -147,6 +147,12 @@ int main()
         cld::Config c;
         define_keys(&c);
         ok("the shipped cluster-render.conf loads", c.load("cluster-render.conf", &err));
+        std::vector<TargetSpec> normal, preview;
+        ok("030 only: private hold only for ordinary lane guidance",
+           load_targets(c, 7, &normal, &err) && load_targets(c, 7, &preview, &err, true) &&
+           preview.size() == normal.size() + 1 && preview.back().lane_preview &&
+           preview.back().slot == 0x101 && preview.back().scene_id == 0x010004f2 &&
+           preview.back().follows == "map" && preview.back().take_over_contents == std::vector<uint64_t>{0x01000311});
         GovernorConfig budget;
         ok("the shipped upload budget", load_budget(c, &budget, &err) && budget.max_bps == 5500 * 1024 &&
            budget.floor_bps == 2000 * 1024 && budget.step_bps == 500 * 1024);

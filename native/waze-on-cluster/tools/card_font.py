@@ -231,8 +231,9 @@ def main():
     emit('Distance', sys.argv[1], DISTANCE_PX, DISTANCE_CHARS, w)
     emit('Road', sys.argv[2], ROAD_PX, ROAD_CHARS, w)
     # Only the clock and the units produced by arrival.h.
-    emit('Clock', sys.argv[1], 32, list(map(ord, '0123456789:')), w)
-    emit('Trip', sys.argv[2], 23, sorted(map(ord, ' 0123456789.,AMPdfhikmnty')), w)
+    trip_chars = sorted(map(ord, ' 0123456789:.,AMPdfhikmnty'))
+    emit('Clock', sys.argv[1], 35, trip_chars, w)
+    emit('Trip', sys.argv[1], 30, trip_chars, w)
     w('}  // namespace\n\n')
     w('const uint16_t kFold[][2] = {\n')
     table = fold_table(ROAD_CHARS)

@@ -54,6 +54,7 @@ struct LayerParams {
     int z = 0;
     bool visible = true, exclusive = false, prewarm = false, contend = false;
     bool preload = false;     /* its target's scene kept fetched, not mapped, while nothing shows it (slots.h) */
+    bool lane_capable = false, lane_card = false;
     bool guide_hold = true;   /* false: no guide hold for its target while it wants it (slots.h) */
     bool yield = true;        /* false: its target gives way to no stock pop-up while it wants it (slots.h) */
     bool remember = false;    /* remember this iDrive 8 widget while the layer wants it */
@@ -313,6 +314,11 @@ public:
 
     bool ready(int64_t) const override { return have_; }
     bool on_display() const override { return written_; }
+    bool lane_pixels(bool already_shown) const
+    {
+        // A pending countdown update doesn't invalidate the previous lane row.
+        return written_ && !parked_ && (already_shown || (!whole_ && dirty_.empty()));
+    }
     bool attach(Graph *g, int64_t now_ms, std::string *err) override;
     void detach(bool drop) override;
     void arrange(bool drawn, int32_t order) override;

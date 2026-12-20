@@ -2258,7 +2258,8 @@ bool Compositor::arrangement_needed(int64_t now_ms) const
             return true;
         const TargetStatus &ts = slots_->status((int)ti);
         const bool kept = slots_->kept((int)ti);
-        if (ts.state != t.last_slot_state || ts.rendering != t.last_rendering || kept != t.last_kept)
+        if (slots_->trip_blocked((int)ti) != t.trip_blocked ||
+            ts.state != t.last_slot_state || ts.rendering != t.last_rendering || kept != t.last_kept)
             return true;
         if (fade_ms_ > 0 && t.graph) {
             const bool on_screen = ts.state == TargetState::Shown || ts.state == TargetState::Lingering || kept;
@@ -2304,6 +2305,10 @@ void Compositor::arrange(int64_t now_ms)
     for (size_t ti = 0; ti < targets_.size(); ti++) {
         Target &t = targets_[ti];
         const TargetStatus &ts = slots_->status((int)ti);
+        const bool blocked = slots_->trip_blocked((int)ti);
+        if (blocked != t.trip_blocked)
+            log_info("trip strip: KOMBI lower row %s", blocked ? "blocked" : "available");
+        t.trip_blocked = blocked;
         t.last_slot_state = ts.state;
         t.last_rendering = ts.rendering;
         t.last_kept = slots_->kept((int)ti);
@@ -2350,6 +2355,15 @@ void Compositor::arrange(int64_t now_ms)
             it.shown = s.shown;
             items.push_back(it);
         }
+        if (slots_->targets()[ti].trip_preview) {
+            bool present = false;
+            for (StackItem &item : items) {
+                present |= item.visible && item.ready;
+                if (blocked)
+                    item.visible = false;
+            }
+            slots_->trip_layer((int)ti, present, now_ms);
+        }
         t.arr = crs::arrange(items);
     }
     if (!layer_hosts_.empty())
@@ -2368,6 +2382,8 @@ void Compositor::arrange(int64_t now_ms)
             t.arr.contend = t.arr.contend || scenes_[sc].contend;
         }
         fade((int)ti, t, now_ms);
+        if (t.trip_blocked)
+            t.arr.drawn.clear();  // never fade the previous ETA over a warning
         // An image on a guide hold must never request the hold itself.
         if (slots_->targets()[ti].follows.empty())
             slots_->want((int)ti, t.arr.wanted, t.arr.contend, t.arr.guide_hold, t.arr.yield, t.arr.preload, t.arr.remember);
@@ -3477,6 +3493,24 @@ int64_t Compositor::wake_in_ms(int64_t now_ms) const
     return best;
 }
 
+bool Compositor::lanes_shown()
+{
+    for (const auto &kv : layers_) {
+        const Layer &l = *kv.second.layer;
+        const LayerParams &p = l.params;
+        if (!p.lane_capable || !p.lane_card || p.opacity <= 0 || !p.hosted.empty() ||
+            l.layer_kind() != LayerKind::Image || !static_cast<const ImageLayer &>(l).lane_pixels(last_lane_card_ == kv.first))
+            continue;
+        std::string reason;
+        if (state(kv.first, &reason) == LayerState::Shown) {
+            last_lane_card_ = kv.first;
+            return true;
+        }
+    }
+    last_lane_card_ = 0;
+    return false;
+}
+
 LayerState Compositor::state(uint32_t id, std::string *reason) const
 {
     reason->clear();
@@ -3550,7 +3584,7 @@ LayerState Compositor::state(uint32_t id, std::string *reason) const
         return LayerState::Hidden;
     // A stock alert can outlast the client's initial display timeout.
     // Keep the layer pending on the hold until the alert leaves.
-    if (slots_->hold_yielding(l.target()))
+    if (slots_->hold_yielding(l.target()) || slots_->trip_blocked(l.target()))
         return LayerState::Suspended;
     if (!l.ready(now_ms_) || !assets_have(e))
         return LayerState::Stalled;

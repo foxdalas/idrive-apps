@@ -17,6 +17,7 @@
  * choice over CarPlay's map and off over Android Auto's, the app's choice
  * kept across a restart and over either map, other values refused or read
  * as off. */
+#include <algorithm>
 #include <unistd.h>
 
 #include <cstdio>
@@ -545,6 +546,63 @@ int main()
            label.size() == (size_t)kTurnCardW * kTurnCardTextureH * 4 &&
                white(label, 210, 60, 242, 89) > 10 && white(label, 112, 60, 202, 89) == 0 &&
                grey(label, 112, 60, 202, 89) > 25 && small == simple);
+        {
+            Maneuver pair = turn;
+            pair.road = "Park Avenue";
+            pair.distance = "150 m";
+            pair.following = Maneuver::Left;
+            pair.following_distance = "80 m";
+            pair.following_road = "Lake Street";
+            pair.next_lanes = {{Lane::Left, true}, {Lane::Straight, false}};
+            std::vector<uint8_t> a, b;
+            auto size = render_turn_card(pair, &a, false, 150);
+            ok("two rows fit the fixed surface at 150%", size.content_h == 110 && size.h == 110 && size.w == 300);
+            render_turn_card(pair, &a);
+            ok("both arrows and distances sit left of the two street labels",
+               white(a, 4, 2, 50, 53) > 40 && light(a, 4, 57, 50, 108) > 40 &&
+               white(a, 53, 12, 137, 38) > 40 && light(a, 53, 67, 137, 93) > 40 &&
+               light(a, 150, 2, 350, 23) > 30 && light(a, 150, 57, 350, 78) > 30);
+            ok("both highlighted lanes sit below the street and clear the underline",
+               white(a, 150, 25, 350, 47) > 25 && white(a, 150, 80, 350, 102) > 25 &&
+               white(a, 150, 48, 350, 49) == 0 && white(a, 150, 103, 350, 104) == 0);
+            auto nameless = pair;
+            nameless.road.clear();
+            nameless.following_road.clear();
+            render_turn_card(nameless, &b);
+            ok("without street names the lanes move to the centre of each row",
+               white(b, 150, 14, 350, 24) > 5 && white(b, 150, 69, 350, 79) > 5);
+            render_turn_card(pair, &a, true);
+            auto single = pair;
+            single.next_lanes.clear();
+            render_turn_card(single, &b, true);
+            ok("compact unchanged by second row", a == b);
+            pair.road = single.road = "Independence Boulevard North Entrance";
+            render_turn_card(pair, &a, false, 150);
+            render_turn_card(single, &b, false, 150);
+            ok("a long street uses one line to keep both lane rows", a != b);
+            pair.lanes.resize(6, {Lane::Straight, false});
+            pair.next_lanes.resize(6, {Lane::Straight, false});
+            pair.distance = "450 yd";
+            pair.following_distance = "600 ft";
+            for (unsigned pct : {75u, 100u, 125u, 150u}) {
+                auto bounds = render_turn_card(pair, &a, false, pct);
+                ok("six lanes per turn and imperial distances fit the fixed surface",
+                   bounds.content_h == 110 && bounds.h == 110 && a.size() == bounds.w * bounds.h * 4);
+            }
+            auto fewer = pair;
+            fewer.lanes.resize(3);
+            fewer.next_lanes.resize(2);
+            render_turn_card(fewer, &b, false, 150);
+            ok("lane count changes leave street labels and distances in place",
+               std::equal(a.begin(), a.begin() + 24 * 300 * 4, b.begin()) &&
+               std::equal(a.begin() + 55 * 300 * 4, a.begin() + 79 * 300 * 4, b.begin() + 55 * 300 * 4));
+            pair.following_distance = "123456789 ft";
+            single = pair;
+            single.next_lanes.clear();
+            render_turn_card(pair, &a, false, 150);
+            render_turn_card(single, &b, false, 150);
+            ok("an oversized distance drops the second row rather than clipping its units", a == b);
+        }
         turn.lanes.back().alternatives = {Lane::Straight};
         render_turn_card(turn, &label);
         ok("shared lane retains the grey straight branch and bright right turn",
@@ -577,8 +635,17 @@ int main()
            bar != two && divider(bar, 0, 8, 360, 26) == 36 && divider(two, 0, 8, 360, 26) == 36);
         render_trip_bar(trip, &bar, true);
         ok("native clock strip uses larger type and retains both dividers",
-           bar.size() == 450 * 42 * 4 && card_font_clock().px == 32 && card_font_trip().px == 23 &&
-           divider(bar, 0, 10, 450, 32, 450) == 44);
+           bar.size() == 450 * 42 * 4 && card_font_clock().px == 35 && card_font_trip().px == 30 &&
+           divider(bar, 0, 13, 450, 31, 450) == 36);
+        ok("clock-area summary leaves the cluster background clear above and below the text",
+           std::all_of(bar.begin(), bar.begin() + 4 * 450 * 5, [](uint8_t v) { return !v; }) &&
+           std::all_of(bar.end() - 4 * 450 * 5, bar.end(), [](uint8_t v) { return !v; }));
+        trip.arrival = "06:35";
+        trip.trip_distance = "1,234.5 km";
+        trip.remaining = "17 h 20";
+        render_trip_bar(trip, &bar, true);
+        ok("030: compact typography keeps the long distance and duration",
+           divider(bar, 0, 13, 450, 31, 450) == 36);
         turn.following = Maneuver::Left;
         turn.following_distance = "80 m";
         turn.following_road = "Park Avenue";

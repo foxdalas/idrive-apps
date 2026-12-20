@@ -339,6 +339,77 @@ int main()
         p.u32(row.b.size()).raw(row).u8(1);
         auto decode = [&]() { return lane_row(p.b.data(), p.b.size()); };
         const auto lanes = decode();
+        {
+            Payload first = row, second = row, packet;
+            first.b[7] = 42;
+            second.b[7] = 43;
+            first.b[8] = second.b[8] = 0x40;
+            first.b[9] = 0x8f;
+            first.b[10] = 0x40;  // 1000 m remaining
+            second.b[9] = 0x8c;
+            second.b[10] = 0xc0; // 920 m remaining
+            packet.u32(first.b.size() + second.b.size()).raw(first).raw(second).u8(2);
+            auto pair = [&]() { return lane_rows(packet.b.data(), packet.b.size(), false); };
+            ok("two distinct ordered lane events share one array length",
+               pair().ordered && pair().gap == 80 && pair().current == lanes && pair().next == lanes && pair().id == 42);
+            bool safe = true;
+            for (size_t i = 0; i < packet.b.size(); ++i)
+                safe = safe && lane_rows(packet.b.data(), i, false).current.empty();
+            ok("partial pair never leaks the first row", safe);
+            packet.b.back() = 1;
+            ok("a possible lane change is not a second turn", !pair().ordered);
+            packet.b.back() = 2;
+            auto off = 4 + first.b.size();
+            packet.b[off + 7] = 42;
+            ok("repeated event is not a second turn", !pair().ordered);
+            packet.b[off + 7] = 43;
+            packet.b[off + 9] = 0x90;
+            ok("reversed route order is rejected", !pair().ordered);
+            packet.b[off + 16] = 1;
+            ok("unreliable second event rejects pair", pair().current.empty());
+            packet = Payload();
+            packet.u32(3 * row.b.size()).raw(first).raw(second).raw(row).u8(2);
+            ok("three events do not fit two rows", pair().current.empty());
+        }
+        {
+            PhoneGuidance g;
+            const std::vector<Lane> left = {{Lane::Left, true}, {Lane::Straight, false}};
+            feed(&g, maneuver(4, 2, "Market"));
+            feed(&g, maneuver(5, 1, "Park", "80", 2, 0, 0x7FFF, "", 80));
+            feed(&g, update(1, "150", 2, {4, 5}));
+            g.set_lanes(lanes, 100, 42, true, lanes, 80);
+            ok("a conflicting second row leaves the first turn intact",
+               g.lanes(100) == lanes && g.next_lanes().empty());
+            g.set_lanes(lanes, 150, 42, true, left, 120);
+            ok("matching directions with a different gap cannot select a second row", g.next_lanes().empty());
+            g.set_lanes(lanes, 200, 42, true, left, 80);
+            feed(&g, update(1, "120", 2, {4, 5}), 100, 60000);
+            ok("030 keeps both matching rows through countdown updates",
+               g.lanes(60000) == lanes && g.next_lanes() == left);
+            feed(&g, maneuver(5, 1, "Park", "80", 2, 0, 0x7FFF, "", 85));
+            ok("different raw gap drops a row even with unchanged text", g.next_lanes().empty());
+            g.set_lanes(lanes, 60001, 42, true, left, 85);
+            ok("a fresh matching pair can resume", g.next_lanes() == left);
+            feed(&g, update(1, "100", 2, {4, 6}));
+            ok("new second turn clears only following lanes", g.lanes(60001) == lanes && g.next_lanes().empty());
+            feed(&g, update(1, "80", 2, {5}));
+            ok("turn boundary retires bound lanes", g.lanes(60002).empty());
+            g.set_lanes(left, 60003, 43, true);
+            g.set_lanes(lanes, 60004, 42, true);
+            ok("retired event cannot replace new turn", g.lanes(60004) == left);
+            g.set_lanes({}, 60005, 0, true);
+            ok("empty update clears immediately", g.lanes(60005).empty());
+            g.set_lanes(left, 60006, 43, true);
+            feed(&g, update(5, "", 2, {5}));
+            ok("recalculation clears bound lanes", g.lanes(60007).empty());
+        }
+        for (int delay : {300, 5000}) {
+            PhoneGuidance g;
+            feed(&g, update(1, "150", 2, {4}));
+            g.set_lanes(lanes, 100, 42, true);
+            feed(&g, maneuver(4, 2, "Market"), 100, 100 + delay);
+            ok("only fresh events can wait for an announced turn", (g.lanes(60000) == lanes) == (delay < 5000));
+        }
         p.b[11] = 42;
         uint64_t event = 0;
         ok("lane event ID survives decoding", lane_row(p.b.data(), p.b.size(), false, &event) == lanes && event == 42);

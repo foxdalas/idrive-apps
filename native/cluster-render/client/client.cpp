@@ -173,6 +173,7 @@ void Client::disconnect(int64_t now_ms)
     }
     for (auto &kv : layers_)
         kv.second.sent = false;
+    lane_card_ = false;
     trip_large_ = false;
     repeats_ = always_packed_ = preload_ = others_fps_ = render_state_ = samplers_ = host_layers_ = host_hide_ = host_layout_ = fresh_ms_ = canvas_ = curves_ = nodes_ = draw_ = instances_ = cube_ = values_ = shm_frames_ = bin_slot_ = scene_anim_ = over_order_ = text_ = false;
     shm_.clear();
@@ -262,6 +263,7 @@ void Client::read_events()
         if (ev == "hello") {
             backend = j["backend"];
             targets = j["targets"];
+            lane_card_ = j["lane_card"] == "1";
             trip_large_ = j["trip_large"] == "1";
             repeats_ = j["repeat"] == "1";
             always_packed_ = j["always_packed"] == "1";
@@ -525,6 +527,8 @@ std::vector<std::pair<std::string, std::string>> Client::fields(const char *op, 
         {"contend", flag(lo.contend)},   {"guide_hold", flag(lo.guide_hold)},
         {"yield", flag(lo.yield)},       {"remember", flag(lo.remember)},
         {"opacity", num(lo.opacity)}};
+    if (lane_card_)
+        kv.push_back({"lane_card", flag(lo.lane_card)});
     if (lo.w && lo.h) {
         kv.push_back({"w", num(lo.w)});
         kv.push_back({"h", num(lo.h)});

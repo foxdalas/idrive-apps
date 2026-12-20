@@ -173,7 +173,7 @@ void define_keys(cld::Config *cfg)
     cfg->define("generation", "auto");
     cfg->define("vsomeip_app", "cluster-demo");
     cfg->define("targets", "map,panel,hud");
-    cfg->define("scene_ids_allowed", "0x010004f0,0x01000400,0x010004f1,0x010004f8");
+    cfg->define("scene_ids_allowed", "0x010004f0,0x01000400,0x010004f1,0x010004f8,0x010004f2");
     cfg->define("map_slot", "0x100");
     cfg->define("map_content_class", "0");
     cfg->define("map_scene_id", "0x010004f0");
@@ -327,7 +327,7 @@ bool load_budget(const cld::Config &cfg, GovernorConfig *budget, std::string *er
     return true;
 }
 
-bool load_targets(const cld::Config &cfg, int generation, std::vector<TargetSpec> *out, std::string *err)
+bool load_targets(const cld::Config &cfg, int generation, std::vector<TargetSpec> *out, std::string *err, bool preview030)
 {
     const std::string g = generation == 8 ? "id8_" : "";
     const std::string slot = generation == 8 ? "category" : "slot";
@@ -421,6 +421,15 @@ bool load_targets(const cld::Config &cfg, int generation, std::vector<TargetSpec
                                  allowed, out, &warn);
     if (!warn.empty())
         log_warn("guide hold%s: %s", held ? "" : " off", warn.c_str());
+    // Only the 030 automatic preview has a matching replacement card.
+    // Reuse the normal slot, scene collision and allowlist checks.
+    if (preview030 && held && !out->empty() && out->back().name == "guide_auto" &&
+        out->back().scene_id == 0x010004f1 && out->back().follows == "map") {
+        if (load_holds({"1", "0x101", "0x010004f2", "0", "0x01000311"}, allowed, out, &warn))
+            out->back().lane_preview = true;
+        else
+            log_warn("030 lane hold off: %s", warn.c_str());
+    }
     return true;
 }
 

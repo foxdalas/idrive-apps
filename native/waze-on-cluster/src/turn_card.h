@@ -86,6 +86,7 @@ struct Maneuver {
     bool clockwise = false;   /* roundabout in left-hand traffic */
     std::vector<int16_t> other_angles;   /* bearings of unselected roads at a fork or roundabout */
     std::vector<Lane> lanes;   /* left to right, an entire row or none */
+    std::vector<Lane> next_lanes;  // only with a verified close following turn
     std::string distance;   /* as shown: "200 m" */
     std::string road;       /* the road after the manoeuvre, or its description */
     std::string arrival;    /* the destination time in iDrive's format, "14:01" or "2:01 PM"; "" none */
@@ -102,7 +103,7 @@ struct Maneuver {
                distance == o.distance && road == o.road &&
                arrival == o.arrival && remaining == o.remaining && trip_distance == o.trip_distance &&
                clockwise == o.clockwise &&
-               other_angles == o.other_angles && lanes == o.lanes &&
+               other_angles == o.other_angles && lanes == o.lanes && next_lanes == o.next_lanes &&
                following == o.following && following_distance == o.following_distance &&
                following_road == o.following_road;
     }

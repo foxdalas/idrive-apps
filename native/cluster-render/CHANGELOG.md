@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.10.5
+
+On 030, yield the ordinary BMW lane row to a visible CarPlay lane card.
+Keep the reduced Check Control layout available.
+
+Prepare the 030 guide hold when the display lists the turn box in a free
+slot. Suspend the clock strip while KOMBI needs the lower row.
+
 ## 0.10.4
 
 On CarPlay 030_016_002, refresh the slot table as soon as the stock

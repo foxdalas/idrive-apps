@@ -515,6 +515,7 @@ public:
     void render(int64_t now_ms);
     int64_t wake_in_ms(int64_t now_ms) const;
 
+    bool lanes_shown();
     LayerState state(uint32_t id, std::string *reason) const;
 
     /* Bandwidth for a client's layer (PROTOCOL.md "Bandwidth for a
@@ -767,6 +768,7 @@ private:
         /* Layers whose look changed since its last flush that went. */
         std::vector<uint32_t> touched;
         /* Cached slot snapshot from the last arrange(). */
+        bool trip_blocked = false;
         TargetState last_slot_state = TargetState::Idle;
         Rendering last_rendering = Rendering();
         bool last_kept = false;
@@ -1051,6 +1053,7 @@ private:
     uint64_t host_serial_ = 0;
     std::map<std::pair<std::string, Evidence>, cld::LogEvery> share_logged_;   /* evidence() for a share, by target and kind */
     uint64_t status_gen_ = 1;
+    uint32_t last_lane_card_ = 0;
     bool arrangement_dirty_ = true;
     /* Shader pacing (set_shader_pace_ms): by effect, its shaders' hash. */
     int shader_pace_ms_ = 0, shader_burst_ = 1;

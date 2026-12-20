@@ -72,7 +72,7 @@ bool load_budget(const cld::Config &cfg, GovernorConfig *budget, std::string *er
 /* Generation 7's targets, or 8's from the id8_ keys: a category in place
  * of the slot, a content, no content class and no take-over. False, with
  * err, when one is missing or out of range. */
-bool load_targets(const cld::Config &cfg, int generation, std::vector<TargetSpec> *out, std::string *err);
+bool load_targets(const cld::Config &cfg, int generation, std::vector<TargetSpec> *out, std::string *err, bool preview030 = false);
 
 /* Reads the files matching drop_ins (glob patterns separated by spaces)
  * into cfg in the order of their paths, a file matched twice once, each as

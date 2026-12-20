@@ -1903,7 +1903,7 @@ struct GuideRig : Rig {
                       bool preview = false) : Rig(map_yield_slots)
     {
         TargetSpec g;
-        g.name = "guide"; g.slot = from_table ? 0 : kGuideSlot; g.scene_id = kGuideScene; g.width = g.height = 16;
+        g.name = preview ? "guide_auto" : "guide"; g.slot = from_table ? 0 : kGuideSlot; g.scene_id = kGuideScene; g.width = g.height = 16;
         g.trip_preview = preview;
         g.linger_ms = 0; g.take_over_stock = true; g.follows = "map"; g.take_over_contents = {kBox, kBoxAlt};
         if (from_table)
@@ -1938,6 +1938,69 @@ struct GuideRig : Rig {
 
 static void guide_foreground_refresh()
 {
+    GuideRig lanes(true, {}, true);
+    lanes.rows(0x102, 2, {{0x01000313, 1}});
+    lanes.rows(0x101, 2, {{0x01000312, 3}, {0x01000311, 1}});
+    ok("030: ordinary lanes with reduced layout parked allow ETA", !lanes.m.trip_blocked(3));
+    lanes.rows(0x101, 2, {{0x01000312, 1}, {0x01000311, 3}});
+    ok("030: reduced layout alone suspends ETA even before the road changes", lanes.m.trip_blocked(3));
+    lanes.rows(0x101, 2, {{0x01000311, 3}, {0x01000312, 2}});
+    ok("030: background reduced layout still reserves message space", lanes.m.trip_blocked(3));
+    lanes.rows(0x101, 2, {{0x01000311, 1}, {0x01000312, 3}});
+    ok("030: normal layout restores ETA", !lanes.m.trip_blocked(3));
+    lanes.rows(0x102, 2, {{0x01000313, 3}});
+    ok("030: normal lanes alone cannot restore ETA without the road", lanes.m.trip_blocked(3));
+    TargetSpec lane;
+    lane.name = "lane"; lane.follows = "map"; lane.slot = 0x101; lane.scene_id = 0x010004f2;
+    lane.lane_preview = lane.take_over_stock = true;
+    lane.width = lane.height = 16; lane.linger_ms = 0; lane.take_over_contents = {0x01000311};
+    lanes.m.add(lane);
+    lanes.show_map();
+    auto step = [&](bool card) {
+        lanes.now += 20;
+        lanes.m.follow(lanes.now, card);
+        lanes.m.tick(lanes.now);
+        return lanes.m.requested(4);
+    };
+    ok("030: no lane hold without road clearance", !step(true));
+    lanes.rows(0x102, 2, {{0x01000313, 1}});
+    ok("030: no lane hold without displayed recommendations", !step(false));
+    ok("030: lane card with normal layout asks for its own slot", step(true));
+    lanes.rows(0x101, 2, {{lane.scene_id, 1}, {0x01000311, 3}, {0x01000312, 3}});
+    lanes.m.on_shown(lane.scene_id, lanes.now);
+    ok("030: parked ordinary lanes keep the replacement", step(true));
+    lanes.rows(0x101, 2, {{0x01000312, 1}, {lane.scene_id, 3}, {0x01000311, 3}});
+    ok("030: Check Control releases the lane slot immediately", !step(true));
+    lanes.rows(0x101, 2, {{0x01000311, 3}, {0x01000314, 1}});
+    ok("030: a warning never triggers a lane hold", !step(true));
+    GuideRig early(true, {}, true);
+    early.show_map();
+    early.rows(kGuideSlot, 1, {{kBelt, 3}, {kBox, 0}});
+    early.pass();
+    ok("030: no reservation without a trip", !early.m.requested(3));
+    early.m.trip_layer(3, true, early.now);
+    early.pass();
+    ok("030: request before the 380ms foreground event", early.m.requested(3) && early.guide_slot() == 0x105);
+    early.rows(kGuideSlot, 2, {{kGuideScene, 1}, {kBelt, 3}, {kBox, 0}});
+    early.m.on_shown(kGuideScene, early.now);
+    early.pass(370);
+    ok("030: transparent hold remains ready", early.m.requested(3));
+    early.rows(kGuideSlot, 2, {{kGuideScene, 1}, {kBelt, 3}, {kBox, 3}});
+    early.pass(1500);
+    ok("030: parked BMW box keeps the hold", early.m.requested(3));
+    GuideRig timeout(true, {}, true);
+    timeout.show_map();
+    timeout.m.trip_layer(3, true, timeout.now);
+    timeout.rows(kGuideSlot, 2, {{kBelt, 1}, {kBox, 0}});
+    timeout.pass();
+    ok("030: no preparation over a warning", !timeout.m.requested(3));
+    timeout.rows(kGuideSlot, 1, {{kBelt, 3}, {kBox, 0}});
+    timeout.pass();
+    ok("030: preparation after warning", timeout.m.requested(3));
+    timeout.rows(kGuideSlot, 2, {{kGuideScene, 1}, {kBox, 0}});
+    timeout.m.on_shown(kGuideScene, timeout.now);
+    timeout.pass(1600);
+    ok("030: reservation expires if BMW never maps the box", !timeout.m.requested(3));
     GuideRig legacy(true);
     legacy.show_map();
     joined();

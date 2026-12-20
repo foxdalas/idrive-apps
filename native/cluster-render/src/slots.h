@@ -340,6 +340,7 @@ struct TargetSpec {
     /* A hold (SlotManager::follow): the name of the target it follows. Its
      * scene is never drawn and takes no client's layers. */
     std::string follows;
+    bool lane_preview = false;  // 030 normal lane strip only
     bool trip_preview = false;  // 030 guide_auto only, enabled after firmware detection
     /* A hold's: the only contents its take-overs unmap. Any other content
      * shown in its slot makes it yield; parked, it is left alone. */
@@ -585,6 +586,8 @@ public:
     /* After the compositor's wants: each hold is wanted, contending, exactly
      * while the target it follows is shown and its wanting layers let it
      * hold (none has guide_hold false), one of take_over_contents is mapped
+     * (030 preview also accepts a listed box in a free 0x105 for up to
+     * 1200 ms at the start of a trip layer)
      * in its slot (shown or parked; while it is requested, also within
      * kNotMappedMs of the last pass that saw one: a take-over's unmap and
      * the HMI's map again come in separate reports), no content outside
@@ -599,7 +602,7 @@ public:
      * slot (TargetSpec::table_slots), more than kHoldLosses times within
      * kHoldLossMs. Giving way to kGuideWarning, including a park before
      * the table shows it, is not a loss. */
-    void follow(int64_t now_ms);
+    void follow(int64_t now_ms, bool lanes_shown = false);
     static const int kHoldLosses = 3;
     static const int64_t kNoMapping = INT64_MIN / 2;
     static const int64_t kHoldLossMs = 60000;
@@ -650,6 +653,8 @@ public:
     const TargetStatus &status(int target) const { return t_[target].status; }
     /* True when the target is requested (Acquiring, Parked, Shown,
      * Lingering): its layers are staged and flushed. */
+    bool trip_blocked(int target) const;
+    void trip_layer(int target, bool present, int64_t now_ms);
     bool hold_yielding(int target) const { return t_[target].yielding != 0; }
     bool requested(int target) const { return t_[target].requested; }
     /* A layer or scene content wants the target (want()). */
@@ -822,6 +827,8 @@ private:
         /* A hold: the box counts as mapped in its slot (follow()), and the
          * last pass that saw it mapped (-1: none). */
         bool boxed = false;
+        int64_t trip_start = -1;
+        bool preparing = false;
         int64_t box_ms = -1;
         /* A pop-up in one of its yield slots was last seen shown then. */
         int64_t popup_ms = -1;

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.18.11
+
+Mark the top card while it displays CarPlay lane guidance on 030 so
+compatible renderers can hide duplicate arrows.
+
+Align the 030 trip summary with the clock on a transparent background.
+Use a smaller chequered flag and shorter dividers.
+Keep matched CarPlay lane guidance through the current turn on 030.
+Preview a second row for closely spaced turns with matching lane events.
+
 ## 0.18.10
 
 Enlarge the trip summary near the clock on CarPlay 030_016_002 with

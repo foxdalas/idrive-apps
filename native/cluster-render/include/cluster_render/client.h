@@ -54,6 +54,7 @@ struct LayerOptions {
     bool prewarm = false;            /* asks for the slot before the first content */
     bool preload = false;            /* keeps the target's scene loaded on the display while not shown */
     bool contend = false;            /* retries a slot the stock HMI takes */
+    bool lane_card = false;           /* 030 preview: top map image contains lane recommendations */
     bool guide_hold = true;          /* false: the stock HMI's guidance box shows while this layer wants the map */
     bool yield = true;               /* false: the target stays shown over the stock HMI's pop-ups while this layer wants it */
     bool remember = false;            /* remember this iDrive 8 widget while the layer wants its target */
@@ -677,6 +678,7 @@ private:
     bool host_layers_ = false;      /* and hosts from layers */
     bool host_hide_ = false;        /* and a host's hide */
     bool host_layout_ = false;      /* and a host's layout */
+    bool lane_card_ = false;
     bool trip_large_ = false;       /* accepts a native 450x42 clock strip */
     bool fresh_ms_ = false;         /* and a video layer's fresh_ms */
     /* Hosts from this client's layers: by hosted target, (into, message). */

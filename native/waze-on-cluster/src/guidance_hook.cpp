@@ -285,7 +285,8 @@ bool PhoneGuidance::on_datagram(const uint8_t *p, size_t n, int pid, int64_t now
         return false;
     if (kind == kHookCarPlayUpdate || kind == kHookCarPlayManeuver) {
         State &s = src_[CarPlay];
-        bool replaced = false;
+        bool replaced = false, gap_changed = false;
+        const int previous_second = update_.list.size() > 1 ? update_.list[1] : -1;
         const int previous = update_.list.empty() ? -1 : update_.list.front();
         if (s.pid != pid) {   /* another carplay: nothing of the last one's */
             clear_lanes();
@@ -348,12 +349,30 @@ bool PhoneGuidance::on_datagram(const uint8_t *p, size_t n, int pid, int64_t now
                 const auto it = maneuvers_.find(m.index);
                 replaced = it != maneuvers_.end() && carplay_maneuver(it->second) != carplay_maneuver(m);
             }
+            if (m.index == previous_second) {
+                const auto it = maneuvers_.find(m.index);
+                gap_changed = it != maneuvers_.end() && it->second.distance != m.distance;
+            }
             maneuvers_[m.index] = m;
         }
         s.guiding = (update_.fields & kUpdateState) && update_.state != 0 && update_.state != 2;
         if (update_.state != 1 || update_.list.empty() || update_.list.front() != previous || replaced)
             clear_lanes();
+        const bool same_second = update_.list.size() > 1 && previous_second == update_.list[1] &&
+                                 s.list.size() > 1 &&
+                                 (kind != kHookCarPlayManeuver || m.index != update_.list[1] ||
+                                  carplay_maneuver(m) == s.list[1]);
         rebuild_carplay();
+        if (!same_second || gap_changed || s.list.empty() || !lanes_match(s.list.front().following, next_lanes_))
+            next_lanes_.clear();
+        if (previous_second < 0 || update_.list.size() < 2 || previous_second != update_.list[1])
+            pending_.next.clear();
+        if (!pending_.current.empty() && !s.list.empty()) {
+            const LaneRows saved = pending_;
+            pending_ = {};
+            if (now >= pending_ms_ && now - pending_ms_ < 5000)
+                set_lanes(saved.current, now, saved.id, true, saved.next, saved.gap);
+        }
         return true;
     }
     State &s = src_[AndroidAuto];
@@ -379,10 +398,27 @@ bool PhoneGuidance::on_datagram(const uint8_t *p, size_t n, int pid, int64_t now
     return true;
 }
 
-void PhoneGuidance::set_lanes(const std::vector<Lane> &row, int64_t now, uint64_t id)
+void PhoneGuidance::set_lanes(const std::vector<Lane> &row, int64_t now, uint64_t id,
+                              bool bind_turn, const std::vector<Lane> &next, double gap)
 {
     const State &s = src_[CarPlay];
-    lanes_.update(row, now, id, update_.state == 1 && !s.list.empty() && lanes_match(s.list.front().kind, row));
+    const bool active = update_.state == 1 && !update_.list.empty();
+    const bool valid = active && !s.list.empty() && lanes_match(s.list.front().kind, row);
+    if (!lanes_.update(row, now, id, valid, bind_turn))
+        return;
+    pending_ = {};
+    next_lanes_.clear();
+    if (bind_turn && active && s.list.empty() && !row.empty()) {
+        pending_ = {row, next, id, false, gap};
+        pending_ms_ = now;
+    }
+    if (bind_turn && valid && lanes_match(s.list.front().following, next)) {
+        // The phone reports whole metres. Only pair events whose spacing
+        // agrees with the announced turn gap to within rounding.
+        const double metres = maneuvers_.at(update_.list[1]).distance;
+        if (gap > 0 && gap > metres - 1 && gap < metres + 1)
+            next_lanes_ = next;
+    }
 }
 
 const std::vector<Lane> &PhoneGuidance::lanes(int64_t now)

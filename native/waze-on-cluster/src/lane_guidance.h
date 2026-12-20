@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -44,10 +45,16 @@ inline bool lane_profile(const std::string &text, GuidanceProfile *out)
     return true;
 }
 
-/* The CurrentLaneGuiding field in BMW's Guidance service. Read one entire,
- * reliable row of lanes. Never omit individual lanes or reduce a
- * compound arrow to a single direction. Arrays carry byte counts. */
-inline std::vector<Lane> lane_row(const uint8_t *p, size_t n, bool single = false, uint64_t *event = nullptr)
+// A SOME/IP array has one byte count for all rows, then one car
+// position. Do not treat the second row as part of the first row.
+struct LaneRows {
+    std::vector<Lane> current, next;
+    uint64_t id = 0;
+    bool ordered = false;
+    double gap = 0;
+};
+
+inline LaneRows lane_rows(const uint8_t *p, size_t n, bool single)
 {
     if (!p || n < 49 || n > 1024)
         return {};
@@ -64,62 +71,102 @@ inline std::vector<Lane> lane_row(const uint8_t *p, size_t n, bool single = fals
     };
     if (read(4) != n - 5)
         return {};
-    // GuidanceEvent: uid, distanceToDestination, unreliable, SourceId
-    // (a union with a length, tag and value). GuidanceRangedEvent adds length.
-    const uint64_t high = read(4);
-    const uint64_t id = (high << 32) | read(4);
-    pos += 8;
-    if (pos >= n || read(1) != 0 || read(4) != 8 || read(4) != 1 || n - pos < 20)
-        return {};
-    pos += 16;
-    const uint32_t bytes = read(4);
-    if (!bytes || bytes > n - pos)
-        return {};
-    const size_t end = pos + bytes;
-    std::vector<Lane> lanes;
-    bool any = false;
-    while (pos < end) {
-        const uint32_t d = read(4);
-        if (lanes.size() >= 6 || (d != Lane::Straight && d != Lane::Left && d != Lane::Right &&
-                                  d != Lane::SlightLeft && d != Lane::SlightRight))
+    LaneRows result;
+    uint64_t first_remaining = 0;
+    uint32_t first_position = 0;
+    for (unsigned index = 0; index < 2; ++index) {
+        if (pos >= n || n - pos < 49)
             return {};
-        Lane lane{static_cast<Lane::Direction>(d), false};
-        // A shared lane has one recommended direction and up to two
-        // other legal branches. Reject ambiguous or unsupported geometry.
-        const uint32_t others = read(4);
-        auto cardinal = [](uint32_t v) { return v == Lane::Left || v == Lane::Straight || v == Lane::Right; };
-        if (others % 4 || others > 8 || (others && !cardinal(d)))
+        // GuidanceEvent: uid, distanceToDestination, unreliable, SourceId
+        // (a union with a length, tag and value). GuidanceRangedEvent adds length.
+        const uint64_t high = read(4);
+        const uint64_t id = (high << 32) | read(4);
+        // Nonnegative, finite big-endian doubles sort by their bit pattern.
+        const uint64_t hi = read(4);
+        const uint64_t remaining = (hi << 32) | read(4);
+        if (pos >= n || read(1) != 0 || read(4) != 8 || read(4) != 1 || n - pos < 20)
             return {};
-        for (uint32_t j = 0; j < others; j += 4) {
-            const uint32_t branch = read(4);
-            if (!cardinal(branch) || branch == d ||
-                std::find(lane.alternatives.begin(), lane.alternatives.end(), branch) != lane.alternatives.end())
+        pos += 16;
+        const uint32_t bytes = read(4);
+        if (!bytes || bytes > n - pos)
+            return {};
+        const size_t end = pos + bytes;
+        std::vector<Lane> lanes;
+        bool any = false;
+        while (pos < end) {
+            const uint32_t d = read(4);
+            if (lanes.size() >= 6 || (d != Lane::Straight && d != Lane::Left && d != Lane::Right &&
+                                      d != Lane::SlightLeft && d != Lane::SlightRight))
                 return {};
-            lane.alternatives.push_back(static_cast<Lane::Direction>(branch));
+            Lane lane{static_cast<Lane::Direction>(d), false};
+            // A shared lane has one recommended direction and up to two
+            // other legal branches. Reject ambiguous or unsupported geometry.
+            const uint32_t others = read(4);
+            auto cardinal = [](uint32_t v) { return v == Lane::Left || v == Lane::Straight || v == Lane::Right; };
+            if (others % 4 || others > 8 || (others && !cardinal(d)))
+                return {};
+            for (uint32_t j = 0; j < others; j += 4) {
+                const uint32_t branch = read(4);
+                if (!cardinal(branch) || branch == d ||
+                    std::find(lane.alternatives.begin(), lane.alternatives.end(), branch) != lane.alternatives.end())
+                    return {};
+                lane.alternatives.push_back(static_cast<Lane::Direction>(branch));
+            }
+            const uint32_t highlight = read(1);
+            if (highlight > 1 || read(4) != 0 || (!single && (read(4) != 4 || read(4) != d)))
+                return {};   // additionalLaneInfo, directionsToFollow
+            lane.highlighted = highlight == 1;
+            lanes.push_back(lane);
+            any = any || highlight;
         }
-        const uint32_t highlight = read(1);
-        if (highlight > 1 || read(4) != 0 || (!single && (read(4) != 4 || read(4) != d)))
-            return {};   // additionalLaneInfo, directionsToFollow
-        lane.highlighted = highlight == 1;
-        lanes.push_back(lane);
-        any = any || highlight;
-    }
-    if (pos != end || lanes.size() < 2 || !any)
-        return {};
-    const uint32_t markers = read(4);
-    if (markers % 4 || markers / 4 > lanes.size() + 1)
-        return {};
-    for (unsigned i = 0; i < markers; i += 4) {
-        const uint32_t marker = read(4);
-        if (marker != 1 && marker != 2)
+        if (pos != end || lanes.size() < 2 || !any)
             return {};
+        const uint32_t markers = read(4);
+        if (markers % 4 || markers / 4 > lanes.size() + 1)
+            return {};
+        for (unsigned i = 0; i < markers; i += 4) {
+            const uint32_t marker = read(4);
+            if (marker != 1 && marker != 2)
+                return {};
+        }
+        if (n - pos < 3)
+            return {};
+        const auto position = read(1);
+        read(1);  // bargraphProgress
+        if (!index) {
+            result.current = lanes;
+            result.id = id;
+            first_remaining = remaining;
+            first_position = position;
+        } else {
+            result.next = lanes;
+            // Do not mistake a lane change within one junction for
+            // another turn. Unverified position indices never select lanes.
+            result.ordered = id && result.id && id != result.id &&
+                             first_remaining < 0x7ff0000000000000ULL && first_remaining > remaining &&
+                             first_position < result.current.size() && first_position == p[n - 1];
+            if (result.ordered) {
+                double a, b;
+                static_assert(sizeof(a) == sizeof(remaining), "Guidance distances use binary64");
+                std::memcpy(&a, &first_remaining, sizeof(a));
+                std::memcpy(&b, &remaining, sizeof(b));
+                result.gap = a - b;
+            }
+        }
+        if (n - pos == 1)
+            return result;
     }
-    // recommended position, progress, car position. No second row.
-    if (n - pos != 3)
+    return {};  // extra rows or malformed tail
+}
+
+inline std::vector<Lane> lane_row(const uint8_t *p, size_t n, bool single = false, uint64_t *event = nullptr)
+{
+    const auto rows = lane_rows(p, n, single);
+    if (!rows.next.empty())
         return {};
     if (event)
-        *event = id;
-    return lanes;
+        *event = rows.id;
+    return rows.current;
 }
 
 // BMW lane events and phone turns arrive independently. Retire the last
@@ -136,27 +183,29 @@ public:
             last_ = "retired";
         }
     }
-    void update(const std::vector<Lane> &row, int64_t now, uint64_t id, bool valid)
+    bool update(const std::vector<Lane> &row, int64_t now, uint64_t id, bool valid, bool bound = false)
     {
         if (!previous_.row.empty() &&
             (id ? previous_.id == id : now < previous_.until && previous_.row == row)) {
             last_ = "duplicate-retired";
-            return;
+            return false;
         }
         // An empty notification hides the row without ending the turn.
         last_ = row.empty() ? "empty-or-unsupported" : valid ? "accepted" : "no-matching-turn";
         visible_ = valid;
+        bound_ = valid && bound;
         if (valid)
             current_ = {row, id, now + 5000};
+        return true;
     }
     const char *reason(int64_t now) const
     {
-        return visible_ && now >= current_.until ? "expired" : last_;
+        return visible_ && !bound_ && now >= current_.until ? "expired" : last_;
     }
     const std::vector<Lane> &get(int64_t now) const
     {
         static const std::vector<Lane> empty;
-        return visible_ && now < current_.until ? current_.row : empty;
+        return visible_ && (bound_ || now < current_.until) ? current_.row : empty;
     }
 private:
     struct Event {
@@ -164,7 +213,7 @@ private:
         uint64_t id = 0;
         int64_t until = 0;
     } current_, previous_;
-    bool visible_ = false;
+    bool visible_ = false, bound_ = false;
     const char *last_ = "none";
 };
 

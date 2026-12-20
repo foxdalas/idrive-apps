@@ -394,6 +394,7 @@ private:
     uint32_t layer_ = 0;
     cr::LayerOptions lo_;   /* the layer's options as last sent */
     unsigned card_size_pct_ = 100;
+    bool card_lanes_ = false;
     bool card_bottom_anchor_ = false;
     Overlay card_, trip_;
     bool trip_slot_ = false, slot_failed_ = false, slot_timer_paused_ = false;

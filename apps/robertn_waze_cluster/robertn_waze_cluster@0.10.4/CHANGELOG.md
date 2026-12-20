@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.10.4
+
+On iDrive 7 with CarPlay 030_016_002 and an active CarPlay route, the
+top turn card offers trip information in the gap near the cluster clock.
+The panel can temporarily hide the media widget. Select Below the arrow
+or Off to release it. Check placement while parked. No change to iDrive 8
+guidance layout.
+
 ## 0.10.3
 
 iDrive 7 and 8 test build. On iDrive 7 the top card moves trip details

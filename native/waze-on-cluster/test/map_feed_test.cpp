@@ -189,6 +189,12 @@ struct Rig {
         u.yield_slots = {0x321, 0x322};   /* as cluster-render.conf ships it */
         u.yield_ms = 1500;
         sc.targets = {m, p};
+        if (id7) {
+            crs::TargetSpec eta;
+            eta.name = "eta102"; eta.slot = 0x102; eta.scene_id = p.scene_id;
+            eta.width = 526; eta.height = 34; eta.linger_ms = 0;
+            sc.targets.push_back(eta);
+        }
         if (hud)
             sc.targets.push_back(u);
         if (hold)
@@ -1905,7 +1911,7 @@ static const crs::Layer *card_layer(Rig *r)
     return nullptr;
 }
 
-static void trip_panel_030()
+static void trip_slot_030()
 {
     Rig r(false, 6000, false, true, false, true);
     const auto f = atlas(21);
@@ -1920,27 +1926,35 @@ static void trip_panel_030()
         int n = 0;
         for (auto *l : r.svc->compositor().layers())
             if (l->target() == target && std::string(l->kind()) == "image" &&
-                (y < 0 || (l->params.rect.y == y && l->params.rect.x == (target ? 780 : 364))))
+                (y < 0 || (l->params.rect.y == y && l->params.rect.x == (target ? 83 : 364))))
                 ++n;
         return n;
     };
-    r.feed->set_trip_panel(true);
+    r.port.stock_map(0x200, 0x01000500);
+    r.port.free_slot(r.sc.targets[2]);
+    r.feed->set_trip_slot(true);
     r.feed->set_card(m, false);
     r.pump(1000, &f);
-    ok("030: only ETA moves to the panel", count(1, 642) == 1 && count(0, 16) == 1 && count(0, -1) == 1);
+    ok("030: only ETA moves to slot 0x102", count(2, 0) == 1 && count(0, 16) == 1 && count(0, -1) == 1);
+    ok("030: never request panel, retain media", !r.svc->slots().requested(1) &&
+       r.svc->slots().requested(2) && r.port.row(0x200, 0x01000500) && r.port.row(0x200, 0x01000500)->map_status == 1);
     r.feed->set_stream(true, false, Picture::Blank);
     r.pump(500, &f);
-    ok("030: blank map releases the panel", count(1, -1) == 0);
+    ok("030: blank map releases slot 0x102", count(2, -1) == 0);
     r.feed->set_stream(true, false, Picture::Shown);
     r.pump(1500, &f);
-    ok("030: panel comes back with live map", count(1, 642) == 1);
-    r.feed->set_trip_panel(false);
+    ok("030: slot comes back with live map", count(2, 0) == 1);
+    r.feed->set_trip_slot(false);
     r.pump(500, &f);
-    ok("030: other provider leaves the panel", count(1, -1) == 0 && count(0, 418) == 1);
-    r.feed->set_trip_panel(true);
+    ok("030: other provider leaves slot 0x102", count(2, -1) == 0 && count(0, 418) == 1);
+    r.port.stock_map(0x102, 0x01000300);
+    r.feed->set_trip_slot(true);
+    r.pump(3500, &f);
+    ok("030: busy slot leaves ETA on map", count(0, 418) == 1 && count(2, -1) == 0 &&
+       !r.svc->slots().requested(2) && !r.svc->slots().requested(1));
     r.feed->set_card(Maneuver(), false);
     r.pump(500, &f);
-    ok("030: no layers left after route ends", count(1, -1) == 0 && count(0, -1) == 0);
+    ok("030: no layers left after route ends", count(2, -1) == 0 && count(0, -1) == 0);
 }
 
 /* The turn card (MapFeed::set_card): an image layer over the map at its
@@ -2150,7 +2164,7 @@ int main()
     idrive8_hud();
     hud_layout_part();
     unseen_map();
-    trip_panel_030();
+    trip_slot_030();
     turn_card();
     Rig r;
     r.pump(100);

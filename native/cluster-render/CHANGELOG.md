@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.10.1
+
+Test while parked. On CarPlay 030_016_002 the top card tries slot 0x102
+only when the cluster reports it available. Check the media widget and
+save logs. If the strip cannot be shown it returns to the map. Select
+Below the arrow or Off to stop using this slot. No change to iDrive 8 layout.
+
 ## 0.10.0
 
 An app that hosts the map can name the map layout it wants there, and the map's

@@ -69,6 +69,12 @@ MapFeed::MapFeed(const FeedConfig &cfg)
         }
     };
     client_.on_layer = [this](uint32_t ref, const std::string &state, const std::string &reason) {
+        if (ref && ref == trip_.layer && trip_.lo.target == "eta102") {
+            if (state == "shown")
+                slot_shown_ = true;
+            else if (slot_shown_ || state == "error" || state == "suspended")
+                slot_failed_ = true;
+        }
         if (ref && ref == trip_.layer)
             log_info("trip bar: %s %s %s", trip_.lo.target.c_str(), state.c_str(), reason.c_str());
         if (ref != layer_)
@@ -105,7 +111,10 @@ MapFeed::MapFeed(const FeedConfig &cfg)
             log_warn("render: %s: %s refused: %s", image == &trip_ ? "trip bar" : "turn card", op.c_str(), reason.c_str());
             client_.drop(image->layer);
             image->layer = 0;
-            image->refused = true;
+            if (image == &trip_ && image->lo.target == "eta102")
+                slot_failed_ = true;
+            else
+                image->refused = true;
             sync_card();
             return;
         }
@@ -120,6 +129,11 @@ MapFeed::MapFeed(const FeedConfig &cfg)
         }
     };
     client_.on_status = [this](const std::string &text) {
+        if (trip_slot_ && !slot_failed_) {
+            const size_t pos = text.find("slot 0x102 status ");
+            if (pos != std::string::npos)
+                log_info("trip bar: %s", text.substr(pos, text.find('\n', pos) - pos).c_str());
+        }
         report_ = text;
         status_asked_ = false;
     };
@@ -359,11 +373,13 @@ void MapFeed::update_overlay(Overlay &image, const std::vector<uint8_t> *rgba, u
     image.y = y;
 }
 
-void MapFeed::set_trip_panel(bool enabled)
+void MapFeed::set_trip_slot(bool enabled)
 {
-    if (trip_panel_ == enabled)
+    if (trip_slot_ == enabled)
         return;
-    trip_panel_ = enabled;
+    trip_slot_ = enabled;
+    slot_failed_ = slot_shown_ = false;
+    slot_since_ = -1;
     sync_card();
 }
 
@@ -392,14 +408,14 @@ void MapFeed::sync_overlay(Overlay &image, bool visible)
     const bool live = lo_.visible && layer_state_ != "stalled" && layer_state_ != "error" && layer_state_ != "hidden";
     const bool want = visible && !image.px.empty() && !image.refused && layer_ && live && !hosted() &&
                       !scaling_ && !layout() && cfg_.target != "hud" && lo_.w == cfg_.video.w && lo_.h == cfg_.video.h;
-    // Only the small ETA image uses the panel. Never move the map, request
-    // priority over stock content or leave the strip behind a hidden map.
+    // Use only the dedicated target advertised by the preview renderer.
+    // No panel fallback: keep the stock media widget available.
     uint32_t pw = 0, ph = 0;
-    const bool panel = &image == &trip_ && trip_panel_ && lo_.target == "map" &&
-                       client_.backend == "id7" && target_size(client_.targets, "panel", &pw, &ph) &&
-                       pw == 1920 && ph == 720;
-    const std::string target = panel ? "panel" : lo_.target;
-    const bool show = want && (!panel || layer_state_ == "shown");
+    const bool strip = &image == &trip_ && trip_slot_ && !slot_failed_ && lo_.target == "map" &&
+                       client_.backend == "id7" && target_size(client_.targets, "eta102", &pw, &ph) &&
+                       pw == 526 && ph == 34;
+    const std::string target = strip ? "eta102" : lo_.target;
+    const bool show = want && (!strip || layer_state_ == "shown");
     if (!show || (image.layer && image.lo.target != target)) {
         if (image.layer)
             client_.drop(image.layer);
@@ -418,8 +434,8 @@ void MapFeed::sync_overlay(Overlay &image, bool visible)
     lo.contend = false;
     lo.guide_hold = true;
     lo.yield = true;
-    lo.x = panel ? (1920 - (int)image.w) / 2 : lo_.x + image.x;
-    lo.y = panel ? 642 : lo_.y + image.y;
+    lo.x = strip ? (526 - (int)image.w) / 2 : lo_.x + image.x;
+    lo.y = strip ? 0 : lo_.y + image.y;
     lo.w = image.w;
     lo.h = image.h;
     if (&image == &card_) {
@@ -433,6 +449,11 @@ void MapFeed::sync_overlay(Overlay &image, bool visible)
         io.w = image.w;
         io.h = image.h;
         io.fps = 5;
+        if (strip) {
+            slot_since_ = -1;
+            slot_shown_ = false;
+            request_report();
+        }
         image.layer = client_.image(lo, io);
         if (!image.layer) {
             image.refused = true;
@@ -651,6 +672,14 @@ void MapFeed::poll(int64_t now_ms, short revents)
         down_long_ = false;
     }
     show_when_sent();
+    if (trip_.layer && trip_.lo.target == "eta102" && !slot_shown_) {
+        if (slot_since_ < 0)
+            slot_since_ = now_ms;
+        if (now_ms - slot_since_ >= 2500) {
+            log_warn("trip bar: slot 0x102 not shown, returning to map");
+            slot_failed_ = true;
+        }
+    }
     sync_card();
     count_second(now_ms);
 }

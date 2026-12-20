@@ -298,6 +298,32 @@ struct Rig {
     TargetState state(int i) const { return m.status(i).state; }
 };
 
+static void eta102()
+{
+    Rig r;
+    TargetSpec eta;
+    eta.name = "eta102"; eta.slot = 0x102; eta.scene_id = kPanelScene;
+    eta.width = 526; eta.height = 34; eta.linger_ms = 0;
+    r.m.add(eta);
+    auto try_eta = [&]() { r.m.want(3, true, true); r.run(100); };
+    try_eta();
+    r.slot(0x102, 0, 0);
+    try_eta();
+    r.slot(0x102, 2, kStockMap);
+    try_eta();
+    ok("ETA: no request for unknown, disabled or occupied slot", calls_are(""));
+    r.slot(0x102, 1, 0);
+    try_eta();
+    ok("ETA: offered after explicit free report", calls_are("publish eta102; request eta102"));
+    r.m.on_shown(kPanelScene, r.now);
+    r.slot(0x102, 2, kPanelScene);
+    try_eta();
+    ok("ETA: own foreground is retained", r.state(3) == TargetState::Shown && calls_are(""));
+    r.rows(0x102, 2, {{kPanelScene, 1}, {kStockMap, 3}});
+    try_eta();
+    ok("ETA: release for a parked stock layer", !r.m.requested(3) && calls_are("release eta102"));
+}
+
 static void refcount_and_linger()
 {
     Rig r;
@@ -5250,6 +5276,7 @@ int main()
     preload_unmap_table();
     preload_stalls_no_reconnect();
     hud_auto();
+    eta102();
     {
         /* The HUD's media pop-up (0x322): the HUD map gives way while it shows */
         TargetSpec hud2;

@@ -267,6 +267,21 @@ bool SlotManager::yields(int i, int64_t now_ms)
 
 void SlotManager::want(int i, bool wanted, bool contend, bool guide_hold, bool yield, bool preload, bool remember)
 {
+    if (specs_[i].name == "eta102") {
+        // A missing/disabled slot is never an invitation to probe. A
+        // competing mapping, even a parked one, releases the strip.
+        contend = preload = false;
+        const auto rows = slots_.find(0x102);
+        if (rows == slots_.end() || rows->second.empty() || scene_wanted(i))
+            wanted = false;
+        else for (const SlotInfo &row : rows->second) {
+            const bool free = row.status == 1 && row.map_status == 0;
+            const bool ours = t_[i].requested && row.status == 2 &&
+                              row.content == specs_[i].scene_id && row.map_status == 1;
+            if (!free && !ours)
+                wanted = false;
+        }
+    }
     t_[i].wanted = wanted && !t_[i].refused;
     t_[i].contend = t_[i].wanted && contend;
     if (t_[i].remember != remember) {

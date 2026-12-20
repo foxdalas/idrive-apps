@@ -225,7 +225,7 @@ public:
                   unsigned size_pct = 100, bool bottom_anchor = false);
     /* The card has a layer (for the tests and the status). */
     bool card_drawn() const { return card_.layer != 0; }
-    void set_trip_panel(bool enabled);
+    void set_trip_slot(bool enabled);
     void set_card(const Maneuver &m, bool compact, unsigned size_pct = 100);
     const std::string &target() const { return cfg_.target; }
     /* The HUD map's size (FeedConfig::hud_width_pct), applied at once to a
@@ -394,7 +394,8 @@ private:
     unsigned card_size_pct_ = 100;
     bool card_bottom_anchor_ = false;
     Overlay card_, trip_;
-    bool trip_panel_ = false;
+    bool trip_slot_ = false, slot_failed_ = false, slot_shown_ = false;
+    int64_t slot_since_ = -1;
     Maneuver inline_fallback_;   /* retained only while requesting a separate trip bar */
     bool show_due_ = false;   /* visible once the frame waiting has gone */
     /* The newest frame, while held_new_; on a layer that scales, once there

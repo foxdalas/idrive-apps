@@ -66,6 +66,26 @@ bool crs::service_config(const cld::Config &cfg, int generation, ServiceConfig *
         cld::log('W', "%s: not removed: %s", kOldStateFile, strerror(errno));
     if (!load_targets(cfg, generation, &sc.targets, err))
         return false;
+    // Optional ID7 test surface. Reuse only the approved panel scene ID.
+    // The slot manager serializes targets sharing an ID. Do not repurpose
+    // the configured panel or change the fallback scene of any target.
+    if (generation == 7) {
+        bool approved = false, conflict = false;
+        for (const TargetSpec &t : sc.targets) {
+            approved |= t.name == "panel" && t.scene_id == 0x010004f8;
+            conflict |= t.slot == 0x102 || t.name == "eta102";
+        }
+        if (approved && !conflict) {
+            TargetSpec eta;
+            eta.name = "eta102";
+            eta.slot = 0x102;
+            eta.scene_id = 0x010004f8;
+            eta.width = 526;
+            eta.height = 34;
+            eta.linger_ms = 0;
+            sc.targets.push_back(eta);
+        }
+    }
     if (!load_budget(cfg, &sc.budget, err))
         return false;
     const char *const instancing_key = generation == 8 ? "id8_instancing" : "instancing";

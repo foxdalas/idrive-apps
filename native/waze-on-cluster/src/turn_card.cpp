@@ -473,14 +473,31 @@ static void plate(Canvas &c, int begin, int end, float rad)
         }
 }
 
+// Keep the clock suffix in the smaller road font, as on the stock-size card.
+static std::vector<CardRun> arrival_runs(const std::string &text, int *width)
+{
+    const size_t space = text.find(' ');
+    auto runs = card_line(card_font_distance(), text.substr(0, space), 100, width);
+    if (space != std::string::npos && !runs.empty()) {
+        int suffix_w = 0;
+        *width += 4;
+        for (CardRun run : card_line(card_font_road(), text.substr(space + 1), 40, &suffix_w)) {
+            run.x16 += *width * 16;
+            runs.push_back(run);
+        }
+        *width += suffix_w;
+    }
+    return runs;
+}
+
 void render_trip_bar(const Maneuver &m, std::vector<uint8_t> *rgba)
 {
     rgba->clear();
     if (m.kind == Maneuver::None || m.arrival.empty())
         return;
-    const CardFont &df = card_font_distance(), &rf = card_font_road();
+    const CardFont &rf = card_font_road();
     int tw = 0, dw = 0, lw = 0;
-    const auto time = card_line(df, m.arrival, 100, &tw);
+    const auto time = arrival_runs(m.arrival, &tw);
     const auto left = card_line(rf, m.remaining, 100, &lw);
     auto distance = card_line(rf, m.trip_distance, 300, &dw);
     if (time.empty())
@@ -527,7 +544,7 @@ void render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compac
      * text left of the divider ends before it. No arrival time: no segment. */
     const int text_end = (int)kTurnCardW - 12, gap = 10;
     int arrival_w = 0, left_w = 0;
-    const std::vector<CardRun> arrival = card_line(df, m.arrival, 100, &arrival_w);
+    const auto arrival = arrival_runs(m.arrival, &arrival_w);
     std::vector<CardRun> left = arrival.empty() ? std::vector<CardRun>() : card_line(rf, m.remaining, 100, &left_w);
     auto divider = [&](int x, int y0, int y1) {
         for (int y = y0; y < y1; y++)

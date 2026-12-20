@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.10.9
+
+On CarPlay 030_016_002, show lane arrows under each street for close
+turns and use a uniform type size for the trip summary. Update Cluster
+renderer to 0.10.5 to hide duplicate normal lanes while the top card
+shows recommendations and yield the lower row to Check Control.
+
 ## 0.10.8
 
 On CarPlay 030_016_002, update Cluster renderer to 0.10.4 for a larger

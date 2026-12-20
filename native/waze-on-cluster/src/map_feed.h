@@ -395,7 +395,8 @@ private:
     bool card_bottom_anchor_ = false;
     Overlay card_, trip_;
     bool trip_slot_ = false, slot_failed_ = false, slot_shown_ = false;
-    int64_t slot_since_ = -1;
+    int64_t slot_since_ = -1, slot_retry_at_ = -1;
+    unsigned slot_retries_ = 0;
     Maneuver inline_fallback_;   /* retained only while requesting a separate trip bar */
     bool show_due_ = false;   /* visible once the frame waiting has gone */
     /* The newest frame, while held_new_; on a layer that scales, once there

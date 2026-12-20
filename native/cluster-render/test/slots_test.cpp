@@ -305,13 +305,51 @@ static void eta102()
     eta.name = "eta102"; eta.slot = 0x102; eta.scene_id = kPanelScene;
     eta.width = 526; eta.height = 34; eta.linger_ms = 0;
     r.m.add(eta);
+    {
+        Rig p;
+        p.port.preloads_ok = true;
+        p.m.add(eta);
+        p.m.want(1, false, false, true, true, true);
+        p.m.tick(p.now);
+        p.m.on_fetched(kPanelScene, p.now);
+        joined();
+        p.slot(0x102, 1, 0);
+        p.m.want(3, true, false);
+        p.run(100);
+        ok("ETA: leave a preloaded panel alone", p.state(1) == TargetState::Loaded &&
+           !p.m.requested(3) && calls_are(""));
+    }
+    {
+        Rig p;
+        p.m.add(eta);
+        p.slot(0x102, 1, 0);
+        p.run(5100);
+        p.m.want(3, true, false);
+        p.run(100);
+        ok("ETA: stale free row needs a refresh", !p.m.requested(3) && calls_are("slots?"));
+        p.rows(0x102, 2, {{kPanelScene, 0}});
+        p.run(100);
+        ok("ETA: wait for unfetch", !p.m.requested(3) && calls_are(""));
+        p.slot(0x200, 2, kStockMap);
+        p.slot(0x102, 1, 0);
+        p.run(100);
+        p.m.on_shown(kPanelScene, p.now);
+        p.slot(0x102, 2, kPanelScene);
+        ok("ETA: start with media visible", p.m.requested(3) && calls_are("publish eta102; request eta102"));
+        p.rows(0x200, 2, {{kStockMap, 3}});
+        p.run(100);
+        ok("ETA: yield when media disappears", !p.m.requested(3) && calls_are("release eta102"));
+        p.slot(0x102, 1, 0);
+        p.run(1500);
+        ok("ETA: do not reclaim while media is hidden", !p.m.requested(3) && calls_are(""));
+    }
     auto try_eta = [&]() { r.m.want(3, true, true); r.run(100); };
     try_eta();
     r.slot(0x102, 0, 0);
     try_eta();
     r.slot(0x102, 2, kStockMap);
     try_eta();
-    ok("ETA: no request for unknown, disabled or occupied slot", calls_are(""));
+    ok("ETA: query unknown slot without taking it", calls_are("slots?"));
     r.slot(0x102, 1, 0);
     try_eta();
     ok("ETA: offered after explicit free report", calls_are("publish eta102; request eta102"));

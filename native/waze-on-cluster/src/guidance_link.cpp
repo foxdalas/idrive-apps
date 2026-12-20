@@ -530,7 +530,8 @@ void GuidanceLink::on_guiding(const std::shared_ptr<vsomeip::message> &msg, bool
 void GuidanceLink::on_lanes(const std::shared_ptr<vsomeip::message> &msg)
 {
     const auto pl = msg ? msg->get_payload() : nullptr;
-    auto row = pl ? lane_row(pl->get_data(), pl->get_length(), lane_order_ == 3) : std::vector<Lane>();
+    uint64_t event = 0;
+    auto row = pl ? lane_row(pl->get_data(), pl->get_length(), lane_order_ == 3, &event) : std::vector<Lane>();
     if (lane_order_ >= 2 && !conventional_row(row))
         row.clear();
     if (lane_order_ < 0)
@@ -547,9 +548,9 @@ void GuidanceLink::on_lanes(const std::shared_ptr<vsomeip::message> &msg)
         if (!lane_order_)
             return;
         const auto now = steady_ms();
-        phone_.set_lanes(row, now);
+        phone_.set_lanes(row, now, event);
         if (phone_.pick(card_.provider()) < 0)
-            card_.set_lanes(row, now);
+            card_.set_lanes(row, now, event);
         else
             card_.clear_lanes();
     }

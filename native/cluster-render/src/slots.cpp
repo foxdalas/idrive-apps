@@ -268,19 +268,10 @@ bool SlotManager::yields(int i, int64_t now_ms)
 void SlotManager::want(int i, bool wanted, bool contend, bool guide_hold, bool yield, bool preload, bool remember)
 {
     if (specs_[i].name == "eta102") {
-        // A missing/disabled slot is never an invitation to probe. A
-        // competing mapping, even a parked one, releases the strip.
+        eta_intent_ = wanted;
         contend = preload = false;
-        const auto rows = slots_.find(0x102);
-        if (rows == slots_.end() || rows->second.empty() || scene_wanted(i))
-            wanted = false;
-        else for (const SlotInfo &row : rows->second) {
-            const bool free = row.status == 1 && row.map_status == 0;
-            const bool ours = t_[i].requested && row.status == 2 &&
-                              row.content == specs_[i].scene_id && row.map_status == 1;
-            if (!free && !ours)
-                wanted = false;
-        }
+        // Re-evaluate the gate at tick time, after all client intents.
+        wanted = false;
     }
     t_[i].wanted = wanted && !t_[i].refused;
     t_[i].contend = t_[i].wanted && contend;
@@ -1199,6 +1190,8 @@ void SlotManager::on_availability(bool up, int64_t now_ms)
     if (!slots_.empty())
         status_gen_++;
     slots_.clear();
+    eta_report_ms_ = -1;
+    media_visible_ = media_lost_ = false;
     away_.clear();
     disabled_.clear();
     for (Target &t : t_)
@@ -1609,6 +1602,21 @@ void SlotManager::on_slots(const std::vector<SlotInfo> &slots, int64_t now_ms)
     std::map<uint64_t, std::vector<SlotInfo>> rows;
     for (const SlotInfo &s : slots)
         rows[s.slot].push_back(s);
+    if (rows.count(0x102))
+        eta_report_ms_ = now_ms;
+    const auto media = rows.find(0x200);
+    if (media != rows.end()) {
+        const bool visible = std::any_of(media->second.begin(), media->second.end(),
+                                         [](const SlotInfo &r) { return r.map_status == 1; });
+        const int eta = index("eta102");
+        if (visible)
+            media_lost_ = false;
+        else if (media_visible_ && eta >= 0 && t_[eta].requested) {
+            log_warn("ETA: media left the foreground, yielding slot 0x102 until media returns");
+            media_lost_ = true;
+        }
+        media_visible_ = visible;
+    }
     /* The boot hold ends with the stock HMI's content mapped: none of our
      * scene ids, which share its range. */
     for (const SlotInfo &s : slots) {
@@ -1816,6 +1824,35 @@ void SlotManager::on_slots(const std::vector<SlotInfo> &slots, int64_t now_ms)
     }
 }
 
+bool SlotManager::allow_eta(int i, int64_t now_ms, bool *poll)
+{
+    if (!eta_intent_ || t_[i].refused || media_lost_ || scene_busy(i) || scene_wanted(i))
+        return false;
+    for (size_t j = 0; j < specs_.size(); ++j)
+        if ((int)j != i && specs_[j].scene_id == specs_[i].scene_id && loads((int)j))
+            return false;
+    // Never initiate a fetch on stale evidence. An unchanged foreground
+    // mapping does not need polling while the strip is already visible.
+    const auto rows = slots_.find(specs_[i].slot);
+    if (rows == slots_.end() || rows->second.empty() ||
+        (!t_[i].requested && now_ms - eta_report_ms_ >= kSlotPollMs)) {
+        *poll = true;
+        return false;
+    }
+    for (const SlotInfo &row : rows->second) {
+        const bool free = row.status == 1 && row.map_status == 0;
+        const bool ours = t_[i].requested && row.status == 2 &&
+                          row.content == specs_[i].scene_id && row.map_status == 1;
+        if (!free && !ours) {
+            // An unmap can precede the unfetch. Wait for explicit availability.
+            if (row.content == specs_[i].scene_id && !row.map_status)
+                *poll = true;
+            return false;
+        }
+    }
+    return true;
+}
+
 void SlotManager::tick(int64_t now_ms)
 {
     if (console_live_since && (console_live_since(now_ms) >= 0) != console_live_) {
@@ -1838,6 +1875,8 @@ void SlotManager::tick(int64_t now_ms)
         check_alt(i, now_ms);
         Target &t = t_[i];
         const TargetSpec &spec = specs_[i];
+        if (spec.name == "eta102")
+            t.wanted = up && allow_eta(i, now_ms, &poll_slots);
         if (!t.wanted)
             t.stuck = 0;
         if (!t.wanted && !loads(i))

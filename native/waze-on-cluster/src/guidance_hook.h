@@ -42,7 +42,7 @@
 #include <string>
 #include <vector>
 
-#include "turn_card.h"
+#include "lane_guidance.h"
 
 namespace woc {
 
@@ -104,7 +104,7 @@ public:
         if (s == CarPlay) {
             clear_lanes();
             update_ = CarPlayUpdate();
-            maneuvers_.clear();
+            reset_descriptions();
         }
     }
 
@@ -120,8 +120,8 @@ public:
      * back to the navigation's route box. */
     int pick(int provider) const;
     // A row belongs only to the currently active CarPlay instruction.
-    void set_lanes(const std::vector<Lane> &lanes, int64_t now);
-    void clear_lanes() { lanes_.clear(); }
+    void set_lanes(const std::vector<Lane> &row, int64_t now, uint64_t id = 0);
+    void clear_lanes() { lanes_.retire(); }
     const std::vector<Lane> &lanes(int64_t now);
     /* A source's manoeuvres, the next first (none while it guides nowhere). */
     const std::vector<Maneuver> &list(Source s) const { return src_[s].list; }
@@ -134,10 +134,11 @@ private:
         std::vector<Maneuver> list;
     };
     void rebuild_carplay();
+    void reset_descriptions() { maneuvers_.clear(); order_.clear(); }
+    std::vector<uint16_t> order_;
 
     State src_[2];
-    std::vector<Lane> lanes_;
-    int64_t lanes_until_ = 0;
+    LaneHistory lanes_;
     CarPlayUpdate update_;
     std::map<uint16_t, CarPlayManeuver> maneuvers_;
 };

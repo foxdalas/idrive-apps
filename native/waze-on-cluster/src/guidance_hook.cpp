@@ -14,6 +14,7 @@ namespace {
 
 /* At most this many CarPlay manoeuvres kept by index, and in a list. */
 const size_t kMaxManeuvers = 256, kMaxList = 64;
+static_assert(kMaxList < kMaxManeuvers, "cache eviction needs a non-active description");
 
 struct Reader {
     const uint8_t *p;
@@ -284,10 +285,11 @@ bool PhoneGuidance::on_datagram(const uint8_t *p, size_t n, int pid, int64_t now
         return false;
     if (kind == kHookCarPlayUpdate || kind == kHookCarPlayManeuver) {
         State &s = src_[CarPlay];
+        bool replaced = false;
         const int previous = update_.list.empty() ? -1 : update_.list.front();
         if (s.pid != pid) {   /* another carplay: nothing of the last one's */
             clear_lanes();
-            maneuvers_.clear();
+            reset_descriptions();
             update_ = CarPlayUpdate();
         }
         s.pid = pid;
@@ -297,12 +299,12 @@ bool PhoneGuidance::on_datagram(const uint8_t *p, size_t n, int pid, int64_t now
             const bool ended = state_given && (u.state == 0 || u.state == 2);
             const bool entering = state_given && (u.state == 3 || u.state == 5) &&
                                   (update_.state == 1 || update_.state == 4 || update_.state == 6);
-            const bool emptied = (u.fields & kUpdateCount) && !u.count && !(u.fields & kUpdateList) &&
-                                 !update_.list.empty();
+            const bool emptied = (u.fields & kUpdateCount) && !u.count &&
+                                 (!(u.fields & kUpdateList) || u.list.empty());
             // The new route may reuse indices. Invalidate once on entry,
             // keeping descriptions received during loading and rerouting.
             if (ended || entering || emptied) {
-                maneuvers_.clear();
+                reset_descriptions();
                 const uint8_t state = update_.state;
                 update_ = CarPlayUpdate();
                 update_.state = state;
@@ -311,6 +313,16 @@ bool PhoneGuidance::on_datagram(const uint8_t *p, size_t n, int pid, int64_t now
             if (state_given)
                 update_.state = u.state;
             if (!ended && !emptied) {
+                // A sparse list can advance before the next countdown.
+                if ((u.fields & kUpdateList) && (u.list.empty() || (previous >= 0 && u.list.front() != previous))) {
+                    update_.fields &= ~(kUpdateDistanceText | kUpdateUnits);
+                    update_.distance_text.clear();
+                }
+                // The first reroute packet can echo the outgoing turn.
+                // Keep its list for new descriptions but require a new countdown.
+                if (entering && u.state == 5 && (u.fields & kUpdateList) &&
+                    !u.list.empty() && u.list.front() == previous)
+                    u.fields &= ~(kUpdateDistanceText | kUpdateUnits);
                 if (u.fields & kUpdateDistanceText)
                     update_.distance_text = u.distance_text;
                 if (u.fields & kUpdateUnits)
@@ -319,12 +331,27 @@ bool PhoneGuidance::on_datagram(const uint8_t *p, size_t n, int pid, int64_t now
                     update_.list = u.list;
                 update_.fields |= u.fields;
             }
-        } else if (maneuvers_.size() < kMaxManeuvers || maneuvers_.count(m.index)) {
+        } else {
+            // Evict the oldest description outside the active list (at most 64).
+            auto old = std::find(order_.begin(), order_.end(), m.index);
+            if (old != order_.end())
+                order_.erase(old);
+            if (order_.size() >= kMaxManeuvers) {
+                auto victim = std::find_if(order_.begin(), order_.end(), [&](uint16_t id) {
+                    return std::find(update_.list.begin(), update_.list.end(), id) == update_.list.end();
+                });
+                maneuvers_.erase(*victim);
+                order_.erase(victim);
+            }
+            order_.push_back(m.index);
+            if (m.index == previous) {
+                const auto it = maneuvers_.find(m.index);
+                replaced = it != maneuvers_.end() && carplay_maneuver(it->second) != carplay_maneuver(m);
+            }
             maneuvers_[m.index] = m;
         }
         s.guiding = (update_.fields & kUpdateState) && update_.state != 0 && update_.state != 2;
-        if (update_.state != 1 || update_.list.empty() || update_.list.front() != previous ||
-            (kind == kHookCarPlayManeuver && m.index == previous))
+        if (update_.state != 1 || update_.list.empty() || update_.list.front() != previous || replaced)
             clear_lanes();
         rebuild_carplay();
         return true;
@@ -352,21 +379,15 @@ bool PhoneGuidance::on_datagram(const uint8_t *p, size_t n, int pid, int64_t now
     return true;
 }
 
-void PhoneGuidance::set_lanes(const std::vector<Lane> &lanes, int64_t now)
+void PhoneGuidance::set_lanes(const std::vector<Lane> &row, int64_t now, uint64_t id)
 {
-    clear_lanes();
     const State &s = src_[CarPlay];
-    if (update_.state != 1 || s.list.empty() || !lanes_match(s.list.front().kind, lanes))
-        return;
-    lanes_ = lanes;
-    lanes_until_ = now + 5000;
+    lanes_.update(row, now, id, update_.state == 1 && !s.list.empty() && lanes_match(s.list.front().kind, row));
 }
 
 const std::vector<Lane> &PhoneGuidance::lanes(int64_t now)
 {
-    if (now >= lanes_until_)
-        clear_lanes();
-    return lanes_;
+    return lanes_.get(now);
 }
 
 void PhoneGuidance::rebuild_carplay()

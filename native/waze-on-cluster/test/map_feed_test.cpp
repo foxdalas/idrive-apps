@@ -1930,6 +1930,12 @@ static void trip_slot_030()
                 ++n;
         return n;
     };
+    cr::Client other("other", r.path);
+    r.other = &other;
+    r.pump(100, &f);
+    ok("030: other clients do not discover the strip", other.connected() &&
+       other.targets.find("eta102") == std::string::npos);
+    r.other = nullptr;
     r.port.stock_map(0x200, 0x01000500);
     r.port.free_slot(r.sc.targets[2]);
     r.feed->set_trip_slot(true);
@@ -1952,6 +1958,18 @@ static void trip_slot_030()
     r.pump(3500, &f);
     ok("030: busy slot leaves ETA on map", count(0, 418) == 1 && count(2, -1) == 0 &&
        !r.svc->slots().requested(2) && !r.svc->slots().requested(1));
+    r.pump(58000, &f);
+    r.port.free_slot(r.sc.targets[2]);
+    r.pump(2500, &f);
+    ok("030: retry a transiently busy slot without changing provider", count(2, 0) == 1 &&
+       r.svc->slots().requested(2));
+    r.port.stock_unmap(0x200, 0x01000500);
+    r.pump(500, &f);
+    ok("030: media loss returns ETA to the map", count(0, 418) == 1 && count(2, -1) == 0 &&
+       !r.svc->slots().requested(2));
+    r.port.stock_map(0x200, 0x01000500);
+    r.pump(61000, &f);
+    ok("030: media recovered and strip can return", count(2, 0) == 1 && r.svc->slots().requested(2));
     r.feed->set_card(Maneuver(), false);
     r.pump(500, &f);
     ok("030: no layers left after route ends", count(2, -1) == 0 && count(0, -1) == 0);

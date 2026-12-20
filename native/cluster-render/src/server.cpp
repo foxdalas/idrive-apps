@@ -1301,6 +1301,16 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
         if (park_if_held(c))
             return;
     }
+    // Keep the experimental surface out of normal client discovery.
+    // The app label is a protocol convention, not authentication.
+    const bool preview = c.app == "waze-on-cluster";
+    if (!preview && (str(j, "target") == "eta102" || str(j, "into") == "eta102")) {
+        double ref = 0;
+        std::string err;
+        num(j, "ref", 0, 4294967295.0, &ref, &err);
+        error(c, op, (uint32_t)ref, "unknown target eta102");
+        return;
+    }
     if (guard_.on() && (op == "layer" || op == "asset" || op == "canvas" || op == "scene")) {
         const int t = slots_->index(str(j, "target"));
         if (t >= 0)
@@ -1309,7 +1319,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
     if (op == "hello") {
         std::string targets;
         for (const TargetSpec &t : slots_->targets())
-            if (t.follows.empty())
+            if (t.follows.empty() && (preview || t.name != "eta102"))
                 targets += (targets.empty() ? "" : ",") + t.name + ":" + std::to_string(t.width) + "x" +
                            std::to_string(t.height);
         send(c, cr::json_object({{"ev", cr::json_quote("hello")},

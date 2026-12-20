@@ -47,7 +47,7 @@ inline bool lane_profile(const std::string &text, GuidanceProfile *out)
 /* The CurrentLaneGuiding field in BMW's Guidance service. Read one entire,
  * reliable row of lanes. Never omit individual lanes or reduce a
  * compound arrow to a single direction. Arrays carry byte counts. */
-inline std::vector<Lane> lane_row(const uint8_t *p, size_t n, bool single = false)
+inline std::vector<Lane> lane_row(const uint8_t *p, size_t n, bool single = false, uint64_t *event = nullptr)
 {
     if (!p || n < 49 || n > 1024)
         return {};
@@ -66,7 +66,9 @@ inline std::vector<Lane> lane_row(const uint8_t *p, size_t n, bool single = fals
         return {};
     // GuidanceEvent: uid, distanceToDestination, unreliable, SourceId
     // (a union with a length, tag and value). GuidanceRangedEvent adds length.
-    pos += 16;
+    const uint64_t high = read(4);
+    const uint64_t id = (high << 32) | read(4);
+    pos += 8;
     if (pos >= n || read(1) != 0 || read(4) != 8 || read(4) != 1 || n - pos < 20)
         return {};
     pos += 16;
@@ -113,8 +115,49 @@ inline std::vector<Lane> lane_row(const uint8_t *p, size_t n, bool single = fals
             return {};
     }
     // recommended position, progress, car position. No second row.
-    return n - pos == 3 ? lanes : std::vector<Lane>();
+    if (n - pos != 3)
+        return {};
+    if (event)
+        *event = id;
+    return lanes;
 }
+
+// BMW lane events and phone turns arrive independently. Retire the last
+// event on a turn boundary. With no UID, suppress identical rows only
+// for the remainder of their original five-second lifetime.
+class LaneHistory {
+public:
+    void retire()
+    {
+        if (!current_.row.empty()) {
+            previous_ = current_;
+            current_ = {};
+            visible_ = false;
+        }
+    }
+    void update(const std::vector<Lane> &row, int64_t now, uint64_t id, bool valid)
+    {
+        if (!previous_.row.empty() &&
+            (id ? previous_.id == id : now < previous_.until && previous_.row == row))
+            return;
+        // An empty notification hides the row without ending the turn.
+        visible_ = valid;
+        if (valid)
+            current_ = {row, id, now + 5000};
+    }
+    const std::vector<Lane> &get(int64_t now) const
+    {
+        static const std::vector<Lane> empty;
+        return visible_ && now < current_.until ? current_.row : empty;
+    }
+private:
+    struct Event {
+        std::vector<Lane> row;
+        uint64_t id = 0;
+        int64_t until = 0;
+    } current_, previous_;
+    bool visible_ = false;
+};
 
 // Preview only. Do not reverse a row by guessing from the turn.
 // Accept conventional left-to-right branch layouts with a distinct

@@ -76,14 +76,10 @@ public:
     }
     // The native route box has no iAP manoeuvre index. Never attach a
     // recommendation to a held box or keep it through a provider change.
-    void clear_lanes() { lanes_.clear(); lanes_until_ = 0; }
-    void set_lanes(const std::vector<Lane> &row, int64_t now)
+    void clear_lanes() { lanes_.retire(); }
+    void set_lanes(const std::vector<Lane> &row, int64_t now, uint64_t id = 0)
     {
-        clear_lanes();
-        if (provider_ == 1 && lanes_match(box_.kind, row)) {
-            lanes_ = row;
-            lanes_until_ = now + 5000;
-        }
+        lanes_.update(row, now, id, provider_ == 1 && lanes_match(box_.kind, row));
     }
     int state() const { return state_; }
     int provider() const { return provider_; }
@@ -106,8 +102,8 @@ public:
     {
         if (box_.kind != Maneuver::None) {
             Maneuver current = box_;
-            if (provider_ == 1 && now < lanes_until_)
-                current.lanes = lanes_;
+            if (provider_ == 1)
+                current.lanes = lanes_.get(now);
             return current;
         }
         if (guiding() != 1 || last_.kind == Maneuver::None)
@@ -126,8 +122,7 @@ private:
             last_ = Maneuver();
     }
 
-    int64_t lanes_until_ = 0;
-    std::vector<Lane> lanes_;
+    LaneHistory lanes_;
     Maneuver box_, last_;   /* last_: the box's last manoeuvre */
     int64_t empty_since_ = -1;
     int state_ = -1, provider_ = -1;   /* -1 not known */

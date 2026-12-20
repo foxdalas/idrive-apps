@@ -379,6 +379,8 @@ void MapFeed::set_trip_slot(bool enabled)
         return;
     trip_slot_ = enabled;
     slot_failed_ = slot_shown_ = false;
+    slot_retries_ = 0;
+    slot_retry_at_ = -1;
     slot_since_ = -1;
     sync_card();
 }
@@ -678,6 +680,18 @@ void MapFeed::poll(int64_t now_ms, short revents)
         if (now_ms - slot_since_ >= 2500) {
             log_warn("trip bar: slot 0x102 not shown, returning to map");
             slot_failed_ = true;
+        }
+    }
+    // Give transient stock content priority. The renderer rechecks
+    // availability on every attempt. Bound retries on disabled displays.
+    if (slot_failed_ && slot_retries_ < 2) {
+        if (slot_retry_at_ < 0)
+            slot_retry_at_ = now_ms + 60000;
+        if (now_ms >= slot_retry_at_ && trip_.layer && layer_state_ == "shown") {
+            ++slot_retries_;
+            slot_failed_ = false;
+            slot_retry_at_ = -1;
+            log_info("trip bar: retry %u on slot 0x102", slot_retries_);
         }
     }
     sync_card();

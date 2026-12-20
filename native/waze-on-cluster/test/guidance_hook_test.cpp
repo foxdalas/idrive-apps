@@ -323,6 +323,9 @@ int main()
         p.u32(row.b.size()).raw(row).u8(1);
         auto decode = [&]() { return lane_row(p.b.data(), p.b.size()); };
         const auto lanes = decode();
+        p.b[11] = 42;
+        uint64_t event = 0;
+        ok("lane event ID survives decoding", lane_row(p.b.data(), p.b.size(), false, &event) == lanes && event == 42);
         ok("three lanes, only the last highlighted",
            lanes == std::vector<Lane>({{Lane::Straight, false}, {Lane::Straight, false}, {Lane::Right, true}}));
         bool safe = true;
@@ -363,6 +366,18 @@ int main()
         feed(&g, update(1, "300", 2, {5}));
         ok("the next turn drops the lanes even in the same direction", g.lanes(5400).empty());
         g.set_lanes(lanes, 5500);
+        ok("a delayed copy cannot restore the previous turn's lanes", g.lanes(5500).empty());
+        g.set_lanes(lanes, 5510, 42);
+        ok("a distinct event can recommend the same lanes", g.lanes(5510) == lanes);
+        feed(&g, maneuver(5, 2, "B"));
+        ok("repeated descriptions keep current lanes", g.lanes(5511) == lanes);
+        g.set_lanes({}, 5512);
+        ok("no row hides lanes", g.lanes(5512).empty());
+        g.set_lanes(lanes, 5513, 42);
+        ok("the same event can resume on the same turn", g.lanes(5513) == lanes);
+        feed(&g, update(1, "100", 2, {4}));
+        g.set_lanes(lanes, 5520, 42);
+        ok("ignore the retired event UID", g.lanes(5520).empty());
         feed(&g, update(5, "300", 2, {5}));
         g.set_lanes(lanes, 5600);
         ok("no lanes on a reroute", g.lanes(5600).empty());
@@ -452,6 +467,35 @@ int main()
         feed(&g, maneuver(12, 47, "Rua Nova"));
         g.gone(PhoneGuidance::CarPlay);
         ok("its process gone: not active, the route box again", !g.active(PhoneGuidance::CarPlay) && g.pick(1) == -1 && g.pick(-1) == -1);
+    }
+    {
+        PhoneGuidance g;
+        const auto &list = g.list(PhoneGuidance::CarPlay);
+        feed(&g, maneuver(4, 2, "First"));
+        feed(&g, maneuver(5, 1, "Second"));
+        feed(&g, update(1, "10", 2, {4, 5}));
+        feed(&g, update(1, "", 0, {5}, 128));
+        ok("a list-only advance drops the countdown", list.size() == 1 && list.front().distance.empty());
+        feed(&g, update(5, "12", 2, {5}));
+        feed(&g, maneuver(5, 2, "New"));
+        feed(&g, update(1, "", 0, {}, 1));
+        ok("reroute echo cannot supply a recycled index's distance",
+           list.size() == 1 && list.front().road == "New" && list.front().distance.empty());
+        feed(&g, maneuver(4, 2, "First"));
+        feed(&g, update(1, "", 0, {}));
+        feed(&g, update(1, "150", 2, {4}));
+        ok("zero count with empty list drops descriptions", list.empty());
+        feed(&g, maneuver(4, 2, "Fresh"));
+        feed(&g, update(1, "", 0, {}, 128));
+        feed(&g, update(1, "", 0, {}, 64));
+        feed(&g, update(1, "", 0, {4}, 128));
+        ok("zero count after list clear drops descriptions", list.empty());
+        feed(&g, maneuver(4, 2, "Keep"));
+        for (uint16_t i = 5; i < 305; ++i)
+            feed(&g, maneuver(i, 2, "Next"));
+        ok("cache eviction protects active turns", list.size() == 1 && list.front().road == "Keep");
+        feed(&g, update(1, "120", 2, {304}));
+        ok("more than 256 turns", list.size() == 1 && list.front().road == "Next");
     }
     {
         PhoneGuidance g;

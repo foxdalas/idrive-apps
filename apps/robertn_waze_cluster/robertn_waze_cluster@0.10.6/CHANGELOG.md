@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.10.6
+
+Arrival times follow the iDrive clock format. Test the trip strip and media
+widget while parked on CarPlay 030_016_002. Save logs after the test.
+
 ## 0.10.5
 
 Test while parked. On CarPlay 030_016_002 the top card tries slot 0x102

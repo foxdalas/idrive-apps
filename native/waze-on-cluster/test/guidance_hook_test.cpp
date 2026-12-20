@@ -161,6 +161,12 @@ int main()
     ok("keep left and right, a change of motorway to a side too",
        kind_of(13) == Maneuver::KeepLeft && kind_of(52) == Maneuver::KeepLeft && kind_of(14) == Maneuver::KeepRight &&
            kind_of(53) == Maneuver::KeepRight);
+    ok("a generic motorway change follows the driving side even with an exit angle",
+       kind_of(51, 0) == Maneuver::KeepRight && kind_of(51, 1) == Maneuver::KeepLeft &&
+           kind_of(51, 0, -45) == Maneuver::KeepRight && kind_of(51, 1, 45) == Maneuver::KeepLeft);
+    ok("a motorway change with an explicit side keeps it even if the driving side is invalid",
+       kind_of(51, 2) == Maneuver::Other && kind_of(52, 2) == Maneuver::KeepLeft &&
+           kind_of(53, 2) == Maneuver::KeepRight);
     ok("an off-ramp: on its side, else on the side traffic keeps to",
        kind_of(22) == Maneuver::ExitLeft && kind_of(23) == Maneuver::ExitRight && kind_of(8) == Maneuver::ExitRight &&
            kind_of(8, 1) == Maneuver::ExitLeft);
@@ -195,10 +201,11 @@ int main()
         m.exit_angle = 45;
         ok("on-ramp: ignore absent fields and default to right-hand traffic",
            carplay_maneuver(m).kind == Maneuver::KeepLeft);
+        m.type = 51;
+        ok("a motorway change without a driving side defaults to right-hand traffic",
+           carplay_maneuver(m).kind == Maneuver::KeepRight);
     }
-    ok("ferries, a change of motorway, a type not known: a plain mark",
-       kind_of(15) == Maneuver::Other && kind_of(51) == Maneuver::Other &&
-           kind_of(60) == Maneuver::Other);
+    ok("ferries and unknown types: a plain mark", kind_of(15) == Maneuver::Other && kind_of(60) == Maneuver::Other);
     ok("distances with their units", carplay_distance("300", 2) == "300 m" && carplay_distance("1.5", 0) == "1.5 km" &&
                                          carplay_distance("0.2", 1) == "0.2 mi" && carplay_distance("500", 4) == "500 ft" &&
                                          carplay_distance("200", 3) == "200 yd" && carplay_distance(" ", 2).empty() &&

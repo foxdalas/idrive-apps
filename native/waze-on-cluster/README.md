@@ -231,8 +231,11 @@ destination ahead or on a side. For an on-ramp the card draws a fork,
 left for a negative exit angle and right for a positive one. With a zero
 or missing angle it points left in right-hand traffic (the default) and
 right in left-hand traffic. An angle outside ±180° or an invalid driving
-side needed for that fallback gives a plain mark, as do ferries and a
-change of motorway with no direction. The card follows the hook of the phone whose
+side needed for that fallback gives a plain mark, as do ferries.
+For a motorway change, an explicit direction wins. Otherwise the fork
+points right in right-hand traffic (also when the side is absent) and
+left in left-hand traffic. An invalid side leaves the plain mark.
+The card follows the hook of the phone whose
 guidance the navigation shows (guidingProvider names CarPlay or Android
 Auto), and only then. A hook reports until its program ends or its
 phone says no route is set (CarPlay's routeGuidanceState no route or

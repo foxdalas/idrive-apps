@@ -4,7 +4,8 @@
 
 On CarPlay, the turn card shows a left or right fork for motorway entrances.
 It uses the exit angle when available and falls back to the driving side
-when the angle is missing or zero.
+when the angle is missing or zero. For a change of motorway without an
+explicit direction, the fork points to the side traffic keeps to.
 
 ## 0.18.3
 

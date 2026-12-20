@@ -157,6 +157,13 @@ Maneuver carplay_maneuver(const CarPlayManeuver &c)
     case kChangeHighwayLeft: m.kind = Maneuver::KeepLeft; break;
     case kKeepRight:
     case kChangeHighwayRight: m.kind = Maneuver::KeepRight; break;
+    case kChangeHighway:
+        // BMW's generic motorway change follows the driving side, regardless of exit angle.
+        if ((c.fields & kHasSide) && c.side > 1)
+            m.kind = Maneuver::Other;
+        else
+            m.kind = left_traffic ? Maneuver::KeepLeft : Maneuver::KeepRight;
+        break;
     case kOnRamp:
         // CarPlay 036's fork rule: a signed exit angle takes precedence.
         // With no turn angle, merge towards the through lanes.
@@ -196,7 +203,7 @@ Maneuver carplay_maneuver(const CarPlayManeuver &c)
                 m.kind = Maneuver::Other;
             }
         } else {
-            m.kind = Maneuver::Other;   /* on and off ferries, a change of motorway */
+            m.kind = Maneuver::Other;   /* ferries and unknown types */
         }
     }
     if (!(c.fields & kHasType))

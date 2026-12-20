@@ -48,6 +48,9 @@ ExecStartPre=-+/bin/sh -c 'mkdir -p /var/opt/waze-on-cluster/log /var/opt/waze-o
 # with its geometry here, a line WOC_SRC_CROP=-s src_crop=<crop>, which
 # overrides the conf's. Read at each start.
 EnvironmentFile=-/var/opt/waze-on-cluster/aa-crop.env
+# Check this unit's own Guidance catalogue before starting. Never reuse
+# a previous profile if the catalogue is unavailable after a restart.
+ExecStartPre=-/bin/sh -c '/usr/bin/node /var/opt/waze-on-cluster/current/lane_profile.js --detect > /run/waze-on-cluster/lanes.profile'
 ExecStart=/var/opt/waze-on-cluster/current/waze-on-cluster -c /var/opt/waze-on-cluster/current/waze-on-cluster.conf $WOC_SRC_CROP
 # The head unit's slice for its standard services, where carplay and the
 # AVB stream handler run: level with the HMI, not ahead of it.

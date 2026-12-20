@@ -240,6 +240,13 @@ function deployText() {
         });
         if (typeof s.lastBounceAt === 'number' && s.lastBounceAt > 0) out.push('  last bounce: ' + iso(s.lastBounceAt * 1000));
     }
+    // Record only the notifier groups needed for an observation build.
+    // No interface catalogue, lane payload or location leaves the unit.
+    try {
+        var src = readSource(r('/etc/oap/someip/someip-interfaces.json'), 12 * 1024 * 1024);
+        if (src && !src.more)
+            out.push('lane_profile=' + require('./lane_profile.js')(JSON.parse(src.text), 'observe'));
+    } catch (e) { /* absent or unsupported catalogue: omit the profile */ }
     return out.join('\n') + '\n';
 }
 

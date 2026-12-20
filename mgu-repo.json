@@ -8,11 +8,12 @@
       "title": "Maps on cluster (card preview)",
       "build": "unit",
       "requires": {
-        "waze-on-cluster": "0.18.4"
+        "waze-on-cluster": "0.18.5"
       },
       "uninstallable": true,
       "mguHmi": [
-        "ID7"
+        "ID7",
+        "ID8"
       ]
     },
     {
@@ -20,7 +21,8 @@
       "kind": "tool",
       "path": "native/waze-on-cluster",
       "mguHmi": [
-        "ID7"
+        "ID7",
+        "ID8"
       ]
     }
   ]

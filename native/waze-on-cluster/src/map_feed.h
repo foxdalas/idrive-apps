@@ -100,6 +100,7 @@
 #include "map_rect.h"
 #include "map_geometry.h"
 #include "source_crop.h"
+#include "turn_card.h"
 
 namespace woc {
 
@@ -223,7 +224,8 @@ public:
     void set_card(const std::vector<uint8_t> *rgba, unsigned w, unsigned h, int x, int y,
                   unsigned size_pct = 100, bool bottom_anchor = false);
     /* The card has a layer (for the tests and the status). */
-    bool card_drawn() const { return card_layer_ != 0; }
+    bool card_drawn() const { return card_.layer != 0; }
+    void set_card(const Maneuver &m, bool compact, unsigned size_pct = 100);
     const std::string &target() const { return cfg_.target; }
     /* The HUD map's size (FeedConfig::hud_width_pct), applied at once to a
      * map on the HUD. */
@@ -356,6 +358,16 @@ private:
     int64_t keep_every_ms() const;
     /* The card's layer made, moved, shown, hidden or dropped to match the
      * card set and the map's layer. */
+    struct Overlay {
+        std::vector<uint8_t> px;
+        unsigned w = 0, h = 0;
+        int x = 0, y = 0;
+        bool refused = false;
+        uint32_t layer = 0;
+        cr::LayerOptions lo;
+    };
+    void update_overlay(Overlay &image, const std::vector<uint8_t> *rgba, unsigned w, unsigned h, int x, int y);
+    void sync_overlay(Overlay &image, bool visible);
     void sync_card();
 
     FeedConfig cfg_;
@@ -378,15 +390,10 @@ private:
     void remake_layer();
     uint32_t layer_ = 0;
     cr::LayerOptions lo_;   /* the layer's options as last sent */
-    /* the turn card as set, its layer (0: none) and its options as last sent */
-    std::vector<uint8_t> card_px_;
-    unsigned card_w_ = 0, card_h_ = 0;
-    int card_x_ = 0, card_y_ = 0;
     unsigned card_size_pct_ = 100;
     bool card_bottom_anchor_ = false;
-    bool card_refused_ = false;   /* the renderer refused its layer: none until the card is set again */
-    uint32_t card_layer_ = 0;
-    cr::LayerOptions card_lo_;
+    Overlay card_, trip_;
+    Maneuver inline_fallback_;   /* retained only while requesting a separate trip bar */
     bool show_due_ = false;   /* visible once the frame waiting has gone */
     /* The newest frame, while held_new_; on a layer that scales, once there
      * is one, unless another feed or the worker has it. */

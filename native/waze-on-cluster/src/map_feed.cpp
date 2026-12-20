@@ -97,12 +97,14 @@ MapFeed::MapFeed(const FeedConfig &cfg)
         budget_reason_ = reason;
     };
     client_.on_error = [this](const std::string &op, uint32_t ref, const std::string &reason) {
-        if (card_layer_ && ref == card_layer_) {
-            /* the map stays as it is without its card */
-            log_warn("render: turn card: %s refused: %s", op.c_str(), reason.c_str());
-            client_.drop(card_layer_);
-            card_layer_ = 0;
-            card_refused_ = true;
+        for (Overlay *image : {&card_, &trip_}) {
+            if (!image->layer || image->layer != ref)
+                continue;
+            log_warn("render: %s: %s refused: %s", image == &trip_ ? "trip bar" : "turn card", op.c_str(), reason.c_str());
+            client_.drop(image->layer);
+            image->layer = 0;
+            image->refused = true;
+            sync_card();
             return;
         }
         log_error("render: %s refused: %s", op.c_str(), reason.c_str());
@@ -270,21 +272,61 @@ void MapFeed::make_layer()
 }
 
 void MapFeed::set_card(const std::vector<uint8_t> *rgba, unsigned w, unsigned h, int x, int y,
-                       unsigned size_pct, bool bottom_anchor)
+                  unsigned size_pct, bool bottom_anchor)
 {
-    card_refused_ = false;
-    if (!rgba || !w || !h || rgba->size() != (size_t)w * h * 4) {
-        card_px_.clear();
-        card_w_ = card_h_ = 0;
-        sync_card();
+    inline_fallback_ = Maneuver();
+    update_overlay(trip_, nullptr, 0, 0, 0, 0);
+    card_size_pct_ = size_pct >= 75 && size_pct <= 150 ? size_pct : 100;
+    card_bottom_anchor_ = bottom_anchor;
+    update_overlay(card_, rgba, w, h, x, y);
+    sync_card();
+}
+
+void MapFeed::set_card(const Maneuver &m, bool compact, unsigned size_pct)
+{
+    if (m.kind == Maneuver::None) {
+        set_card(nullptr, 0, 0, 0, 0);
         return;
     }
-    const bool same_shape = w == card_w_ && h == card_h_ && card_px_.size() == rgba->size();
-    if (card_layer_ && same_shape) {
+    // A turn countdown normally changes only the top image.
+    if (compact || m.arrival.empty()) {
+        update_overlay(trip_, nullptr, 0, 0, 0, 0);
+    } else if (!trip_.refused && (inline_fallback_.arrival != m.arrival ||
+               inline_fallback_.trip_distance != m.trip_distance || inline_fallback_.remaining != m.remaining)) {
+        std::vector<uint8_t> bar;
+        render_trip_bar(m, &bar);
+        update_overlay(trip_, &bar, kTurnCardW, kTurnCardCompactH, kTurnCardX, kTurnCardBottomY);
+    }
+    Maneuver top = m;
+    if (!trip_.refused && !trip_.px.empty()) {
+        inline_fallback_ = m;
+        top.arrival.clear();
+    } else {
+        inline_fallback_ = Maneuver();
+    }
+    std::vector<uint8_t> pixels;
+    card_size_pct_ = size_pct >= 75 && size_pct <= 150 ? size_pct : 100;
+    card_bottom_anchor_ = compact;
+    const auto size = render_turn_card(top, &pixels, compact, card_size_pct_);
+    update_overlay(card_, &pixels, size.w, size.h, kTurnCardX + (kTurnCardW - size.w) / 2,
+                   compact ? kTurnCardBottomY : kTurnCardTopY);
+    sync_card();
+}
+
+void MapFeed::update_overlay(Overlay &image, const std::vector<uint8_t> *rgba, unsigned w, unsigned h, int x, int y)
+{
+    image.refused = false;
+    if (!rgba || !w || !h || rgba->size() != (size_t)w * h * 4) {
+        image.px.clear();
+        image.w = image.h = 0;
+        return;
+    }
+    const bool same_shape = w == image.w && h == image.h && image.px.size() == rgba->size();
+    if (image.layer && same_shape) {
         /* the rows and columns that differ, as one rectangle */
         unsigned x0 = w, y0 = h, x1 = 0, y1 = 0;
         for (unsigned yy = 0; yy < h; yy++) {
-            const uint8_t *a = &card_px_[(size_t)yy * w * 4], *b = &(*rgba)[(size_t)yy * w * 4];
+            const uint8_t *a = &image.px[(size_t)yy * w * 4], *b = &(*rgba)[(size_t)yy * w * 4];
             if (!std::memcmp(a, b, (size_t)w * 4))
                 continue;
             unsigned l = 0, r = w - 1;
@@ -302,35 +344,48 @@ void MapFeed::set_card(const std::vector<uint8_t> *rgba, unsigned w, unsigned h,
             std::vector<uint8_t> part((size_t)fr.w * fr.h * 4);
             for (unsigned yy = 0; yy < fr.h; yy++)
                 std::memcpy(&part[(size_t)yy * fr.w * 4], &(*rgba)[((size_t)(y0 + yy) * w + x0) * 4], (size_t)fr.w * 4);
-            client_.pixels(card_layer_, {fr}, part.data(), part.size());
+            client_.pixels(image.layer, {fr}, part.data(), part.size());
         }
-    } else if (card_layer_) {
-        client_.drop(card_layer_);
-        card_layer_ = 0;
+    } else if (image.layer) {
+        client_.drop(image.layer);
+        image.layer = 0;
     }
-    card_px_ = *rgba;
-    card_w_ = w;
-    card_h_ = h;
-    card_x_ = x;
-    card_y_ = y;
-    card_size_pct_ = size_pct >= 75 && size_pct <= 150 ? size_pct : 100;
-    card_bottom_anchor_ = bottom_anchor;
-    sync_card();
+    image.px = *rgba;
+    image.w = w;
+    image.h = h;
+    image.x = x;
+    image.y = y;
 }
 
 void MapFeed::sync_card()
+{
+    sync_overlay(card_, true);
+    sync_overlay(trip_, card_.layer != 0);
+    // A renderer without room for another image can keep ETA inline.
+    // Avoid repeated requests until the trip ends or the mode changes.
+    if (trip_.refused && inline_fallback_.kind != Maneuver::None) {
+        std::vector<uint8_t> pixels;
+        const auto size = render_turn_card(inline_fallback_, &pixels, false, card_size_pct_);
+        inline_fallback_ = Maneuver();
+        if (!card_.refused)
+            update_overlay(card_, &pixels, size.w, size.h, card_.x, card_.y);
+        sync_overlay(card_, true);
+    }
+}
+
+void MapFeed::sync_overlay(Overlay &image, bool visible)
 {
     /* only over a map shown at its picture's size on a cluster target of
      * the feed's own (the card's place is in the picture's pixels), and
      * only while that map is shown and its video live: not before its
      * first frame, stalled or refused. Otherwise no layer at all. */
     const bool live = lo_.visible && layer_state_ != "stalled" && layer_state_ != "error" && layer_state_ != "hidden";
-    const bool want = !card_px_.empty() && !card_refused_ && layer_ && live && !hosted() && !scaling_ && !layout() &&
-                      cfg_.target != "hud" && lo_.w == cfg_.video.w && lo_.h == cfg_.video.h;
-    if (!want || (card_layer_ && card_lo_.target != lo_.target)) {
-        if (card_layer_)
-            client_.drop(card_layer_);
-        card_layer_ = 0;
+    const bool want = visible && !image.px.empty() && !image.refused && layer_ && live && !hosted() &&
+                      !scaling_ && !layout() && cfg_.target != "hud" && lo_.w == cfg_.video.w && lo_.h == cfg_.video.h;
+    if (!want || (image.layer && image.lo.target != lo_.target)) {
+        if (image.layer)
+            client_.drop(image.layer);
+        image.layer = 0;
         if (!want)
             return;
     }
@@ -345,34 +400,36 @@ void MapFeed::sync_card()
     lo.contend = false;
     lo.guide_hold = true;
     lo.yield = true;
-    lo.x = lo_.x + card_x_;
-    lo.y = lo_.y + card_y_;
-    lo.w = card_w_;
-    lo.h = card_h_;
-    // Keep the horizontal centre and the edge nearest the cluster frame fixed.
-    lo.sx = lo.sy = card_size_pct_ / 100.0f;
-    lo.pivot = true;
-    lo.px = card_w_ / 2.0f;
-    lo.py = card_bottom_anchor_ ? card_h_ : 0;
-    if (!card_layer_) {
+    lo.x = lo_.x + image.x;
+    lo.y = lo_.y + image.y;
+    lo.w = image.w;
+    lo.h = image.h;
+    if (&image == &card_) {
+        lo.sx = lo.sy = card_size_pct_ / 100.0f;
+        lo.pivot = true;
+        lo.px = image.w / 2.0f;
+        lo.py = card_bottom_anchor_ ? image.h : 0;
+    }
+    if (!image.layer) {
         cr::ImageOptions io;
-        io.w = card_w_;
-        io.h = card_h_;
+        io.w = image.w;
+        io.h = image.h;
         io.fps = 5;
-        card_layer_ = client_.image(lo, io);
-        if (!card_layer_) {
-            card_refused_ = true;
+        image.layer = client_.image(lo, io);
+        if (!image.layer) {
+            image.refused = true;
             return;
         }
-        client_.pixels(card_layer_, {}, card_px_.data(), card_px_.size());
-        card_lo_ = lo;
-        log_info("render: turn card on %s, %ux%u at %d,%d", lo.target.c_str(), lo.w, lo.h, lo.x, lo.y);
+        client_.pixels(image.layer, {}, image.px.data(), image.px.size());
+        image.lo = lo;
+        log_info("render: %s on %s, %ux%u at %d,%d", &image == &trip_ ? "trip bar" : "turn card",
+                 lo.target.c_str(), lo.w, lo.h, lo.x, lo.y);
         return;
     }
-    if (lo.x != card_lo_.x || lo.y != card_lo_.y || lo.sx != card_lo_.sx || lo.sy != card_lo_.sy ||
-        lo.px != card_lo_.px || lo.py != card_lo_.py) {
-        card_lo_ = lo;
-        client_.set(card_layer_, lo);
+    if (lo.x != image.lo.x || lo.y != image.lo.y || lo.sx != image.lo.sx || lo.sy != image.lo.sy ||
+        lo.px != image.lo.px || lo.py != image.lo.py) {
+        image.lo = lo;
+        client_.set(image.layer, lo);
     }
 }
 

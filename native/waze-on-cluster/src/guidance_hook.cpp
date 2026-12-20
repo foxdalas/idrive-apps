@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "guidance_hook.h"
 
+#include <algorithm>
+#include <cstdlib>
 #include <cstring>
 
 #include "route_box.h"
+#include "lane_guidance.h"
 
 namespace woc {
 
@@ -54,9 +57,64 @@ enum {
     kSlightRight = 50, kChangeHighway = 51, kChangeHighwayLeft = 52, kChangeHighwayRight = 53,
 };
 
-const uint16_t kHasType = 1, kHasRoad = 2, kHasDescription = 4, kHasDistanceText = 16, kHasUnits = 32, kHasSide = 64,
-               kHasExitAngle = 256;
-const uint16_t kUpdateState = 1, kUpdateDistanceText = 8, kUpdateUnits = 16, kUpdateList = 128;
+const uint16_t kHasType = 1, kHasRoad = 2, kHasDescription = 4, kHasDistance = 8, kHasDistanceText = 16, kHasUnits = 32, kHasSide = 64,
+               kHasJunction = 128, kHasExitAngle = 256;
+const uint16_t kUpdateState = 1, kUpdateDistanceText = 8, kUpdateUnits = 16, kUpdateCount = 64, kUpdateList = 128;
+
+/* Signed or clockwise from straight ahead. */
+int signed_angle(int degrees)
+{
+    int a = degrees % 360;
+    return a > 180 ? a - 360 : a <= -180 ? a + 360 : a;
+}
+
+/* Leave space for the approach and arrowhead. If the set is too dense
+ * or inconsistent, show just the ring and the chosen exit. */
+void roundabout_roads(const CarPlayManeuver &c, Maneuver *m)
+{
+    if (!(c.fields & kHasJunction) || c.junction != 1 || c.angles.empty() || c.angles.size() > 5 ||
+        std::abs(m->exit_deg) > 135)
+        return;
+    auto roads = c.angles;
+    for (int16_t &a : roads) {
+        if (a < -180 || a > 360)
+            return;
+        a = signed_angle(a);
+        if (std::abs(a) > 145 || std::abs(a - m->exit_deg) < 45)
+            return;
+    }
+    std::sort(roads.begin(), roads.end());
+    for (size_t i = 1; i < roads.size(); ++i)
+        if (roads[i] - roads[i - 1] < 30)
+            return;
+    m->other_angles = roads;
+}
+
+/* The phone lists the other roads separately from the exit. Only refine
+ * a fork when the selected road is on the indicated edge of the junction.
+ * Leave ordinary two-way forks and crowded junctions to the standard icon. */
+void fork_geometry(const CarPlayManeuver &c, Maneuver *m)
+{
+    const bool left = m->kind == Maneuver::KeepLeft || m->kind == Maneuver::ExitLeft;
+    const bool right = m->kind == Maneuver::KeepRight || m->kind == Maneuver::ExitRight;
+    if ((!left && !right) || !(c.fields & kHasJunction) || c.junction != 0 || !(c.fields & kHasExitAngle) ||
+        c.angles.size() < 2 || c.angles.size() > 3)
+        return;
+    const int exit = c.exit_angle;
+    if ((left && exit >= 0) || (right && exit <= 0) || std::abs(exit) > 90)
+        return;
+    auto roads = c.angles;
+    std::sort(roads.begin(), roads.end());
+    // At 48 px the arrowhead needs more clearance than the grey spokes.
+    if (roads.front() < -90 || roads.back() > 90 ||
+        (left ? roads.front() - exit : exit - roads.back()) < 40)
+        return;
+    for (size_t i = 1; i < roads.size(); ++i)
+        if (roads[i] - roads[i - 1] < 25)
+            return;
+    m->exit_deg = exit;
+    m->other_angles = roads;
+}
 
 }  // namespace
 
@@ -157,6 +215,27 @@ Maneuver carplay_maneuver(const CarPlayManeuver &c)
     case kChangeHighwayLeft: m.kind = Maneuver::KeepLeft; break;
     case kKeepRight:
     case kChangeHighwayRight: m.kind = Maneuver::KeepRight; break;
+    case kChangeHighway:
+        // BMW's generic motorway change follows the driving side, regardless of exit angle.
+        if ((c.fields & kHasSide) && c.side > 1)
+            m.kind = Maneuver::Other;
+        else
+            m.kind = left_traffic ? Maneuver::KeepLeft : Maneuver::KeepRight;
+        break;
+    case kOnRamp:
+        // CarPlay 036's fork rule: a signed exit angle takes precedence.
+        // With no turn angle, merge towards the through lanes.
+        if ((c.fields & kHasExitAngle) && c.exit_angle != 0) {
+            if (c.exit_angle < -180 || c.exit_angle > 180)
+                m.kind = Maneuver::Other;
+            else
+                m.kind = c.exit_angle < 0 ? Maneuver::KeepLeft : Maneuver::KeepRight;
+        } else if ((c.fields & kHasSide) && c.side > 1) {
+            m.kind = Maneuver::Other;
+        } else {
+            m.kind = left_traffic ? Maneuver::KeepRight : Maneuver::KeepLeft;
+        }
+        break;
     case kOffRampLeft: m.kind = Maneuver::ExitLeft; break;
     case kOffRampRight: m.kind = Maneuver::ExitRight; break;
     case kOffRamp: m.kind = left_traffic ? Maneuver::ExitLeft : Maneuver::ExitRight; break;
@@ -167,26 +246,27 @@ Maneuver carplay_maneuver(const CarPlayManeuver &c)
     case kArriveRight: m.kind = Maneuver::ArriveRight; break;
     default:
         if (c.type == kUTurnAtRoundabout || (c.type >= kRoundaboutExit1 && c.type <= kRoundaboutExit19)) {
-            /* drawn anticlockwise: where traffic keeps right only */
-            if (left_traffic) {
+            const bool has_angle = c.fields & kHasExitAngle;
+            if (((c.fields & kHasSide) && c.side > 1) ||
+                (has_angle && (c.exit_angle < -180 || c.exit_angle > 360))) {
                 m.kind = Maneuver::Other;
-            } else if (c.fields & kHasExitAngle) {
-                int a = c.exit_angle % 360;
-                a = a > 180 ? a - 360 : a <= -180 ? a + 360 : a;
-                m.kind = Maneuver::Roundabout;
-                m.exit_deg = a;
-            } else if (c.type == kUTurnAtRoundabout) {
-                m.kind = Maneuver::Roundabout;
-                m.exit_deg = 180;
             } else {
-                m.kind = Maneuver::Other;
+                m.kind = has_angle || c.type == kUTurnAtRoundabout ? Maneuver::Roundabout : Maneuver::Other;
+                m.exit_deg = has_angle ? signed_angle(c.exit_angle) : (c.type == kUTurnAtRoundabout ? 180 : 0);
+                m.clockwise = left_traffic;
+                if (c.type != kUTurnAtRoundabout && (c.fields & kHasType))
+                    m.exit_number = c.type - kRoundaboutExit1 + 1;
             }
         } else {
-            m.kind = Maneuver::Other;   /* on and off ferries, motorway entries, a change of motorway */
+            m.kind = Maneuver::Other;   /* ferries and unknown types */
         }
     }
     if (!(c.fields & kHasType))
         m.kind = Maneuver::Other;
+    if (m.kind == Maneuver::Roundabout)
+        roundabout_roads(c, &m);
+    else
+        fork_geometry(c, &m);
     const std::string road = (c.fields & kHasRoad) && !blank(c.road) ? c.road : (c.fields & kHasDescription) ? c.description : "";
     m.road = road_text(road);
     if (c.fields & kHasDistanceText)
@@ -204,29 +284,48 @@ bool PhoneGuidance::on_datagram(const uint8_t *p, size_t n, int pid, int64_t now
         return false;
     if (kind == kHookCarPlayUpdate || kind == kHookCarPlayManeuver) {
         State &s = src_[CarPlay];
+        const int previous = update_.list.empty() ? -1 : update_.list.front();
         if (s.pid != pid) {   /* another carplay: nothing of the last one's */
+            clear_lanes();
             maneuvers_.clear();
             update_ = CarPlayUpdate();
         }
         s.pid = pid;
         s.at = now;
         if (kind == kHookCarPlayUpdate) {
-            /* fields an update leaves out keep their last value */
-            if (u.fields & kUpdateState)
-                update_.state = u.state;
-            if (u.fields & kUpdateDistanceText)
-                update_.distance_text = u.distance_text;
-            if (u.fields & kUpdateUnits)
-                update_.units = u.units;
-            if (u.fields & kUpdateList)
-                update_.list = u.list;
-            update_.fields |= u.fields;
-            if (update_.state == 0 || update_.state == 2)   /* no route, or arrived */
+            const bool state_given = u.fields & kUpdateState;
+            const bool ended = state_given && (u.state == 0 || u.state == 2);
+            const bool entering = state_given && (u.state == 3 || u.state == 5) &&
+                                  (update_.state == 1 || update_.state == 4 || update_.state == 6);
+            const bool emptied = (u.fields & kUpdateCount) && !u.count && !(u.fields & kUpdateList) &&
+                                 !update_.list.empty();
+            // The new route may reuse indices. Invalidate once on entry,
+            // keeping descriptions received during loading and rerouting.
+            if (ended || entering || emptied) {
                 maneuvers_.clear();
+                const uint8_t state = update_.state;
+                update_ = CarPlayUpdate();
+                update_.state = state;
+                update_.fields = kUpdateState;
+            }
+            if (state_given)
+                update_.state = u.state;
+            if (!ended && !emptied) {
+                if (u.fields & kUpdateDistanceText)
+                    update_.distance_text = u.distance_text;
+                if (u.fields & kUpdateUnits)
+                    update_.units = u.units;
+                if (u.fields & kUpdateList)
+                    update_.list = u.list;
+                update_.fields |= u.fields;
+            }
         } else if (maneuvers_.size() < kMaxManeuvers || maneuvers_.count(m.index)) {
             maneuvers_[m.index] = m;
         }
         s.guiding = (update_.fields & kUpdateState) && update_.state != 0 && update_.state != 2;
+        if (update_.state != 1 || update_.list.empty() || update_.list.front() != previous ||
+            (kind == kHookCarPlayManeuver && m.index == previous))
+            clear_lanes();
         rebuild_carplay();
         return true;
     }
@@ -253,11 +352,30 @@ bool PhoneGuidance::on_datagram(const uint8_t *p, size_t n, int pid, int64_t now
     return true;
 }
 
+void PhoneGuidance::set_lanes(const std::vector<Lane> &lanes, int64_t now)
+{
+    clear_lanes();
+    const State &s = src_[CarPlay];
+    if (update_.state != 1 || s.list.empty() || !lanes_match(s.list.front().kind, lanes))
+        return;
+    lanes_ = lanes;
+    lanes_until_ = now + 5000;
+}
+
+const std::vector<Lane> &PhoneGuidance::lanes(int64_t now)
+{
+    if (now >= lanes_until_)
+        clear_lanes();
+    return lanes_;
+}
+
 void PhoneGuidance::rebuild_carplay()
 {
     State &s = src_[CarPlay];
     s.list.clear();
-    if (!s.guiding)
+    // Keep ownership during recalculation so the route box cannot
+    // bring the previous instruction back while the phone is busy.
+    if (!s.guiding || update_.state == 3 || update_.state == 5 || update_.state > 6)
         return;
     for (size_t i = 0; i < update_.list.size(); i++) {
         const auto it = maneuvers_.find(update_.list[i]);
@@ -269,6 +387,25 @@ void PhoneGuidance::rebuild_carplay()
                              ? carplay_distance(update_.distance_text, (update_.fields & kUpdateUnits) ? update_.units : 0xFF)
                              : std::string();
         s.list.push_back(m);
+    }
+    if (update_.state != 1 || s.list.size() < 2 || update_.list[0] == update_.list[1])
+        return;
+    const auto &next = maneuvers_.at(update_.list[1]);
+    const Maneuver &second = s.list[1];
+    Maneuver &first = s.list[0];
+    // Use the raw gap in metres for selection and the phone's own
+    // formatted distance for display. Never parse localized text.
+    const uint32_t max_gap = 200;
+    if (first.distance.empty() || !(next.fields & kHasDistance) || !next.distance || next.distance > max_gap ||
+        !(next.fields & kHasUnits) || next.units > 4 || second.distance.empty())
+        return;
+    auto turn = [](Maneuver::Kind k) {
+        return k >= Maneuver::SlightLeft && k <= Maneuver::ExitRight;
+    };
+    if ((turn(first.kind) || first.kind == Maneuver::Roundabout) && turn(second.kind)) {
+        first.following = second.kind;
+        first.following_distance = second.distance;
+        first.following_road = second.road;
     }
 }
 

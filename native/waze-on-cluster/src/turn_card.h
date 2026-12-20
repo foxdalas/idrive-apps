@@ -42,6 +42,17 @@ struct TurnCardSize {
  * showed above the card. */
 const int kTurnCardX = 364, kTurnCardBottomY = 418, kTurnCardTopY = 16;
 
+struct Lane {
+    enum Direction { Straight = 1, Left = 2, SlightLeft = 3, Right = 5, SlightRight = 6 };
+    Direction direction;
+    bool highlighted;
+    std::vector<Direction> alternatives = {};
+    bool operator==(const Lane &o) const
+    {
+        return direction == o.direction && highlighted == o.highlighted && alternatives == o.alternatives;
+    }
+};
+
 struct Maneuver {
     enum Kind {
         None,   /* no manoeuvre: no card */
@@ -65,19 +76,33 @@ struct Maneuver {
         Other,  /* a manoeuvre whose arrow is not known (route_box.h): a plain mark */
     };
     Kind kind = None;
-    /* Roundabout: where its exit leads, in degrees clockwise from straight
-     * ahead (-90 left, 0 straight on, 90 right, 180 back), driven round
-     * anticlockwise as where traffic keeps right */
+    // A close second turn, with the distance from the first turn.
+    Kind following = None;
+    std::string following_distance, following_road;
+    /* Roundabout or detailed fork: where its exit leads, in degrees clockwise from straight
+     * ahead (-90 left, 0 straight on, 90 right, 180 back) */
     int exit_deg = 0;
+    unsigned exit_number = 0;   /* 1..19, zero when unknown or turning back */
+    bool clockwise = false;   /* roundabout in left-hand traffic */
+    std::vector<int16_t> other_angles;   /* bearings of unselected roads at a fork or roundabout */
+    std::vector<Lane> lanes;   /* left to right, an entire row or none */
     std::string distance;   /* as shown: "200 m" */
     std::string road;       /* the road after the manoeuvre, or its description */
     std::string arrival;    /* the arrival time at the destination, "HH:MM"; "" none */
+    std::string trip_distance;   /* to the destination, never to the next turn */
     std::string remaining;  /* the time left to it, "12 min", "1 h 05"; only with arrival */
+
+    bool has_lanes() const { return lanes.size() >= 2 && lanes.size() <= 6; }
 
     bool operator==(const Maneuver &o) const
     {
-        return kind == o.kind && exit_deg == o.exit_deg && distance == o.distance && road == o.road &&
-               arrival == o.arrival && remaining == o.remaining;
+        return kind == o.kind && exit_deg == o.exit_deg && exit_number == o.exit_number &&
+               distance == o.distance && road == o.road &&
+               arrival == o.arrival && remaining == o.remaining && trip_distance == o.trip_distance &&
+               clockwise == o.clockwise &&
+               other_angles == o.other_angles && lanes == o.lanes &&
+               following == o.following && following_distance == o.following_distance &&
+               following_road == o.following_road;
     }
     bool operator!=(const Maneuver &o) const { return !(*this == o); }
 };
@@ -89,6 +114,8 @@ struct Maneuver {
  * false for another name. */
 bool maneuver_kind(const std::string &name, Maneuver::Kind *out);
 bool maneuver_from_command(const std::map<std::string, std::string> &msg, Maneuver *out);
+
+void render_trip_bar(const Maneuver &m, std::vector<uint8_t> *rgba);
 
 /* Returns the RGBA texture size and the visible plate's height. Top textures
  * keep 110 rows, transparently padded, to update text without a new layer.

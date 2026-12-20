@@ -37,6 +37,7 @@ void define_keys(cld::Config *cfg)
     /* The turn card's manoeuvres from the navigation's route box
      * (guidance_link.h); 0: the app's example only. */
     cfg->define("guidance", "1");
+    cfg->define("lane_profile", "off");
     /* The phone's own guidance from libwocpatch's hooks (guidance_hook.h);
      * "": none. */
     cfg->define("guidance_socket", "/run/waze-on-cluster/guidance.sock");

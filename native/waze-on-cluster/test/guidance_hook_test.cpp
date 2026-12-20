@@ -18,6 +18,7 @@
 
 #include "event_payload.h"
 #include "guidance_hook.h"
+#include "lane_guidance.h"
 
 using namespace woc;
 using namespace woc_test;
@@ -58,14 +59,16 @@ Dgram update(uint8_t state, const std::string &dist, uint8_t units, const std::v
 
 /* RouteGuidanceManeuverInformation */
 Dgram maneuver(uint16_t index, uint8_t type, const std::string &road, const std::string &dist = "", uint8_t units = 2,
-               uint8_t side = 0, int exit_angle = 0x7FFF, const std::string &description = "")
+               uint8_t side = 0, int exit_angle = 0x7FFF, const std::string &description = "", uint32_t metres = 0)
 {
     uint16_t fields = 1 | 2 | 4 | 16 | 32 | 64;
+    if (metres)
+        fields |= 8;
     if (exit_angle != 0x7FFF)
         fields |= 256;
     Dgram d(kHookCarPlayManeuver);
     d.u16(fields).u16(index).u8(type).u8(side).u8(exit_angle != 0x7FFF).u16((uint16_t)(int16_t)(exit_angle == 0x7FFF ? 0 : exit_angle));
-    d.u32(0).u8(units).str(dist).str(road).str(description).u8(0);
+    d.u32(metres).u8(units).str(dist).str(road).str(description).u8(0);
     return d;
 }
 
@@ -161,6 +164,47 @@ int main()
     ok("keep left and right, a change of motorway to a side too",
        kind_of(13) == Maneuver::KeepLeft && kind_of(52) == Maneuver::KeepLeft && kind_of(14) == Maneuver::KeepRight &&
            kind_of(53) == Maneuver::KeepRight);
+    ok("a generic motorway change follows the driving side even with an exit angle",
+       kind_of(51, 0) == Maneuver::KeepRight && kind_of(51, 1) == Maneuver::KeepLeft &&
+           kind_of(51, 0, -45) == Maneuver::KeepRight && kind_of(51, 1, 45) == Maneuver::KeepLeft);
+    ok("a motorway change with an explicit side keeps it even if the driving side is invalid",
+       kind_of(51, 2) == Maneuver::Other && kind_of(52, 2) == Maneuver::KeepLeft &&
+           kind_of(53, 2) == Maneuver::KeepRight);
+    {
+        CarPlayManeuver v;
+        v.fields = 1 | 128 | 256;   // type, intersection and exit angle
+        v.type = 13;
+        v.exit_angle = -45;
+        v.angles = {55, 0};
+        const Maneuver left = carplay_maneuver(v);
+        v.angles = {0, 55};
+        ok("three-way fork: the other roads form an unordered set",
+           left.kind == Maneuver::KeepLeft && left.exit_deg == -45 &&
+               left.other_angles == std::vector<int16_t>({0, 55}) && left == carplay_maneuver(v));
+        v.type = 23;
+        v.exit_angle = 60;
+        v.angles = {-75, -30, 10};
+        const Maneuver right = carplay_maneuver(v);
+        ok("four-way fork: preserve the selected exit and all three alternatives",
+           right.kind == Maneuver::ExitRight && right.exit_deg == 60 && right.other_angles == v.angles);
+        const auto plain = [&]() { return carplay_maneuver(v).other_angles.empty(); };
+        v.junction = 1;
+        ok("roundabout information cannot refine a fork", plain());
+        v.junction = 0;
+        v.fields = 1 | 128;
+        ok("no exit angle: plain fork", plain());
+        v.fields = 1 | 256;
+        ok("no junction type: plain fork", plain());
+        v.fields = 1 | 128 | 256;
+        v.exit_angle = -60;
+        ok("exit contradicts the instruction: plain fork", plain());
+        v.exit_angle = 60;
+        for (const std::vector<int16_t> &bad : std::vector<std::vector<int16_t>>{
+                 {0}, {-90, -60, -30, 0}, {-91, 0}, {-45, -45}, {-24, 0}, {-30, 21}, {0, 60}, {-45, 80}}) {
+            v.angles = bad;
+            ok("ordinary, crowded or inconsistent junction: plain fork", plain());
+        }
+    }
     ok("an off-ramp: on its side, else on the side traffic keeps to",
        kind_of(22) == Maneuver::ExitLeft && kind_of(23) == Maneuver::ExitRight && kind_of(8) == Maneuver::ExitRight &&
            kind_of(8, 1) == Maneuver::ExitLeft);
@@ -175,17 +219,179 @@ int main()
         const bool wrap = kind_of(46, 0, 270, &deg) == Maneuver::Roundabout && deg == -90;
         ok("a roundabout: its exit angle, a U-turn round it at 180, angles past 180 the other way",
            third && left && back && wrap);
-        ok("a roundabout without an angle, or where traffic keeps left: a plain mark",
-           kind_of(30) == Maneuver::Other && kind_of(30, 1, 90) == Maneuver::Other);
+        ok("roundabout without an angle or with invalid geometry: a plain mark",
+           kind_of(30) == Maneuver::Other && kind_of(30, 2, 90) == Maneuver::Other &&
+               kind_of(30, 1, 361) == Maneuver::Other && kind_of(30, 0, -181) == Maneuver::Other);
+        CarPlayManeuver v;
+        v.type = 30;
+        v.fields = 1 | 64 | 128 | 256;
+        v.side = 1;
+        v.junction = 1;
+        v.exit_angle = 90;
+        v.angles = {0, 270};
+        bool numbered = true;
+        for (int i = 1; i <= 19; ++i) {
+            v.type = 27 + i;
+            numbered = numbered && carplay_maneuver(v).exit_number == (unsigned)i;
+        }
+        ok("roundabout numbers come from the manoeuvre type, independent of geometry", numbered);
+        v.type = 30;
+        auto no_angle = v;
+        no_angle.fields = 1;
+        const Maneuver ordinal = carplay_maneuver(no_angle);
+        ok("an exit without an angle keeps its number without inventing a direction",
+           ordinal.kind == Maneuver::Other && ordinal.exit_number == 3);
+        const Maneuver ring = carplay_maneuver(v);
+        ok("clockwise ring keeps the requested exit and normalises other roads",
+           ring.kind == Maneuver::Roundabout && ring.clockwise && ring.exit_deg == 90 &&
+               ring.other_angles == std::vector<int16_t>({-90, 0}));
+        v.side = 0;
+        ok("a change of circulation updates the card", carplay_maneuver(v) != ring);
+        for (const auto &bad : std::vector<std::vector<int16_t>>{
+                 {90}, {0, 20}, {0, 360}, {-181}, {180}, {50}, {-140, -100, -60, -20, 10, 40}}) {
+            v.angles = bad;
+            const Maneuver simple = carplay_maneuver(v);
+            ok("unclear exits leave the roundabout intact",
+               simple.kind == Maneuver::Roundabout && simple.other_angles.empty() && simple.exit_deg == 90);
+        }
+        v.type = 19;
+        v.side = 1;
+        v.fields = 1 | 64;
+        const Maneuver back_left = carplay_maneuver(v);
+        ok("clockwise U-turn without an angle", back_left.clockwise && back_left.exit_deg == 180 && !back_left.exit_number);
     }
-    ok("ferries, motorway entries, a change of motorway, a type not known: a plain mark",
-       kind_of(15) == Maneuver::Other && kind_of(9) == Maneuver::Other && kind_of(51) == Maneuver::Other &&
-           kind_of(60) == Maneuver::Other);
+    ok("on-ramp: signed exit angle overrides driving side",
+       kind_of(9, 1, -45) == Maneuver::KeepLeft && kind_of(9, 0, 45) == Maneuver::KeepRight &&
+           kind_of(9, 0, -180) == Maneuver::KeepLeft && kind_of(9, 1, 180) == Maneuver::KeepRight);
+    ok("on-ramp: absent or zero angle uses driving side",
+       kind_of(9, 0) == Maneuver::KeepLeft && kind_of(9, 1) == Maneuver::KeepRight &&
+           kind_of(9, 0, 0) == Maneuver::KeepLeft && kind_of(9, 1, 0) == Maneuver::KeepRight);
+    ok("on-ramp: invalid angle or invalid fallback side leaves a plain mark",
+       kind_of(9, 0, -181) == Maneuver::Other && kind_of(9, 1, 181) == Maneuver::Other &&
+           kind_of(9, 2) == Maneuver::Other && kind_of(9, 2, 45) == Maneuver::KeepRight);
+    {
+        CarPlayManeuver m;
+        m.fields = 1;   // type only
+        m.type = 9;
+        m.side = 1;
+        m.exit_angle = 45;
+        ok("on-ramp: ignore absent fields and default to right-hand traffic",
+           carplay_maneuver(m).kind == Maneuver::KeepLeft);
+        m.type = 51;
+        ok("a motorway change without a driving side defaults to right-hand traffic",
+           carplay_maneuver(m).kind == Maneuver::KeepRight);
+    }
+    ok("ferries and unknown types: a plain mark", kind_of(15) == Maneuver::Other && kind_of(60) == Maneuver::Other);
     ok("distances with their units", carplay_distance("300", 2) == "300 m" && carplay_distance("1.5", 0) == "1.5 km" &&
                                          carplay_distance("0.2", 1) == "0.2 mi" && carplay_distance("500", 4) == "500 ft" &&
                                          carplay_distance("200", 3) == "200 yd" && carplay_distance(" ", 2).empty() &&
                                          carplay_distance("7", 9) == "7");
 
+    {
+        GuidanceProfile ids;
+        ok("036 profile assigns 0x8015 to lanes, not guidingProvider",
+           lane_profile("observe:23,7,21", &ids) && ids.lanes == 21 && ids.provider == 23 && ids.order == 0);
+        ok("refuse overlapping, truncated or unknown groups",
+           !lane_profile("ltr:21,5,21", &ids) && !lane_profile("ltr:21,5,", &ids) &&
+           !lane_profile("ltr:21,5,999", &ids) && !lane_profile("ltr:23,7,18", &ids) &&
+           !lane_profile("rtl:23,7,21x", &ids) && lane_profile("rtl:23,7,21", &ids) && ids.order == -1);
+
+        // A synthetic CurrentLaneGuiding with a simple source ID, one
+        // reliable row, and three lanes. The last is highlighted.
+        Payload row;
+        row.zeros(16).u8(0).u32(8).u32(1).zeros(16).u32(3 * 21);
+        for (unsigned d : {1, 1, 5})
+            row.u32(d).u32(0).u8(d == 5).u32(0).u32(4).u32(d);
+        row.u32(8).u32(1).u32(2).u8(2).u8(30);
+        Payload p;
+        p.u32(row.b.size()).raw(row).u8(1);
+        auto decode = [&]() { return lane_row(p.b.data(), p.b.size()); };
+        const auto lanes = decode();
+        ok("three lanes, only the last highlighted",
+           lanes == std::vector<Lane>({{Lane::Straight, false}, {Lane::Straight, false}, {Lane::Right, true}}));
+        bool safe = true;
+        for (size_t i = 0; i < p.b.size(); ++i)
+            safe = safe && lane_row(p.b.data(), i).empty();
+        ok("truncated lane rows are ignored", safe);
+        for (size_t offset : {20, 52, 56, 57, 61, 65, 69, 99}) {
+            auto bad = p.b;
+            bad[offset] = 255;
+            ok("unreliable, compound or inconsistent lanes: suppress the row", lane_row(bad.data(), bad.size()).empty());
+        }
+        auto shared = [](unsigned other, unsigned selected) {
+            Payload r, packet;
+            r.zeros(16).u8(0).u32(8).u32(1).zeros(16).u32(46);
+            r.u32(1).u32(0).u8(0).u32(0).u32(4).u32(1);
+            r.u32(5).u32(4).u32(other).u8(1).u32(0).u32(4).u32(selected);
+            r.u32(0).u8(1).u8(0);
+            packet.u32(r.b.size()).raw(r).u8(1);
+            return lane_row(packet.b.data(), packet.b.size());
+        };
+        auto branches = shared(1, 5);
+        ok("only the chosen branch on a shared lane matches the instruction",
+           branches.size() == 2 && branches[1].alternatives == std::vector<Lane::Direction>{Lane::Straight} &&
+               lanes_match(Maneuver::Right, branches) && !lanes_match(Maneuver::Straight, branches));
+        ok("duplicate, unsupported or contradictory branches suppress the entire row",
+           shared(5, 5).empty() && shared(99, 5).empty() && shared(1, 1).empty());
+        p.b[99] = 0;
+        ok("no highlighted lane: no recommendation", decode().empty());
+        PhoneGuidance g;
+        feed(&g, maneuver(4, 2, "A"));
+        feed(&g, maneuver(5, 2, "B"));
+        feed(&g, update(1, "300", 2, {4, 5}));
+        g.set_lanes(lanes, 100);
+        ok("a recommendation expires after five seconds", g.lanes(5099) == lanes && g.lanes(5100).empty());
+        g.set_lanes(lanes, 5200);
+        feed(&g, update(1, "250", 2, {4, 5}));
+        ok("a distance update keeps the lanes", g.lanes(5300) == lanes);
+        feed(&g, update(1, "300", 2, {5}));
+        ok("the next turn drops the lanes even in the same direction", g.lanes(5400).empty());
+        g.set_lanes(lanes, 5500);
+        feed(&g, update(5, "300", 2, {5}));
+        g.set_lanes(lanes, 5600);
+        ok("no lanes on a reroute", g.lanes(5600).empty());
+        feed(&g, maneuver(5, 1, "C"));
+        feed(&g, update(1, "100", 2, {5}));
+        g.set_lanes(lanes, 5700);
+        ok("a right lane cannot suggest a left turn", g.lanes(5700).empty());
+    }
+    {
+        PhoneGuidance g;
+        const auto &list = g.list(PhoneGuidance::CarPlay);
+        feed(&g, maneuver(4, 2, "Market"));
+        feed(&g, update(3, "", 0, {}, 1));
+        feed(&g, update(1, "", 2, {4, 5}, 1 | 128));
+        auto gap = [&](uint32_t metres) { feed(&g, maneuver(5, 1, "Park", "650", 4, 0, 0x7FFF, "", metres)); };
+        gap(200);
+        ok("never show just the following distance", list.size() == 2 && list[0].following == Maneuver::None);
+        feed(&g, update(0, "150", 2, {}, 8 | 16));
+        ok("include the next turn at 200 metres, with phone display units",
+           list.size() == 2 && list[0].following == Maneuver::Left && list[0].following_distance == "650 ft" &&
+               list[0].following_road == "Park");
+        for (auto metres : {201, 0}) {
+            gap(metres);
+            ok("far or unknown gap hides second turn", list.size() == 2 && list[0].following == Maneuver::None);
+        }
+        gap(80);
+        feed(&g, update(4, "", 0, {}, 1));
+        ok("locating retains the current instruction only",
+           list.size() == 2 && list[0].road == "Market" && list[0].following == Maneuver::None);
+        feed(&g, update(5, "", 0, {}, 1));
+        ok("a sparse reroute suppresses old directions and holds ownership", list.empty() && g.pick(1) == PhoneGuidance::CarPlay);
+        feed(&g, maneuver(4, 1, "New"));
+        feed(&g, update(3, "", 0, {}, 1));
+        feed(&g, update(1, "", 0, {4, 5}, 1 | 128));
+        ok("reused indices after reroute need fresh descriptions and distance",
+           list.size() == 1 && list[0].road == "New" && list[0].distance.empty() && list[0].following == Maneuver::None);
+        feed(&g, update(1, "", 0, {}, 64));
+        ok("explicit zero count without list clears the instruction", list.empty());
+        feed(&g, update(2, "90", 2, {4}));
+        feed(&g, maneuver(4, 2, "Restart"));
+        feed(&g, update(0, "50", 2, {4}, 128 | 8 | 16));
+        feed(&g, update(6, "", 0, {}, 1));
+        ok("partial updates before proceed-to-route are kept",
+           list.size() == 1 && list[0].road == "Restart" && list[0].distance == "50 m");
+    }
     {
         PhoneGuidance g;
         /* six manoeuvres, each with its own distance from the one before */
@@ -218,7 +424,9 @@ int main()
         ok("rerouting, the new manoeuvres not described yet: an empty list, still active",
            g.list(PhoneGuidance::CarPlay).empty() && g.active(PhoneGuidance::CarPlay));
         feed(&g, maneuver(12, 47, "Rua Nova"));
-        ok("described: the list again, cut before the one not described",
+        ok("descriptions stay hidden during rerouting", l.empty());
+        feed(&g, update(1, "", 0, {}, 1));
+        ok("described and active: the list again, cut before the one not described",
            g.list(PhoneGuidance::CarPlay).size() == 1 && g.list(PhoneGuidance::CarPlay)[0].kind == Maneuver::SharpLeft);
         feed(&g, update(2, "", 2, {}));
         ok("arrived: no manoeuvre, not active", g.list(PhoneGuidance::CarPlay).empty() && !g.active(PhoneGuidance::CarPlay) &&

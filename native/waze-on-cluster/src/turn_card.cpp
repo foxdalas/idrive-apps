@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "turn_card.h"
+#include <algorithm>
 
 #include <cmath>
 #include <cstdlib>
@@ -142,11 +143,14 @@ void arrow(Icon *ic, const std::vector<Pt> &pts, float r)
 
 /* The roundabout: the ring grey, the way round it white from its foot
  * anticlockwise to the exit, the exit's arm and head along bearing exit. */
-void roundabout(Icon *ic, int exit_deg)
+void roundabout(Icon *ic, const Maneuver &m, bool compact)
 {
     const Pt c = {24, 25};
-    const float r = 10, ring = 2.6f;
-    float e = (float)exit_deg;
+    const float r = !compact && m.exit_number && m.exit_number <= 19 ? 12 : 10, ring = 2.6f;
+    // Reflect the bearings before mirroring the icon so the roads stay
+    // on the same side of the screen when circulation changes.
+    const float sign = m.clockwise ? -1.0f : 1.0f;
+    float e = sign * m.exit_deg;
     if (e > 180 || e <= -180)
         e = std::fmod(std::fmod(e + 180, 360.0f) + 360, 360.0f) - 180;
     /* the exit kept clear of the way in: the sharpest right at 140, back
@@ -155,12 +159,20 @@ void roundabout(Icon *ic, int exit_deg)
         e = e >= 165 ? -135 : 140;
     if (e < -135)
         e = -135;
+    if (!compact) {
+        for (int angle : m.other_angles) {
+            const Pt u = bearing(sign * angle);
+            const Pt start = {c.x + u.x * r, c.y + u.y * r};
+            const Pt end = {c.x + u.x * 20, c.y + u.y * 20};
+            ic->strokes.push_back({{start, end}, 2.2f, true});
+        }
+    }
     ic->arcs.push_back({c, r, ring, 0, 360, true});
     ic->strokes.push_back({{{24, 47}, {24, c.y + r}}, kHalf, false});
     /* anticlockwise from the foot (bearing 180) down to e */
     ic->arcs.push_back({c, r, ring, e, 180, false});
     const Pt u = bearing(e);
-    const Pt s = {c.x + u.x * r, c.y + u.y * r}, b = {c.x + u.x * (r + 3), c.y + u.y * (r + 3)};
+    const Pt s = {c.x + u.x * r, c.y + u.y * r}, b = {c.x + u.x * 13, c.y + u.y * 13};
     ic->strokes.push_back({{s, b}, kHalf, false});
     ic->heads.push_back({{b.x + u.x * (kHeadLen - 2), b.y + u.y * (kHeadLen - 2)},
                          {b.x - u.y * (kHeadHalf - 1), b.y + u.x * (kHeadHalf - 1)},
@@ -180,10 +192,27 @@ void flag(Icon *ic, float x)
 
 /* The icon of m as for traffic on the right, and whether it is drawn
  * mirrored (a left-hand kind: its right-hand one). */
-Icon icon_of(const Maneuver &m, bool *mirror)
+bool numbered_exit(const Maneuver &m)
+{
+    return (m.kind == Maneuver::Roundabout || m.kind == Maneuver::Other) && m.exit_number && m.exit_number <= 19;
+}
+
+Icon icon_of(const Maneuver &m, bool compact, bool *mirror)
 {
     Icon ic;
     *mirror = false;
+    if (!compact && m.kind != Maneuver::Roundabout && !m.other_angles.empty()) {
+        const Pt junction = {24, 26};
+        for (int angle : m.other_angles) {
+            const Pt u = bearing(angle);
+            const Pt end = {junction.x + 21 * u.x, junction.y + 21 * u.y};
+            ic.strokes.push_back({{junction, end}, 2.5f, true});
+        }
+        const Pt u = bearing(m.exit_deg);
+        const Pt base = {junction.x + 11 * u.x, junction.y + 11 * u.y};
+        arrow(&ic, {{24, 47}, junction, base}, 5);
+        return ic;
+    }
     switch (m.kind) {
     case Maneuver::SlightLeft:
     case Maneuver::Left:
@@ -218,7 +247,10 @@ Icon icon_of(const Maneuver &m, bool *mirror)
         ic.strokes.push_back({{{19, 47}, {19, 3}}, kHalf, true});
         arrow(&ic, {{19, 47}, {19, 30}, {29, 20}}, 9);
         break;
-    case Maneuver::Roundabout: roundabout(&ic, m.exit_deg); break;
+    case Maneuver::Roundabout:
+        *mirror = m.clockwise;
+        roundabout(&ic, m, compact);
+        break;
     case Maneuver::Arrive: flag(&ic, 15); break;
     /* the flag at the road's side: mirrored, on the left */
     case Maneuver::ArriveLeft:
@@ -227,7 +259,11 @@ Icon icon_of(const Maneuver &m, bool *mirror)
         flag(&ic, 24);
         break;
     case Maneuver::Other:
-        /* no direction to tell: a dot in the middle, no stroke */
+        if (numbered_exit(m)) {
+            // The phone supplied the ordinal without a departure bearing.
+            ic.arcs.push_back({{24, 25}, compact ? 10.f : 12.f, 2.6f, 0, 360, true});
+            break;
+        }
         ic.discs.push_back({{24, 24}, 7});
         break;
     case Maneuver::None: break;
@@ -273,13 +309,34 @@ float arc_in(float fx, float fy, const Icon::Arc &a)
     return a.half - (d0 < d1 ? d0 : d1);
 }
 
+/* Half-size distance digits, kept upright even on a mirrored ring. */
+void exit_label(Canvas *c, unsigned number, int x, int y)
+{
+    const CardFont &font = card_font_distance();
+    const int count = number >= 10 ? 2 : 1;
+    for (int i = 0; i < count; ++i) {
+        const unsigned digit = i + 1 == count ? number % 10 : number / 10;
+        const CardGlyph *g = card_glyph(font, '0' + digit);
+        if (!g)
+            return;
+        const int ox = x + (count == 1 ? 0 : i * 8 - 4) - (g->w + 2) / 4;
+        const int oy = y - (g->h + 2) / 4;
+        for (int py = 0; py < g->h; py += 2)
+            for (int px = 0; px < g->w; px += 2) {
+                unsigned sum = 0;
+                for (int dy = 0; dy < 2 && py + dy < g->h; ++dy)
+                    for (int dx = 0; dx < 2 && px + dx < g->w; ++dx)
+                        sum += card_glyph_px(font, *g, px + dx, py + dy);
+                c->blend(ox + px / 2, oy + py / 2, 255, 255, 255, sum / 1020.0f);
+            }
+    }
+}
+
 /* m's icon, drawn size x size pixels (48: the icon's own units) at ox, oy:
  * each pixel's centre taken back to the 48x48 drawing, and each edge's
  * distance to pixels again, so a smaller icon stays as smooth. */
-void draw_icon(Canvas *c, const Maneuver &m, int ox, int oy, int size)
+void draw_shape(Canvas *c, const Icon &ic, int ox, int oy, int size, bool mirror, bool muted)
 {
-    bool mirror = false;
-    const Icon ic = icon_of(m, &mirror);
     const float k = size / 48.0f;   /* pixels per unit of the drawing */
     for (int y = 0; y < size; y++) {
         for (int x = 0; x < size; x++) {
@@ -325,9 +382,35 @@ void draw_icon(Canvas *c, const Maneuver &m, int ox, int oy, int size)
             if (grey > 0)
                 c->blend(ox + x, oy + y, 118, 126, 140, grey);
             if (white > 0)
-                c->blend(ox + x, oy + y, 255, 255, 255, white);
+                c->blend(ox + x, oy + y, muted ? 118 : 255, muted ? 126 : 255, muted ? 140 : 255, white);
         }
     }
+}
+
+void draw_icon(Canvas *c, const Maneuver &m, int ox, int oy, int size)
+{
+    bool mirror = false;
+    const Icon ic = icon_of(m, size < 48, &mirror);
+    draw_shape(c, ic, ox, oy, size, mirror, false);
+}
+
+// Shared lanes have one stem. Paint legal alternatives first, then
+// the recommended branch on top, including its part of the stem.
+void draw_lane(Canvas *c, const Lane &lane, int x, int y)
+{
+    auto branch = [&](Lane::Direction d, bool muted) {
+        Icon ic;
+        if (d == Lane::Straight)
+            arrow(&ic, {{24, 45}, {24, 15}}, 0);
+        else if (d == Lane::SlightLeft || d == Lane::SlightRight)
+            arrow(&ic, {{18, 45}, {18, 31}, {29, 20}}, 9);
+        else
+            arrow(&ic, {{24, 45}, {24, 26}, {34, 26}}, 6);
+        draw_shape(c, ic, x, y, 28, d == Lane::Left || d == Lane::SlightLeft, muted);
+    };
+    for (auto d : lane.alternatives)
+        branch(d, true);
+    branch(lane.direction, !lane.highlighted);
 }
 
 /* runs with the pen at x, the baseline at y */
@@ -398,6 +481,59 @@ bool maneuver_from_command(const std::map<std::string, std::string> &msg, Maneuv
     return true;
 }
 
+static void plate(Canvas &c, int begin, int end, float rad)
+{
+    /* the plate: dark, a little see-through, its corners rounded */
+    const unsigned h = c.h;
+    for (int y = 0; y < (int)h; y++)
+        for (int x = begin; x < end; x++) {
+            const float fx = x + 0.5f, fy = y + 0.5f;
+            const float cx = fx < begin + rad ? begin + rad : fx > end - rad ? end - rad : fx;
+            const float cy = fy < rad ? rad : fy > h - rad ? h - rad : fy;
+            const float d = std::sqrt((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy));
+            c.blend(x, y, 16, 20, 28, edge(rad - d) * 0.88f);
+        }
+}
+
+void render_trip_bar(const Maneuver &m, std::vector<uint8_t> *rgba)
+{
+    rgba->clear();
+    if (m.kind == Maneuver::None || m.arrival.empty())
+        return;
+    const CardFont &df = card_font_distance(), &rf = card_font_road();
+    int tw = 0, dw = 0, lw = 0;
+    const auto time = card_line(df, m.arrival, 100, &tw);
+    const auto left = card_line(rf, m.remaining, 100, &lw);
+    auto distance = card_line(rf, m.trip_distance, 300, &dw);
+    if (time.empty())
+        return;
+    // Keep numbers and their units whole. Drop the distance first.
+    const int base = 54 + tw + (left.empty() ? 0 : 24 + lw);
+    if (base + 24 + dw > (int)kTurnCardW)
+        distance.clear();
+    const int width = base + (distance.empty() ? 0 : 24 + dw);
+    const int start = (kTurnCardW - width) / 2;
+    rgba->assign(kTurnCardW * kTurnCardCompactH * 4, 0);
+    Canvas c{rgba, kTurnCardCompactH, kTurnCardW};
+    plate(c, start, start + width, 10);
+    Icon finish;
+    flag(&finish, 5);
+    draw_shape(&c, finish, start + 10, 5, 24, false, false);
+    int x = start + 40;
+    draw_line(&c, time, x, 25, 255, 255, 255);
+    x += tw;
+    auto segment = [&](const std::vector<CardRun> &runs, int w) {
+        if (runs.empty())
+            return;
+        for (int y = 8; y < 26; ++y)
+            c.blend(x + 12, y, 96, 102, 112, 1);
+        draw_line(&c, runs, x + 24, 24, 214, 222, 234);
+        x += 24 + w;
+    };
+    segment(distance, dw);
+    segment(left, lw);
+}
+
 TurnCardSize render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compact, unsigned size_pct)
 {
     if (size_pct < 75 || size_pct > 150)
@@ -408,23 +544,16 @@ TurnCardSize render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, boo
     const bool distance = !card_line(df, m.distance, w - 74, nullptr).empty();
     const bool arrival_row = !compact && m.kind != Maneuver::None && !card_line(rf, m.arrival, 100, nullptr).empty();
     const unsigned main_h = kTurnCardH + (distance && roads.size() > 1 ? 22 : 0);
-    const unsigned h = compact ? kTurnCardCompactH : main_h + (arrival_row ? 32 : 0);
-    const unsigned texture_h = compact ? kTurnCardCompactH : kTurnCardTextureH;
+    const bool extra = !compact && (m.has_lanes() || m.following != Maneuver::None);
+    const unsigned extra_h = extra ? (main_h > kTurnCardH ? 32 : 38) : 0;
+    const unsigned h = compact ? kTurnCardCompactH : main_h + extra_h + (arrival_row ? 32 : 0);
+    const unsigned texture_h = compact ? kTurnCardCompactH : std::max(kTurnCardTextureH, h);
     const TurnCardSize size{w, texture_h, h};
     rgba->assign((size_t)w * texture_h * 4, 0);
     if (m.kind == Maneuver::None)
         return size;
-    Canvas c{rgba, texture_h, w};
-    /* the plate: dark, a little see-through, its corners rounded */
-    const float rad = compact ? 10 : 12;
-    for (int y = 0; y < (int)h; y++)
-        for (int x = 0; x < (int)w; x++) {
-            const float fx = x + 0.5f, fy = y + 0.5f;
-            const float cx = fx < rad ? rad : fx > w - rad ? w - rad : fx;
-            const float cy = fy < rad ? rad : fy > h - rad ? h - rad : fy;
-            const float d = std::sqrt((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy));
-            c.blend(x, y, 16, 20, 28, edge(rad - d) * 0.88f);
-        }
+    Canvas c{rgba, h, w};
+    plate(c, 0, w, compact ? 10 : 12);
     if (compact) {
         // The compact card keeps arrival on the same line, after a divider.
         const int text_end = (int)w - 12, gap = 10;
@@ -438,7 +567,16 @@ TurnCardSize render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, boo
         /* one line: the arrow smaller, then the distance in bold and the
          * road after it, on one baseline */
         draw_icon(&c, m, 6, 3, 28);
-        const int tx = 42, base = 25;
+        int tx = 42;
+        const int base = 25;
+        if (numbered_exit(m)) {
+            // The compact ring is too small for digits. Keep the ordinal by the icon.
+            int width = 0;
+            const auto number = card_line(rf, std::to_string(m.exit_number), 40, &width);
+            draw_line(&c, number, 37, base, 255, 255, 255);
+            tx = 37 + width + 14;
+            divider(tx - 7, 8, 27);
+        }
         int dw = 0, rw = 0;
         card_line(df, m.distance, 999, &dw);
         card_line(rf, m.road, 999, &rw);
@@ -465,7 +603,40 @@ TurnCardSize render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, boo
         }
         return size;
     }
+    if (extra) {
+        const int text_end = (int)w - 12;
+        const int bottom = main_h + extra_h;
+        const int inset = extra_h == 32 ? 1 : 4;
+        const int pitch = 46, n = m.has_lanes() ? (int)m.lanes.size() : 0;
+        for (int x = 12; x < (int)w - 12; ++x)
+            c.blend(x, main_h, 74, 84, 99, 1);
+        if (!n) {
+            Maneuver next;
+            next.kind = m.following;
+            draw_icon(&c, next, 16, main_h + inset, 28);
+            int width = 0;
+            const auto distance = card_line(rf, m.following_distance, 112, &width);
+            draw_line(&c, distance, 62, main_h + inset + 21, 222, 231, 244);
+            const int x = 62 + width + 14;
+            draw_line(&c, card_line(rf, m.following_road, text_end - x, nullptr),
+                      x, main_h + inset + 21, 176, 182, 190);
+        }
+        for (int i = 0; i < n; ++i) {
+            const Lane &lane = m.lanes[i];
+            const int cx = (int)w / 2 + (2 * i + 1 - n) * pitch / 2;
+            if (i)
+                for (int y = main_h + 8; y < bottom - 8; ++y)
+                    c.blend(cx - pitch / 2, y, 96, 102, 112, 1);
+            draw_lane(&c, lane, cx - 14, main_h + inset);
+            if (lane.highlighted)
+                for (int x = cx - 12; x < cx + 12; ++x)
+                    for (int y = bottom - 4; y < bottom - 1; ++y)
+                        c.blend(x, y, 73, 198, 255, 1);
+        }
+    }
     draw_icon(&c, m, 6, 4, 48);
+    if (numbered_exit(m))
+        exit_label(&c, m.exit_number, 30, 29);
     // The main instruction uses all the width beside the arrow. The trip
     // times have their own row, so they cannot squeeze out the road name.
     if (distance)
@@ -477,7 +648,7 @@ TurnCardSize render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, boo
     }
     if (arrival_row) {
         for (int x = 12; x < (int)w - 12; x++)
-            c.blend(x, main_h, 96, 102, 112, 1);
+            c.blend(x, main_h + extra_h, 96, 102, 112, 1);
         const int room = ((int)w - 36) / 2;
         int remaining_w = 0;
         const auto time = card_line(rf, m.arrival, room, nullptr);

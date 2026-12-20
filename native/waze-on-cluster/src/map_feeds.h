@@ -159,7 +159,6 @@ private:
     bool card_on_ = false, card_top_ = false;
     unsigned card_size_pct_ = 100;
     Maneuver maneuver_;
-    std::vector<uint8_t> card_;
 };
 
 }  // namespace woc

@@ -9,6 +9,32 @@ row below. The card stays within 450 pixels as text grows; below the
 position arrow it remains one compact line. Keep the image layer when text
 wraps or trip times change, save size after adjustment settles, and let real
 directions take priority over automatic size examples.
+The top turn card uses the full width for the next road. A bar below
+the map arrow shows arrival time, distance to the destination when
+available and time left. The compact card keeps its existing layout.
+
+On CarPlay, the turn card shows a left or right fork for motorway entrances.
+It uses the exit angle when available and falls back to the driving side
+when the angle is missing or zero. For a change of motorway without an
+explicit direction, the fork points to the side traffic keeps to.
+
+For three- and four-way CarPlay forks and exits, the top card draws the
+other roads in grey when the phone supplies clear, consistent angles.
+The compact card keeps its simple arrow.
+
+CarPlay roundabouts now show clockwise circulation in left-hand traffic.
+The top card also shows other exits in grey when the phone supplies
+well-separated angles. Roundabout exits 1 to 19 appear in the ring or
+beside it on the compact card.
+
+For two CarPlay turns up to 200 metres apart, the top card shows the
+second turn and the distance between them. The card clears old directions
+during a reroute. Lane recommendations take priority over the second turn
+and can now show shared left, straight and right branches.
+
+Experimental CarPlay lane guidance can show a row of recommended lanes
+below the top card. It is off by default. Save logs includes the available
+observation profile when the head unit has a supported interface catalogue.
 
 ## 0.18.3
 

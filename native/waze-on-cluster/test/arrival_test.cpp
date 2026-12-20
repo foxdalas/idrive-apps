@@ -79,6 +79,31 @@ int main()
     whole.insert(whole.end(), rest, rest + sizeof rest);
     ok("the rest of the struct after it: the same", at(whole) == "14:05");
 
+    {
+        auto trip = p;
+        trip.insert(trip.end(), {0, 0, 0, 8, 0xef, 0xbb, 0xbf, '2', '1', ',', '5', 0, 0, 0, 0, 1});
+        trip.resize(trip.size() + 8);
+        ArrivalShown a;
+        ok("distance needs a validated ETA", !a.set(trip.data(), trip.size(), -1) && a.distance().empty());
+        ok("formatted destination distance, including the phone's decimal mark",
+           a.clock(NOW) && a.distance() == "21,5 km");
+        bool truncated = true;
+        for (size_t i = 0; i < trip.size(); ++i)
+            truncated = truncated && destination_distance(trip.data(), i).empty();
+        ok("no partial destination distance", truncated);
+        for (unsigned offset : {3, 5, 7, 11, 12, 15}) {
+            auto bad = trip;
+            bad[kArrivalFixedBytes + offset] = 255;
+            ok("unknown destination encoding, text or unit", destination_distance(bad.data(), bad.size()).empty());
+        }
+        trip[kArrivalFixedBytes + 15] = 2;
+        ok("distance changes independently of time", a.set(trip.data(), trip.size(), NOW) && a.distance() == "21,5 mi");
+        ok("a shorter update removes the previous distance but keeps time",
+           a.set(p.data(), p.size(), NOW) && a.distance().empty() && a.time() == "14:05");
+        a.set(trip.data(), trip.size(), NOW);
+        a.provider(1, 2);
+        ok("a different provider drops the trip distance", a.distance().empty());
+    }
     ok("no payload: none", arrival_time(nullptr, 0).empty());
     ok("one byte short of the fixed part: none", arrival_time(p.data(), p.size() - 1).empty());
     ok("only the travel time: none", arrival_time(p.data(), 12).empty());

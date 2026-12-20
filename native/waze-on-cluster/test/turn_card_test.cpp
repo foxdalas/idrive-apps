@@ -483,11 +483,103 @@ int main()
     render_turn_card(m, &keep);
     ok("keep right: the left branch grey, the head white on the right",
        grey(keep, 6, 4, 30, 30) > 20 && white(keep, 30, 4, 54, 20) > 40 && white(keep, 6, 4, 24, 20) == 0);
+    {
+        Maneuver fork = m;
+        fork.exit_deg = 45;
+        fork.other_angles = {-45, 0};
+        std::vector<uint8_t> detail, small, simple;
+        render_turn_card(fork, &detail);
+        ok("three-way fork: white right branch, grey straight and left roads",
+           white(detail, 39, 9, 54, 25) > 40 && grey(detail, 26, 6, 34, 20) > 20 &&
+               grey(detail, 10, 10, 22, 23) > 15);
+        render_turn_card(fork, &small, true);
+        render_turn_card(m, &simple, true);
+        ok("the compact card keeps the simple fork", small == simple);
+        Maneuver changed = fork;
+        changed.other_angles = {-75, 0};
+        ok("a changed side road updates the card", fork != changed);
+    }
     m.kind = Maneuver::Roundabout;
     m.exit_deg = 90;
     render_turn_card(m, &rb_right);
     ok("roundabout, the first exit right: the ring's left grey, the arm and head right",
        grey(rb_right, 6, 14, 30, 44) > 20 && white(rb_right, 44, 22, 54, 36) > 15 && white(rb_right, 6, 22, 20, 36) == 0);
+    {
+        Maneuver ring = m;
+        ring.other_angles = {-90, 0};
+        std::vector<uint8_t> detail, small, simple;
+        render_turn_card(ring, &detail);
+        ok("roundabout: grey roads left and ahead, white exit right",
+           grey(detail, 7, 24, 17, 34) > 10 && grey(detail, 26, 6, 34, 15) > 10 &&
+               white(detail, 44, 22, 54, 36) > 15);
+        render_turn_card(ring, &small, true);
+        render_turn_card(m, &simple, true);
+        ok("compact ring omits side roads", small == simple);
+        ring.clockwise = true;
+        render_turn_card(ring, &detail);
+        ok("clockwise circulation goes around the left, preserves the exit and grey roads",
+           white(detail, 17, 24, 24, 34) > 15 && white(detail, 44, 22, 54, 36) > 15 &&
+               grey(detail, 7, 24, 17, 34) > 10);
+        render_turn_card(ring, &small, true);
+        ok("compact ring also changes circulation", small != simple);
+    }
+    {
+        Maneuver numbered = m;
+        numbered.exit_number = 12;
+        std::vector<uint8_t> label, small, simple;
+        render_turn_card(numbered, &label);
+        render_turn_card(numbered, &small, true);
+        render_turn_card(m, &simple, true);
+        ok("two-digit exit inside the ring and next to the compact icon",
+           white(label, 24, 26, 36, 33) > 16 && small != simple);
+        numbered.exit_number = 20;
+        render_turn_card(numbered, &label);
+        ok("invalid exit number leaves the ring unchanged", label == rb_right);
+        Maneuver turn;
+        turn.kind = Maneuver::Right;
+        render_turn_card(turn, &simple, true);
+        turn.lanes = {{Lane::Straight, false}, {Lane::Straight, false}, {Lane::Right, true}};
+        render_turn_card(turn, &label);
+        render_turn_card(turn, &small, true);
+        ok("recommended lane bright, the rest grey, compact unchanged",
+           label.size() == (size_t)kTurnCardW * kTurnCardTextureH * 4 &&
+               white(label, 210, 60, 242, 89) > 10 && white(label, 112, 60, 202, 89) == 0 &&
+               grey(label, 112, 60, 202, 89) > 25 && small == simple);
+        turn.lanes.back().alternatives = {Lane::Straight};
+        render_turn_card(turn, &label);
+        ok("shared lane retains the grey straight branch and bright right turn",
+           grey(label, 220, 60, 233, 70) > 5 && white(label, 230, 69, 241, 82) > 4);
+        Maneuver trip;
+        trip.kind = Maneuver::Right;
+        trip.distance = "150 m";
+        trip.trip_distance = "68 km";
+        std::vector<uint8_t> bar, two;
+        render_trip_bar(trip, &bar);
+        ok("no ETA, no trip bar", bar.empty());
+        trip.arrival = "15:24";
+        trip.remaining = "1 h 15";
+        render_trip_bar(trip, &bar);
+        ok("bottom bar centred with transparent margins and bright arrival time",
+           bar.size() == kTurnCardW * kTurnCardCompactH * 4 && !at(bar, 0, 17)[3] && !at(bar, 359, 17)[3] &&
+               at(bar, 180, 17)[3] && white(bar, 65, 3, 170, 30) > 40);
+        trip.trip_distance.clear();
+        render_trip_bar(trip, &two);
+        ok("without destination distance the strip contracts", two != bar && divider(two, 0, 8, 360, 26) == 18);
+        trip.distance = "100 m";
+        render_trip_bar(trip, &bar);
+        ok("a turn countdown never appears in the trip bar", bar == two);
+        turn.following = Maneuver::Left;
+        turn.following_distance = "80 m";
+        turn.following_road = "Park Avenue";
+        render_turn_card(turn, &small);
+        ok("lanes take priority over a second turn", small == label);
+        turn.lanes.clear();
+        render_turn_card(turn, &label);
+        render_turn_card(turn, &small, true);
+        ok("a second turn adds a row only to the top card",
+           small == simple && label.size() == (size_t)kTurnCardW * kTurnCardTextureH * 4 &&
+               white(label, 14, 60, 46, 91) > 10 && light(label, 115, 59, 260, 91) > 10);
+    }
     m.exit_deg = -90;
     render_turn_card(m, &rb_left);
     ok("roundabout, the exit left: round anticlockwise by the right, the head left, the quarter left of the way in grey",

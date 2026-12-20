@@ -157,16 +157,50 @@ render's `fresh_ms`) unless the cluster's target cannot wait for it (tiles
 of the map a change uncovers there). With a cluster-render that does not
 take `fresh_ms`, only a map its host hides counts as not seen.
 
+**Lane guidance (experimental, off by default).** A test build can subscribe
+to BMW Guidance's currentLaneGuiding on iDrive 7. The field numbers vary
+even within major version 7. Use only a profile from the target unit.
+Save logs includes the suggested `lane_profile=observe:…` in `deploy.txt`
+when the installed OAP catalogue is recognised. Alternatively, run
+`node patch/lane_profile.js <someip-interfaces.json>` on a copy of that
+catalogue. The numbers are the provider, destination and lane groups.
+For example, the inspected 036 catalogue puts lanes at 0x8015 and the
+provider at 0x8017. Earlier builds use 0x8015 for the provider.
+
+Set the printed value in the test build's waze-on-cluster.conf. Observe
+mode logs the supported lane count on change without displaying a row.
+Only after checking lane order, highlights and timing on the target,
+replace `observe` with `ltr` or `rtl` for left-to-right or right-to-left
+array order. This describes the message, independent of traffic side.
+Revert to `off` after a firmware change.
+
+The top card accepts one reliable row of two to six lanes. Shared lanes
+can combine left, straight and right on one stem. Only the direction the
+car recommends on a highlighted lane is white. Other branches stay grey.
+Multiple recommended directions on one lane, special lanes, ambiguous
+rows or conflicting turns suppress the strip. A new instruction,
+reroute, provider change or five seconds without updates clears it.
+The field lacks a confirmed CarPlay maneuver ID. A matching direction
+alone cannot prove association, so this is for controlled testing only.
+The compact card never shows lanes.
+
+**Consecutive CarPlay turns.** The top card can show the turn after
+the current turn or roundabout when the gap is 1–200 metres and both
+distances are available. The smaller second distance is measured from
+the first turn. Current lane guidance takes priority in the same row.
+The compact card stays one line. Loading or rerouting hides instructions
+until the phone resumes guidance with fresh descriptions.
+
 **BMW's turn box.** While the map shows, BMW's CarPlay turn-by-turn box on
 the cluster is hidden (cluster-render README, "Guide hold"). The app's
 **Hide BMW's turn box** checkbox turns that off and on at once.
 
-**Turn card.** The next manoeuvre (an arrow, the distance and the road),
-the arrival time and the time left as an image layer over the cluster map
-(`src/turn_card.h`): at the top of the map, with up to two road lines
-beside the arrow and an arrival footer (the default);
-below the phone's position arrow and the street name it writes there,
-compact (all on one line); or none. It shows and hides with the map, on
+**Turn card.** The default top card shows the next manoeuvre, distance
+and road. A separate bar below the phone's position arrow and street
+name shows the arrival time, distance to the destination when available
+and time left. If the renderer refuses the bar, the times stay on the
+card. Compact mode combines the instruction and times on one bottom
+line. Off hides both images. It shows and hides with the map, on
 the map slot only (not while hosted, not on the HUD). The app's **Turn
 card** sets where, kept in `turn_card_state_file`. Where the carplay
 build allows it, CarPlay asks the phone for the map alone and centres its
@@ -219,7 +253,7 @@ central display area is set to, while the patch's hooks report it
 (`guidance_socket`, `src/guidance_hook.h`): with CarPlay or Android Auto
 patched in memory, `libwocpatch.so` passes on, in carplay, the iAP2 route
 guidance as the phone sends it (the current list of manoeuvres, each with
-its type, road, distance, side of the road and a roundabout's exit angle)
+its type, road, distance, side of the road and the junction exit angle)
 and, in aapd, the list of events it sends the navigation (ProjectedModeGuiding
 0xFB35), each as one datagram to that socket, carplay's only once its
 values check (PATCH.md "The phone's guidance"). The card shows the first manoeuvre: CarPlay's with the distance
@@ -227,9 +261,26 @@ to it as the phone shows it, Android Auto's with its event's distance; the
 whole list is kept. CarPlay's manoeuvre types are drawn as carplay converts
 them for the navigation: turns, slight and sharp turns, U-turns over the
 side traffic keeps to, keep left or right, an off-ramp as an exit to its
-side, a roundabout by its exit angle where traffic keeps right, the
-destination ahead or on a side; a ferry, a motorway entry or a change of
-motorway get the plain mark. The card follows the hook of the phone whose
+side, a roundabout by its exit angle and driving side, the
+destination ahead or on a side. For an on-ramp the card draws a fork,
+left for a negative exit angle and right for a positive one. With a zero
+or missing angle it points left in right-hand traffic (the default) and
+right in left-hand traffic. An angle outside ±180° or an invalid driving
+side needed for that fallback gives a plain mark, as do ferries.
+For a motorway change, an explicit direction wins. Otherwise the fork
+points right in right-hand traffic (also when the side is absent) and
+left in left-hand traffic. An invalid side leaves the plain mark.
+On the top card, a fork or exit with three or four well-separated roads
+shows the selected branch in white and the others in grey. This requires
+an intersection with a signed exit angle on the indicated side, outside
+the other branches. Missing or conflicting geometry and the compact card
+keep the standard arrow.
+For CarPlay roundabouts the top card also shows well-separated side roads
+in grey. Both sizes follow the driving side around the ring, keeping the
+exit on its original bearing. A U-turn needs no exit angle.
+A numbered exit (1–19) appears inside the ring or beside the compact
+icon. Without an angle, CarPlay shows just the ring and number.
+A U-turn has no number. The card follows the hook of the phone whose
 guidance the navigation shows (guidingProvider names CarPlay or Android
 Auto), and only then. A hook reports until its program ends or its
 phone says no route is set (CarPlay's routeGuidanceState no route or
@@ -255,10 +306,8 @@ whether it guides (Guidance 0xFB1A: guidanceState, event 0x8002, for BMW's
 own route, and guidingProvider, event 0x8015, for CarPlay's or Android
 Auto's), and while it does the card keeps an instruction with no distance
 (the way out) through those spells and one with a distance for 2.5 s
-(`src/guided_card.h`). The arrival time, `HH:MM`, alongside the time
-left (`12 min`, `1 h 05`) in a footer below the main instruction
-(on the compact card, at the right end, with the time left only where the
-road still fits), is the destination's as the navigation has it
+(`src/guided_card.h`). The arrival time (`HH:MM`), time left
+(`12 min`, `1 h 05`) and optional formatted distance come from the destination
 (Guidance's finalDestinationInfo, event 0x8005, `src/arrival.h`). Nothing
 in it says whether its hour is the car's (CarPlay's is UTC until the phone
 sends its time zone), so the card checks each payload, as it comes, against

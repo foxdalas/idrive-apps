@@ -159,13 +159,7 @@ void MapFeeds::send_card()
     }
     /* below the arrow the compact card, clear of the phone's street name
      * (turn_card.h) */
-    const bool compact = !card_top_;
-    const TurnCardSize size = render_turn_card(maneuver_, &card_, compact, card_size_pct_);
-    // These are output-map coordinates. A different phone stream/crop
-    // (PR #393) is scaled by the decoder and does not change this placement.
-    const int x = kTurnCardX + (kTurnCardW - size.w) / 2;
-    const int y = card_top_ ? kTurnCardTopY : kTurnCardBottomY + kTurnCardCompactH - size.h;
-    cluster_->set_card(&card_, size.w, size.h, x, y, card_size_pct_, !card_top_);
+    cluster_->set_card(maneuver_, !card_top_, card_size_pct_);
 }
 
 void MapFeeds::set_guide_hold(bool hold)

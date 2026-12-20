@@ -18,7 +18,7 @@
  *   17 u8  date.invalid     18 u16 year           20 u8 month   21 u8 day
  *   22 u8  time.invalid     23 u8  hour           24 u8 minute  25 u8 seconds
  *
- * then the distance and more, which the card does not need. hour:minute
+ * then FormattedDistance and further destination data. hour:minute
  * is local wall time as the phone gave it: timeOffset.valid is always 0 and
  * the offsets are never applied. travelTime is the time left in seconds.
  * Without a route: ffffffff 00000000 ffffffff 00 0000 0000 01 0000 00 00 01
@@ -192,6 +192,36 @@ inline ArrivalCheck check_arrival(const uint8_t *p, size_t n, int local_now, std
     return ArrivalCheck::Mismatch;
 }
 
+// Only the formatted destination distance directly after ArrivalTime.
+// CommonAPI encodes a big-endian byte count including the UTF-8 BOM
+// and NUL, then CommonTypes.DistanceUnit and a double. Never search
+// for strings later in the payload (they can contain address data).
+inline std::string destination_distance(const uint8_t *p, size_t n)
+{
+    if (!p || n < kArrivalFixedBytes + 4 + 5 + 12)
+        return {};
+    p += kArrivalFixedBytes;
+    n -= kArrivalFixedBytes;
+    if (p[0] || p[1] || p[2] || p[3] < 5 || p[3] > 13)
+        return {};
+    const size_t end = 4 + p[3];
+    if (end + 12 > n || p[4] != 0xef || p[5] != 0xbb || p[6] != 0xbf || p[end - 1])
+        return {};
+    bool decimal = false;
+    for (size_t i = 7; i < end - 1; ++i) {
+        if (p[i] >= '0' && p[i] <= '9')
+            continue;
+        if (decimal || i == 7 || i == end - 2 || (p[i] != '.' && p[i] != ','))
+            return {};
+        decimal = true;
+    }
+    static const char *const units[] = {"", "km", "mi", "mi", "m", "yd", "ft"};
+    const unsigned unit = p[end + 3];
+    if (p[end] || p[end + 1] || p[end + 2] || !unit || unit >= sizeof units / sizeof *units)
+        return {};
+    return std::string(reinterpret_cast<const char *>(p + 7), end - 8) + " " + units[unit];
+}
+
 /* What the card shows of the arrival (guidance_link.h): the last payload's
  * arrival time, as check_arrival lets it through, and its time left with
  * it, never without it; dropped when the navigation stops guiding or
@@ -211,6 +241,7 @@ public:
      * changed. */
     bool set(const uint8_t *p, size_t n, int local_now)
     {
+        candidate_ = destination_distance(p, n);
         payload_.assign(p, p + (n < kArrivalFixedBytes ? n : kArrivalFixedBytes));
         return check(local_now);
     }
@@ -240,10 +271,13 @@ public:
         payload_.clear();
         time_.clear();
         left_.clear();
+        candidate_.clear();
+        distance_.clear();
         check_ = ArrivalCheck::None;
         diff_s_ = 0;
     }
     const std::string &time() const { return time_; }
+    const std::string &distance() const { return distance_; }
     const std::string &left() const { return left_; }
     /* The last check and the difference it found (check_arrival). */
     ArrivalCheck last_check() const { return check_; }
@@ -255,14 +289,16 @@ private:
         std::string time;
         check_ = check_arrival(payload_.data(), payload_.size(), local_now, &time, &diff_s_);
         const std::string left = time.empty() ? std::string() : time_left(payload_.data(), payload_.size());
-        const bool changed = time != time_ || left != left_;
+        const std::string distance = time.empty() ? std::string() : candidate_;
+        const bool changed = time != time_ || left != left_ || distance != distance_;
+        distance_ = distance;
         time_ = time;
         left_ = left;
         return changed;
     }
 
     std::vector<uint8_t> payload_;   /* the last payload's fixed part */
-    std::string time_, left_;
+    std::string time_, left_, candidate_, distance_;
     ArrivalCheck check_ = ArrivalCheck::None;
     int diff_s_ = 0;
 };

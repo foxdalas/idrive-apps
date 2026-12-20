@@ -99,6 +99,7 @@ public:
     /* The hooks' socket (guidance_socket); "" none. Before start(). */
     void set_hook_socket(const std::string &path) { hook_path_ = path; }
 
+    void set_lane_profile(const std::string &profile);
     /* Starts the application and its thread. false (and why) if vsomeip
      * cannot be loaded or does not initialise: the card then shows only the
      * app's example. */
@@ -135,6 +136,7 @@ private:
     void on_guide_availability(bool up);
     void on_message(const std::shared_ptr<vsomeip_v3::message> &msg);
     void on_guiding(const std::shared_ptr<vsomeip_v3::message> &msg, bool provider);
+    void on_lanes(const std::shared_ptr<vsomeip_v3::message> &msg);
     void on_destination(const std::shared_ptr<vsomeip_v3::message> &msg);
     void on_kombi_availability(bool up);
     void on_clock(const std::shared_ptr<vsomeip_v3::message> &msg);
@@ -160,6 +162,15 @@ private:
     std::chrono::steady_clock::time_point kombi_up_since_;
     bool kombi_subscribed_ = false;
     bool clock_logged_ = false;
+    struct Field {
+        uint16_t event, group;
+        const char *name;
+    };
+    std::vector<Field> fields_{{0x8002, 2, "guidanceState"}, {0x8015, 21, "guidingProvider"},
+                               {0x8005, 5, "finalDestinationInfo"}};
+    int lane_order_ = 0;   // observe only, 1 left to right, -1 right to left
+    int last_lane_count_ = -1;
+    PhoneGuidance phone_;   /* shared with the lane callback under mutex_ */
     GuidedCard card_;
     LocalClock clock_;       /* the car's local time of day (arrival.h) */
     ArrivalShown arrival_;   /* the arrival time and time left (arrival.h) */
@@ -183,7 +194,6 @@ private:
     std::string hook_path_;
     int hook_fd_ = -1;
     std::set<uint32_t> hook_uids_;   /* the senders taken */
-    PhoneGuidance phone_;
     std::vector<uint8_t> hook_buf_;
     int64_t alive_checked_ = 0;
     int hook_source_ = -2;   /* the card's source last logged: -1 the route box */

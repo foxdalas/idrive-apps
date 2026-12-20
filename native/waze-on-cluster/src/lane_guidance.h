@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#ifndef WOC_LANE_GUIDANCE_H
+#define WOC_LANE_GUIDANCE_H
+
+#include <algorithm>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "turn_card.h"
+
+namespace woc {
+
+struct GuidanceProfile {
+    uint16_t provider = 0, destination = 0, lanes = 0;
+    int order = 0;
+};
+
+inline bool lane_profile(const std::string &text, GuidanceProfile *out)
+{
+    size_t i = text.find(':');
+    if (i == std::string::npos)
+        return false;
+    const auto mode = text.substr(0, i++);
+    if (mode != "observe" && mode != "ltr" && mode != "rtl")
+        return false;
+    GuidanceProfile p;
+    p.order = mode == "ltr" ? 1 : mode == "rtl" ? -1 : 0;
+    for (auto v : {&p.provider, &p.destination, &p.lanes}) {
+        if (i == text.size() || text[i] < '1' || text[i] > '9')
+            return false;
+        while (i < text.size() && text[i] >= '0' && text[i] <= '9') {
+            *v = *v * 10 + text[i++] - '0';
+            if (*v > 255)
+                return false;
+        }
+        if (v != &p.lanes && (i == text.size() || text[i++] != ','))
+            return false;
+    }
+    if (i != text.size() || p.lanes == 2 || p.lanes == p.provider || p.lanes == p.destination ||
+        !((p.provider == 21 && p.destination == 5) || (p.provider == 23 && p.destination == 7 && p.lanes == 21)))
+        return false;
+    *out = p;
+    return true;
+}
+
+/* The CurrentLaneGuiding field in BMW's Guidance service. Read one entire,
+ * reliable row of lanes. Never omit individual lanes or reduce a
+ * compound arrow to a single direction. Arrays carry byte counts. */
+inline std::vector<Lane> lane_row(const uint8_t *p, size_t n)
+{
+    if (!p || n < 49 || n > 1024)
+        return {};
+    size_t pos = 0;
+    auto read = [&](size_t bytes) -> uint32_t {
+        if (bytes > n - pos) {
+            pos = n;
+            return UINT32_MAX;
+        }
+        uint32_t v = 0;
+        while (bytes--)
+            v = (v << 8) | p[pos++];
+        return v;
+    };
+    if (read(4) != n - 5)
+        return {};
+    // GuidanceEvent: uid, distanceToDestination, unreliable, SourceId
+    // (a union with a length, tag and value). GuidanceRangedEvent adds length.
+    pos += 16;
+    if (pos >= n || read(1) != 0 || read(4) != 8 || read(4) != 1 || n - pos < 20)
+        return {};
+    pos += 16;
+    const uint32_t bytes = read(4);
+    if (!bytes || bytes > n - pos)
+        return {};
+    const size_t end = pos + bytes;
+    std::vector<Lane> lanes;
+    bool any = false;
+    while (pos < end) {
+        const uint32_t d = read(4);
+        if (lanes.size() >= 6 || (d != Lane::Straight && d != Lane::Left && d != Lane::Right &&
+                                  d != Lane::SlightLeft && d != Lane::SlightRight))
+            return {};
+        Lane lane{static_cast<Lane::Direction>(d), false};
+        // A shared lane has one recommended direction and up to two
+        // other legal branches. Reject ambiguous or unsupported geometry.
+        const uint32_t others = read(4);
+        auto cardinal = [](uint32_t v) { return v == Lane::Left || v == Lane::Straight || v == Lane::Right; };
+        if (others % 4 || others > 8 || (others && !cardinal(d)))
+            return {};
+        for (uint32_t j = 0; j < others; j += 4) {
+            const uint32_t branch = read(4);
+            if (!cardinal(branch) || branch == d ||
+                std::find(lane.alternatives.begin(), lane.alternatives.end(), branch) != lane.alternatives.end())
+                return {};
+            lane.alternatives.push_back(static_cast<Lane::Direction>(branch));
+        }
+        const uint32_t highlight = read(1);
+        if (highlight > 1 || read(4) != 0 || read(4) != 4 || read(4) != d)
+            return {};   // additionalLaneInfo, directionsToFollow
+        lane.highlighted = highlight == 1;
+        lanes.push_back(lane);
+        any = any || highlight;
+    }
+    if (pos != end || lanes.size() < 2 || !any)
+        return {};
+    const uint32_t markers = read(4);
+    if (markers % 4 || markers / 4 > lanes.size() + 1)
+        return {};
+    for (unsigned i = 0; i < markers; i += 4) {
+        const uint32_t marker = read(4);
+        if (marker != 1 && marker != 2)
+            return {};
+    }
+    // recommended position, progress, car position. No second row.
+    return n - pos == 3 ? lanes : std::vector<Lane>();
+}
+
+/* A lane notification describes the current junction, not a future turn.
+ * Never infer a recommendation from an angle or the car's lane index. */
+inline bool lanes_match(Maneuver::Kind kind, const std::vector<Lane> &lanes)
+{
+    bool highlighted = false;
+    for (const Lane &l : lanes) {
+        if (!l.highlighted)
+            continue;
+        highlighted = true;
+        switch (kind) {
+        case Maneuver::Straight:
+            if (l.direction != Lane::Straight) return false;
+            break;
+        case Maneuver::Left:
+        case Maneuver::SlightLeft:
+        case Maneuver::KeepLeft:
+        case Maneuver::ExitLeft:
+            if (l.direction != Lane::Left && l.direction != Lane::SlightLeft) return false;
+            break;
+        case Maneuver::Right:
+        case Maneuver::SlightRight:
+        case Maneuver::KeepRight:
+        case Maneuver::ExitRight:
+            if (l.direction != Lane::Right && l.direction != Lane::SlightRight) return false;
+            break;
+        default: return false;
+        }
+    }
+    return highlighted && lanes.size() >= 2 && lanes.size() <= 6;
+}
+
+}  // namespace woc
+#endif

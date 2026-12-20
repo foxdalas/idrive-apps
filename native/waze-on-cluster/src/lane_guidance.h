@@ -45,7 +45,7 @@ inline bool lane_profile(const std::string &text, GuidanceProfile *out)
 }
 
 /* The CurrentLaneGuiding field in BMW's Guidance service. Read one entire,
- * reliable row of simple lanes. Never omit individual lanes or reduce a
+ * reliable row of lanes. Never omit individual lanes or reduce a
  * compound arrow to a single direction. Arrays carry byte counts. */
 inline std::vector<Lane> lane_row(const uint8_t *p, size_t n)
 {
@@ -81,12 +81,25 @@ inline std::vector<Lane> lane_row(const uint8_t *p, size_t n)
         if (lanes.size() >= 6 || (d != Lane::Straight && d != Lane::Left && d != Lane::Right &&
                                   d != Lane::SlightLeft && d != Lane::SlightRight))
             return {};
-        if (read(4) != 0)   // otherDirections
+        Lane lane{static_cast<Lane::Direction>(d), false};
+        // A shared lane has one recommended direction and up to two
+        // other legal branches. Reject ambiguous or unsupported geometry.
+        const uint32_t others = read(4);
+        auto cardinal = [](uint32_t v) { return v == Lane::Left || v == Lane::Straight || v == Lane::Right; };
+        if (others % 4 || others > 8 || (others && !cardinal(d)))
             return {};
+        for (uint32_t j = 0; j < others; j += 4) {
+            const uint32_t branch = read(4);
+            if (!cardinal(branch) || branch == d ||
+                std::find(lane.alternatives.begin(), lane.alternatives.end(), branch) != lane.alternatives.end())
+                return {};
+            lane.alternatives.push_back(static_cast<Lane::Direction>(branch));
+        }
         const uint32_t highlight = read(1);
         if (highlight > 1 || read(4) != 0 || read(4) != 4 || read(4) != d)
             return {};   // additionalLaneInfo, directionsToFollow
-        lanes.push_back({static_cast<Lane::Direction>(d), highlight == 1});
+        lane.highlighted = highlight == 1;
+        lanes.push_back(lane);
         any = any || highlight;
     }
     if (pos != end || lanes.size() < 2 || !any)

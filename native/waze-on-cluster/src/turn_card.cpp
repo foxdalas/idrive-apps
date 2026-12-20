@@ -332,10 +332,8 @@ void exit_label(Canvas *c, unsigned number, int x, int y)
 /* m's icon, drawn size x size pixels (48: the icon's own units) at ox, oy:
  * each pixel's centre taken back to the 48x48 drawing, and each edge's
  * distance to pixels again, so a smaller icon stays as smooth. */
-void draw_icon(Canvas *c, const Maneuver &m, int ox, int oy, int size, bool muted = false)
+void draw_shape(Canvas *c, const Icon &ic, int ox, int oy, int size, bool mirror, bool muted)
 {
-    bool mirror = false;
-    const Icon ic = icon_of(m, size < 48, &mirror);
     const float k = size / 48.0f;   /* pixels per unit of the drawing */
     for (int y = 0; y < size; y++) {
         for (int x = 0; x < size; x++) {
@@ -384,6 +382,32 @@ void draw_icon(Canvas *c, const Maneuver &m, int ox, int oy, int size, bool mute
                 c->blend(ox + x, oy + y, muted ? 118 : 255, muted ? 126 : 255, muted ? 140 : 255, white);
         }
     }
+}
+
+void draw_icon(Canvas *c, const Maneuver &m, int ox, int oy, int size)
+{
+    bool mirror = false;
+    const Icon ic = icon_of(m, size < 48, &mirror);
+    draw_shape(c, ic, ox, oy, size, mirror, false);
+}
+
+// Shared lanes have one stem. Paint legal alternatives first, then
+// the recommended branch on top, including its part of the stem.
+void draw_lane(Canvas *c, const Lane &lane, int x, int y)
+{
+    auto branch = [&](Lane::Direction d, bool muted) {
+        Icon ic;
+        if (d == Lane::Straight)
+            arrow(&ic, {{24, 45}, {24, 15}}, 0);
+        else if (d == Lane::SlightLeft || d == Lane::SlightRight)
+            arrow(&ic, {{18, 45}, {18, 31}, {29, 20}}, 9);
+        else
+            arrow(&ic, {{24, 45}, {24, 26}, {34, 26}}, 6);
+        draw_shape(c, ic, x, y, 28, d == Lane::Left || d == Lane::SlightLeft, muted);
+    };
+    for (auto d : lane.alternatives)
+        branch(d, true);
+    branch(lane.direction, !lane.highlighted);
 }
 
 /* runs with the pen at x, the baseline at y */
@@ -506,23 +530,26 @@ void render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compac
         return;
     }
     if (h > kTurnCardH) {
-        const int pitch = 46, n = (int)m.lanes.size();
+        const int pitch = 46, n = m.has_lanes() ? (int)m.lanes.size() : 0;
         for (int x = 12; x < (int)kTurnCardW - 12; ++x)
             c.blend(x, kTurnCardH, 74, 84, 99, 1);
+        if (!n) {
+            Maneuver next;
+            next.kind = m.following;
+            draw_icon(&c, next, 16, kTurnCardH + 5, 28);
+            int width = 0;
+            const auto distance = card_line(rf, m.following_distance, 112, &width);
+            draw_line(&c, distance, 62, kTurnCardH + 25, 222, 231, 244);
+            const int x = 62 + width + 14;
+            draw_line(&c, card_line(rf, m.following_road, text_end - x, nullptr),
+                      x, kTurnCardH + 25, 176, 182, 190);
+        }
         for (int i = 0; i < n; ++i) {
             const Lane &lane = m.lanes[i];
             const int cx = (int)kTurnCardW / 2 + (2 * i + 1 - n) * pitch / 2;
             if (i)
                 divider(cx - pitch / 2, kTurnCardH + 8, h - 8);
-            Maneuver a;
-            switch (lane.direction) {
-            case Lane::Left: a.kind = Maneuver::Left; break;
-            case Lane::SlightLeft: a.kind = Maneuver::SlightLeft; break;
-            case Lane::Straight: a.kind = Maneuver::Straight; break;
-            case Lane::SlightRight: a.kind = Maneuver::SlightRight; break;
-            case Lane::Right: a.kind = Maneuver::Right; break;
-            }
-            draw_icon(&c, a, cx - 14, kTurnCardH + 4, 28, !lane.highlighted);
+            draw_lane(&c, lane, cx - 14, kTurnCardH + 4);
             if (lane.highlighted)
                 for (int x = cx - 12; x < cx + 12; ++x)
                     for (int y = h - 5; y < (int)h - 2; ++y)

@@ -16,6 +16,11 @@ The top card also shows other exits in grey when the phone supplies
 well-separated angles. Roundabout exits 1 to 19 appear in the ring or
 beside it on the compact card.
 
+For two CarPlay turns up to 200 metres apart, the top card shows the
+second turn and the distance between them. The card clears old directions
+during a reroute. Lane recommendations take priority over the second turn
+and can now show shared left, straight and right branches.
+
 Experimental CarPlay lane guidance can show a row of recommended lanes
 below the top card. It is off by default. Save logs includes the available
 observation profile when the head unit has a supported interface catalogue.

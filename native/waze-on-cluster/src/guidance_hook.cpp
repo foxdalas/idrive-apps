@@ -57,9 +57,9 @@ enum {
     kSlightRight = 50, kChangeHighway = 51, kChangeHighwayLeft = 52, kChangeHighwayRight = 53,
 };
 
-const uint16_t kHasType = 1, kHasRoad = 2, kHasDescription = 4, kHasDistanceText = 16, kHasUnits = 32, kHasSide = 64,
+const uint16_t kHasType = 1, kHasRoad = 2, kHasDescription = 4, kHasDistance = 8, kHasDistanceText = 16, kHasUnits = 32, kHasSide = 64,
                kHasJunction = 128, kHasExitAngle = 256;
-const uint16_t kUpdateState = 1, kUpdateDistanceText = 8, kUpdateUnits = 16, kUpdateList = 128;
+const uint16_t kUpdateState = 1, kUpdateDistanceText = 8, kUpdateUnits = 16, kUpdateCount = 64, kUpdateList = 128;
 
 /* Signed or clockwise from straight ahead. */
 int signed_angle(int degrees)
@@ -293,18 +293,32 @@ bool PhoneGuidance::on_datagram(const uint8_t *p, size_t n, int pid, int64_t now
         s.pid = pid;
         s.at = now;
         if (kind == kHookCarPlayUpdate) {
-            /* fields an update leaves out keep their last value */
-            if (u.fields & kUpdateState)
-                update_.state = u.state;
-            if (u.fields & kUpdateDistanceText)
-                update_.distance_text = u.distance_text;
-            if (u.fields & kUpdateUnits)
-                update_.units = u.units;
-            if (u.fields & kUpdateList)
-                update_.list = u.list;
-            update_.fields |= u.fields;
-            if (update_.state == 0 || update_.state == 2)   /* no route, or arrived */
+            const bool state_given = u.fields & kUpdateState;
+            const bool ended = state_given && (u.state == 0 || u.state == 2);
+            const bool entering = state_given && (u.state == 3 || u.state == 5) &&
+                                  (update_.state == 1 || update_.state == 4 || update_.state == 6);
+            const bool emptied = (u.fields & kUpdateCount) && !u.count && !(u.fields & kUpdateList) &&
+                                 !update_.list.empty();
+            // The new route may reuse indices. Invalidate once on entry,
+            // keeping descriptions received during loading and rerouting.
+            if (ended || entering || emptied) {
                 maneuvers_.clear();
+                const uint8_t state = update_.state;
+                update_ = CarPlayUpdate();
+                update_.state = state;
+                update_.fields = kUpdateState;
+            }
+            if (state_given)
+                update_.state = u.state;
+            if (!ended && !emptied) {
+                if (u.fields & kUpdateDistanceText)
+                    update_.distance_text = u.distance_text;
+                if (u.fields & kUpdateUnits)
+                    update_.units = u.units;
+                if (u.fields & kUpdateList)
+                    update_.list = u.list;
+                update_.fields |= u.fields;
+            }
         } else if (maneuvers_.size() < kMaxManeuvers || maneuvers_.count(m.index)) {
             maneuvers_[m.index] = m;
         }
@@ -359,7 +373,9 @@ void PhoneGuidance::rebuild_carplay()
 {
     State &s = src_[CarPlay];
     s.list.clear();
-    if (!s.guiding)
+    // Keep ownership during recalculation so the route box cannot
+    // bring the previous instruction back while the phone is busy.
+    if (!s.guiding || update_.state == 3 || update_.state == 5 || update_.state > 6)
         return;
     for (size_t i = 0; i < update_.list.size(); i++) {
         const auto it = maneuvers_.find(update_.list[i]);
@@ -371,6 +387,25 @@ void PhoneGuidance::rebuild_carplay()
                              ? carplay_distance(update_.distance_text, (update_.fields & kUpdateUnits) ? update_.units : 0xFF)
                              : std::string();
         s.list.push_back(m);
+    }
+    if (update_.state != 1 || s.list.size() < 2 || update_.list[0] == update_.list[1])
+        return;
+    const auto &next = maneuvers_.at(update_.list[1]);
+    const Maneuver &second = s.list[1];
+    Maneuver &first = s.list[0];
+    // Use the raw gap in metres for selection and the phone's own
+    // formatted distance for display. Never parse localized text.
+    const uint32_t max_gap = 200;
+    if (first.distance.empty() || !(next.fields & kHasDistance) || !next.distance || next.distance > max_gap ||
+        !(next.fields & kHasUnits) || next.units > 4 || second.distance.empty())
+        return;
+    auto turn = [](Maneuver::Kind k) {
+        return k >= Maneuver::SlightLeft && k <= Maneuver::ExitRight;
+    };
+    if ((turn(first.kind) || first.kind == Maneuver::Roundabout) && turn(second.kind)) {
+        first.following = second.kind;
+        first.following_distance = second.distance;
+        first.following_road = second.road;
     }
 }
 

@@ -59,14 +59,16 @@ Dgram update(uint8_t state, const std::string &dist, uint8_t units, const std::v
 
 /* RouteGuidanceManeuverInformation */
 Dgram maneuver(uint16_t index, uint8_t type, const std::string &road, const std::string &dist = "", uint8_t units = 2,
-               uint8_t side = 0, int exit_angle = 0x7FFF, const std::string &description = "")
+               uint8_t side = 0, int exit_angle = 0x7FFF, const std::string &description = "", uint32_t metres = 0)
 {
     uint16_t fields = 1 | 2 | 4 | 16 | 32 | 64;
+    if (metres)
+        fields |= 8;
     if (exit_angle != 0x7FFF)
         fields |= 256;
     Dgram d(kHookCarPlayManeuver);
     d.u16(fields).u16(index).u8(type).u8(side).u8(exit_angle != 0x7FFF).u16((uint16_t)(int16_t)(exit_angle == 0x7FFF ? 0 : exit_angle));
-    d.u32(0).u8(units).str(dist).str(road).str(description).u8(0);
+    d.u32(metres).u8(units).str(dist).str(road).str(description).u8(0);
     return d;
 }
 
@@ -316,6 +318,21 @@ int main()
             bad[offset] = 255;
             ok("unreliable, compound or inconsistent lanes: suppress the row", lane_row(bad.data(), bad.size()).empty());
         }
+        auto shared = [](unsigned other, unsigned selected) {
+            Payload r, packet;
+            r.zeros(16).u8(0).u32(8).u32(1).zeros(16).u32(46);
+            r.u32(1).u32(0).u8(0).u32(0).u32(4).u32(1);
+            r.u32(5).u32(4).u32(other).u8(1).u32(0).u32(4).u32(selected);
+            r.u32(0).u8(1).u8(0);
+            packet.u32(r.b.size()).raw(r).u8(1);
+            return lane_row(packet.b.data(), packet.b.size());
+        };
+        auto branches = shared(1, 5);
+        ok("only the chosen branch on a shared lane matches the instruction",
+           branches.size() == 2 && branches[1].alternatives == std::vector<Lane::Direction>{Lane::Straight} &&
+               lanes_match(Maneuver::Right, branches) && !lanes_match(Maneuver::Straight, branches));
+        ok("duplicate, unsupported or contradictory branches suppress the entire row",
+           shared(5, 5).empty() && shared(99, 5).empty() && shared(1, 1).empty());
         p.b[99] = 0;
         ok("no highlighted lane: no recommendation", decode().empty());
         PhoneGuidance g;
@@ -337,6 +354,43 @@ int main()
         feed(&g, update(1, "100", 2, {5}));
         g.set_lanes(lanes, 5700);
         ok("a right lane cannot suggest a left turn", g.lanes(5700).empty());
+    }
+    {
+        PhoneGuidance g;
+        const auto &list = g.list(PhoneGuidance::CarPlay);
+        feed(&g, maneuver(4, 2, "Market"));
+        feed(&g, update(3, "", 0, {}, 1));
+        feed(&g, update(1, "", 2, {4, 5}, 1 | 128));
+        auto gap = [&](uint32_t metres) { feed(&g, maneuver(5, 1, "Park", "650", 4, 0, 0x7FFF, "", metres)); };
+        gap(200);
+        ok("never show just the following distance", list.size() == 2 && list[0].following == Maneuver::None);
+        feed(&g, update(0, "150", 2, {}, 8 | 16));
+        ok("include the next turn at 200 metres, with phone display units",
+           list.size() == 2 && list[0].following == Maneuver::Left && list[0].following_distance == "650 ft" &&
+               list[0].following_road == "Park");
+        for (auto metres : {201, 0}) {
+            gap(metres);
+            ok("far or unknown gap hides second turn", list.size() == 2 && list[0].following == Maneuver::None);
+        }
+        gap(80);
+        feed(&g, update(4, "", 0, {}, 1));
+        ok("locating retains the current instruction only",
+           list.size() == 2 && list[0].road == "Market" && list[0].following == Maneuver::None);
+        feed(&g, update(5, "", 0, {}, 1));
+        ok("a sparse reroute suppresses old directions and holds ownership", list.empty() && g.pick(1) == PhoneGuidance::CarPlay);
+        feed(&g, maneuver(4, 1, "New"));
+        feed(&g, update(3, "", 0, {}, 1));
+        feed(&g, update(1, "", 0, {4, 5}, 1 | 128));
+        ok("reused indices after reroute need fresh descriptions and distance",
+           list.size() == 1 && list[0].road == "New" && list[0].distance.empty() && list[0].following == Maneuver::None);
+        feed(&g, update(1, "", 0, {}, 64));
+        ok("explicit zero count without list clears the instruction", list.empty());
+        feed(&g, update(2, "90", 2, {4}));
+        feed(&g, maneuver(4, 2, "Restart"));
+        feed(&g, update(0, "50", 2, {4}, 128 | 8 | 16));
+        feed(&g, update(6, "", 0, {}, 1));
+        ok("partial updates before proceed-to-route are kept",
+           list.size() == 1 && list[0].road == "Restart" && list[0].distance == "50 m");
     }
     {
         PhoneGuidance g;
@@ -370,7 +424,9 @@ int main()
         ok("rerouting, the new manoeuvres not described yet: an empty list, still active",
            g.list(PhoneGuidance::CarPlay).empty() && g.active(PhoneGuidance::CarPlay));
         feed(&g, maneuver(12, 47, "Rua Nova"));
-        ok("described: the list again, cut before the one not described",
+        ok("descriptions stay hidden during rerouting", l.empty());
+        feed(&g, update(1, "", 0, {}, 1));
+        ok("described and active: the list again, cut before the one not described",
            g.list(PhoneGuidance::CarPlay).size() == 1 && g.list(PhoneGuidance::CarPlay)[0].kind == Maneuver::SharpLeft);
         feed(&g, update(2, "", 2, {}));
         ok("arrived: no manoeuvre, not active", g.list(PhoneGuidance::CarPlay).empty() && !g.active(PhoneGuidance::CarPlay) &&

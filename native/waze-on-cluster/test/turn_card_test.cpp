@@ -499,6 +499,21 @@ int main()
            label.size() == (size_t)kTurnCardW * (kTurnCardH + 38) * 4 &&
                white(label, 210, 60, 242, 89) > 10 && white(label, 112, 60, 202, 89) == 0 &&
                grey(label, 112, 60, 202, 89) > 25 && small == simple);
+        turn.lanes.back().alternatives = {Lane::Straight};
+        render_turn_card(turn, &label);
+        ok("shared lane retains the grey straight branch and bright right turn",
+           grey(label, 220, 60, 233, 70) > 5 && white(label, 230, 69, 241, 82) > 4);
+        turn.following = Maneuver::Left;
+        turn.following_distance = "80 m";
+        turn.following_road = "Park Avenue";
+        render_turn_card(turn, &small);
+        ok("lanes take priority over a second turn", small == label);
+        turn.lanes.clear();
+        render_turn_card(turn, &label);
+        render_turn_card(turn, &small, true);
+        ok("a second turn adds a row only to the top card",
+           small == simple && label.size() == (size_t)kTurnCardW * 94 * 4 &&
+               white(label, 14, 60, 46, 91) > 10 && light(label, 115, 59, 260, 91) > 10);
     }
     m.exit_deg = -90;
     render_turn_card(m, &rb_left);

@@ -174,13 +174,22 @@ replace `observe` with `ltr` or `rtl` for left-to-right or right-to-left
 array order. This describes the message, independent of traffic side.
 Revert to `off` after a firmware change.
 
-The top card accepts one reliable row with two to six simple lanes.
-Highlighting comes from the car. A compound direction, special lane,
-ambiguous row or conflicting turn suppresses the strip. A new instruction,
+The top card accepts one reliable row of two to six lanes. Shared lanes
+can combine left, straight and right on one stem. Only the direction the
+car recommends on a highlighted lane is white. Other branches stay grey.
+Multiple recommended directions on one lane, special lanes, ambiguous
+rows or conflicting turns suppress the strip. A new instruction,
 reroute, provider change or five seconds without updates clears it.
 The field lacks a confirmed CarPlay maneuver ID. A matching direction
 alone cannot prove association, so this is for controlled testing only.
 The compact card never shows lanes.
+
+**Consecutive CarPlay turns.** The top card can show the turn after
+the current turn or roundabout when the gap is 1–200 metres and both
+distances are available. The smaller second distance is measured from
+the first turn. Current lane guidance takes priority in the same row.
+The compact card stays one line. Loading or rerouting hides instructions
+until the phone resumes guidance with fresh descriptions.
 
 **BMW's turn box.** While the map shows, BMW's CarPlay turn-by-turn box on
 the cluster is hidden (cluster-render README, "Guide hold"). The app's

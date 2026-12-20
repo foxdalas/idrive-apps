@@ -42,7 +42,11 @@ struct Lane {
     enum Direction { Straight = 1, Left = 2, SlightLeft = 3, Right = 5, SlightRight = 6 };
     Direction direction;
     bool highlighted;
-    bool operator==(const Lane &o) const { return direction == o.direction && highlighted == o.highlighted; }
+    std::vector<Direction> alternatives = {};
+    bool operator==(const Lane &o) const
+    {
+        return direction == o.direction && highlighted == o.highlighted && alternatives == o.alternatives;
+    }
 };
 
 struct Maneuver {
@@ -68,6 +72,9 @@ struct Maneuver {
         Other,  /* a manoeuvre whose arrow is not known (route_box.h): a plain mark */
     };
     Kind kind = None;
+    // A close second turn, with the distance from the first turn.
+    Kind following = None;
+    std::string following_distance, following_road;
     /* Roundabout or detailed fork: where its exit leads, in degrees clockwise from straight
      * ahead (-90 left, 0 straight on, 90 right, 180 back) */
     int exit_deg = 0;
@@ -80,12 +87,16 @@ struct Maneuver {
     std::string arrival;    /* the arrival time at the destination, "HH:MM"; "" none */
     std::string remaining;  /* the time left to it, "12 min", "1 h 05"; only with arrival */
 
+    bool has_lanes() const { return lanes.size() >= 2 && lanes.size() <= 6; }
+
     bool operator==(const Maneuver &o) const
     {
         return kind == o.kind && exit_deg == o.exit_deg && exit_number == o.exit_number &&
                distance == o.distance && road == o.road &&
                arrival == o.arrival && remaining == o.remaining && clockwise == o.clockwise &&
-               other_angles == o.other_angles && lanes == o.lanes;
+               other_angles == o.other_angles && lanes == o.lanes &&
+               following == o.following && following_distance == o.following_distance &&
+               following_road == o.following_road;
     }
     bool operator!=(const Maneuver &o) const { return !(*this == o); }
 };
@@ -97,10 +108,11 @@ struct Maneuver {
  * false for another name. */
 bool maneuver_kind(const std::string &name, Maneuver::Kind *out);
 
-/* The top card grows by one row for lane guidance. */
+/* Current lanes take precedence over a following turn in the single extra row. */
 inline unsigned turn_card_height(const Maneuver &m, bool compact)
 {
-    return compact ? kTurnCardCompactH : kTurnCardH + (m.lanes.size() >= 2 && m.lanes.size() <= 6 ? 38 : 0);
+    const bool extra = m.has_lanes() || m.following != Maneuver::None;
+    return compact ? kTurnCardCompactH : kTurnCardH + (extra ? 38 : 0);
 }
 
 /* The card for m as kTurnCardW * turn_card_height(m, compact) * 4 bytes of RGBA; compact,

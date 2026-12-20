@@ -196,7 +196,7 @@ Maneuver carplay_maneuver(const CarPlayManeuver &c)
                 m.kind = Maneuver::Other;
             }
         } else {
-            m.kind = Maneuver::Other;   /* on and off ferries, motorway entries, a change of motorway */
+            m.kind = Maneuver::Other;   /* on and off ferries, a change of motorway */
         }
     }
     if (!(c.fields & kHasType))

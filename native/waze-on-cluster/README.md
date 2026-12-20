@@ -218,7 +218,7 @@ central display area is set to, while the patch's hooks report it
 (`guidance_socket`, `src/guidance_hook.h`): with CarPlay or Android Auto
 patched in memory, `libwocpatch.so` passes on, in carplay, the iAP2 route
 guidance as the phone sends it (the current list of manoeuvres, each with
-its type, road, distance, side of the road and a roundabout's exit angle)
+its type, road, distance, side of the road and the junction exit angle)
 and, in aapd, the list of events it sends the navigation (ProjectedModeGuiding
 0xFB35), each as one datagram to that socket, carplay's only once its
 values check (PATCH.md "The phone's guidance"). The card shows the first manoeuvre: CarPlay's with the distance
@@ -227,8 +227,12 @@ whole list is kept. CarPlay's manoeuvre types are drawn as carplay converts
 them for the navigation: turns, slight and sharp turns, U-turns over the
 side traffic keeps to, keep left or right, an off-ramp as an exit to its
 side, a roundabout by its exit angle where traffic keeps right, the
-destination ahead or on a side; a ferry, a motorway entry or a change of
-motorway get the plain mark. The card follows the hook of the phone whose
+destination ahead or on a side. For an on-ramp the card draws a fork,
+left for a negative exit angle and right for a positive one. With a zero
+or missing angle it points left in right-hand traffic (the default) and
+right in left-hand traffic. An angle outside ±180° or an invalid driving
+side needed for that fallback gives a plain mark, as do ferries and a
+change of motorway with no direction. The card follows the hook of the phone whose
 guidance the navigation shows (guidingProvider names CarPlay or Android
 Auto), and only then. A hook reports until its program ends or its
 phone says no route is set (CarPlay's routeGuidanceState no route or

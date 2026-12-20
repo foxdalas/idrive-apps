@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.10.4
+
+On CarPlay 030_016_002, refresh the slot table as soon as the stock
+turn box comes to the foreground. Support both original and larger
+trip summaries at native resolution near the clock.
+
 ## 0.10.3
 
 Allow a fixed trip summary on the existing automatic turn-box hold on

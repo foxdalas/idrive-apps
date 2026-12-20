@@ -101,6 +101,7 @@ public:
     /* The hooks' socket (guidance_socket); "" none. Before start(). */
     void set_hook_socket(const std::string &path) { hook_path_ = path; }
 
+    void set_clock_preview(bool enabled) { clock_preview_ = enabled; }
     void set_lane_profile(const std::string &profile);
     /* Starts the application and its thread. false (and why) if vsomeip
      * cannot be loaded or does not initialise: the card then shows only the
@@ -175,7 +176,13 @@ private:
     std::vector<Field> fields_{{0x8002, 2, "guidanceState"}, {0x8015, 21, "guidingProvider"},
                                {0x8005, 5, "finalDestinationInfo"}};
     int lane_order_ = 0;   // 0 observe, +/-1 explicit order, 2/3 checked rows (with/without directions array)
-    int last_lane_count_ = -1;
+    int last_lane_count_ = -1, reported_lane_count_ = -1;
+    std::string reported_lane_reason_;
+    int64_t lane_window_ms_ = -1;
+    unsigned lane_events_ = 0, lane_nonempty_ = 0, lane_repeats_ = 0;
+    std::vector<Lane> last_row_;
+    RouteBoxDelay box_delay_;
+    bool clock_preview_ = false;
     PhoneGuidance phone_;   /* shared with the lane callback under mutex_ */
     GuidedCard card_;
     LocalClock clock_;       /* the car's local time of day (arrival.h) */
@@ -202,7 +209,7 @@ private:
     std::set<uint32_t> hook_uids_;   /* the senders taken */
     std::vector<uint8_t> hook_buf_;
     int64_t alive_checked_ = 0;
-    int hook_source_ = -2;   /* the card's source last logged: -1 the route box */
+    int hook_source_ = -3;   /* -2 waiting for CarPlay, -1 the route box */
     std::atomic<bool> on_hook_{false};
 };
 

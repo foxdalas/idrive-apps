@@ -369,6 +369,8 @@ private:
     };
     void update_overlay(Overlay &image, const std::vector<uint8_t> *rgba, unsigned w, unsigned h, int x, int y);
     void sync_overlay(Overlay &image, bool visible);
+    void update_trip(const Maneuver &m, bool large);
+    bool clock_strip() const;
     void sync_card();
 
     FeedConfig cfg_;

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.18.10
+
+Enlarge the trip summary near the clock on CarPlay 030_016_002 with
+compatible renderers. Wait up to 200 ms before switching to BMW turns
+during brief CarPlay gaps. Log lane selection and expiry decisions.
+
 ## 0.18.9
 
 Try the trip summary near the clock on the automatic turn-box hold on

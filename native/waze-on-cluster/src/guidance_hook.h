@@ -89,6 +89,34 @@ Maneuver carplay_maneuver(const CarPlayManeuver &m);
 /* A distance as the card shows it: "300 m", "1.5 km"; "" for a blank one. */
 std::string carplay_distance(const std::string &text, uint8_t units);
 
+// Do not insert a BMW instruction into a short break between CarPlay
+// updates. Never replay a previous arrow. Startup, a provider change
+// and process exit must still allow the normal fallback immediately.
+class RouteBoxDelay {
+public:
+    bool waiting(int provider, bool carplay_active, int pid, int64_t now)
+    {
+        if (provider != 1 || pid <= 0) {
+            reset();
+            return false;
+        }
+        if (carplay_active) {
+            armed_ = true;
+            since_ = -1;
+            return false;
+        }
+        if (!armed_)
+            return false;
+        if (since_ < 0)
+            since_ = now;
+        return now - since_ < 200;
+    }
+    void reset() { armed_ = false; since_ = -1; }
+private:
+    bool armed_ = false;
+    int64_t since_ = -1;
+};
+
 /* What the hooks said, each phone's on its own. */
 class PhoneGuidance {
 public:
@@ -119,9 +147,11 @@ public:
      * active. -1: none (any other provider, or not known), the card falls
      * back to the navigation's route box. */
     int pick(int provider) const;
+    int carplay_state() const { return (update_.fields & 1) ? update_.state : -1; }
     // A row belongs only to the currently active CarPlay instruction.
     void set_lanes(const std::vector<Lane> &row, int64_t now, uint64_t id = 0);
     void clear_lanes() { lanes_.retire(); }
+    const char *lane_reason(int64_t now) const { return lanes_.reason(now); }
     const std::vector<Lane> &lanes(int64_t now);
     /* A source's manoeuvres, the next first (none while it guides nowhere). */
     const std::vector<Maneuver> &list(Source s) const { return src_[s].list; }

@@ -299,6 +299,14 @@ void MapFeed::set_card(const std::vector<uint8_t> *rgba, unsigned w, unsigned h,
 
 void MapFeed::set_card(const Maneuver &m, bool compact, unsigned size_pct)
 {
+    if (m.trip_only() && !compact && trip_.layer && trip_.lo.target == "guide_auto" && clock_strip() &&
+        m.arrival == inline_fallback_.arrival && m.remaining == inline_fallback_.remaining &&
+        m.trip_distance == inline_fallback_.trip_distance) {
+        inline_fallback_ = m;
+        update_overlay(card_, nullptr, 0, 0, 0, 0);
+        sync_card();
+        return;
+    }
     if (m.kind == Maneuver::None) {
         set_card(nullptr, 0, 0, 0, 0);
         return;
@@ -306,11 +314,9 @@ void MapFeed::set_card(const Maneuver &m, bool compact, unsigned size_pct)
     // A turn countdown normally changes only the top image.
     if (compact || m.arrival.empty()) {
         update_overlay(trip_, nullptr, 0, 0, 0, 0);
-    } else if (!trip_.refused && (inline_fallback_.arrival != m.arrival ||
+    } else if (!trip_.refused && (trip_.px.empty() || inline_fallback_.arrival != m.arrival ||
                inline_fallback_.trip_distance != m.trip_distance || inline_fallback_.remaining != m.remaining)) {
-        std::vector<uint8_t> bar;
-        render_trip_bar(m, &bar);
-        update_overlay(trip_, &bar, kTurnCardW, kTurnCardCompactH, kTurnCardX, kTurnCardBottomY);
+        update_trip(m, clock_strip() && client_.takes_large_trip());
     }
     Maneuver top = m;
     if (!trip_.refused && !trip_.px.empty()) {
@@ -384,10 +390,34 @@ void MapFeed::set_trip_slot(bool enabled)
     sync_card();
 }
 
+void MapFeed::update_trip(const Maneuver &m, bool large)
+{
+    std::vector<uint8_t> bar;
+    render_trip_bar(m, &bar, large);
+    update_overlay(trip_, &bar, large ? kClockW : kTurnCardW, large ? kClockH : kTurnCardCompactH,
+                   kTurnCardX, kTurnCardBottomY);
+}
+
+bool MapFeed::clock_strip() const
+{
+    // Draw only on the existing turn-box hold advertised by the preview renderer.
+    // No panel fallback: keep the stock media widget available.
+    uint32_t pw = 0, ph = 0;
+    return trip_slot_ && cfg_.guide_hold && !slot_failed_ && lo_.target == "map" &&
+           client_.backend == "id7" && target_size(client_.targets, "guide_auto", &pw, &ph) &&
+           pw == 1920 && ph == 720;
+}
+
 void MapFeed::sync_card()
 {
+    // The target may change on reconnect, on a hold timeout or when
+    // the setting changes, without any change in the route itself.
+    const bool large = clock_strip() && client_.takes_large_trip();
+    if (!trip_.px.empty() && !trip_.refused && large != (trip_.w == kClockW))
+        update_trip(inline_fallback_, large);
     sync_overlay(card_, true);
-    sync_overlay(trip_, card_.layer != 0);
+    const bool keep_clock = inline_fallback_.trip_only() && trip_.layer && clock_strip();
+    sync_overlay(trip_, card_.layer != 0 || keep_clock);
     // A renderer without room for another image can keep ETA inline.
     // Avoid repeated requests until the trip ends or the mode changes.
     if (trip_.refused && inline_fallback_.kind != Maneuver::None) {
@@ -409,12 +439,7 @@ void MapFeed::sync_overlay(Overlay &image, bool visible)
     const bool live = lo_.visible && layer_state_ != "stalled" && layer_state_ != "error" && layer_state_ != "hidden";
     const bool want = visible && !image.px.empty() && !image.refused && layer_ && live && !hosted() &&
                       !scaling_ && !layout() && cfg_.target != "hud" && lo_.w == cfg_.video.w && lo_.h == cfg_.video.h;
-    // Draw only on the existing turn-box hold advertised by the preview renderer.
-    // No panel fallback: keep the stock media widget available.
-    uint32_t pw = 0, ph = 0;
-    const bool strip = &image == &trip_ && trip_slot_ && cfg_.guide_hold && !slot_failed_ && lo_.target == "map" &&
-                       client_.backend == "id7" && target_size(client_.targets, "guide_auto", &pw, &ph) &&
-                       pw == 1920 && ph == 720;
+    const bool strip = &image == &trip_ && clock_strip();
     const std::string target = strip ? "guide_auto" : lo_.target;
     const bool show = want && (!strip || layer_state_ == "shown");
     if (!show || (image.layer && image.lo.target != target)) {
@@ -436,7 +461,7 @@ void MapFeed::sync_overlay(Overlay &image, bool visible)
     lo.guide_hold = true;
     lo.yield = true;
     lo.x = strip ? (1920 - (int)image.w) / 2 : lo_.x + image.x;
-    lo.y = strip ? 642 : lo_.y + image.y;
+    lo.y = strip ? 659 - (int)image.h / 2 : lo_.y + image.y;
     lo.w = image.w;
     lo.h = image.h;
     if (&image == &card_) {

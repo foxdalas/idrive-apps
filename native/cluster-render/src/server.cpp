@@ -1092,15 +1092,20 @@ std::string Server::scene_reason(const Client &c, uint32_t layer) const
 // The app label selects a protocol extension, not an authentication boundary.
 static bool trip_guide(const TargetSpec &t, const std::string &backend, const std::string &app)
 {
-    return backend == "id7" && app == "waze-on-cluster" && t.name == "guide_auto" &&
+    return t.trip_preview && backend == "id7" && app == "waze-on-cluster" && t.name == "guide_auto" &&
            t.follows == "map" && t.scene_id == 0x010004f1 && t.width == 1920 && t.height == 720;
 }
 
+// Keep the 0.18.9 rectangle and accept the native large texture at
+// the same centre. Never scale the glyphs in the renderer.
 static bool trip_rect(const LayerParams &p)
 {
-    return p.rect.x == 780 && p.rect.y == 642 && p.rect.w == 360 && p.rect.h == 34 &&
+    const auto &r = p.rect;
+    const bool size = (r.x == 780 && r.y == 642 && r.w == 360 && r.h == 34) ||
+                      (r.x == 735 && r.y == 638 && r.w == 450 && r.h == 42);
+    return size && p.sx == 1 && p.sy == 1 && !p.rotate &&
            !p.preload && !p.prewarm && !p.contend && !p.exclusive && !p.canvas && p.hosted.empty() &&
-           !p.others_fps && p.yield && p.sx == 1 && p.sy == 1 && !p.rotate;
+           !p.others_fps && p.yield;
 }
 
 bool Server::apply(Layer *l, const cr::Json &j, std::string *err)
@@ -1339,6 +1344,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
                                  {"proto", std::to_string(cr::kProtocolVersion)},
                                  {"backend", cr::json_quote(backend_)},
                                  {"targets", cr::json_quote(targets)},
+                                 {"trip_large", targets.find("guide_auto:") != std::string::npos ? "1" : "0"},
                                  {"repeat", "1"},
                                  {"always_packed", "1"},
                                  {"host_edge", "1"},

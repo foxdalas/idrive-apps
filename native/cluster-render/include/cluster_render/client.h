@@ -525,6 +525,7 @@ public:
     bool takes_host_hide() const { return host_hide_; }
     bool takes_host_layout() const { return host_layout_; }
     /* The service's hello takes a video layer's fresh_ms. */
+    bool takes_large_trip() const { return trip_large_; }
     bool takes_fresh_ms() const { return fresh_ms_; }
     /* The service's hello takes canvases (CanvasOptions). */
     bool takes_canvas() const { return canvas_; }
@@ -676,6 +677,7 @@ private:
     bool host_layers_ = false;      /* and hosts from layers */
     bool host_hide_ = false;        /* and a host's hide */
     bool host_layout_ = false;      /* and a host's layout */
+    bool trip_large_ = false;       /* accepts a native 450x42 clock strip */
     bool fresh_ms_ = false;         /* and a video layer's fresh_ms */
     /* Hosts from this client's layers: by hosted target, (into, message). */
     std::map<std::string, std::pair<std::string, std::string>> layer_hosts_;

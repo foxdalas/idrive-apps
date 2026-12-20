@@ -378,6 +378,8 @@ void Dcsm2Port::on_map_status(uint64_t scene, uint32_t initial, uint32_t final_,
     log_info("dcsm: content 0x%llx map status %u -> %u", (unsigned long long)scene, initial, final_);
     auto it = contents_.find(scene);
     if (it == contents_.end()) {
+        if (manager_ && initial != final_ && final_ == dcsm::E_MAP_STATUS_MAPPED_FOREGROUND)
+            manager_->on_other_foreground(scene, now_ms);
         if (final_ == dcsm::E_MAP_STATUS_UNMAPPED && manager_)
             manager_->on_other_unmapped(scene, now_ms);
         return;

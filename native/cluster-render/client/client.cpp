@@ -173,6 +173,7 @@ void Client::disconnect(int64_t now_ms)
     }
     for (auto &kv : layers_)
         kv.second.sent = false;
+    trip_large_ = false;
     repeats_ = always_packed_ = preload_ = others_fps_ = render_state_ = samplers_ = host_layers_ = host_hide_ = host_layout_ = fresh_ms_ = canvas_ = curves_ = nodes_ = draw_ = instances_ = cube_ = values_ = shm_frames_ = bin_slot_ = scene_anim_ = over_order_ = text_ = false;
     shm_.clear();
     shm_due_.clear();
@@ -261,6 +262,7 @@ void Client::read_events()
         if (ev == "hello") {
             backend = j["backend"];
             targets = j["targets"];
+            trip_large_ = j["trip_large"] == "1";
             repeats_ = j["repeat"] == "1";
             always_packed_ = j["always_packed"] == "1";
             preload_ = j["preload"] == "1";

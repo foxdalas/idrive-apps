@@ -72,6 +72,7 @@ bool crs::service_config(const cld::Config &cfg, int generation, ServiceConfig *
     if (generation == 7 && woc::carplay_030("/usr/bin/carplay")) {
         for (TargetSpec &t : sc.targets)
             if (t.name == "guide_auto" && t.follows == "map" && t.scene_id == 0x010004f1) {
+                t.trip_preview = true;
                 t.width = 1920;
                 t.height = 720;
             }

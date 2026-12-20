@@ -6,12 +6,12 @@ drawn once so the tool needs no font file or rasteriser on the car.
     python3 tools/card_font.py Roboto-Bold.ttf Roboto-Regular.ttf > src/card_font_data.cpp
     python3 tools/card_font.py packs <font folder> fonts
 
-src/card_font_data.cpp has the two fonts built into the program, from Roboto
+src/card_font_data.cpp has the fonts built into the program, from Roboto
 (Apache License 2.0, LICENSES/Apache-2.0.txt): the distance's has ASCII and
 the ellipsis; the road's adds Latin-1, Latin Extended-A (the letters of
 European road names), Greek, Cyrillic, dashes and quotes; other accented
-Latin letters fold to their base letter (card_fold). Roboto 2.137 (2017)
-made the committed file.
+Latin letters fold to their base letter (card_fold). Two larger subsets cover the
+trip summary near the clock. Roboto 2.137 (2017) made the committed file.
 
 `packs` writes the road font's other scripts, one file each (fonts/card-<tag>
 .font, card_pack.h), from the Noto fonts in the folder (SIL Open Font
@@ -230,6 +230,9 @@ def main():
     w('#include "card_font.h"\n\nnamespace woc {\n\nnamespace {\n\n')
     emit('Distance', sys.argv[1], DISTANCE_PX, DISTANCE_CHARS, w)
     emit('Road', sys.argv[2], ROAD_PX, ROAD_CHARS, w)
+    # Only the clock and the units produced by arrival.h.
+    emit('Clock', sys.argv[1], 32, list(map(ord, '0123456789:')), w)
+    emit('Trip', sys.argv[2], 23, sorted(map(ord, ' 0123456789.,AMPdfhikmnty')), w)
     w('}  // namespace\n\n')
     w('const uint16_t kFold[][2] = {\n')
     table = fold_table(ROAD_CHARS)
@@ -248,6 +251,8 @@ def main():
       '    return lo < sizeof kFold / sizeof kFold[0] && kFold[lo][0] == cp ? kFold[lo][1] : 0;\n'
       '}\n\n')
     w('const CardFont &card_font_distance() { return kDistanceFont; }\n')
+    w('const CardFont &card_font_clock() { return kClockFont; }\n')
+    w('const CardFont &card_font_trip() { return kTripFont; }\n')
     w('const CardFont &card_font_road() { return kRoadFont; }\n\n')
     w('}  // namespace woc\n')
 

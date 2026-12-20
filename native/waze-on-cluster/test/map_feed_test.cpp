@@ -191,6 +191,7 @@ struct Rig {
         sc.targets = {m, p};
         if (id7) {
             g.name = "guide_auto";
+            g.trip_preview = true;
             g.width = 1920; g.height = 720;
             g.slot = 0;
             g.table_slots = {0x105, 0x103};
@@ -1929,7 +1930,7 @@ static void trip_slot_030()
         int n = 0;
         for (auto *l : r.svc->compositor().layers())
             if (l->target() == target && std::string(l->kind()) == "image" &&
-                (y < 0 || (l->params.rect.y == y && l->params.rect.x == (target ? 780 : 364))))
+                (y < 0 || (l->params.rect.y == y && l->params.rect.x == (target ? 735 : 364))))
                 ++n;
         return n;
     };
@@ -1943,7 +1944,33 @@ static void trip_slot_030()
     r.feed->set_trip_slot(true);
     r.feed->set_card(m, false);
     r.pump(1000, &f);
-    ok("030: only ETA moves to existing hold", count(2, 642) == 1 && count(0, 16) == 1 && count(0, -1) == 1);
+    ok("030: only ETA moves to existing hold", count(2, 638) == 1 && count(0, 16) == 1 && count(0, -1) == 1);
+    int native = 0;
+    for (auto *l : r.svc->compositor().layers())
+        if (l->target() == 2 && l->params.rect.w == 450 && l->params.rect.h == 42 &&
+            l->params.sx == 1 && l->params.sy == 1)
+            ++native;
+    ok("030: one native clock strip centred at 960,659", native == 1);
+    auto strip_id = [&](crs::LayerState state) -> uint32_t {
+        std::string reason;
+        for (auto *l : r.svc->compositor().layers())
+            if (l->target() == 2 && r.svc->compositor().state(l->id(), &reason) == state)
+                return l->id();
+        return 0;
+    };
+    const auto first_strip = strip_id(crs::LayerState::Shown);
+    Maneuver gap;
+    gap.arrival = m.arrival;
+    gap.remaining = m.remaining;
+    gap.trip_distance = m.trip_distance;
+    r.feed->set_card(gap, false);
+    r.pump(70, &f);
+    ok("030: brief handoff hides the arrow but retains the same clock layer",
+       first_strip && count(0, -1) == 0 && strip_id(crs::LayerState::Shown) == first_strip);
+    r.feed->set_card(m, false);
+    r.pump(200, &f);
+    ok("030: next turn restores only the arrow", count(0, 16) == 1 &&
+       strip_id(crs::LayerState::Shown) == first_strip);
     ok("030: never request panel, retain media", !r.svc->slots().requested(1) &&
        r.svc->slots().requested(2) && r.port.row(0x200, 0x01000500) && r.port.row(0x200, 0x01000500)->map_status == 1);
     r.feed->set_stream(true, false, Picture::Blank);
@@ -1951,7 +1978,7 @@ static void trip_slot_030()
     ok("030: blank map clears strip", count(2, -1) == 0);
     r.feed->set_stream(true, false, Picture::Shown);
     r.pump(1500, &f);
-    ok("030: slot comes back with live map", count(2, 642) == 1);
+    ok("030: slot comes back with live map", count(2, 638) == 1);
     r.feed->set_trip_slot(false);
     r.pump(500, &f);
     ok("030: other provider leaves hold clear", count(2, -1) == 0 && count(0, 418) == 1);
@@ -1961,23 +1988,16 @@ static void trip_slot_030()
     ok("030: disabled hold keeps ETA on map", count(0, 418) == 1 && !r.svc->slots().requested(2));
     r.feed->set_guide_hold(true);
     r.pump(1500, &f);
-    ok("030: enabled hold displays strip again", count(2, 642) == 1 && r.in_box_slot(kGuide) == 1);
+    ok("030: enabled hold displays strip again", count(2, 638) == 1 && r.in_box_slot(kGuide) == 1);
     r.port.stock_map(0x105, crs::kGuideWarning);
     r.pump(300, &f);
     ok("030: parked warning leaves strip shown", r.in_box_slot(crs::kGuideWarning) == 3 &&
-       r.in_box_slot(kGuide) == 1 && count(2, 642) == 1);
+       r.in_box_slot(kGuide) == 1 && count(2, 638) == 1);
     // BMW brings the warning to the foreground, parking the guide.
     for (auto &row : r.port.table)
         if (row.slot == 0x105)
             row.map_status = row.content == crs::kGuideWarning ? 1 : 3;
     r.port.refresh_slots();
-    auto strip_id = [&](crs::LayerState state) -> uint32_t {
-        std::string reason;
-        for (auto *l : r.svc->compositor().layers())
-            if (l->target() == 2 && r.svc->compositor().state(l->id(), &reason) == state)
-                return l->id();
-        return 0;
-    };
     r.pump(3500, &f);
     const uint32_t paused = strip_id(crs::LayerState::Suspended);
     ok("030: stock warning suspends ETA without moving it to the map", paused && count(0, -1) == 1 &&
@@ -1990,7 +2010,7 @@ static void trip_slot_030()
     r.port.stock_unmap(0x105, crs::kGuideWarning);
     r.pump(1500, &f);
     ok("030: same strip resumes immediately after warning", paused && strip_id(crs::LayerState::Shown) == paused &&
-       count(2, 642) == 1 && r.in_box_slot(kGuide) == 1);
+       count(2, 638) == 1 && r.in_box_slot(kGuide) == 1);
     ok("030: road and media remain mapped", r.port.row(0x102, 0x01000313) &&
        r.port.row(0x102, 0x01000313)->map_status == 1 && r.port.row(0x200, 0x01000500) &&
        r.port.row(0x200, 0x01000500)->map_status == 1 && !r.svc->slots().requested(1));

@@ -133,17 +133,25 @@ public:
             previous_ = current_;
             current_ = {};
             visible_ = false;
+            last_ = "retired";
         }
     }
     void update(const std::vector<Lane> &row, int64_t now, uint64_t id, bool valid)
     {
         if (!previous_.row.empty() &&
-            (id ? previous_.id == id : now < previous_.until && previous_.row == row))
+            (id ? previous_.id == id : now < previous_.until && previous_.row == row)) {
+            last_ = "duplicate-retired";
             return;
+        }
         // An empty notification hides the row without ending the turn.
+        last_ = row.empty() ? "empty-or-unsupported" : valid ? "accepted" : "no-matching-turn";
         visible_ = valid;
         if (valid)
             current_ = {row, id, now + 5000};
+    }
+    const char *reason(int64_t now) const
+    {
+        return visible_ && now >= current_.until ? "expired" : last_;
     }
     const std::vector<Lane> &get(int64_t now) const
     {
@@ -157,6 +165,7 @@ private:
         int64_t until = 0;
     } current_, previous_;
     bool visible_ = false;
+    const char *last_ = "none";
 };
 
 // Preview only. Do not reverse a row by guessing from the turn.

@@ -69,12 +69,12 @@ static unsigned white(const std::vector<uint8_t> &c, unsigned x0, unsigned y0, u
 }
 
 /* the arrival segment's divider (96,102,112) in a rectangle */
-static unsigned divider(const std::vector<uint8_t> &c, unsigned x0, unsigned y0, unsigned x1, unsigned y1)
+static unsigned divider(const std::vector<uint8_t> &c, unsigned x0, unsigned y0, unsigned x1, unsigned y1, unsigned stride = kTurnCardW)
 {
     unsigned n = 0;
     for (unsigned y = y0; y < y1; y++)
         for (unsigned x = x0; x < x1; x++) {
-            const uint8_t *p = at(c, x, y);
+            const uint8_t *p = &c[((size_t)y * stride + x) * 4];
             n += p[0] == 96 && p[1] == 102 && p[2] == 112 && p[3] == 255;
         }
     return n;
@@ -575,6 +575,10 @@ int main()
         render_trip_bar(trip, &two);
         ok("trip bar keeps AM and PM distinct alongside distance and time left",
            bar != two && divider(bar, 0, 8, 360, 26) == 36 && divider(two, 0, 8, 360, 26) == 36);
+        render_trip_bar(trip, &bar, true);
+        ok("native clock strip uses larger type and retains both dividers",
+           bar.size() == 450 * 42 * 4 && card_font_clock().px == 32 && card_font_trip().px == 23 &&
+           divider(bar, 0, 10, 450, 32, 450) == 44);
         turn.following = Maneuver::Left;
         turn.following_distance = "80 m";
         turn.following_road = "Park Avenue";

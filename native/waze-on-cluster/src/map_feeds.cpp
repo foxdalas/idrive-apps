@@ -153,7 +153,8 @@ void MapFeeds::send_card()
     if (!cluster_)
         return;
     /* none to draw, or no map to draw it over: nothing rendered */
-    if (!card_on_ || maneuver_.kind == Maneuver::None || !card_has_map()) {
+    if (!card_on_ || !card_has_map() ||
+        (maneuver_.kind == Maneuver::None && !(card_top_ && maneuver_.trip_only()))) {
         cluster_->set_card(nullptr, 0, 0, 0, 0);
         return;
     }

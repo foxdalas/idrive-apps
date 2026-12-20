@@ -340,6 +340,7 @@ struct TargetSpec {
     /* A hold (SlotManager::follow): the name of the target it follows. Its
      * scene is never drawn and takes no client's layers. */
     std::string follows;
+    bool trip_preview = false;  // 030 guide_auto only, enabled after firmware detection
     /* A hold's: the only contents its take-overs unmap. Any other content
      * shown in its slot makes it yield; parked, it is left alone. */
     std::vector<uint64_t> take_over_contents;
@@ -623,6 +624,7 @@ public:
      * (iDrive 7, Hidden slot above). */
     void on_other_fetch_failed(uint64_t content, int64_t now_ms);
     void on_other_fetched(uint64_t content) { failed_fetch_.erase(content); }
+    void on_other_foreground(uint64_t content, int64_t now_ms);
     void on_other_unmapped(uint64_t content, int64_t now_ms);
     void on_slots(const std::vector<SlotInfo> &slots, int64_t now_ms);
     /* The display may drop what it keeps (heartbeat replies stopped): every
@@ -1034,7 +1036,7 @@ private:
     bool settling_ = false;   /* settling(), as of the last tick() */
     int preparing_ = -1;      /* the target acquire() or load() publishes now */
     int64_t reconnect_ms_ = kNoMapping;   /* the last on_renderer_stuck */
-    int64_t slot_poll_ms_ = 0;
+    int64_t slot_poll_ms_ = 0, guide_poll_ms_ = 0;
     std::map<uint64_t, int64_t> released_;   /* scene id -> its release not yet followed by a request */
     std::map<uint64_t, Subscribers> subs_;   /* by published scene id */
     uint64_t sub_lines_ = 0;                 /* subscription lines seen, any scene */

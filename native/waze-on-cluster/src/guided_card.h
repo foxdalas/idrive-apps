@@ -77,6 +77,7 @@ public:
     // The native route box has no iAP manoeuvre index. Never attach a
     // recommendation to a held box or keep it through a provider change.
     void clear_lanes() { lanes_.retire(); }
+    const char *lane_reason(int64_t now) const { return lanes_.reason(now); }
     void set_lanes(const std::vector<Lane> &row, int64_t now, uint64_t id = 0)
     {
         lanes_.update(row, now, id, provider_ == 1 && lanes_match(box_.kind, row));

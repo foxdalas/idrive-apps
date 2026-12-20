@@ -25,7 +25,7 @@ public:
      * example is idle-only and yields permanently when guidance arrives. */
     void set_example(const Maneuver &m, int64_t now, bool if_idle = false)
     {
-        if (if_idle && guided_.kind != Maneuver::None)
+        if (if_idle && (guided_.kind != Maneuver::None || guided_.trip_only()))
             return;
         example_ = m;
         automatic_ = if_idle;

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/* The turn card's text (turn_card.h): two fonts of antialiased glyph
- * pictures, the distance's and the road's, and the one-line layout the card
- * needs.
+/* The turn card's text (turn_card.h): antialiased glyphs for the distance,
+ * the road and the larger trip summary, plus single-line layout.
  *
  * The glyphs are drawn ahead of time from Roboto (tools/card_font.py writes
  * card_font_data.cpp; Apache License 2.0, LICENSES/Apache-2.0.txt), at 16
@@ -42,6 +41,8 @@ struct CardFont {
 
 const CardFont &card_font_distance();
 const CardFont &card_font_road();
+const CardFont &card_font_clock();
+const CardFont &card_font_trip();
 
 /* The glyph of cp in f, or nullptr. */
 const CardGlyph *card_glyph(const CardFont &f, uint32_t cp);

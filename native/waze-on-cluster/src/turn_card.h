@@ -92,6 +92,8 @@ struct Maneuver {
     std::string trip_distance;   /* to the destination, never to the next turn */
     std::string remaining;  /* the time left to it, "12 min", "1 h 05"; only with arrival */
 
+    // A short CarPlay handoff can keep an already visible trip strip.
+    bool trip_only() const { return kind == None && !arrival.empty(); }
     bool has_lanes() const { return lanes.size() >= 2 && lanes.size() <= 6; }
 
     bool operator==(const Maneuver &o) const
@@ -115,7 +117,8 @@ struct Maneuver {
 bool maneuver_kind(const std::string &name, Maneuver::Kind *out);
 bool maneuver_from_command(const std::map<std::string, std::string> &msg, Maneuver *out);
 
-void render_trip_bar(const Maneuver &m, std::vector<uint8_t> *rgba);
+const unsigned kClockW = 450, kClockH = 42;
+void render_trip_bar(const Maneuver &m, std::vector<uint8_t> *rgba, bool large = false);
 
 /* Returns the RGBA texture size and the visible plate's height. Top textures
  * keep 110 rows, transparently padded, to update text without a new layer.

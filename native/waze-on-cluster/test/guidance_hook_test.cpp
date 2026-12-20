@@ -113,6 +113,22 @@ bool feed(PhoneGuidance *g, const Dgram &d, int pid = 100, int64_t now = 0)
 
 int main()
 {
+    {
+        RouteBoxDelay gate;
+        ok("no delay at launch", !gate.waiting(1, false, 5, 0));
+        for (int gap : {17, 21, 35, 70}) {
+            gate.waiting(1, true, 5, 100);
+            ok("recorded short CarPlay gap never selects a BMW instruction",
+               gate.waiting(1, false, 5, 110) && gate.waiting(1, false, 5, 110 + gap - 1) &&
+               !gate.waiting(1, true, 5, 110 + gap));
+        }
+        ok("persistent loss allows fallback after 200 ms", gate.waiting(1, false, 6, 200) &&
+           gate.waiting(1, false, 6, 399) && !gate.waiting(1, false, 6, 400));
+        gate.waiting(1, true, 6, 500);
+        ok("provider switch ends delay", !gate.waiting(2, false, 6, 501) && !gate.waiting(1, false, 6, 502));
+        gate.waiting(1, true, 6, 600);
+        ok("process exit ends delay", !gate.waiting(1, false, 0, 601));
+    }
     int kind = 0;
     CarPlayUpdate u;
     CarPlayManeuver m;
@@ -360,11 +376,13 @@ int main()
         feed(&g, update(1, "300", 2, {4, 5}));
         g.set_lanes(lanes, 100);
         ok("a recommendation expires after five seconds", g.lanes(5099) == lanes && g.lanes(5100).empty());
+        ok("lane reason: expired", std::string(g.lane_reason(5100)) == "expired");
         g.set_lanes(lanes, 5200);
         feed(&g, update(1, "250", 2, {4, 5}));
         ok("a distance update keeps the lanes", g.lanes(5300) == lanes);
         feed(&g, update(1, "300", 2, {5}));
         ok("the next turn drops the lanes even in the same direction", g.lanes(5400).empty());
+        ok("lane reason: retired", std::string(g.lane_reason(5400)) == "retired");
         g.set_lanes(lanes, 5500);
         ok("a delayed copy cannot restore the previous turn's lanes", g.lanes(5500).empty());
         g.set_lanes(lanes, 5510, 42);
@@ -378,13 +396,17 @@ int main()
         feed(&g, update(1, "100", 2, {4}));
         g.set_lanes(lanes, 5520, 42);
         ok("ignore the retired event UID", g.lanes(5520).empty());
+        ok("lane reason: duplicate-retired", std::string(g.lane_reason(5520)) == "duplicate-retired");
         feed(&g, update(5, "300", 2, {5}));
         g.set_lanes(lanes, 5600);
         ok("no lanes on a reroute", g.lanes(5600).empty());
         feed(&g, maneuver(5, 1, "C"));
         feed(&g, update(1, "100", 2, {5}));
         g.set_lanes(lanes, 5700);
+        ok("a row without a UID can match a retired row", std::string(g.lane_reason(5700)) == "duplicate-retired");
+        g.set_lanes(lanes, 5700, 43);
         ok("a right lane cannot suggest a left turn", g.lanes(5700).empty());
+        ok("lane reason: no-matching-turn", std::string(g.lane_reason(5700)) == "no-matching-turn");
     }
     {
         PhoneGuidance g;

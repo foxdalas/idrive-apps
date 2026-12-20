@@ -732,6 +732,27 @@ void SlotManager::on_other_fetch_failed(uint64_t content, int64_t now_ms)
     failed_fetch_[content] = now_ms;
 }
 
+// The content event can lead the slot table by hundreds of milliseconds.
+// It has no slot or class. Only request a fresh table. follow() still
+// decides from its rows, including warnings and the selected guide slot.
+void SlotManager::on_other_foreground(uint64_t content, int64_t now_ms)
+{
+    if (content != 0x01000310 || now_ms < guide_poll_ms_ || !port_->available())
+        return;
+    for (size_t i = 0; i < specs_.size(); ++i) {
+        const auto &spec = specs_[i];
+        if (!spec.trip_preview || spec.follows.empty() || !takes((int)i, content) || t_[i].given_up)
+            continue;
+        const int lead = index(spec.follows);
+        if (lead < 0 || !t_[lead].guide_hold || !t_[lead].wanted)
+            continue;
+        guide_poll_ms_ = now_ms + 1000;
+        log_info("target %s: stock turn box foreground, refreshing slot table", spec.name.c_str());
+        port_->refresh_slots();
+        return;
+    }
+}
+
 void SlotManager::on_other_unmapped(uint64_t content, int64_t now_ms)
 {
     auto f = failed_fetch_.find(content);

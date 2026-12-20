@@ -366,7 +366,14 @@ void GuidanceLink::read_hook(int64_t now)
         std::memcpy(&cr, CMSG_DATA(h), sizeof cr);
         if (!hook_uids_.count((uint32_t)cr.uid))
             continue;
+        const int pid = phone_.pid(PhoneGuidance::CarPlay);
+        const int state = phone_.carplay_state();
         phone_.on_datagram(hook_buf_.data(), (size_t)n, (int)cr.pid, now);
+        const int next_pid = phone_.pid(PhoneGuidance::CarPlay);
+        if (pid != next_pid || state != phone_.carplay_state())
+            log_info("guidance: CarPlay pid %d -> %d state %d -> %d list %zu provider %d",
+                     pid, next_pid, state, phone_.carplay_state(),
+                     phone_.list(PhoneGuidance::CarPlay).size(), card_.provider());
     }
     /* a hook whose process ended says nothing more */
     if (now - alive_checked_ >= 1000) {
@@ -409,6 +416,7 @@ void GuidanceLink::on_guide_availability(bool up)
             guide_up_since_ = std::chrono::steady_clock::now();
         } else {
             card_.set_state(-1);
+            box_delay_.reset();
             card_.set_provider(-1);
             provider_.store(-1);
             guiding_.store(-1);
@@ -552,6 +560,8 @@ void GuidanceLink::on_guiding(const std::shared_ptr<vsomeip::message> &msg, bool
         bmw_route_.store(card_.bmw_route());
         arrival_.guiding(was, now);
         if (provider) {
+            if (before != v)
+                box_delay_.reset();
             arrival_.provider(before, v);
             provider_.store(v);
         }
@@ -577,6 +587,15 @@ void GuidanceLink::on_lanes(const std::shared_ptr<vsomeip::message> &msg)
         std::lock_guard<std::mutex> lock(mutex_);
         if (!guide_up_ || card_.provider() != 1)
             row.clear();
+        if (lane_window_ms_ < 0)
+            lane_window_ms_ = steady_ms();
+        ++lane_events_;
+        if (!row.empty()) {
+            ++lane_nonempty_;
+            if (row == last_row_)
+                ++lane_repeats_;
+        }
+        last_row_ = row;
         if (last_lane_count_ != (int)row.size()) {
             last_lane_count_ = (int)row.size();
             log_info("guidance: currentLaneGuiding: %d supported lanes (%s)", last_lane_count_,
@@ -703,6 +722,15 @@ bool GuidanceLink::take(Maneuver *m)
         const int64_t now_ms = steady_ms();
         read_hook(now_ms);
         source = phone_.pick(card_.provider());
+        const int pid = phone_.pid(PhoneGuidance::CarPlay);
+        const bool waiting = clock_preview_ &&
+            box_delay_.waiting(card_.provider(), source == PhoneGuidance::CarPlay, pid, now_ms);
+        if (waiting)
+            source = -2;   // no instruction until CarPlay resumes or the delay ends
+        if (hook_source_ != source)
+            log_info("guidance: source %d -> %d, provider %d, CarPlay pid %d state %d list %zu",
+                     hook_source_, source, card_.provider(), pid, phone_.carplay_state(),
+                     phone_.list(PhoneGuidance::CarPlay).size());
         Maneuver shown;
         if (source >= 0) {
             card_.clear_lanes();
@@ -711,14 +739,36 @@ bool GuidanceLink::take(Maneuver *m)
                 shown = list.front();
             if (source == PhoneGuidance::CarPlay)
                 shown.lanes = phone_.lanes(now_ms);
-        } else {
+        } else if (!waiting) {
             shown = card_.shown(now_ms);
         }
         on_hook_.store(source >= 0);
-        if (shown.kind != Maneuver::None && card_.guiding() != 0) {
+        // The destination still belongs to the same provider during
+        // a short transition. Never retain the previous instruction.
+        if ((shown.kind != Maneuver::None || waiting) && card_.guiding() != 0) {
             shown.arrival = arrival_.time();
             shown.remaining = arrival_.left();
             shown.trip_distance = arrival_.distance();
+        }
+        // A decoded row may still be rejected or expire before the next
+        // turn. Record that decision even if the image stays unchanged.
+        const char *reason = waiting ? "source-gap" :
+                             source == PhoneGuidance::CarPlay ? phone_.lane_reason(now_ms) :
+                             source < 0 ? card_.lane_reason(now_ms) : "other-provider";
+        if (last_lane_count_ != reported_lane_count_ || shown.lanes != published_.lanes ||
+            reported_lane_reason_ != reason || (last_lane_count_ > 0 && shown.kind != published_.kind)) {
+            reported_lane_count_ = last_lane_count_;
+            reported_lane_reason_ = reason;
+            log_info("guidance: card input: maneuver %d, received %d lanes, selected %zu, source %d, %s",
+                     (int)shown.kind, last_lane_count_, shown.lanes.size(), source, reason);
+        }
+        if (lane_window_ms_ >= 0 && (now_ms - lane_window_ms_ >= 60000 || card_.provider() != 1)) {
+            log_info("guidance: lanes over %lld ms: %u notifications, %u supported rows, %u identical repeats",
+                     (long long)(now_ms - lane_window_ms_), lane_events_, lane_nonempty_, lane_repeats_);
+            lane_events_ = lane_nonempty_ = lane_repeats_ = 0;
+            lane_window_ms_ = -1;
+            if (card_.provider() != 1)
+                last_row_.clear();
         }
         if (shown != published_) {
             published_ = shown;
@@ -761,7 +811,10 @@ bool GuidanceLink::take(Maneuver *m)
         log_info("guidance: the first route box for the cluster came");
     if (source != hook_source_) {
         hook_source_ = source;
-        log_info("guidance: the turn card follows %s", source == PhoneGuidance::CarPlay       ? "CarPlay's own guidance"
+        if (source == -2)
+            log_info("guidance: waiting for CarPlay before using the route box");
+        else
+            log_info("guidance: the turn card follows %s", source == PhoneGuidance::CarPlay       ? "CarPlay's own guidance"
                                                        : source == PhoneGuidance::AndroidAuto ? "Android Auto's own guidance"
                                                                                               : "the navigation's route box");
     }

@@ -141,6 +141,24 @@ struct Rig {
     }
 };
 
+static void stock_foreground()
+{
+    Rig r;
+    TargetSpec g;
+    g.name = "guide_auto";
+    g.follows = "map";
+    g.trip_preview = true;
+    g.take_over_contents = {0x01000310};
+    g.scene_id = 0x010004f1;
+    g.table_slots = {0x105, 0x103};
+    r.m.add(g);
+    r.map_asked(true);
+    calls.clear();
+    r.port.on_map_status(0x01000310, 3, dcsm::E_MAP_STATUS_MAPPED_FOREGROUND, r.now);
+    ok("030: stock foreground callback asks for rows only", calls_are("slots?"));
+    calls.clear();
+}
+
 static void parked()
 {
     Rig r;
@@ -884,6 +902,7 @@ static void hidden_slot()
 int main()
 {
     basics();
+    stock_foreground();
     parked();
     take_over();
     diagnostics();

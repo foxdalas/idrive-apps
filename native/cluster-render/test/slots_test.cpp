@@ -1899,10 +1899,12 @@ static const uint64_t kBox = 0x01000310, kBoxAlt = 0x01000315, kBelt = 0x0100031
  * its slot from the slot table instead (guide_slots = auto). */
 struct GuideRig : Rig {
     static const int kGuide = 3;
-    explicit GuideRig(bool from_table = false, std::vector<uint64_t> map_yield_slots = {}) : Rig(map_yield_slots)
+    explicit GuideRig(bool from_table = false, std::vector<uint64_t> map_yield_slots = {},
+                      bool preview = false) : Rig(map_yield_slots)
     {
         TargetSpec g;
         g.name = "guide"; g.slot = from_table ? 0 : kGuideSlot; g.scene_id = kGuideScene; g.width = g.height = 16;
+        g.trip_preview = preview;
         g.linger_ms = 0; g.take_over_stock = true; g.follows = "map"; g.take_over_contents = {kBox, kBoxAlt};
         if (from_table)
             g.table_slots = {0x105, 0x103};
@@ -1933,6 +1935,35 @@ struct GuideRig : Rig {
         m.on_shown(kMapScene, now);
     }
 };
+
+static void guide_foreground_refresh()
+{
+    GuideRig legacy(true);
+    legacy.show_map();
+    joined();
+    legacy.m.on_other_foreground(kBox, legacy.now);
+    ok("guide: no early refresh outside 030 preview", joined().empty());
+    GuideRig r(true, {}, true);
+    joined();
+    r.m.on_other_foreground(kBox, r.now);
+    ok("guide: no early refresh without the map", joined().empty());
+    r.show_map();
+    joined();
+    r.m.on_other_foreground(kBelt, r.now);
+    ok("guide: warnings never trigger a turn-box refresh", joined().empty());
+    r.m.on_other_foreground(kBox, r.now);
+    ok("guide: early event requests only the slot table", joined() == "slots?" &&
+       !r.m.requested(GuideRig::kGuide) && !r.guide_slot());
+    r.m.on_other_foreground(kBox, r.now + 50);
+    ok("guide: coalesce repeated foreground events", joined().empty());
+    r.rows(kGuideSlot, 2, {{kBelt, 1}, {kBox, 3}});
+    r.pass();
+    ok("guide: fresh table gives the warning priority", !r.m.requested(GuideRig::kGuide));
+    r.rows(kGuideSlot, 2, {{kBox, 1}, {kBelt, 3}});
+    r.pass();
+    ok("guide: request only after table confirms the slot", r.m.requested(GuideRig::kGuide));
+    joined();
+}
 
 static void guide_follows_the_map()
 {
@@ -5205,6 +5236,7 @@ int main()
     removal_retry();
     rendering();
     quiet_console();
+    guide_foreground_refresh();
     guide_follows_the_map();
     map_gives_way_to_assisted_driving_view();
     table_in_status();

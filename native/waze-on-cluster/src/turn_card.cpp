@@ -496,14 +496,14 @@ static void plate(Canvas &c, int begin, int end, float rad)
 }
 
 // Keep the clock suffix in the smaller road font, as on the stock-size card.
-static std::vector<CardRun> arrival_runs(const std::string &text, int *width)
+static std::vector<CardRun> arrival_runs(const std::string &text, int *width, bool large = false)
 {
     const size_t space = text.find(' ');
-    auto runs = card_line(card_font_distance(), text.substr(0, space), 100, width);
+    auto runs = card_line(large ? card_font_clock() : card_font_distance(), text.substr(0, space), large ? 120 : 100, width);
     if (space != std::string::npos && !runs.empty()) {
         int suffix_w = 0;
         *width += 4;
-        for (CardRun run : card_line(card_font_road(), text.substr(space + 1), 40, &suffix_w)) {
+        for (CardRun run : card_line(large ? card_font_trip() : card_font_road(), text.substr(space + 1), large ? 50 : 40, &suffix_w)) {
             run.x16 += *width * 16;
             runs.push_back(run);
         }
@@ -512,40 +512,42 @@ static std::vector<CardRun> arrival_runs(const std::string &text, int *width)
     return runs;
 }
 
-void render_trip_bar(const Maneuver &m, std::vector<uint8_t> *rgba)
+void render_trip_bar(const Maneuver &m, std::vector<uint8_t> *rgba, bool large)
 {
     rgba->clear();
     if (m.kind == Maneuver::None || m.arrival.empty())
         return;
-    const CardFont &rf = card_font_road();
+    const CardFont &rf = large ? card_font_trip() : card_font_road();
+    const unsigned w = large ? kClockW : kTurnCardW, h = large ? kClockH : kTurnCardCompactH;
+    const int gap = large ? 30 : 24, lead = large ? 50 : 40;
     int tw = 0, dw = 0, lw = 0;
-    const auto time = arrival_runs(m.arrival, &tw);
-    const auto left = card_line(rf, m.remaining, 100, &lw);
+    const auto time = arrival_runs(m.arrival, &tw, large);
+    const auto left = card_line(rf, m.remaining, large ? 125 : 100, &lw);
     auto distance = card_line(rf, m.trip_distance, 300, &dw);
     if (time.empty())
         return;
     // Keep numbers and their units whole. Drop the distance first.
-    const int base = 54 + tw + (left.empty() ? 0 : 24 + lw);
-    if (base + 24 + dw > (int)kTurnCardW)
+    const int base = lead + (large ? 18 : 14) + tw + (left.empty() ? 0 : gap + lw);
+    if (base + gap + dw > (int)w)
         distance.clear();
-    const int width = base + (distance.empty() ? 0 : 24 + dw);
-    const int start = (kTurnCardW - width) / 2;
-    rgba->assign(kTurnCardW * kTurnCardCompactH * 4, 0);
-    Canvas c{rgba, kTurnCardCompactH, kTurnCardW};
+    const int width = base + (distance.empty() ? 0 : gap + dw);
+    const int start = ((int)w - width) / 2;
+    rgba->assign(w * h * 4, 0);
+    Canvas c{rgba, h, w};
     plate(c, start, start + width, 10);
     Icon finish;
     flag(&finish, 5);
-    draw_shape(&c, finish, start + 10, 5, 24, false, false);
-    int x = start + 40;
-    draw_line(&c, time, x, 25, 255, 255, 255);
+    draw_shape(&c, finish, start + (large ? 12 : 10), large ? 6 : 5, large ? 30 : 24, false, false);
+    int x = start + lead;
+    draw_line(&c, time, x, large ? 32 : 25, 255, 255, 255);
     x += tw;
     auto segment = [&](const std::vector<CardRun> &runs, int w) {
         if (runs.empty())
             return;
-        for (int y = 8; y < 26; ++y)
-            c.blend(x + 12, y, 96, 102, 112, 1);
-        draw_line(&c, runs, x + 24, 24, 214, 222, 234);
-        x += 24 + w;
+        for (int y = large ? 10 : 8; y < (large ? 32 : 26); ++y)
+            c.blend(x + gap / 2, y, 96, 102, 112, 1);
+        draw_line(&c, runs, x + gap, large ? 29 : 24, 214, 222, 234);
+        x += gap + w;
     };
     segment(distance, dw);
     segment(left, lw);

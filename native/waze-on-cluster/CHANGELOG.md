@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.18.8
+
+Clear stale turn distances and lane hints. Keep receiving manoeuvres on
+long routes. Use the iDrive clock format for arrival times. Retry the 030
+trip strip twice at one-minute intervals after falling back to the map.
+
 ## 0.18.7
 
 Test while parked. On CarPlay 030_016_002 the top card tries slot 0x102

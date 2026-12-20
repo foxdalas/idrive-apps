@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.10.2
+
+Keep preloaded panels intact and release the experimental trip strip if the
+media slot loses foreground status. Refresh stale slot information before
+requesting the strip.
+
 ## 0.10.1
 
 Test while parked. On CarPlay 030_016_002 the top card tries slot 0x102

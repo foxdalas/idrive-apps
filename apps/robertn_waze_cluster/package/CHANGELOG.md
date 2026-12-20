@@ -4,8 +4,9 @@
 
 ## 0.10.3
 
-iDrive 7 test build. The top card moves trip details to the bottom
-of the map. Experimental CarPlay lane guidance checks the local
+iDrive 7 and 8 test build. On iDrive 7 the top card moves trip details
+to the bottom of the map. On iDrive 8 the cluster controls the map
+and decides whether to display the experimental guidance panel. Experimental CarPlay lane guidance checks the local
 interface catalogue before subscribing. Compare with the phone while parked.
 
 ## 0.10.2

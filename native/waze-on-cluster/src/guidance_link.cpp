@@ -506,8 +506,10 @@ void GuidanceLink::on_guiding(const std::shared_ptr<vsomeip::message> &msg, bool
             card_.set_provider(v);
         else
             card_.set_state(v);
-        if (before != v)
+        if (before != v) {
             phone_.clear_lanes();
+            card_.clear_lanes();
+        }
         now = card_.guiding();
         guiding_.store(now);
         bmw_route_.store(card_.bmw_route());
@@ -544,7 +546,12 @@ void GuidanceLink::on_lanes(const std::shared_ptr<vsomeip::message> &msg)
         }
         if (!lane_order_)
             return;
-        phone_.set_lanes(row, steady_ms());
+        const auto now = steady_ms();
+        phone_.set_lanes(row, now);
+        if (phone_.pick(card_.provider()) < 0)
+            card_.set_lanes(row, now);
+        else
+            card_.clear_lanes();
     }
     wake();
 }
@@ -652,6 +659,7 @@ bool GuidanceLink::take(Maneuver *m)
         source = phone_.pick(card_.provider());
         Maneuver shown;
         if (source >= 0) {
+            card_.clear_lanes();
             const std::vector<Maneuver> &list = phone_.list((PhoneGuidance::Source)source);
             if (!list.empty())
                 shown = list.front();

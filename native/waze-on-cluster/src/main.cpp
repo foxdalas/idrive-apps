@@ -50,6 +50,7 @@
 #include "turn_card_setting.h"
 #include "head_unit.h"
 #include "id8_hud.h"
+#include "id8_guide.h"
 #include "keyframe_ask.h"
 #include "keys.h"
 #include "layout_state.h"
@@ -617,6 +618,8 @@ int serve(Config cfg)
     const AltScreen alt((uint16_t)cfg.num("alt_screen_port"), (uint32_t)cfg.num("alt_screen_uid"));
     StreamLiveness liveness(vc.stall_ms);
     NativeSession native;
+    Id8Guide panel;
+    Maneuver instruction;
     Layouts layouts(vc.tex_width, vc.tex_height, vc.carplay_group, vc.src_crop, id8);
     KeyframeAsk keyframe_ask;
     uint64_t keyframe_seq = 0;
@@ -682,9 +685,8 @@ int serve(Config cfg)
         }
         if (view_at < p.size() && (p[view_at].revents & POLLIN))
             layouts.read_notices();
-        Maneuver next;
-        if (guided && guidance.take(&next))   /* each pass: it also subscribes once due */
-            server.set_guided(next);
+        if (guided && guidance.take(&instruction))   /* each pass: it also subscribes once due */
+            server.set_guided(instruction);
         const int64_t now = now_ms();
         server.tick(now);
         feed.set_bmw_route(guided && guidance.bmw_route());
@@ -742,6 +744,8 @@ int serve(Config cfg)
                                     seq_w == 1920 && (seq_h == 900 || seq_h == 720)
                               : liveness.live(alt_state, producer.last_frame_ms(), now);
         const VideoProducer::StreamState st = producer.update_live(live, now);
+        if (id8)
+            panel.update(fc.socket, now, live && !st.frozen && guided, provider, instruction);
         producer.set_pictures(feed.wants_frames());
         feed.set_stream(live, st.frozen, st.picture);
         feed.set_picture_coming(producer.picture_pending());

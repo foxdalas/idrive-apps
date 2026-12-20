@@ -27,7 +27,11 @@ builds and unreadable coding stay stock. CarPlay 23.12.3 is the firmware
 sample tested offline. See [the firmware evidence](patch/PATCH.md#carplayconf-carplay-23123).
 Android Auto stays stock on iDrive 8.
 
-The display patches, layout selection and turn cards below apply to iDrive 7.
+The map layout choices and adjustable overlay below apply to iDrive 7.
+On iDrive 8 this preview offers a separate 702×213 guide panel during
+live CarPlay navigation. The summary sits just below the turn in that
+panel. KOMBI decides whether to display it. There is no map takeover,
+focus request or change to the stock BMW guidance provider.
 
 Both send the cluster map only as H.264 video, with no map data, so this is
 a video pipeline:

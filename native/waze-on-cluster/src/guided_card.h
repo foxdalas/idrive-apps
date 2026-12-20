@@ -28,6 +28,7 @@
 #include <stdint.h>
 
 #include "turn_card.h"
+#include "lane_guidance.h"
 
 namespace woc {
 
@@ -38,6 +39,9 @@ public:
     /* The route box's manoeuvre at now; kind none: the box is empty. */
     void set_box(const Maneuver &m, int64_t now)
     {
+        if (m.kind != box_.kind || m.road != box_.road || m.exit_deg != box_.exit_deg ||
+            m.exit_number != box_.exit_number)
+            clear_lanes();
         box_ = m;
         if (m.kind != Maneuver::None) {
             last_ = m;
@@ -49,6 +53,7 @@ public:
     /* No box at all (its service gone): nothing shown, nothing held. */
     void clear_box()
     {
+        clear_lanes();
         box_ = last_ = Maneuver();
         empty_since_ = -1;
     }
@@ -64,8 +69,21 @@ public:
     }
     void set_provider(int provider)
     {
+        if (provider_ != provider)
+            clear_lanes();
         provider_ = provider;
         follow();
+    }
+    // The native route box has no iAP manoeuvre index. Never attach a
+    // recommendation to a held box or keep it through a provider change.
+    void clear_lanes() { lanes_.clear(); lanes_until_ = 0; }
+    void set_lanes(const std::vector<Lane> &row, int64_t now)
+    {
+        clear_lanes();
+        if (provider_ == 1 && lanes_match(box_.kind, row)) {
+            lanes_ = row;
+            lanes_until_ = now + 5000;
+        }
     }
     int state() const { return state_; }
     int provider() const { return provider_; }
@@ -86,8 +104,12 @@ public:
     /* The manoeuvre the card shows at now. */
     Maneuver shown(int64_t now) const
     {
-        if (box_.kind != Maneuver::None)
-            return box_;
+        if (box_.kind != Maneuver::None) {
+            Maneuver current = box_;
+            if (provider_ == 1 && now < lanes_until_)
+                current.lanes = lanes_;
+            return current;
+        }
         if (guiding() != 1 || last_.kind == Maneuver::None)
             return Maneuver();
         if (last_.distance.empty())   /* the way out: while the navigation guides */
@@ -104,6 +126,8 @@ private:
             last_ = Maneuver();
     }
 
+    int64_t lanes_until_ = 0;
+    std::vector<Lane> lanes_;
     Maneuver box_, last_;   /* last_: the box's last manoeuvre */
     int64_t empty_since_ = -1;
     int state_ = -1, provider_ = -1;   /* -1 not known */

@@ -562,6 +562,28 @@ int main()
         ok("compact: no room for the road with the time left: the time alone at the end",
            low_long == low_long_time && white(low_long, end - tw, 4, end, 27) > 30 &&
                divider(low_long, end - tw - 10, 7, end - tw - 9, 28) >= 15);
+
+        a.remaining = "21 min";
+        for (bool compact : {false, true}) {
+            std::vector<uint8_t> am, pm;
+            a.arrival = "12:59 AM";
+            render_turn_card(a, &am, compact);
+            a.arrival = "12:59 PM";
+            render_turn_card(a, &pm, compact);
+            if (!compact) {
+                // In the adaptive layout the time starts at the left of the footer.
+                int w = 0;
+                card_line(card_font_road(), a.arrival, 160, &w);
+                const int y = render_turn_card(a, &pm, false).content_h - 32;
+                ok("arrival: AM and PM fit after two digits in the footer",
+                   am != pm && white(am, 12 + w - 16, y, 12 + w, y + 32) > 25 &&
+                       white(pm, 12 + w - 16, y, 12 + w, y + 32) > 25);
+                continue;
+            }
+            ok("compact: AM and PM fit after two digits",
+               am != pm && white(am, end - 26, 12, end - 16, 27) > 10 &&
+                   white(am, end - 16, 12, end, 27) > 25 && white(pm, end - 16, 12, end, 27) > 25);
+        }
     }
 
     /* the compact card below the arrow: one line */

@@ -398,6 +398,23 @@ bool maneuver_from_command(const std::map<std::string, std::string> &msg, Maneuv
     return true;
 }
 
+// Keep the clock suffix in the smaller road font, as on the stock-size card.
+static std::vector<CardRun> arrival_runs(const std::string &text, int *width)
+{
+    const size_t space = text.find(' ');
+    auto runs = card_line(card_font_distance(), text.substr(0, space), 100, width);
+    if (space != std::string::npos && !runs.empty()) {
+        int suffix_w = 0;
+        *width += 4;
+        for (CardRun run : card_line(card_font_road(), text.substr(space + 1), 40, &suffix_w)) {
+            run.x16 += *width * 16;
+            runs.push_back(run);
+        }
+        *width += suffix_w;
+    }
+    return runs;
+}
+
 TurnCardSize render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compact, unsigned size_pct)
 {
     if (size_pct < 75 || size_pct > 150)
@@ -429,7 +446,7 @@ TurnCardSize render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, boo
         // The compact card keeps arrival on the same line, after a divider.
         const int text_end = (int)w - 12, gap = 10;
         int arrival_w = 0, left_w = 0;
-        const std::vector<CardRun> arrival = card_line(df, m.arrival, 100, &arrival_w);
+        const std::vector<CardRun> arrival = arrival_runs(m.arrival, &arrival_w);
         std::vector<CardRun> left = arrival.empty() ? std::vector<CardRun>() : card_line(rf, m.remaining, 100, &left_w);
         auto divider = [&](int x, int y0, int y1) {
             for (int y = y0; y < y1; y++)

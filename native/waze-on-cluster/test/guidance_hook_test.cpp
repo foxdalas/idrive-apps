@@ -18,6 +18,7 @@
 
 #include "event_payload.h"
 #include "guidance_hook.h"
+#include "lane_guidance.h"
 
 using namespace woc;
 using namespace woc_test;
@@ -226,6 +227,18 @@ int main()
         v.junction = 1;
         v.exit_angle = 90;
         v.angles = {0, 270};
+        bool numbered = true;
+        for (int i = 1; i <= 19; ++i) {
+            v.type = 27 + i;
+            numbered = numbered && carplay_maneuver(v).exit_number == (unsigned)i;
+        }
+        ok("roundabout numbers come from the manoeuvre type, independent of geometry", numbered);
+        v.type = 30;
+        auto no_angle = v;
+        no_angle.fields = 1;
+        const Maneuver ordinal = carplay_maneuver(no_angle);
+        ok("an exit without an angle keeps its number without inventing a direction",
+           ordinal.kind == Maneuver::Other && ordinal.exit_number == 3);
         const Maneuver ring = carplay_maneuver(v);
         ok("clockwise ring keeps the requested exit and normalises other roads",
            ring.kind == Maneuver::Roundabout && ring.clockwise && ring.exit_deg == 90 &&
@@ -243,7 +256,7 @@ int main()
         v.side = 1;
         v.fields = 1 | 64;
         const Maneuver back_left = carplay_maneuver(v);
-        ok("clockwise U-turn without an angle", back_left.clockwise && back_left.exit_deg == 180);
+        ok("clockwise U-turn without an angle", back_left.clockwise && back_left.exit_deg == 180 && !back_left.exit_number);
     }
     ok("on-ramp: signed exit angle overrides driving side",
        kind_of(9, 1, -45) == Maneuver::KeepLeft && kind_of(9, 0, 45) == Maneuver::KeepRight &&
@@ -272,6 +285,59 @@ int main()
                                          carplay_distance("200", 3) == "200 yd" && carplay_distance(" ", 2).empty() &&
                                          carplay_distance("7", 9) == "7");
 
+    {
+        GuidanceProfile ids;
+        ok("036 profile assigns 0x8015 to lanes, not guidingProvider",
+           lane_profile("observe:23,7,21", &ids) && ids.lanes == 21 && ids.provider == 23 && ids.order == 0);
+        ok("refuse overlapping, truncated or unknown groups",
+           !lane_profile("ltr:21,5,21", &ids) && !lane_profile("ltr:21,5,", &ids) &&
+           !lane_profile("ltr:21,5,999", &ids) && !lane_profile("ltr:23,7,18", &ids) &&
+           !lane_profile("rtl:23,7,21x", &ids) && lane_profile("rtl:23,7,21", &ids) && ids.order == -1);
+
+        // A synthetic CurrentLaneGuiding with a simple source ID, one
+        // reliable row, and three lanes. The last is highlighted.
+        Payload row;
+        row.zeros(16).u8(0).u32(8).u32(1).zeros(16).u32(3 * 21);
+        for (unsigned d : {1, 1, 5})
+            row.u32(d).u32(0).u8(d == 5).u32(0).u32(4).u32(d);
+        row.u32(8).u32(1).u32(2).u8(2).u8(30);
+        Payload p;
+        p.u32(row.b.size()).raw(row).u8(1);
+        auto decode = [&]() { return lane_row(p.b.data(), p.b.size()); };
+        const auto lanes = decode();
+        ok("three lanes, only the last highlighted",
+           lanes == std::vector<Lane>({{Lane::Straight, false}, {Lane::Straight, false}, {Lane::Right, true}}));
+        bool safe = true;
+        for (size_t i = 0; i < p.b.size(); ++i)
+            safe = safe && lane_row(p.b.data(), i).empty();
+        ok("truncated lane rows are ignored", safe);
+        for (size_t offset : {20, 52, 56, 57, 61, 65, 69, 99}) {
+            auto bad = p.b;
+            bad[offset] = 255;
+            ok("unreliable, compound or inconsistent lanes: suppress the row", lane_row(bad.data(), bad.size()).empty());
+        }
+        p.b[99] = 0;
+        ok("no highlighted lane: no recommendation", decode().empty());
+        PhoneGuidance g;
+        feed(&g, maneuver(4, 2, "A"));
+        feed(&g, maneuver(5, 2, "B"));
+        feed(&g, update(1, "300", 2, {4, 5}));
+        g.set_lanes(lanes, 100);
+        ok("a recommendation expires after five seconds", g.lanes(5099) == lanes && g.lanes(5100).empty());
+        g.set_lanes(lanes, 5200);
+        feed(&g, update(1, "250", 2, {4, 5}));
+        ok("a distance update keeps the lanes", g.lanes(5300) == lanes);
+        feed(&g, update(1, "300", 2, {5}));
+        ok("the next turn drops the lanes even in the same direction", g.lanes(5400).empty());
+        g.set_lanes(lanes, 5500);
+        feed(&g, update(5, "300", 2, {5}));
+        g.set_lanes(lanes, 5600);
+        ok("no lanes on a reroute", g.lanes(5600).empty());
+        feed(&g, maneuver(5, 1, "C"));
+        feed(&g, update(1, "100", 2, {5}));
+        g.set_lanes(lanes, 5700);
+        ok("a right lane cannot suggest a left turn", g.lanes(5700).empty());
+    }
     {
         PhoneGuidance g;
         /* six manoeuvres, each with its own distance from the one before */

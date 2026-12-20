@@ -605,6 +605,7 @@ int serve(Config cfg)
      * sig_fd). */
     GuidanceLink guidance;
     guidance.set_hook_socket(cfg.str("guidance_socket"));
+    guidance.set_lane_profile(cfg.str("lane_profile"));
     bool guided = false, guidance_tried = cfg.num("guidance") != 1;
     if (guidance_tried)
         log_info("guidance: off; the turn card shows the app's example only, and the map stays over BMW's route");

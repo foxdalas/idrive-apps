@@ -117,7 +117,7 @@ test-bin: $(CPP_TESTS)
 NODE_TESTS = locate permissions file_mode mutation undo rollback_conf patch patchd_patch patchd_activate \
 	patchd_hud patchd_profile patchd_profile_write patchd_dlt patchd_reboot patchd_wifi patchd_view patchd_problem wifi_band projection dlt_capture capture_host recovery recovery_watcher recovery_boot \
 	recovery_lock recmgr_list inmem journal_keep journal_keep_native logs collect_logs logs_fw units x86_flow aapd_locate aapd head_unit coding patch_report cinemo_view_locate cinemo_layouts_locate \
-	layouts patchd_layouts cinemo_aa_layouts_locate conf
+	layouts patchd_layouts cinemo_aa_layouts_locate conf lane_profile
 ROLLBACK_RUNS = $(addprefix node-rollback.,$(ROLLBACK_PART_IDS))
 ACTIVATION = patchd_activate.coding patchd_activate.migration patchd_activate.conflicts patchd_activate.install
 LONG_TESTS = $(ACTIVATION) aapd.socket aapd.hooks aapd.patcher aapd.head-unit aapd.recovery recovery recovery_watcher recovery_boot patchd_patch patch

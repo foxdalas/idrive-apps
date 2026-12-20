@@ -157,6 +157,31 @@ render's `fresh_ms`) unless the cluster's target cannot wait for it (tiles
 of the map a change uncovers there). With a cluster-render that does not
 take `fresh_ms`, only a map its host hides counts as not seen.
 
+**Lane guidance (experimental, off by default).** A test build can subscribe
+to BMW Guidance's currentLaneGuiding on iDrive 7. The field numbers vary
+even within major version 7. Use only a profile from the target unit.
+Save logs includes the suggested `lane_profile=observe:…` in `deploy.txt`
+when the installed OAP catalogue is recognised. Alternatively, run
+`node patch/lane_profile.js <someip-interfaces.json>` on a copy of that
+catalogue. The numbers are the provider, destination and lane groups.
+For example, the inspected 036 catalogue puts lanes at 0x8015 and the
+provider at 0x8017. Earlier builds use 0x8015 for the provider.
+
+Set the printed value in the test build's waze-on-cluster.conf. Observe
+mode logs the supported lane count on change without displaying a row.
+Only after checking lane order, highlights and timing on the target,
+replace `observe` with `ltr` or `rtl` for left-to-right or right-to-left
+array order. This describes the message, independent of traffic side.
+Revert to `off` after a firmware change.
+
+The top card accepts one reliable row with two to six simple lanes.
+Highlighting comes from the car. A compound direction, special lane,
+ambiguous row or conflicting turn suppresses the strip. A new instruction,
+reroute, provider change or five seconds without updates clears it.
+The field lacks a confirmed CarPlay maneuver ID. A matching direction
+alone cannot prove association, so this is for controlled testing only.
+The compact card never shows lanes.
+
 **BMW's turn box.** While the map shows, BMW's CarPlay turn-by-turn box on
 the cluster is hidden (cluster-render README, "Guide hold"). The app's
 **Hide BMW's turn box** checkbox turns that off and on at once.
@@ -243,7 +268,9 @@ keep the standard arrow.
 For CarPlay roundabouts the top card also shows well-separated side roads
 in grey. Both sizes follow the driving side around the ring, keeping the
 exit on its original bearing. A U-turn needs no exit angle.
-The card follows the hook of the phone whose
+A numbered exit (1–19) appears inside the ring or beside the compact
+icon. Without an angle, CarPlay shows just the ring and number.
+A U-turn has no number. The card follows the hook of the phone whose
 guidance the navigation shows (guidingProvider names CarPlay or Android
 Auto), and only then. A hook reports until its program ends or its
 phone says no route is set (CarPlay's routeGuidanceState no route or

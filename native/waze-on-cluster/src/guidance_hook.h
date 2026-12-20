@@ -102,6 +102,7 @@ public:
     {
         src_[s] = State();
         if (s == CarPlay) {
+            clear_lanes();
             update_ = CarPlayUpdate();
             maneuvers_.clear();
         }
@@ -118,6 +119,10 @@ public:
      * active. -1: none (any other provider, or not known), the card falls
      * back to the navigation's route box. */
     int pick(int provider) const;
+    // A row belongs only to the currently active CarPlay instruction.
+    void set_lanes(const std::vector<Lane> &lanes, int64_t now);
+    void clear_lanes() { lanes_.clear(); }
+    const std::vector<Lane> &lanes(int64_t now);
     /* A source's manoeuvres, the next first (none while it guides nowhere). */
     const std::vector<Maneuver> &list(Source s) const { return src_[s].list; }
 
@@ -131,6 +136,8 @@ private:
     void rebuild_carplay();
 
     State src_[2];
+    std::vector<Lane> lanes_;
+    int64_t lanes_until_ = 0;
     CarPlayUpdate update_;
     std::map<uint16_t, CarPlayManeuver> maneuvers_;
 };

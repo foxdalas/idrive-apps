@@ -477,6 +477,29 @@ int main()
         render_turn_card(ring, &small, true);
         ok("compact ring also changes circulation", small != simple);
     }
+    {
+        Maneuver numbered = m;
+        numbered.exit_number = 12;
+        std::vector<uint8_t> label, small, simple;
+        render_turn_card(numbered, &label);
+        render_turn_card(numbered, &small, true);
+        render_turn_card(m, &simple, true);
+        ok("two-digit exit inside the ring and next to the compact icon",
+           white(label, 24, 26, 36, 33) > 16 && small != simple);
+        numbered.exit_number = 20;
+        render_turn_card(numbered, &label);
+        ok("invalid exit number leaves the ring unchanged", label == rb_right);
+        Maneuver turn;
+        turn.kind = Maneuver::Right;
+        render_turn_card(turn, &simple, true);
+        turn.lanes = {{Lane::Straight, false}, {Lane::Straight, false}, {Lane::Right, true}};
+        render_turn_card(turn, &label);
+        render_turn_card(turn, &small, true);
+        ok("recommended lane bright, the rest grey, compact unchanged",
+           label.size() == (size_t)kTurnCardW * (kTurnCardH + 38) * 4 &&
+               white(label, 210, 60, 242, 89) > 10 && white(label, 112, 60, 202, 89) == 0 &&
+               grey(label, 112, 60, 202, 89) > 25 && small == simple);
+    }
     m.exit_deg = -90;
     render_turn_card(m, &rb_left);
     ok("roundabout, the exit left: round anticlockwise by the right, the head left, the quarter left of the way in grey",

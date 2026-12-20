@@ -18,6 +18,7 @@
 #include <vsomeip/vsomeip.hpp>
 
 #include "arrival.h"
+#include "lane_guidance.h"
 #include "cluster_nav_view.h"
 #include "log.h"
 #include "route_box.h"
@@ -33,17 +34,6 @@ const vsomeip::event_t kEvent = 0x8002;        /* the route box of each screen *
 const vsomeip::eventgroup_t kGroup = 0x0002;
 const vsomeip::service_t kGuidance = 0xFB1A;   /* Guidance */
 const vsomeip::major_version_t kGuidanceMajor = 7;
-/* Guidance's fields the card reads, each an event in a group of its own */
-const struct {
-    vsomeip::event_t event;
-    vsomeip::eventgroup_t group;
-    const char *name;
-} kGuidanceFields[] = {
-    {0x8002, 0x0002, "guidanceState"},          /* u32: 0 inactive, 1 calculating, 2 active */
-    {0x8015, 0x0015, "guidingProvider"},        /* u32: 0 none, 1 CarPlay, 2 Android Auto, ... */
-    {0x8005, 0x0005, "finalDestinationInfo"},   /* arrival.h */
-};
-const vsomeip::event_t kGuidanceState = 0x8002, kGuidingProvider = 0x8015, kDestination = 0x8005;
 const vsomeip::service_t kKombi = 0xB51B;   /* KombiIF */
 const vsomeip::instance_t kKombiInstance = 0x0001;
 const vsomeip::major_version_t kKombiMajor = 1;
@@ -142,6 +132,27 @@ void GuidanceLink::wake()
     (void)n;
 }
 
+/* Only used with the target's own catalogue (patch/lane_profile.js).
+ * The same Guidance major version has different event IDs across builds. */
+void GuidanceLink::set_lane_profile(const std::string &profile)
+{
+    if (profile == "off")
+        return;
+    GuidanceProfile ids;
+    if (!lane_profile(profile, &ids)) {
+        log_warn("guidance: invalid lane profile, keeping default fields");
+        return;
+    }
+    fields_ = {{0x8002, 2, "guidanceState"}};
+    auto add = [&](uint16_t group, const char *name) {
+        fields_.push_back({static_cast<uint16_t>(0x8000 | group), group, name});
+    };
+    add(ids.provider, "guidingProvider");
+    add(ids.destination, "finalDestinationInfo");
+    add(ids.lanes, "currentLaneGuiding");
+    lane_order_ = ids.order;
+}
+
 bool GuidanceLink::start(std::string *err)
 {
     if (wake_[0] < 0) {
@@ -180,13 +191,16 @@ bool GuidanceLink::start(std::string *err)
     app_->register_availability_handler(
         kGuidance, kInstance, [this](vsomeip::service_t, vsomeip::instance_t, bool up) { on_guide_availability(up); },
         vsomeip::ANY_MAJOR, vsomeip::ANY_MINOR);
-    app_->register_message_handler(kGuidance, kInstance, kGuidanceState,
+    app_->register_message_handler(kGuidance, kInstance, fields_[0].event,
                                    [this](const std::shared_ptr<vsomeip::message> &m) { on_guiding(m, false); });
-    app_->register_message_handler(kGuidance, kInstance, kGuidingProvider,
+    app_->register_message_handler(kGuidance, kInstance, fields_[1].event,
                                    [this](const std::shared_ptr<vsomeip::message> &m) { on_guiding(m, true); });
-    app_->register_message_handler(kGuidance, kInstance, kDestination,
+    app_->register_message_handler(kGuidance, kInstance, fields_[2].event,
                                    [this](const std::shared_ptr<vsomeip::message> &m) { on_destination(m); });
-    for (const auto &f : kGuidanceFields) {
+    if (fields_.size() == 4)
+        app_->register_message_handler(kGuidance, kInstance, fields_[3].event,
+                                       [this](const std::shared_ptr<vsomeip::message> &m) { on_lanes(m); });
+    for (const auto &f : fields_) {
         const char *name = f.name;
         app_->register_subscription_status_handler(
             kGuidance, kInstance, f.group, f.event,
@@ -247,7 +261,7 @@ void GuidanceLink::stop()
         app_->release_event(kService, kInstance, kEvent);
     }
     if (guide_subscribed) {
-        for (const auto &f : kGuidanceFields) {
+        for (const auto &f : fields_) {
             app_->unsubscribe(kGuidance, kInstance, f.group);
             app_->release_event(kGuidance, kInstance, f.event);
         }
@@ -367,6 +381,7 @@ void GuidanceLink::on_guide_availability(bool up)
             guiding_.store(-1);
             bmw_route_.store(false);
             arrival_.clear();
+            phone_.clear_lanes();
         }
     }
     log_info("guidance: the navigation's Guidance service %s", up ? "offered" : "gone");
@@ -481,6 +496,8 @@ void GuidanceLink::on_guiding(const std::shared_ptr<vsomeip::message> &msg, bool
             card_.set_provider(v);
         else
             card_.set_state(v);
+        if (before != v)
+            phone_.clear_lanes();
         now = card_.guiding();
         guiding_.store(now);
         bmw_route_.store(card_.bmw_route());
@@ -495,6 +512,28 @@ void GuidanceLink::on_guiding(const std::shared_ptr<vsomeip::message> &msg, bool
     log_info("guidance: the navigation's %s %d", provider ? "guidingProvider" : "guidanceState", v);
     if (now != was)
         log_info("guidance: the navigation %s", now == 1 ? "guides" : now == 0 ? "does not guide" : "guiding not known");
+    wake();
+}
+
+void GuidanceLink::on_lanes(const std::shared_ptr<vsomeip::message> &msg)
+{
+    const auto pl = msg ? msg->get_payload() : nullptr;
+    auto row = pl ? lane_row(pl->get_data(), pl->get_length()) : std::vector<Lane>();
+    if (lane_order_ < 0)
+        std::reverse(row.begin(), row.end());
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!guide_up_ || card_.provider() != 1)
+            row.clear();
+        if (last_lane_count_ != (int)row.size()) {
+            last_lane_count_ = (int)row.size();
+            log_info("guidance: currentLaneGuiding: %d supported lanes (%s)", last_lane_count_,
+                     lane_order_ ? "experimental" : "observe only");
+        }
+        if (!lane_order_)
+            return;
+        phone_.set_lanes(row, steady_ms());
+    }
     wake();
 }
 
@@ -604,6 +643,8 @@ bool GuidanceLink::take(Maneuver *m)
             const std::vector<Maneuver> &list = phone_.list((PhoneGuidance::Source)source);
             if (!list.empty())
                 shown = list.front();
+            if (source == PhoneGuidance::CarPlay)
+                shown.lanes = phone_.lanes(now_ms);
         } else {
             shown = card_.shown(now_ms);
         }
@@ -627,7 +668,7 @@ bool GuidanceLink::take(Maneuver *m)
                  (long long)(kSettleMs / 1000));
     }
     if (guide_subscribe) {
-        for (const auto &f : kGuidanceFields) {
+        for (const auto &f : fields_) {
             app_->request_event(kGuidance, kInstance, f.event, std::set<vsomeip::eventgroup_t>{f.group},
                                 vsomeip::event_type_e::ET_UNKNOWN, vsomeip::reliability_type_e::RT_UNKNOWN);
             app_->subscribe(kGuidance, kInstance, f.group, kGuidanceMajor);

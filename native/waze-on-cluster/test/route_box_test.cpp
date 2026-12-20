@@ -156,7 +156,8 @@ int main()
             Payload q;
             q.u32(0).screen(kClusterRouteBox, {roundabout("50", 4, "Rua Exemplo", x.angle, x.exit)});
             parse(q, kClusterRouteBox, &e);
-            all = all && route_box_maneuver(e, &m) && m.kind == Maneuver::Roundabout && m.exit_deg == x.deg;
+            all = all && route_box_maneuver(e, &m) && m.kind == Maneuver::Roundabout && m.exit_deg == x.deg &&
+                  m.exit_number == x.exit;
         }
         ok("its exits: 360 straight on (0), 90 right, 180 a U-turn round it, 225 back left (-135), 1", all);
     }

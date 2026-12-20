@@ -13,7 +13,12 @@ The compact card keeps its simple arrow.
 
 CarPlay roundabouts now show clockwise circulation in left-hand traffic.
 The top card also shows other exits in grey when the phone supplies
-well-separated angles.
+well-separated angles. Roundabout exits 1 to 19 appear in the ring or
+beside it on the compact card.
+
+Experimental CarPlay lane guidance can show a row of recommended lanes
+below the top card. It is off by default. Save logs includes the available
+observation profile when the head unit has a supported interface catalogue.
 
 ## 0.18.3
 

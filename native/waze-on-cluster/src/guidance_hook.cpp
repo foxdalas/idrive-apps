@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "route_box.h"
+#include "lane_guidance.h"
 
 namespace woc {
 
@@ -246,13 +247,15 @@ Maneuver carplay_maneuver(const CarPlayManeuver &c)
     default:
         if (c.type == kUTurnAtRoundabout || (c.type >= kRoundaboutExit1 && c.type <= kRoundaboutExit19)) {
             const bool has_angle = c.fields & kHasExitAngle;
-            if (((c.fields & kHasSide) && c.side > 1) || (!has_angle && c.type != kUTurnAtRoundabout) ||
+            if (((c.fields & kHasSide) && c.side > 1) ||
                 (has_angle && (c.exit_angle < -180 || c.exit_angle > 360))) {
                 m.kind = Maneuver::Other;
             } else {
-                m.kind = Maneuver::Roundabout;
-                m.exit_deg = has_angle ? signed_angle(c.exit_angle) : 180;
+                m.kind = has_angle || c.type == kUTurnAtRoundabout ? Maneuver::Roundabout : Maneuver::Other;
+                m.exit_deg = has_angle ? signed_angle(c.exit_angle) : (c.type == kUTurnAtRoundabout ? 180 : 0);
                 m.clockwise = left_traffic;
+                if (c.type != kUTurnAtRoundabout && (c.fields & kHasType))
+                    m.exit_number = c.type - kRoundaboutExit1 + 1;
             }
         } else {
             m.kind = Maneuver::Other;   /* ferries and unknown types */
@@ -281,7 +284,9 @@ bool PhoneGuidance::on_datagram(const uint8_t *p, size_t n, int pid, int64_t now
         return false;
     if (kind == kHookCarPlayUpdate || kind == kHookCarPlayManeuver) {
         State &s = src_[CarPlay];
+        const int previous = update_.list.empty() ? -1 : update_.list.front();
         if (s.pid != pid) {   /* another carplay: nothing of the last one's */
+            clear_lanes();
             maneuvers_.clear();
             update_ = CarPlayUpdate();
         }
@@ -304,6 +309,9 @@ bool PhoneGuidance::on_datagram(const uint8_t *p, size_t n, int pid, int64_t now
             maneuvers_[m.index] = m;
         }
         s.guiding = (update_.fields & kUpdateState) && update_.state != 0 && update_.state != 2;
+        if (update_.state != 1 || update_.list.empty() || update_.list.front() != previous ||
+            (kind == kHookCarPlayManeuver && m.index == previous))
+            clear_lanes();
         rebuild_carplay();
         return true;
     }
@@ -328,6 +336,23 @@ bool PhoneGuidance::on_datagram(const uint8_t *p, size_t n, int pid, int64_t now
         }
     }
     return true;
+}
+
+void PhoneGuidance::set_lanes(const std::vector<Lane> &lanes, int64_t now)
+{
+    clear_lanes();
+    const State &s = src_[CarPlay];
+    if (update_.state != 1 || s.list.empty() || !lanes_match(s.list.front().kind, lanes))
+        return;
+    lanes_ = lanes;
+    lanes_until_ = now + 5000;
+}
+
+const std::vector<Lane> &PhoneGuidance::lanes(int64_t now)
+{
+    if (now >= lanes_until_)
+        clear_lanes();
+    return lanes_;
 }
 
 void PhoneGuidance::rebuild_carplay()

@@ -227,9 +227,11 @@ Maneuver event_maneuver(const RouteBoxEvent &e)
     Maneuver m;
     m.kind = kind_of_event(e.kind, e.direction);
     if (m.kind == Maneuver::Roundabout) {
-        if (e.exit_angle >= 1 && e.exit_angle <= 360)
+        if (e.exit_angle >= 1 && e.exit_angle <= 360) {
             m.exit_deg = e.exit_angle > 180 ? e.exit_angle - 360 : e.exit_angle;
-        else
+            if (e.exit_number <= 19)
+                m.exit_number = e.exit_number;
+        } else
             m.kind = Maneuver::Other;
     }
     if (m.kind != Maneuver::None) {

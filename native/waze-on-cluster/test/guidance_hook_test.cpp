@@ -216,8 +216,34 @@ int main()
         const bool wrap = kind_of(46, 0, 270, &deg) == Maneuver::Roundabout && deg == -90;
         ok("a roundabout: its exit angle, a U-turn round it at 180, angles past 180 the other way",
            third && left && back && wrap);
-        ok("a roundabout without an angle, or where traffic keeps left: a plain mark",
-           kind_of(30) == Maneuver::Other && kind_of(30, 1, 90) == Maneuver::Other);
+        ok("roundabout without an angle or with invalid geometry: a plain mark",
+           kind_of(30) == Maneuver::Other && kind_of(30, 2, 90) == Maneuver::Other &&
+               kind_of(30, 1, 361) == Maneuver::Other && kind_of(30, 0, -181) == Maneuver::Other);
+        CarPlayManeuver v;
+        v.type = 30;
+        v.fields = 1 | 64 | 128 | 256;
+        v.side = 1;
+        v.junction = 1;
+        v.exit_angle = 90;
+        v.angles = {0, 270};
+        const Maneuver ring = carplay_maneuver(v);
+        ok("clockwise ring keeps the requested exit and normalises other roads",
+           ring.kind == Maneuver::Roundabout && ring.clockwise && ring.exit_deg == 90 &&
+               ring.other_angles == std::vector<int16_t>({-90, 0}));
+        v.side = 0;
+        ok("a change of circulation updates the card", carplay_maneuver(v) != ring);
+        for (const auto &bad : std::vector<std::vector<int16_t>>{
+                 {90}, {0, 20}, {0, 360}, {-181}, {180}, {50}, {-140, -100, -60, -20, 10, 40}}) {
+            v.angles = bad;
+            const Maneuver simple = carplay_maneuver(v);
+            ok("unclear exits leave the roundabout intact",
+               simple.kind == Maneuver::Roundabout && simple.other_angles.empty() && simple.exit_deg == 90);
+        }
+        v.type = 19;
+        v.side = 1;
+        v.fields = 1 | 64;
+        const Maneuver back_left = carplay_maneuver(v);
+        ok("clockwise U-turn without an angle", back_left.clockwise && back_left.exit_deg == 180);
     }
     ok("on-ramp: signed exit angle overrides driving side",
        kind_of(9, 1, -45) == Maneuver::KeepLeft && kind_of(9, 0, 45) == Maneuver::KeepRight &&

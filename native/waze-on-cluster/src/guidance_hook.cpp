@@ -60,6 +60,35 @@ const uint16_t kHasType = 1, kHasRoad = 2, kHasDescription = 4, kHasDistanceText
                kHasJunction = 128, kHasExitAngle = 256;
 const uint16_t kUpdateState = 1, kUpdateDistanceText = 8, kUpdateUnits = 16, kUpdateList = 128;
 
+/* Signed or clockwise from straight ahead. */
+int signed_angle(int degrees)
+{
+    int a = degrees % 360;
+    return a > 180 ? a - 360 : a <= -180 ? a + 360 : a;
+}
+
+/* Leave space for the approach and arrowhead. If the set is too dense
+ * or inconsistent, show just the ring and the chosen exit. */
+void roundabout_roads(const CarPlayManeuver &c, Maneuver *m)
+{
+    if (!(c.fields & kHasJunction) || c.junction != 1 || c.angles.empty() || c.angles.size() > 5 ||
+        std::abs(m->exit_deg) > 135)
+        return;
+    auto roads = c.angles;
+    for (int16_t &a : roads) {
+        if (a < -180 || a > 360)
+            return;
+        a = signed_angle(a);
+        if (std::abs(a) > 145 || std::abs(a - m->exit_deg) < 45)
+            return;
+    }
+    std::sort(roads.begin(), roads.end());
+    for (size_t i = 1; i < roads.size(); ++i)
+        if (roads[i] - roads[i - 1] < 30)
+            return;
+    m->other_angles = roads;
+}
+
 /* The phone lists the other roads separately from the exit. Only refine
  * a fork when the selected road is on the indicated edge of the junction.
  * Leave ordinary two-way forks and crowded junctions to the standard icon. */
@@ -216,19 +245,14 @@ Maneuver carplay_maneuver(const CarPlayManeuver &c)
     case kArriveRight: m.kind = Maneuver::ArriveRight; break;
     default:
         if (c.type == kUTurnAtRoundabout || (c.type >= kRoundaboutExit1 && c.type <= kRoundaboutExit19)) {
-            /* drawn anticlockwise: where traffic keeps right only */
-            if (left_traffic) {
+            const bool has_angle = c.fields & kHasExitAngle;
+            if (((c.fields & kHasSide) && c.side > 1) || (!has_angle && c.type != kUTurnAtRoundabout) ||
+                (has_angle && (c.exit_angle < -180 || c.exit_angle > 360))) {
                 m.kind = Maneuver::Other;
-            } else if (c.fields & kHasExitAngle) {
-                int a = c.exit_angle % 360;
-                a = a > 180 ? a - 360 : a <= -180 ? a + 360 : a;
-                m.kind = Maneuver::Roundabout;
-                m.exit_deg = a;
-            } else if (c.type == kUTurnAtRoundabout) {
-                m.kind = Maneuver::Roundabout;
-                m.exit_deg = 180;
             } else {
-                m.kind = Maneuver::Other;
+                m.kind = Maneuver::Roundabout;
+                m.exit_deg = has_angle ? signed_angle(c.exit_angle) : 180;
+                m.clockwise = left_traffic;
             }
         } else {
             m.kind = Maneuver::Other;   /* ferries and unknown types */
@@ -236,7 +260,10 @@ Maneuver carplay_maneuver(const CarPlayManeuver &c)
     }
     if (!(c.fields & kHasType))
         m.kind = Maneuver::Other;
-    fork_geometry(c, &m);
+    if (m.kind == Maneuver::Roundabout)
+        roundabout_roads(c, &m);
+    else
+        fork_geometry(c, &m);
     const std::string road = (c.fields & kHasRoad) && !blank(c.road) ? c.road : (c.fields & kHasDescription) ? c.description : "";
     m.road = road_text(road);
     if (c.fields & kHasDistanceText)

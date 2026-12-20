@@ -226,7 +226,7 @@ to it as the phone shows it, Android Auto's with its event's distance; the
 whole list is kept. CarPlay's manoeuvre types are drawn as carplay converts
 them for the navigation: turns, slight and sharp turns, U-turns over the
 side traffic keeps to, keep left or right, an off-ramp as an exit to its
-side, a roundabout by its exit angle where traffic keeps right, the
+side, a roundabout by its exit angle and driving side, the
 destination ahead or on a side. For an on-ramp the card draws a fork,
 left for a negative exit angle and right for a positive one. With a zero
 or missing angle it points left in right-hand traffic (the default) and
@@ -240,6 +240,9 @@ shows the selected branch in white and the others in grey. This requires
 an intersection with a signed exit angle on the indicated side, outside
 the other branches. Missing or conflicting geometry and the compact card
 keep the standard arrow.
+For CarPlay roundabouts the top card also shows well-separated side roads
+in grey. Both sizes follow the driving side around the ring, keeping the
+exit on its original bearing. A U-turn needs no exit angle.
 The card follows the hook of the phone whose
 guidance the navigation shows (guidingProvider names CarPlay or Android
 Auto), and only then. A hook reports until its program ends or its

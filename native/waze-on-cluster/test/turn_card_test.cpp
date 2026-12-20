@@ -458,6 +458,25 @@ int main()
     render_turn_card(m, &rb_right);
     ok("roundabout, the first exit right: the ring's left grey, the arm and head right",
        grey(rb_right, 6, 14, 30, 44) > 20 && white(rb_right, 44, 22, 54, 36) > 15 && white(rb_right, 6, 22, 20, 36) == 0);
+    {
+        Maneuver ring = m;
+        ring.other_angles = {-90, 0};
+        std::vector<uint8_t> detail, small, simple;
+        render_turn_card(ring, &detail);
+        ok("roundabout: grey roads left and ahead, white exit right",
+           grey(detail, 7, 24, 17, 34) > 10 && grey(detail, 26, 6, 34, 15) > 10 &&
+               white(detail, 44, 22, 54, 36) > 15);
+        render_turn_card(ring, &small, true);
+        render_turn_card(m, &simple, true);
+        ok("compact ring omits side roads", small == simple);
+        ring.clockwise = true;
+        render_turn_card(ring, &detail);
+        ok("clockwise circulation goes around the left, preserves the exit and grey roads",
+           white(detail, 17, 24, 24, 34) > 15 && white(detail, 44, 22, 54, 36) > 15 &&
+               grey(detail, 7, 24, 17, 34) > 10);
+        render_turn_card(ring, &small, true);
+        ok("compact ring also changes circulation", small != simple);
+    }
     m.exit_deg = -90;
     render_turn_card(m, &rb_left);
     ok("roundabout, the exit left: round anticlockwise by the right, the head left, the quarter left of the way in grey",

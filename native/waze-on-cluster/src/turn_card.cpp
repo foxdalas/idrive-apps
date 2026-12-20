@@ -140,11 +140,14 @@ void arrow(Icon *ic, const std::vector<Pt> &pts, float r)
 
 /* The roundabout: the ring grey, the way round it white from its foot
  * anticlockwise to the exit, the exit's arm and head along bearing exit. */
-void roundabout(Icon *ic, int exit_deg)
+void roundabout(Icon *ic, const Maneuver &m, bool compact)
 {
     const Pt c = {24, 25};
     const float r = 10, ring = 2.6f;
-    float e = (float)exit_deg;
+    // Reflect the bearings before mirroring the icon so the roads stay
+    // on the same side of the screen when circulation changes.
+    const float sign = m.clockwise ? -1.0f : 1.0f;
+    float e = sign * m.exit_deg;
     if (e > 180 || e <= -180)
         e = std::fmod(std::fmod(e + 180, 360.0f) + 360, 360.0f) - 180;
     /* the exit kept clear of the way in: the sharpest right at 140, back
@@ -153,6 +156,14 @@ void roundabout(Icon *ic, int exit_deg)
         e = e >= 165 ? -135 : 140;
     if (e < -135)
         e = -135;
+    if (!compact) {
+        for (int angle : m.other_angles) {
+            const Pt u = bearing(sign * angle);
+            const Pt start = {c.x + u.x * r, c.y + u.y * r};
+            const Pt end = {c.x + u.x * 20, c.y + u.y * 20};
+            ic->strokes.push_back({{start, end}, 2.2f, true});
+        }
+    }
     ic->arcs.push_back({c, r, ring, 0, 360, true});
     ic->strokes.push_back({{{24, 47}, {24, c.y + r}}, kHalf, false});
     /* anticlockwise from the foot (bearing 180) down to e */
@@ -182,7 +193,7 @@ Icon icon_of(const Maneuver &m, bool compact, bool *mirror)
 {
     Icon ic;
     *mirror = false;
-    if (!compact && !m.other_angles.empty()) {
+    if (!compact && m.kind != Maneuver::Roundabout && !m.other_angles.empty()) {
         const Pt junction = {24, 26};
         for (int angle : m.other_angles) {
             const Pt u = bearing(angle);
@@ -228,7 +239,10 @@ Icon icon_of(const Maneuver &m, bool compact, bool *mirror)
         ic.strokes.push_back({{{19, 47}, {19, 3}}, kHalf, true});
         arrow(&ic, {{19, 47}, {19, 30}, {29, 20}}, 9);
         break;
-    case Maneuver::Roundabout: roundabout(&ic, m.exit_deg); break;
+    case Maneuver::Roundabout:
+        *mirror = m.clockwise;
+        roundabout(&ic, m, compact);
+        break;
     case Maneuver::Arrive: flag(&ic, 15); break;
     /* the flag at the road's side: mirrored, on the left */
     case Maneuver::ArriveLeft:

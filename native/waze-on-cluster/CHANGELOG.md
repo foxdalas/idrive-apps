@@ -11,6 +11,10 @@ For three- and four-way CarPlay forks and exits, the top card draws the
 other roads in grey when the phone supplies clear, consistent angles.
 The compact card keeps its simple arrow.
 
+CarPlay roundabouts now show clockwise circulation in left-hand traffic.
+The top card also shows other exits in grey when the phone supplies
+well-separated angles.
+
 ## 0.18.3
 
 The boot check waits for an ongoing restore to finish if a stop arrives

@@ -22,10 +22,10 @@ inline bool lane_profile(const std::string &text, GuidanceProfile *out)
     if (i == std::string::npos)
         return false;
     const auto mode = text.substr(0, i++);
-    if (mode != "observe" && mode != "ltr" && mode != "rtl")
+    if (mode != "observe" && mode != "ltr" && mode != "rtl" && mode != "checked" && mode != "single")
         return false;
     GuidanceProfile p;
-    p.order = mode == "ltr" ? 1 : mode == "rtl" ? -1 : 0;
+    p.order = mode == "ltr" ? 1 : mode == "rtl" ? -1 : mode == "checked" ? 2 : mode == "single" ? 3 : 0;
     for (auto v : {&p.provider, &p.destination, &p.lanes}) {
         if (i == text.size() || text[i] < '1' || text[i] > '9')
             return false;
@@ -47,7 +47,7 @@ inline bool lane_profile(const std::string &text, GuidanceProfile *out)
 /* The CurrentLaneGuiding field in BMW's Guidance service. Read one entire,
  * reliable row of lanes. Never omit individual lanes or reduce a
  * compound arrow to a single direction. Arrays carry byte counts. */
-inline std::vector<Lane> lane_row(const uint8_t *p, size_t n)
+inline std::vector<Lane> lane_row(const uint8_t *p, size_t n, bool single = false)
 {
     if (!p || n < 49 || n > 1024)
         return {};
@@ -96,7 +96,7 @@ inline std::vector<Lane> lane_row(const uint8_t *p, size_t n)
             lane.alternatives.push_back(static_cast<Lane::Direction>(branch));
         }
         const uint32_t highlight = read(1);
-        if (highlight > 1 || read(4) != 0 || read(4) != 4 || read(4) != d)
+        if (highlight > 1 || read(4) != 0 || (!single && (read(4) != 4 || read(4) != d)))
             return {};   // additionalLaneInfo, directionsToFollow
         lane.highlighted = highlight == 1;
         lanes.push_back(lane);
@@ -114,6 +114,33 @@ inline std::vector<Lane> lane_row(const uint8_t *p, size_t n)
     }
     // recommended position, progress, car position. No second row.
     return n - pos == 3 ? lanes : std::vector<Lane>();
+}
+
+// Preview only. Do not reverse a row by guessing from the turn.
+// Accept conventional left-to-right branch layouts with a distinct
+// progression. For identical markings only symmetric highlights are safe.
+inline bool conventional_row(const std::vector<Lane> &row)
+{
+    auto rank = [](Lane::Direction d) {
+        return d == Lane::Left ? -2 : d == Lane::SlightLeft ? -1 :
+               d == Lane::Right ? 2 : d == Lane::SlightRight ? 1 : 0;
+    };
+    int last_min = -3, last_max = -3;
+    bool distinct = false;
+    for (size_t i = 0; i < row.size(); ++i) {
+        int low = rank(row[i].direction), high = low;
+        for (auto d : row[i].alternatives) {
+            low = std::min(low, rank(d));
+            high = std::max(high, rank(d));
+        }
+        if (low < last_min || high < last_max)
+            return false;
+        if (i && (low != last_min || high != last_max))
+            distinct = true;
+        last_min = low;
+        last_max = high;
+    }
+    return distinct || std::equal(row.begin(), row.end(), row.rbegin());
 }
 
 /* A lane notification describes the current junction, not a future turn.

@@ -2,13 +2,12 @@
 
 ## Unreleased
 
-Resize the turn card over the cluster map from 75% to 150% in 5% steps.
-The size changes immediately and is kept after restarting iDrive. At the
-top, the street wraps beside the arrow and the trip times have their own
-row below. The card stays within 450 pixels as text grows; below the
-position arrow it remains one compact line. Keep the image layer when text
-wraps or trip times change, save size after adjustment settles, and let real
-directions take priority over automatic size examples.
+## 0.18.5
+
+iDrive 7 test build. The top card moves trip details to the bottom
+of the map. Experimental CarPlay lane guidance checks the local
+interface catalogue before subscribing. Compare with the phone while parked.
+
 The top turn card uses the full width for the next road. A bar below
 the map arrow shows arrival time, distance to the destination when
 available and time left. The compact card keeps its existing layout.
@@ -33,9 +32,18 @@ during a reroute. Lane recommendations take priority over the second turn
 and can now show shared left, straight and right branches.
 
 Experimental CarPlay lane guidance can show a row of recommended lanes
-below the top card. It is off by default. Save logs includes the available
+below the top card. Save logs includes the available
 observation profile when the head unit has a supported interface catalogue.
 
+## 0.18.4
+
+Resize the turn card over the cluster map from 75% to 150% in 5% steps.
+The size changes immediately and is kept after restarting iDrive. At the
+top, the street wraps beside the arrow and the trip times have their own
+row below. The card stays within 450 pixels as text grows; below the
+position arrow it remains one compact line. Keep the image layer when text
+wraps or trip times change, save size after adjustment settles, and let real
+directions take priority over automatic size examples.
 ## 0.18.3
 
 The boot check waits for an ongoing restore to finish if a stop arrives

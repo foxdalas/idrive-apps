@@ -168,7 +168,7 @@ private:
     };
     std::vector<Field> fields_{{0x8002, 2, "guidanceState"}, {0x8015, 21, "guidingProvider"},
                                {0x8005, 5, "finalDestinationInfo"}};
-    int lane_order_ = 0;   // observe only, 1 left to right, -1 right to left
+    int lane_order_ = 0;   // 0 observe, +/-1 explicit order, 2/3 checked rows (with/without directions array)
     int last_lane_count_ = -1;
     PhoneGuidance phone_;   /* shared with the lane callback under mutex_ */
     GuidedCard card_;

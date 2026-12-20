@@ -28,11 +28,39 @@ function profile(catalogue, order) {
     return order + ':' + ids.slice(1).join(',');
 }
 
+// Only choose a decoder for a known lane layout on this particular unit.
+function detect(catalogue) {
+    const prefix = 'de.bmw.infotainment.navigation.GuidingTypes.';
+    const types = catalogue.datatypes;
+    const type = name => types[prefix + name];
+    function layout(name) {
+        return type(name).members.map(m => m.name + (m.dimension === 1 ? '[]' : '')).join(',');
+    }
+    const lane = layout('Lane');
+    const base = 'directionToFollow,otherDirections[],isHighlighted,additionalLaneInfo';
+    const direction = type('TurnDirection').items;
+    if ((lane !== base && lane !== base + ',directionsToFollow[]') ||
+        layout('CurrentLaneGuiding') !== 'rows[],carPositionLaneIndex' ||
+        layout('LaneGuiding') !== 'lanes[],laneMarkers[],recommendedCarPositionLaneIndex,bargraphProgress' ||
+        layout('GuidanceEvent') !== 'uid,distanceToDestination,unreliable,sourceId' ||
+        layout('GuidanceRangedEvent') !== 'length' || type('GuidanceEventID').dataRef !== 'UInt64' ||
+        type('BargraphProgress').dataRef !== 'UInt8' || type('AdditionalLaneInfo').items.NONE !== 0 ||
+        direction.STRAIGHT_ON !== 1 || direction.LEFT !== 2 || direction.SLIGHT_LEFT !== 3 ||
+        direction.RIGHT !== 5 || direction.SLIGHT_RIGHT !== 6)
+        throw new Error('unsupported lane layout');
+    return (lane === base ? 'single' : 'checked') + profile(catalogue, 'observe').slice('observe'.length);
+}
+
 module.exports = profile;
+module.exports.detect = detect;
 if (require.main === module) {
     try {
-        const file = process.argv[2] || '/etc/oap/someip/someip-interfaces.json';
-        console.log('lane_profile=' + profile(JSON.parse(require('fs').readFileSync(file, 'utf8')), process.argv[3] || 'observe'));
+        const auto = process.argv[2] === '--detect';
+        const file = auto || !process.argv[2] ? '/etc/oap/someip/someip-interfaces.json' : process.argv[2];
+        const fs = require('fs');
+        if (auto && fs.statSync(file).size > 12 * 1024 * 1024) throw new Error('catalogue too large');
+        const catalogue = JSON.parse(fs.readFileSync(file, 'utf8'));
+        console.log(auto ? detect(catalogue) : 'lane_profile=' + profile(catalogue, process.argv[3] || 'observe'));
     } catch (e) {
         console.error('Lane guidance disabled: ' + e.message);
         process.exitCode = 1;

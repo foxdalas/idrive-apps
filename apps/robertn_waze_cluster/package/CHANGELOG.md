@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.10.3
+
+iDrive 7 test build. The top card moves trip details to the bottom
+of the map. Experimental CarPlay lane guidance checks the local
+interface catalogue before subscribing. Compare with the phone while parked.
+
+## 0.10.2
+
 Resize the turn card over the cluster map from 75% to 150% in 5% steps.
 The size changes immediately and is kept after restarting iDrive. At the
 top, the street wraps beside the arrow and the trip times have their own

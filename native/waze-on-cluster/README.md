@@ -157,22 +157,17 @@ render's `fresh_ms`) unless the cluster's target cannot wait for it (tiles
 of the map a change uncovers there). With a cluster-render that does not
 take `fresh_ms`, only a map its host hides counts as not seen.
 
-**Lane guidance (experimental, off by default).** A test build can subscribe
-to BMW Guidance's currentLaneGuiding on iDrive 7. The field numbers vary
-even within major version 7. Use only a profile from the target unit.
-Save logs includes the suggested `lane_profile=observe:…` in `deploy.txt`
-when the installed OAP catalogue is recognised. Alternatively, run
-`node patch/lane_profile.js <someip-interfaces.json>` on a copy of that
-catalogue. The numbers are the provider, destination and lane groups.
-For example, the inspected 036 catalogue puts lanes at 0x8015 and the
-provider at 0x8017. Earlier builds use 0x8015 for the provider.
-
-Set the printed value in the test build's waze-on-cluster.conf. Observe
-mode logs the supported lane count on change without displaying a row.
-Only after checking lane order, highlights and timing on the target,
-replace `observe` with `ltr` or `rtl` for left-to-right or right-to-left
-array order. This describes the message, independent of traffic side.
-Revert to `off` after a firmware change.
+**Lane guidance (experimental preview).** The iDrive 7 preview reads
+the installed Guidance catalogue on each start. The adapter checks the
+service, event groups, row layout and turn direction codes. It selects
+a single-direction or a direction-array decoder from that schema.
+It keeps the original provider and destination subscriptions if the
+catalogue is unavailable or unrecognised. The preview assumes conventional
+left-to-right lane order, rejects descending rows and hides asymmetric
+recommendations on identical markings. This filter cannot verify the
+actual order on a car. Verify against the phone while parked.
+Save logs includes the detected profile and supported lane counts when
+available. Set lane_profile to off in a build to disable the feature.
 
 The top card accepts one reliable row of two to six lanes. Shared lanes
 can combine left, straight and right on one stem. Only the direction the

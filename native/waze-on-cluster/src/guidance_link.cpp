@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include <cstring>
+#include <fstream>
 
 #include <vector>
 
@@ -138,8 +139,16 @@ void GuidanceLink::set_lane_profile(const std::string &profile)
 {
     if (profile == "off")
         return;
+    std::string selected = profile;
+    if (profile == "auto") {
+        std::ifstream in("/run/waze-on-cluster/lanes.profile");
+        if (!(in >> selected) || selected.size() > 32) {
+            log_warn("guidance: lane catalogue missing or unsupported, keeping default fields");
+            return;
+        }
+    }
     GuidanceProfile ids;
-    if (!lane_profile(profile, &ids)) {
+    if (!lane_profile(selected, &ids)) {
         log_warn("guidance: invalid lane profile, keeping default fields");
         return;
     }
@@ -151,6 +160,7 @@ void GuidanceLink::set_lane_profile(const std::string &profile)
     add(ids.destination, "finalDestinationInfo");
     add(ids.lanes, "currentLaneGuiding");
     lane_order_ = ids.order;
+    log_info("guidance: lane profile %s", selected.c_str());
 }
 
 bool GuidanceLink::start(std::string *err)
@@ -518,7 +528,9 @@ void GuidanceLink::on_guiding(const std::shared_ptr<vsomeip::message> &msg, bool
 void GuidanceLink::on_lanes(const std::shared_ptr<vsomeip::message> &msg)
 {
     const auto pl = msg ? msg->get_payload() : nullptr;
-    auto row = pl ? lane_row(pl->get_data(), pl->get_length()) : std::vector<Lane>();
+    auto row = pl ? lane_row(pl->get_data(), pl->get_length(), lane_order_ == 3) : std::vector<Lane>();
+    if (lane_order_ >= 2 && !conventional_row(row))
+        row.clear();
     if (lane_order_ < 0)
         std::reverse(row.begin(), row.end());
     {

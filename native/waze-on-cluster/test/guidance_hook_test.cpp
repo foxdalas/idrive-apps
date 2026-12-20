@@ -167,6 +167,41 @@ int main()
     ok("a motorway change with an explicit side keeps it even if the driving side is invalid",
        kind_of(51, 2) == Maneuver::Other && kind_of(52, 2) == Maneuver::KeepLeft &&
            kind_of(53, 2) == Maneuver::KeepRight);
+    {
+        CarPlayManeuver v;
+        v.fields = 1 | 128 | 256;   // type, intersection and exit angle
+        v.type = 13;
+        v.exit_angle = -45;
+        v.angles = {55, 0};
+        const Maneuver left = carplay_maneuver(v);
+        v.angles = {0, 55};
+        ok("three-way fork: the other roads form an unordered set",
+           left.kind == Maneuver::KeepLeft && left.exit_deg == -45 &&
+               left.other_angles == std::vector<int16_t>({0, 55}) && left == carplay_maneuver(v));
+        v.type = 23;
+        v.exit_angle = 60;
+        v.angles = {-75, -30, 10};
+        const Maneuver right = carplay_maneuver(v);
+        ok("four-way fork: preserve the selected exit and all three alternatives",
+           right.kind == Maneuver::ExitRight && right.exit_deg == 60 && right.other_angles == v.angles);
+        const auto plain = [&]() { return carplay_maneuver(v).other_angles.empty(); };
+        v.junction = 1;
+        ok("roundabout information cannot refine a fork", plain());
+        v.junction = 0;
+        v.fields = 1 | 128;
+        ok("no exit angle: plain fork", plain());
+        v.fields = 1 | 256;
+        ok("no junction type: plain fork", plain());
+        v.fields = 1 | 128 | 256;
+        v.exit_angle = -60;
+        ok("exit contradicts the instruction: plain fork", plain());
+        v.exit_angle = 60;
+        for (const std::vector<int16_t> &bad : std::vector<std::vector<int16_t>>{
+                 {0}, {-90, -60, -30, 0}, {-91, 0}, {-45, -45}, {-24, 0}, {-30, 21}, {0, 60}, {-45, 80}}) {
+            v.angles = bad;
+            ok("ordinary, crowded or inconsistent junction: plain fork", plain());
+        }
+    }
     ok("an off-ramp: on its side, else on the side traffic keeps to",
        kind_of(22) == Maneuver::ExitLeft && kind_of(23) == Maneuver::ExitRight && kind_of(8) == Maneuver::ExitRight &&
            kind_of(8, 1) == Maneuver::ExitLeft);

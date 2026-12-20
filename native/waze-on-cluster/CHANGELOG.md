@@ -7,6 +7,10 @@ It uses the exit angle when available and falls back to the driving side
 when the angle is missing or zero. For a change of motorway without an
 explicit direction, the fork points to the side traffic keeps to.
 
+For three- and four-way CarPlay forks and exits, the top card draws the
+other roads in grey when the phone supplies clear, consistent angles.
+The compact card keeps its simple arrow.
+
 ## 0.18.3
 
 The boot check waits for an ongoing restore to finish if a stop arrives

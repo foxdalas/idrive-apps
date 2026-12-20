@@ -235,6 +235,11 @@ side needed for that fallback gives a plain mark, as do ferries.
 For a motorway change, an explicit direction wins. Otherwise the fork
 points right in right-hand traffic (also when the side is absent) and
 left in left-hand traffic. An invalid side leaves the plain mark.
+On the top card, a fork or exit with three or four well-separated roads
+shows the selected branch in white and the others in grey. This requires
+an intersection with a signed exit angle on the indicated side, outside
+the other branches. Missing or conflicting geometry and the compact card
+keep the standard arrow.
 The card follows the hook of the phone whose
 guidance the navigation shows (guidingProvider names CarPlay or Android
 Auto), and only then. A hook reports until its program ends or its

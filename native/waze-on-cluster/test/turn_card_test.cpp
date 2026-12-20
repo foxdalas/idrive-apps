@@ -437,6 +437,22 @@ int main()
     render_turn_card(m, &keep);
     ok("keep right: the left branch grey, the head white on the right",
        grey(keep, 6, 4, 30, 30) > 20 && white(keep, 30, 4, 54, 20) > 40 && white(keep, 6, 4, 24, 20) == 0);
+    {
+        Maneuver fork = m;
+        fork.exit_deg = 45;
+        fork.other_angles = {-45, 0};
+        std::vector<uint8_t> detail, small, simple;
+        render_turn_card(fork, &detail);
+        ok("three-way fork: white right branch, grey straight and left roads",
+           white(detail, 39, 9, 54, 25) > 40 && grey(detail, 26, 6, 34, 20) > 20 &&
+               grey(detail, 10, 10, 22, 23) > 15);
+        render_turn_card(fork, &small, true);
+        render_turn_card(m, &simple, true);
+        ok("the compact card keeps the simple fork", small == simple);
+        Maneuver changed = fork;
+        changed.other_angles = {-75, 0};
+        ok("a changed side road updates the card", fork != changed);
+    }
     m.kind = Maneuver::Roundabout;
     m.exit_deg = 90;
     render_turn_card(m, &rb_right);

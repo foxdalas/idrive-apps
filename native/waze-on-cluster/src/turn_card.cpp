@@ -178,10 +178,22 @@ void flag(Icon *ic, float x)
 
 /* The icon of m as for traffic on the right, and whether it is drawn
  * mirrored (a left-hand kind: its right-hand one). */
-Icon icon_of(const Maneuver &m, bool *mirror)
+Icon icon_of(const Maneuver &m, bool compact, bool *mirror)
 {
     Icon ic;
     *mirror = false;
+    if (!compact && !m.other_angles.empty()) {
+        const Pt junction = {24, 26};
+        for (int angle : m.other_angles) {
+            const Pt u = bearing(angle);
+            const Pt end = {junction.x + 21 * u.x, junction.y + 21 * u.y};
+            ic.strokes.push_back({{junction, end}, 2.5f, true});
+        }
+        const Pt u = bearing(m.exit_deg);
+        const Pt base = {junction.x + 11 * u.x, junction.y + 11 * u.y};
+        arrow(&ic, {{24, 47}, junction, base}, 5);
+        return ic;
+    }
     switch (m.kind) {
     case Maneuver::SlightLeft:
     case Maneuver::Left:
@@ -277,7 +289,7 @@ float arc_in(float fx, float fy, const Icon::Arc &a)
 void draw_icon(Canvas *c, const Maneuver &m, int ox, int oy, int size)
 {
     bool mirror = false;
-    const Icon ic = icon_of(m, &mirror);
+    const Icon ic = icon_of(m, size < 48, &mirror);
     const float k = size / 48.0f;   /* pixels per unit of the drawing */
     for (int y = 0; y < size; y++) {
         for (int x = 0; x < size; x++) {

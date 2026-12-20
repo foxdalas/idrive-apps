@@ -61,10 +61,11 @@ struct Maneuver {
         Other,  /* a manoeuvre whose arrow is not known (route_box.h): a plain mark */
     };
     Kind kind = None;
-    /* Roundabout: where its exit leads, in degrees clockwise from straight
+    /* Roundabout or detailed fork: where its exit leads, in degrees clockwise from straight
      * ahead (-90 left, 0 straight on, 90 right, 180 back), driven round
-     * anticlockwise as where traffic keeps right */
+     * anticlockwise for roundabouts where traffic keeps right */
     int exit_deg = 0;
+    std::vector<int16_t> other_angles;   /* detailed fork only, bearings of the unselected roads */
     std::string distance;   /* as shown: "200 m" */
     std::string road;       /* the road after the manoeuvre, or its description */
     std::string arrival;    /* the arrival time at the destination, "HH:MM"; "" none */
@@ -73,7 +74,7 @@ struct Maneuver {
     bool operator==(const Maneuver &o) const
     {
         return kind == o.kind && exit_deg == o.exit_deg && distance == o.distance && road == o.road &&
-               arrival == o.arrival && remaining == o.remaining;
+               arrival == o.arrival && remaining == o.remaining && other_angles == o.other_angles;
     }
     bool operator!=(const Maneuver &o) const { return !(*this == o); }
 };

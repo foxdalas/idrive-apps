@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "guidance_hook.h"
 
+#include <algorithm>
+#include <cstdlib>
 #include <cstring>
 
 #include "route_box.h"
@@ -55,8 +57,34 @@ enum {
 };
 
 const uint16_t kHasType = 1, kHasRoad = 2, kHasDescription = 4, kHasDistanceText = 16, kHasUnits = 32, kHasSide = 64,
-               kHasExitAngle = 256;
+               kHasJunction = 128, kHasExitAngle = 256;
 const uint16_t kUpdateState = 1, kUpdateDistanceText = 8, kUpdateUnits = 16, kUpdateList = 128;
+
+/* The phone lists the other roads separately from the exit. Only refine
+ * a fork when the selected road is on the indicated edge of the junction.
+ * Leave ordinary two-way forks and crowded junctions to the standard icon. */
+void fork_geometry(const CarPlayManeuver &c, Maneuver *m)
+{
+    const bool left = m->kind == Maneuver::KeepLeft || m->kind == Maneuver::ExitLeft;
+    const bool right = m->kind == Maneuver::KeepRight || m->kind == Maneuver::ExitRight;
+    if ((!left && !right) || !(c.fields & kHasJunction) || c.junction != 0 || !(c.fields & kHasExitAngle) ||
+        c.angles.size() < 2 || c.angles.size() > 3)
+        return;
+    const int exit = c.exit_angle;
+    if ((left && exit >= 0) || (right && exit <= 0) || std::abs(exit) > 90)
+        return;
+    auto roads = c.angles;
+    std::sort(roads.begin(), roads.end());
+    // At 48 px the arrowhead needs more clearance than the grey spokes.
+    if (roads.front() < -90 || roads.back() > 90 ||
+        (left ? roads.front() - exit : exit - roads.back()) < 40)
+        return;
+    for (size_t i = 1; i < roads.size(); ++i)
+        if (roads[i] - roads[i - 1] < 25)
+            return;
+    m->exit_deg = exit;
+    m->other_angles = roads;
+}
 
 }  // namespace
 
@@ -208,6 +236,7 @@ Maneuver carplay_maneuver(const CarPlayManeuver &c)
     }
     if (!(c.fields & kHasType))
         m.kind = Maneuver::Other;
+    fork_geometry(c, &m);
     const std::string road = (c.fields & kHasRoad) && !blank(c.road) ? c.road : (c.fields & kHasDescription) ? c.description : "";
     m.road = road_text(road);
     if (c.fields & kHasDistanceText)

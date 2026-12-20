@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+On CarPlay, the turn card shows a left or right fork for motorway entrances.
+It uses the exit angle when available and falls back to the driving side
+when the angle is missing or zero.
+
 ## 0.18.3
 
 The boot check waits for an ongoing restore to finish if a stop arrives

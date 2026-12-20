@@ -157,6 +157,20 @@ Maneuver carplay_maneuver(const CarPlayManeuver &c)
     case kChangeHighwayLeft: m.kind = Maneuver::KeepLeft; break;
     case kKeepRight:
     case kChangeHighwayRight: m.kind = Maneuver::KeepRight; break;
+    case kOnRamp:
+        // CarPlay 036's fork rule: a signed exit angle takes precedence.
+        // With no turn angle, merge towards the through lanes.
+        if ((c.fields & kHasExitAngle) && c.exit_angle != 0) {
+            if (c.exit_angle < -180 || c.exit_angle > 180)
+                m.kind = Maneuver::Other;
+            else
+                m.kind = c.exit_angle < 0 ? Maneuver::KeepLeft : Maneuver::KeepRight;
+        } else if ((c.fields & kHasSide) && c.side > 1) {
+            m.kind = Maneuver::Other;
+        } else {
+            m.kind = left_traffic ? Maneuver::KeepRight : Maneuver::KeepLeft;
+        }
+        break;
     case kOffRampLeft: m.kind = Maneuver::ExitLeft; break;
     case kOffRampRight: m.kind = Maneuver::ExitRight; break;
     case kOffRamp: m.kind = left_traffic ? Maneuver::ExitLeft : Maneuver::ExitRight; break;

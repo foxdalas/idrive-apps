@@ -178,8 +178,26 @@ int main()
         ok("a roundabout without an angle, or where traffic keeps left: a plain mark",
            kind_of(30) == Maneuver::Other && kind_of(30, 1, 90) == Maneuver::Other);
     }
-    ok("ferries, motorway entries, a change of motorway, a type not known: a plain mark",
-       kind_of(15) == Maneuver::Other && kind_of(9) == Maneuver::Other && kind_of(51) == Maneuver::Other &&
+    ok("on-ramp: signed exit angle overrides driving side",
+       kind_of(9, 1, -45) == Maneuver::KeepLeft && kind_of(9, 0, 45) == Maneuver::KeepRight &&
+           kind_of(9, 0, -180) == Maneuver::KeepLeft && kind_of(9, 1, 180) == Maneuver::KeepRight);
+    ok("on-ramp: absent or zero angle uses driving side",
+       kind_of(9, 0) == Maneuver::KeepLeft && kind_of(9, 1) == Maneuver::KeepRight &&
+           kind_of(9, 0, 0) == Maneuver::KeepLeft && kind_of(9, 1, 0) == Maneuver::KeepRight);
+    ok("on-ramp: invalid angle or invalid fallback side leaves a plain mark",
+       kind_of(9, 0, -181) == Maneuver::Other && kind_of(9, 1, 181) == Maneuver::Other &&
+           kind_of(9, 2) == Maneuver::Other && kind_of(9, 2, 45) == Maneuver::KeepRight);
+    {
+        CarPlayManeuver m;
+        m.fields = 1;   // type only
+        m.type = 9;
+        m.side = 1;
+        m.exit_angle = 45;
+        ok("on-ramp: ignore absent fields and default to right-hand traffic",
+           carplay_maneuver(m).kind == Maneuver::KeepLeft);
+    }
+    ok("ferries, a change of motorway, a type not known: a plain mark",
+       kind_of(15) == Maneuver::Other && kind_of(51) == Maneuver::Other &&
            kind_of(60) == Maneuver::Other);
     ok("distances with their units", carplay_distance("300", 2) == "300 m" && carplay_distance("1.5", 0) == "1.5 km" &&
                                          carplay_distance("0.2", 1) == "0.2 mi" && carplay_distance("500", 4) == "500 ft" &&

@@ -1,5 +1,17 @@
 # waze-on-cluster
 
+### 030 trip strip experiment
+
+On iDrive 7 with CarPlay 030_016_002 and an active CarPlay route, the
+top turn card offers trip information in the gap near the cluster clock.
+The panel can temporarily hide the media widget. Select Below the arrow
+or Off to release it. Check placement while parked. No change to iDrive 8
+guidance layout.
+
+The trip strip uses a 360×34 image at (780, 642) on a 1920×720 panel.
+This is an experimental overlay, not a factory KOMBI control.
+Other builds retain the layout described below.
+
 The part of [Maps on cluster](../../apps/robertn_waze_cluster) that runs in
 the background: it puts the CarPlay or Android Auto map on the instrument
 cluster of a BMW with iDrive 7 or iDrive 8.

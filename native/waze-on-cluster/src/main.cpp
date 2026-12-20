@@ -41,6 +41,7 @@
 
 #include "alt_screen.h"
 #include "card_choice.h"
+#include "carplay_030.h"
 #include "config.h"
 #include "control.h"
 #include "opt_in.h"
@@ -532,6 +533,9 @@ int serve(Config cfg)
     vc.freeze.blank_ms = (unsigned)cfg.num("blank_ms");
 
     FeedConfig fc;
+    const bool eta030 = !id8 && carplay_030("/usr/bin/carplay");
+    if (eta030)
+        log_info("trip bar: CarPlay 030_016_002 detected, checking panel during guidance");
     fc.socket = cfg.str("render_socket");
     if (const char *why = parse_map_rect(cfg.str("map_rect"), &fc.rect))
         log_warn("map_rect = %s is ignored: %s; the map area instead", cfg.str("map_rect").c_str(), why);
@@ -729,6 +733,8 @@ int serve(Config cfg)
          * is not connected, CarPlay's otherwise. Without a saved choice the card
          * follows it (turn_card_setting.h). */
         const int provider = guided ? guidance.provider() : -1;
+        if (eta030 && feed.cluster())
+            feed.cluster()->set_trip_panel(provider == 1);
         uint32_t seq_w = 0, seq_h = 0;
         if (provider > 0)
             map_aa = provider == 2;

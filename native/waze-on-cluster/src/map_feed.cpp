@@ -69,6 +69,8 @@ MapFeed::MapFeed(const FeedConfig &cfg)
         }
     };
     client_.on_layer = [this](uint32_t ref, const std::string &state, const std::string &reason) {
+        if (ref && ref == trip_.layer)
+            log_info("trip bar: %s %s %s", trip_.lo.target.c_str(), state.c_str(), reason.c_str());
         if (ref != layer_)
             return;
         if (state != layer_state_ || reason != layer_reason_)
@@ -357,6 +359,14 @@ void MapFeed::update_overlay(Overlay &image, const std::vector<uint8_t> *rgba, u
     image.y = y;
 }
 
+void MapFeed::set_trip_panel(bool enabled)
+{
+    if (trip_panel_ == enabled)
+        return;
+    trip_panel_ = enabled;
+    sync_card();
+}
+
 void MapFeed::sync_card()
 {
     sync_overlay(card_, true);
@@ -382,11 +392,19 @@ void MapFeed::sync_overlay(Overlay &image, bool visible)
     const bool live = lo_.visible && layer_state_ != "stalled" && layer_state_ != "error" && layer_state_ != "hidden";
     const bool want = visible && !image.px.empty() && !image.refused && layer_ && live && !hosted() &&
                       !scaling_ && !layout() && cfg_.target != "hud" && lo_.w == cfg_.video.w && lo_.h == cfg_.video.h;
-    if (!want || (image.layer && image.lo.target != lo_.target)) {
+    // Only the small ETA image uses the panel. Never move the map, request
+    // priority over stock content or leave the strip behind a hidden map.
+    uint32_t pw = 0, ph = 0;
+    const bool panel = &image == &trip_ && trip_panel_ && lo_.target == "map" &&
+                       client_.backend == "id7" && target_size(client_.targets, "panel", &pw, &ph) &&
+                       pw == 1920 && ph == 720;
+    const std::string target = panel ? "panel" : lo_.target;
+    const bool show = want && (!panel || layer_state_ == "shown");
+    if (!show || (image.layer && image.lo.target != target)) {
         if (image.layer)
             client_.drop(image.layer);
         image.layer = 0;
-        if (!want)
+        if (!show)
             return;
     }
     /* The card never asks for the slot, holds it, holds BMW's turn box
@@ -394,14 +412,14 @@ void MapFeed::sync_overlay(Overlay &image, bool visible)
      * decides (the renderer ORs contend and ANDs guide_hold and yield over
      * a target's layers). */
     cr::LayerOptions lo;
-    lo.target = lo_.target;
+    lo.target = target;
     lo.klass = lo_.klass;
     lo.z = lo_.z + 1;
     lo.contend = false;
     lo.guide_hold = true;
     lo.yield = true;
-    lo.x = lo_.x + image.x;
-    lo.y = lo_.y + image.y;
+    lo.x = panel ? (1920 - (int)image.w) / 2 : lo_.x + image.x;
+    lo.y = panel ? 642 : lo_.y + image.y;
     lo.w = image.w;
     lo.h = image.h;
     if (&image == &card_) {

@@ -176,7 +176,7 @@ struct Rig {
     /* w: watched (above); hold: with the guide hold of the turn box's slot
      * following the map, as cluster-render.conf ships it; guide_hold: the
      * feed's setting; hud: the HUD target too. */
-    explicit Rig(bool w = false, unsigned stall_ms = 6000, bool hold = false, bool guide_hold = true, bool hud = false)
+    explicit Rig(bool w = false, unsigned stall_ms = 6000, bool hold = false, bool guide_hold = true, bool hud = false, bool id7 = false)
         : watched(w)
     {
         crs::TargetSpec m, p, g, u;
@@ -194,7 +194,7 @@ struct Rig {
         if (hold)
             sc.targets.push_back(g);
         sc.socket_path = path;
-        sc.backend = "fake";
+        sc.backend = id7 ? "id7" : "fake";
         start();
         FeedConfig fc;
         fc.socket = path;
@@ -1905,6 +1905,44 @@ static const crs::Layer *card_layer(Rig *r)
     return nullptr;
 }
 
+static void trip_panel_030()
+{
+    Rig r(false, 6000, false, true, false, true);
+    const auto f = atlas(21);
+    r.pump(1500, &f);
+    Maneuver m;
+    m.kind = Maneuver::Left;
+    m.distance = "200 m";
+    m.arrival = "15:24";
+    m.remaining = "1 h 15";
+    m.trip_distance = "68 km";
+    auto count = [&](int target, int y) {
+        int n = 0;
+        for (auto *l : r.svc->compositor().layers())
+            if (l->target() == target && std::string(l->kind()) == "image" &&
+                (y < 0 || (l->params.rect.y == y && l->params.rect.x == (target ? 780 : 364))))
+                ++n;
+        return n;
+    };
+    r.feed->set_trip_panel(true);
+    r.feed->set_card(m, false);
+    r.pump(1000, &f);
+    ok("030: only ETA moves to the panel", count(1, 642) == 1 && count(0, 16) == 1 && count(0, -1) == 1);
+    r.feed->set_stream(true, false, Picture::Blank);
+    r.pump(500, &f);
+    ok("030: blank map releases the panel", count(1, -1) == 0);
+    r.feed->set_stream(true, false, Picture::Shown);
+    r.pump(1500, &f);
+    ok("030: panel comes back with live map", count(1, 642) == 1);
+    r.feed->set_trip_panel(false);
+    r.pump(500, &f);
+    ok("030: other provider leaves the panel", count(1, -1) == 0 && count(0, 418) == 1);
+    r.feed->set_trip_panel(true);
+    r.feed->set_card(Maneuver(), false);
+    r.pump(500, &f);
+    ok("030: no layers left after route ends", count(1, -1) == 0 && count(0, -1) == 0);
+}
+
 /* The turn card (MapFeed::set_card): an image layer over the map at its
  * place in the picture, which never asks for the slot, holds it or holds
  * BMW's turn box; no layer while the map is hidden or its video stalled,
@@ -2112,6 +2150,7 @@ int main()
     idrive8_hud();
     hud_layout_part();
     unseen_map();
+    trip_panel_030();
     turn_card();
     Rig r;
     r.pump(100);

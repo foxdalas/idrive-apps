@@ -566,7 +566,7 @@ void GuidanceLink::on_destination(const std::shared_ptr<vsomeip::message> &msg)
     const size_t fixed = n < kArrivalFixedBytes ? n : kArrivalFixedBytes;
     const std::string bytes(reinterpret_cast<const char *>(d), fixed);
     const auto now = std::chrono::steady_clock::now();
-    bool log_it, changed;
+    bool log_it, changed, has_distance, has_duration;
     std::string arrival;
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -574,6 +574,8 @@ void GuidanceLink::on_destination(const std::shared_ptr<vsomeip::message> &msg)
         changed = arrival_.set(d, n, clock_.now(arrival_ms_));
         note_check();
         arrival = arrival_.time();
+        has_distance = !arrival_.distance().empty();
+        has_duration = !arrival_.left().empty();
         const auto since = now - destination_logged_at_;
         log_it = bytes != logged_destination_ &&
                  (logged_destination_.empty() || since >= kDestinationLogEvery || (changed && since >= kDestinationLogMin));
@@ -583,8 +585,9 @@ void GuidanceLink::on_destination(const std::shared_ptr<vsomeip::message> &msg)
         }
     }
     if (log_it)
-        log_info("guidance: finalDestinationInfo, %zu bytes, the first %zu: %s (arrival %s)", n, fixed, hex(d, fixed).c_str(),
-                 arrival.empty() ? "none" : arrival.c_str());
+        log_info("guidance: finalDestinationInfo, %zu bytes, the first %zu: %s (arrival %s, distance %s, duration %s)",
+                 n, fixed, hex(d, fixed).c_str(), arrival.empty() ? "none" : arrival.c_str(),
+                 has_distance ? "available" : "missing", has_duration ? "available" : "missing");
     if (changed)
         wake();
 }

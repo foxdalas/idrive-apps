@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.10.8
+
+On CarPlay 030_016_002, update Cluster renderer to 0.10.4 for a larger
+trip summary near the clock and earlier detection of BMW's turn box.
+Reduce brief switches to BMW guidance and log lane selection decisions.
+
 ## 0.10.7
 
 On CarPlay 030_016_002, update cluster-render to 0.10.3 for the clock-area

@@ -17,7 +17,7 @@ The panel can temporarily hide the media widget. Select Below the arrow
 or Off to release it. Check placement while parked. No change to iDrive 8
 guidance layout.
 
-## 0.18.5
+## Preview 0.18.5
 
 iDrive 7 and 8 test build. On iDrive 7 the top card moves trip details
 to the bottom of the map. On iDrive 8 the cluster controls the map
@@ -51,7 +51,7 @@ Experimental CarPlay lane guidance can show a row of recommended lanes
 below the top card. Save logs includes the available
 observation profile when the head unit has a supported interface catalogue.
 
-## 0.18.4
+## Preview 0.18.4
 
 Resize the turn card over the cluster map from 75% to 150% in 5% steps.
 The size changes immediately and is kept after restarting iDrive. At the
@@ -60,6 +60,16 @@ row below. The card stays within 450 pixels as text grows; below the
 position arrow it remains one compact line. Keep the image layer when text
 wraps or trip times change, save size after adjustment settles, and let real
 directions take priority over automatic size examples.
+
+## 0.18.5
+
+Maps on cluster checks CarPlay and Android Auto compatibility faster.
+
+## 0.18.4
+
+The turn card shows arrival times in iDrive's 12-hour or 24-hour format,
+even when you change the setting during navigation.
+
 ## 0.18.3
 
 The boot check waits for an ongoing restore to finish if a stop arrives

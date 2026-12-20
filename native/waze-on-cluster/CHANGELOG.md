@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+The top turn card uses the full width for the next road. A bar below
+the map arrow shows arrival time, distance to the destination when
+available and time left. The compact card keeps its existing layout.
+
 On CarPlay, the turn card shows a left or right fork for motorway entrances.
 It uses the exit angle when available and falls back to the driving side
 when the angle is missing or zero. For a change of motorway without an

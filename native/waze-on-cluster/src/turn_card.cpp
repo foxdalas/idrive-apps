@@ -459,6 +459,59 @@ bool maneuver_kind(const std::string &name, Maneuver::Kind *out)
     return false;
 }
 
+static void plate(Canvas &c, int begin, int end, float rad)
+{
+    /* the plate: dark, a little see-through, its corners rounded */
+    const unsigned h = c.h;
+    for (int y = 0; y < (int)h; y++)
+        for (int x = begin; x < end; x++) {
+            const float fx = x + 0.5f, fy = y + 0.5f;
+            const float cx = fx < begin + rad ? begin + rad : fx > end - rad ? end - rad : fx;
+            const float cy = fy < rad ? rad : fy > h - rad ? h - rad : fy;
+            const float d = std::sqrt((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy));
+            c.blend(x, y, 16, 20, 28, edge(rad - d) * 0.88f);
+        }
+}
+
+void render_trip_bar(const Maneuver &m, std::vector<uint8_t> *rgba)
+{
+    rgba->clear();
+    if (m.kind == Maneuver::None || m.arrival.empty())
+        return;
+    const CardFont &df = card_font_distance(), &rf = card_font_road();
+    int tw = 0, dw = 0, lw = 0;
+    const auto time = card_line(df, m.arrival, 100, &tw);
+    const auto left = card_line(rf, m.remaining, 100, &lw);
+    auto distance = card_line(rf, m.trip_distance, 300, &dw);
+    if (time.empty())
+        return;
+    // Keep numbers and their units whole. Drop the distance first.
+    const int base = 54 + tw + (left.empty() ? 0 : 24 + lw);
+    if (base + 24 + dw > (int)kTurnCardW)
+        distance.clear();
+    const int width = base + (distance.empty() ? 0 : 24 + dw);
+    const int start = (kTurnCardW - width) / 2;
+    rgba->assign(kTurnCardW * kTurnCardCompactH * 4, 0);
+    Canvas c{rgba, kTurnCardCompactH};
+    plate(c, start, start + width, 10);
+    Icon finish;
+    flag(&finish, 5);
+    draw_shape(&c, finish, start + 10, 5, 24, false, false);
+    int x = start + 40;
+    draw_line(&c, time, x, 25, 255, 255, 255);
+    x += tw;
+    auto segment = [&](const std::vector<CardRun> &runs, int w) {
+        if (runs.empty())
+            return;
+        for (int y = 8; y < 26; ++y)
+            c.blend(x + 12, y, 96, 102, 112, 1);
+        draw_line(&c, runs, x + 24, 24, 214, 222, 234);
+        x += 24 + w;
+    };
+    segment(distance, dw);
+    segment(left, lw);
+}
+
 void render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compact)
 {
     const unsigned h = turn_card_height(m, compact);
@@ -466,16 +519,7 @@ void render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compac
     if (m.kind == Maneuver::None)
         return;
     Canvas c{rgba, h};
-    /* the plate: dark, a little see-through, its corners rounded */
-    const float rad = compact ? 10 : 12;
-    for (int y = 0; y < (int)h; y++)
-        for (int x = 0; x < (int)kTurnCardW; x++) {
-            const float fx = x + 0.5f, fy = y + 0.5f;
-            const float cx = fx < rad ? rad : fx > kTurnCardW - rad ? kTurnCardW - rad : fx;
-            const float cy = fy < rad ? rad : fy > h - rad ? h - rad : fy;
-            const float d = std::sqrt((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy));
-            c.blend(x, y, 16, 20, 28, edge(rad - d) * 0.88f);
-        }
+    plate(c, 0, kTurnCardW, compact ? 10 : 12);
     const CardFont &df = card_font_distance(), &rf = card_font_road();
     /* The arrival time's segment at the right end, after a thin divider:
      * the time in the distance's bold, the time left in grey (on the

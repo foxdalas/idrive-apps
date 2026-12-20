@@ -6,7 +6,9 @@
  *
  * The card is kTurnCardW x kTurnCardH, straight alpha: a dark rounded plate,
  * the arrow in its left square, the distance on the first line and the road
- * on the second. With an arrival time, a segment of its own at the right,
+ * on the second. The top mode puts arrival, trip distance when supplied
+ * and time left in a separate bar below the position arrow. If that layer
+ * is refused, the card has the arrival in a segment at the right,
  * after a thin grey divider: the time in the distance's bold over the time
  * left in grey; the text left of it ends before the divider. Below the
  * arrow it is compact, kTurnCardCompactH high: the arrow smaller and the
@@ -85,6 +87,7 @@ struct Maneuver {
     std::string distance;   /* as shown: "200 m" */
     std::string road;       /* the road after the manoeuvre, or its description */
     std::string arrival;    /* the arrival time at the destination, "HH:MM"; "" none */
+    std::string trip_distance;   /* to the destination, never to the next turn */
     std::string remaining;  /* the time left to it, "12 min", "1 h 05"; only with arrival */
 
     bool has_lanes() const { return lanes.size() >= 2 && lanes.size() <= 6; }
@@ -93,7 +96,8 @@ struct Maneuver {
     {
         return kind == o.kind && exit_deg == o.exit_deg && exit_number == o.exit_number &&
                distance == o.distance && road == o.road &&
-               arrival == o.arrival && remaining == o.remaining && clockwise == o.clockwise &&
+               arrival == o.arrival && remaining == o.remaining && trip_distance == o.trip_distance &&
+               clockwise == o.clockwise &&
                other_angles == o.other_angles && lanes == o.lanes &&
                following == o.following && following_distance == o.following_distance &&
                following_road == o.following_road;
@@ -114,6 +118,9 @@ inline unsigned turn_card_height(const Maneuver &m, bool compact)
     const bool extra = m.has_lanes() || m.following != Maneuver::None;
     return compact ? kTurnCardCompactH : kTurnCardH + (extra ? 38 : 0);
 }
+
+// A separate 360 x 34 transparent image for the top card. Empty without ETA.
+void render_trip_bar(const Maneuver &m, std::vector<uint8_t> *rgba);
 
 /* The card for m as kTurnCardW * turn_card_height(m, compact) * 4 bytes of RGBA; compact,
  * kTurnCardW * kTurnCardCompactH, all on one line. */

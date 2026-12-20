@@ -652,6 +652,7 @@ bool GuidanceLink::take(Maneuver *m)
         if (shown.kind != Maneuver::None && card_.guiding() != 0) {
             shown.arrival = arrival_.time();
             shown.remaining = arrival_.left();
+            shown.trip_distance = arrival_.distance();
         }
         if (shown != published_) {
             published_ = shown;

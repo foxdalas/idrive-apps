@@ -158,7 +158,6 @@ private:
     Picture picture_ = Picture::None;
     bool card_on_ = false, card_top_ = false;
     Maneuver maneuver_;
-    std::vector<uint8_t> card_;
 };
 
 }  // namespace woc

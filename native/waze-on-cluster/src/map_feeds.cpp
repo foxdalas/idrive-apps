@@ -158,10 +158,7 @@ void MapFeeds::send_card()
     }
     /* below the arrow the compact card, clear of the phone's street name
      * (turn_card.h) */
-    const bool compact = !card_top_;
-    render_turn_card(maneuver_, &card_, compact);
-    cluster_->set_card(&card_, kTurnCardW, turn_card_height(maneuver_, compact), kTurnCardX,
-                       card_top_ ? kTurnCardTopY : kTurnCardBottomY);
+    cluster_->set_card(maneuver_, !card_top_);
 }
 
 void MapFeeds::set_guide_hold(bool hold)

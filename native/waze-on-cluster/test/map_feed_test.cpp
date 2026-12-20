@@ -1948,6 +1948,51 @@ static void turn_card()
     r.pump(300, &f);
     c = card_layer(&r);
     ok("turn card: moved to the top", c && c->params.rect.y == kTurnCardTopY && c->params.visible);
+    m.arrival = "15:24";
+    m.remaining = "1 h 15";
+    m.trip_distance = "68 km";
+    r.feed->set_card(m, false);
+    r.pump(500, &f);
+    auto images = [&]() {
+        unsigned count = 0;
+        for (const auto *l : r.svc->compositor().layers())
+            if (std::string(l->kind()) == "image" && l->params.visible)
+                ++count;
+        return count;
+    };
+    auto visible = [&](const std::vector<uint8_t> &px) {
+        for (const auto &kv : g->shown.buffers)
+            if (kv.second.px == px)
+                return true;
+        return false;
+    };
+    std::vector<uint8_t> bar;
+    render_trip_bar(m, &bar);
+    ok("trip bar below the map arrow, full-width instruction above", images() == 2 && visible(next) && visible(bar));
+    r.feed->set_stream(true, false, Picture::Blank);
+    r.pump(300, &f);
+    ok("the trip bar hides with the map", images() == 0);
+    r.feed->set_stream(true, false, Picture::Shown);
+    r.pump(1500, &f);
+    ok("both layers return with the map", images() == 2);
+    m.trip_distance.clear();
+    r.feed->set_card(m, false);
+    r.pump(500, &f);
+    render_trip_bar(m, &bar);
+    ok("missing destination distance keeps both times", images() == 2 && visible(bar));
+    m.arrival.clear();
+    r.feed->set_card(m, false);
+    r.pump(300, &f);
+    ok("no arrival time removes just the bar", images() == 1 && visible(next));
+    m.arrival = "15:24";
+    r.feed->set_card(m, false);
+    r.pump(300, &f);
+    r.feed->set_card(m, true);
+    r.pump(500, &f);
+    ok("compact mode removes the separate trip bar", images() == 1);
+    m.arrival.clear();
+    m.remaining.clear();
+    m.trip_distance.clear();
     /* below the arrow the compact one: another shape, a new layer */
     std::vector<uint8_t> low;
     render_turn_card(m, &low, true);

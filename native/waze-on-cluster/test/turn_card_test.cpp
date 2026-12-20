@@ -503,6 +503,25 @@ int main()
         render_turn_card(turn, &label);
         ok("shared lane retains the grey straight branch and bright right turn",
            grey(label, 220, 60, 233, 70) > 5 && white(label, 230, 69, 241, 82) > 4);
+        Maneuver trip;
+        trip.kind = Maneuver::Right;
+        trip.distance = "150 m";
+        trip.trip_distance = "68 km";
+        std::vector<uint8_t> bar, two;
+        render_trip_bar(trip, &bar);
+        ok("no ETA, no trip bar", bar.empty());
+        trip.arrival = "15:24";
+        trip.remaining = "1 h 15";
+        render_trip_bar(trip, &bar);
+        ok("bottom bar centred with transparent margins and bright arrival time",
+           bar.size() == kTurnCardW * kTurnCardCompactH * 4 && !at(bar, 0, 17)[3] && !at(bar, 359, 17)[3] &&
+               at(bar, 180, 17)[3] && white(bar, 65, 3, 170, 30) > 40);
+        trip.trip_distance.clear();
+        render_trip_bar(trip, &two);
+        ok("without destination distance the strip contracts", two != bar && divider(two, 0, 8, 360, 26) == 18);
+        trip.distance = "100 m";
+        render_trip_bar(trip, &bar);
+        ok("a turn countdown never appears in the trip bar", bar == two);
         turn.following = Maneuver::Left;
         turn.following_distance = "80 m";
         turn.following_road = "Park Avenue";

@@ -195,11 +195,12 @@ until the phone resumes guidance with fresh descriptions.
 the cluster is hidden (cluster-render README, "Guide hold"). The app's
 **Hide BMW's turn box** checkbox turns that off and on at once.
 
-**Turn card.** The next manoeuvre (an arrow, the distance and the road),
-the arrival time and the time left as an image layer over the cluster map
-(`src/turn_card.h`): at the top of the map, on two lines (the default);
-below the phone's position arrow and the street name it writes there,
-compact (all on one line); or none. It shows and hides with the map, on
+**Turn card.** The default top card shows the next manoeuvre, distance
+and road. A separate bar below the phone's position arrow and street
+name shows the arrival time, distance to the destination when available
+and time left. If the renderer refuses the bar, the times stay on the
+card. Compact mode combines the instruction and times on one bottom
+line. Off hides both images. It shows and hides with the map, on
 the map slot only (not while hosted, not on the HUD). The app's **Turn
 card** sets where, kept in `turn_card_state_file`. Where the carplay
 build allows it, CarPlay asks the phone for the map alone and centres its
@@ -305,10 +306,8 @@ whether it guides (Guidance 0xFB1A: guidanceState, event 0x8002, for BMW's
 own route, and guidingProvider, event 0x8015, for CarPlay's or Android
 Auto's), and while it does the card keeps an instruction with no distance
 (the way out) through those spells and one with a distance for 2.5 s
-(`src/guided_card.h`). The arrival time, `HH:MM` in bold, over the time
-left (`12 min`, `1 h 05`) in a segment of its own after a thin divider at
-the card's right end (on the compact card the time left only where the
-road still fits), is the destination's as the navigation has it
+(`src/guided_card.h`). The arrival time (`HH:MM`), time left
+(`12 min`, `1 h 05`) and optional formatted distance come from the destination
 (Guidance's finalDestinationInfo, event 0x8005, `src/arrival.h`). Nothing
 in it says whether its hour is the car's (CarPlay's is UTC until the phone
 sends its time zone), so the card checks each payload, as it comes, against

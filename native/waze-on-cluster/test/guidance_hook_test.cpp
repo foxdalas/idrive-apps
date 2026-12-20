@@ -296,6 +296,22 @@ int main()
            !lane_profile("ltr:21,5,999", &ids) && !lane_profile("ltr:23,7,18", &ids) &&
            !lane_profile("rtl:23,7,21x", &ids) && lane_profile("rtl:23,7,21", &ids) && ids.order == -1);
 
+        ok("checked and single-direction profiles",
+           lane_profile("checked:23,7,21", &ids) && ids.order == 2 &&
+           lane_profile("single:21,5,19", &ids) && ids.order == 3);
+        ok("ambiguous lane order suppressed",
+           conventional_row({{Lane::Left, false}, {Lane::Straight, true}}) &&
+           !conventional_row({{Lane::Right, true}, {Lane::Straight, false}}) &&
+           !conventional_row({{Lane::Straight, true}, {Lane::Straight, false}}));
+        Payload older, packet;
+        older.zeros(16).u8(0).u32(8).u32(1).zeros(16).u32(26);
+        for (unsigned d : {1, 5})
+            older.u32(d).u32(0).u8(d == 5).u32(0);
+        older.u32(0).u8(1).u8(0);
+        packet.u32(older.b.size()).raw(older).u8(1);
+        ok("single-direction lane layout needs an explicit catalogue match",
+           lane_row(packet.b.data(), packet.b.size(), true).size() == 2 &&
+           lane_row(packet.b.data(), packet.b.size()).empty());
         // A synthetic CurrentLaneGuiding with a simple source ID, one
         // reliable row, and three lanes. The last is highlighted.
         Payload row;

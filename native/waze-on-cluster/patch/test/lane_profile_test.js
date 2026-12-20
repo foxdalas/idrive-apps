@@ -38,3 +38,26 @@ fields.currentLaneGuiding = field('GuidanceState', 19);
 rejected();
 delete fields.currentLaneGuiding;
 rejected();
+
+// Exercise both lane layouts with synthetic metadata only.
+const prefix = 'de.bmw.infotainment.navigation.GuidingTypes.';
+const types = catalogue.datatypes = {};
+function layout(name, members) {
+    types[prefix + name] = {members: members.split(',').map(s =>
+        ({name: s.replace('[]', ''), dimension: s.endsWith('[]') ? 1 : 0}))};
+}
+layout('Lane', 'directionToFollow,otherDirections[],isHighlighted,additionalLaneInfo,directionsToFollow[]');
+layout('CurrentLaneGuiding', 'rows[],carPositionLaneIndex');
+layout('LaneGuiding', 'lanes[],laneMarkers[],recommendedCarPositionLaneIndex,bargraphProgress');
+layout('GuidanceEvent', 'uid,distanceToDestination,unreliable,sourceId');
+layout('GuidanceRangedEvent', 'length');
+types[prefix + 'GuidanceEventID'] = {dataRef: 'UInt64'};
+types[prefix + 'BargraphProgress'] = {dataRef: 'UInt8'};
+types[prefix + 'TurnDirection'] = {items: {STRAIGHT_ON: 1, LEFT: 2, SLIGHT_LEFT: 3, RIGHT: 5, SLIGHT_RIGHT: 6}};
+types[prefix + 'AdditionalLaneInfo'] = {items: {NONE: 0}};
+fields.currentLaneGuiding = field('CurrentLaneGuiding', 19);
+assert.strictEqual(profile.detect(catalogue), 'checked:21,5,19');
+types[prefix + 'Lane'].members.pop();
+assert.strictEqual(profile.detect(catalogue), 'single:21,5,19');
+types[prefix + 'Lane'].members.pop();
+assert.throws(() => profile.detect(catalogue));

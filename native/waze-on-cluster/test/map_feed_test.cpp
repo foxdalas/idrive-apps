@@ -123,6 +123,7 @@
 #include "src/log.h"
 #include "../src/map_feeds.h"
 #include "../src/id8_hud.h"
+#include "../src/id8_guide.h"
 #include "../src/atlas_scale.h"
 
 using namespace woc;
@@ -1965,6 +1966,15 @@ static void turn_card()
     m.arrival = "15:24";
     m.remaining = "1 h 15";
     m.trip_distance = "68 km";
+    ok("only iDrive 8's exact guidance target", guide_target("id8", "map:874x749,guide:702x213,hud:353x203") &&
+       !guide_target("id7", "guide:702x213") && !guide_target("id8", "guide:702x2130"));
+    ok("only live CarPlay offers a guidance panel", guide_visible(true, 1, m) && !guide_visible(false, 1, m) &&
+       !guide_visible(true, 2, m) && !guide_visible(true, 0, m) && !guide_visible(true, 1, Maneuver()));
+    std::vector<uint8_t> panel;
+    const unsigned ph = guide_pixels(m, &panel);
+    ok("the panel fits with the trip bar inside the 036 guide target",
+       ph * 1.25f <= 213 && panel.size() == kTurnCardW * ph * 4 &&
+       panel[(kTurnCardW * (kTurnCardH + 10) + 180) * 4 + 3] != 0);
     r.feed->set_card(m, false);
     r.pump(500, &f);
     auto images = [&]() {

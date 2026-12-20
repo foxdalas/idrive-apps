@@ -571,6 +571,12 @@ int main()
         turn.following = Maneuver::Left;
         turn.following_distance = "80 m";
         turn.following_road = "Park Avenue";
+        Maneuver large = turn;
+        large.road = "Independence Boulevard North Extension";
+        large.distance = "200 m";
+        const auto scale = render_turn_card(large, &small, false, 150);
+        ok("150 percent: wrapped road and lane guidance fit a single texture",
+           scale.w == 300 && scale.content_h == 110 && scale.h == 110 && small.size() == 300 * 110 * 4);
         render_turn_card(turn, &small);
         ok("lanes take priority over a second turn", small == label);
         turn.lanes.clear();

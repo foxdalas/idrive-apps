@@ -45,6 +45,24 @@ bool parse(const Payload &p, const std::string &screen, std::vector<RouteBoxEven
 
 int main()
 {
+    {
+        GuidedCard box;
+        Maneuver turn;
+        turn.kind = Maneuver::Right;
+        turn.road = "South Street";
+        box.set_provider(1);
+        box.set_box(turn, 1);
+        const std::vector<Lane> lanes{{Lane::Straight, false}, {Lane::Right, true}};
+        box.set_lanes(lanes, 10);
+        ok("native lanes expire", box.shown(11).lanes == lanes && box.shown(5010).lanes.empty());
+        box.set_lanes(lanes, 5100);
+        turn.road = "West Road";
+        box.set_box(turn, 5101);
+        ok("lane hints never cross a road change", box.shown(5102).lanes.empty());
+        box.set_lanes(lanes, 5200);
+        box.set_provider(2);
+        ok("lane hints never cross a provider change", box.shown(5201).lanes.empty());
+    }
     std::vector<RouteBoxEvent> e;
     Maneuver m;
 

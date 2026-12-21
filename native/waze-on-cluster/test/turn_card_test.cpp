@@ -18,9 +18,11 @@
  * kept across a restart and over either map, other values refused or read
  * as off. */
 #include <algorithm>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <string>
@@ -29,6 +31,7 @@
 #include "card_choice.h"
 #include "card_font.h"
 #include "card_pack.h"
+#include "hud_art.h"
 #include "turn_card.h"
 #include "turn_card_setting.h"
 
@@ -345,8 +348,99 @@ static void scripts_test()
     card_pack_dir(WOC_FONTS);
 }
 
+static void hud_art_test()
+{
+    const std::string dir = scratch_dir();
+    ok("HUD art: scratch directory", !dir.empty());
+    if (dir.empty())
+        return;
+    const std::string path = dir + "/shud030.bin";
+    auto refused = [&](const char *why) {
+        std::string state;
+        return !HudArt::load(path.c_str(), &state) && state == why;
+    };
+    ok("HUD art: optional, absent", refused("builtin"));
+    ok("HUD art: do not follow a link", !symlink("missing", path.c_str()) && refused("unavailable"));
+    unlink(path.c_str());
+    ok("HUD art: special file refused without a wait", !mkfifo(path.c_str(), 0600) && refused("rejected"));
+    unlink(path.c_str());
+    std::string wrong("SHUD030\1", 8);
+    write_file(path, wrong);
+    ok("HUD art: truncated", refused("rejected"));
+    wrong.resize(394479);
+    write_file(path, wrong);
+    ok("HUD art: right magic and length with wrong pixels", refused("rejected"));
+    write_file(path, wrong + "x");
+    ok("HUD art: too long", refused("rejected"));
+    unlink(path.c_str());
+
+    {
+        Maneuver m;
+        m.kind = Maneuver::Left;
+        std::vector<uint8_t> metres, other;
+        m.distance = u8"250 м";
+        render_hud_guide(m, &metres);
+        m.distance = u8"250 д";
+        render_hud_guide(m, &other);
+        ok("HUD art: Cyrillic units are not all rendered as question marks", !metres.empty() && metres != other);
+    }
+
+    // The local pack is never part of a source checkout.
+    if (const char *sample = std::getenv("WOC_HUD_ART_SAMPLE")) {
+        std::string data = read_file(sample), state;
+        write_file(path, data);
+        auto art = HudArt::load(path.c_str(), &state);
+        ok("HUD art: approved sample", art && state == "shud030-v1");
+        if (art) {
+            std::vector<uint8_t> expected, got;
+            render_hud_marker(&expected, art.get());
+            ok("HUD art: marker and horizon bytes", expected.size() == kHudMarkerW * kHudMarkerH * 4 &&
+               !std::memcmp(expected.data(), data.data() + 8, expected.size()));
+            data[10000] ^= 1;
+            write_file(path, data);
+            ok("HUD art: single-byte modification refused", refused("rejected"));
+            unlink(path.c_str());
+            render_hud_marker(&got, art.get());
+            ok("HUD art: live snapshot survives removal", expected == got && refused("builtin"));
+            ok("HUD art: exact bearings only", art->mask(0) && art->mask(675) && art->mask(720) &&
+               !art->mask(39) && !art->mask(765) && !art->mask(-45) && !art->mask(799u) && !art->mask(808u));
+            ok("HUD art: left and right have distinct masks",
+               std::memcmp(art->mask(Maneuver::Left), art->mask(Maneuver::Right), 52 * 52) &&
+               std::memcmp(art->mask(Lane::Left), art->mask(Lane::Right), 32 * 32));
+            Maneuver m;
+            m.kind = Maneuver::Roundabout;
+            m.exit_deg = 90;
+            m.exit_number = 3;
+            render_hud_guide(m, &got, art.get());
+            render_hud_guide(m, &expected);
+            ok("HUD art: preserve numbered roundabouts", got == expected);
+            m.exit_number = 0;
+            render_hud_guide(m, &got, art.get());
+            render_hud_guide(m, &expected);
+            ok("HUD art: use the exact circular arrow", got != expected);
+            m.exit_deg = 95;
+            card_pack_dir(WOC_FONTS);
+            m.road = u8"테헤란로";
+            render_hud_guide(m, &got, art.get());
+            render_hud_guide(m, &expected);
+            ok("HUD art: keep an oblique exit and a packed script", got == expected);
+            m.road = u8"улица Мира";
+            m.distance = "200 m";
+            m.lanes = {{Lane::Left, false}, {Lane::Straight, true, {Lane::Right}}};
+            render_hud_guide(m, &got, art.get());
+            render_hud_guide(m, &expected);
+            ok("HUD art: unit, street and compound lanes", got.size() == expected.size() &&
+               !std::equal(got.begin(), got.begin() + 98 * kHudGuideW * 4, expected.begin()) &&
+               !std::equal(got.begin() + 98 * kHudGuideW * 4, got.end(), expected.begin() + 98 * kHudGuideW * 4));
+        }
+        unlink(path.c_str());
+    }
+    rmdir(dir.c_str());
+}
+
 int main()
 {
+    hud_art_test();
     {
         std::vector<uint8_t> pixels;
         render_hud_marker(&pixels);

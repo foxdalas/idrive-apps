@@ -123,12 +123,13 @@ bool maneuver_from_command(const std::map<std::string, std::string> &msg, Maneuv
 // Centre the viewport vertically on the 800x480 target without resampling.
 const unsigned kHudGuideX = 470, kHudGuideY = 100;
 const unsigned kHudGuideW = 320, kHudGuideH = 140;
-void render_hud_guide(const Maneuver &m, std::vector<uint8_t> *rgba);
+class HudArt;
+void render_hud_guide(const Maneuver &m, std::vector<uint8_t> *rgba, const HudArt *art = nullptr);
 
 // Only the neutral position cue and its horizon. Speed, signs and
 // assistance belong to the instrument cluster.
 const unsigned kHudMarkerY = 274, kHudMarkerW = 800, kHudMarkerH = 72;
-void render_hud_marker(std::vector<uint8_t> *rgba);
+void render_hud_marker(std::vector<uint8_t> *rgba, const HudArt *art = nullptr);
 
 const unsigned kClockW = 450, kClockH = 42;
 void render_trip_bar(const Maneuver &m, std::vector<uint8_t> *rgba, bool large = false);

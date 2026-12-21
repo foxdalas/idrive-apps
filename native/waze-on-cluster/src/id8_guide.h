@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "cluster_render/client.h"
+#include "hud_art.h"
 #include "hud_sources.h"
 #include "log.h"
 #include "turn_card.h"
@@ -163,6 +164,16 @@ public:
             return;
         }
         if (hud_) {
+            // Use one immutable snapshot for this layer's lifetime, even
+            // when only the lane row is refreshed. Revisit it on re-entry.
+            if (!layer_) {
+                std::string state;
+                art_ = HudArt::load("/var/opt/shud030-art/current/shud030.bin", &state);
+                if (state != art_state_) {
+                    art_state_ = state;
+                    log_info("hud030: art=%s", state.c_str());
+                }
+            }
             if (!(marker ? update_marker() : update_hud(m, step))) {
                 close();
                 refused_ = true;
@@ -200,6 +211,7 @@ private:
     void close()
     {
         client_.reset();
+        art_.reset();
         layer_ = lanes_ = move_ = scale_ = 0;
         step_ = -1;
         layer_state_.clear();
@@ -219,7 +231,7 @@ private:
         io.h = lo.h;
         io.fps = 1;
         std::vector<uint8_t> pixels;
-        render_hud_marker(&pixels);
+        render_hud_marker(&pixels, art_.get());
         layer_ = client_->image(lo, io);
         return layer_ && client_->pixels(layer_, {}, pixels.data(), pixels.size());
     }
@@ -281,7 +293,7 @@ private:
         const bool enter = !layer_ || (step >= 0 && step != step_);
         if (panel || lanes) {
             std::vector<uint8_t> pixels;
-            render_hud_guide(m, &pixels);
+            render_hud_guide(m, &pixels, art_.get());
             if (pixels.size() != kHudGuideW * kHudGuideH * 4)
                 return false;
             const size_t split = kHudGuideW * kSplit * 4;
@@ -320,7 +332,8 @@ private:
     bool refused_ = false;
     bool marker_ = false;
     int64_t resume_turns_ = -1;
-    std::string layer_state_;
+    std::string layer_state_, art_state_;
+    std::unique_ptr<HudArt> art_;
 };
 
 }  // namespace woc

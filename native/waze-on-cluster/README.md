@@ -20,6 +20,23 @@ event for this client's layer. The target's `hud_wait` reason has priority.
 Save logs includes transitions tagged `hud030: overlay=`. Confirm optical
 placement separately while parked. No scene file is installed on KOMBI.
 
+#### Optional HUD artwork
+
+The built-in graphics work without a separate download. On a supported
+030 HUD the client also accepts a local **G65 HUD graphics** data component
+at `/var/opt/shud030-art/current/shud030.bin`. It supplies the position
+marker, turn and lane symbols, and fonts for the turn panel. The files are
+not part of this repository. There are no executables or services in this
+component. It does not change the cluster card or the stock HUD scene.
+
+Each new marker or turn layer takes a snapshot of the installed file and
+verifies its size, format and digest. A running layer keeps its copy until
+it closes. Turn that overlay off and on to pick up a change. Save logs
+shows `hud030: art=shud030-v1` when the pack loads. A missing file
+(`builtin`), a read error (`unavailable`) or a failed check (`rejected`)
+leaves the built-in artwork in use. Numbered roundabouts and unsupported
+lane shapes also keep the built-in drawing where needed.
+
 ### 030 trip strip experiment
 
 On iDrive 7 with CarPlay 030_016_002, the top card can draw trip details

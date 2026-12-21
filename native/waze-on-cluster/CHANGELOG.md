@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.19.3
+
+On CarPlay 030.016.002, the HUD marker and turn panel can use a separate
+local graphics pack. Missing or invalid artwork falls back to the built-in
+version. Keep Cyrillic units legible in HUD distances.
+
 ## 0.19.2
 
 On CarPlay 030.016.002, offer an optional marker between routes while

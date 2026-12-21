@@ -6,6 +6,18 @@ On CarPlay 030.016.002, offer an optional marker between routes while
 the phone picture, HUD and position fix are available. Report projection
 state and reasons for yielding to the stock HUD.
 
+## 0.19.1
+
+Maps on cluster reuses the checked Android Auto display settings when
+verifying a change. The supported densities and turn card options stay
+the same. CarPlay keeps the map view status intact when it stops sharing
+the same view after repeated disconnections.
+
+## 0.19.0
+
+Resize the turn card over the iDrive 7 map from 75% to 150%. Without
+directions, moving the size shows an example.
+
 ## 0.18.18
 
 Include HUD presence and the boot provider’s HUD_RES name when available

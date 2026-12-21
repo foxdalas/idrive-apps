@@ -17,8 +17,12 @@ function first(file, command) {
     exercised.add(key);
     // A group can boot many isolated socket daemons. Keep one real
     // subprocess for each read in that group, including simultaneous boots.
-    if (process.env.WOC_TEST_READS) {
-        try { fs.mkdirSync(path.join(process.env.WOC_TEST_READS, path.basename(file) + '-' + command)); }
+    const rollback = process.env.WOC_HISTORY && process.argv[1] === path.join(__dirname, 'rollback_test.js');
+    const dir = rollback ? path.dirname(process.env.WOC_HISTORY) : process.env.WOC_TEST_READS;
+    if (dir) {
+        // Rollback parts divide one suite. Keep each release's commands distinct.
+        const marker = require('crypto').createHash('sha256').update(key).digest('hex');
+        try { fs.mkdirSync(path.join(dir, marker)); }
         catch (e) { if (e.code === 'EEXIST') return false; throw e; }
     }
     return true;
@@ -92,24 +96,27 @@ function run(argv, env = process.env) {
     return result;
 }
 
-// Answers the patchers' status, plan and overlay reads in this process:
+// Repeated reverts run here only during synchronous hooks. Keep all
+// socket-daemon writes in separate processes, including crash tests.
+// Answer status, plan and overlay reads in this process:
 // on a worker, which keeps a daemon's socket responsive, or with oneShot
 // in this thread, for a process with no socket to service. Custom
 // NODE_OPTIONS fixtures replace this preload so delayed and truncated reads
 // still use real processes, as do all reads while the file
 // WOC_FAST_CLI_PAUSE names exists. Low-priority reads and every other
 // command are left alone.
-function install(oneShot, absentOnly = false) {
+function install(oneShot, absentOnly = false, root = patch) {
     const cp = require('child_process');
     const execFile = cp.execFile;
-    const files = ['carplay_patch.js', 'aapd_patch.js'].map(name => path.join(patch, name));
+    const files = ['carplay_patch.js', 'aapd_patch.js'].map(name => path.join(root, name));
     const pause = process.env.WOC_FAST_CLI_PAUSE;
     let worker;
     cp.execFile = function (file, args, opts, cb) {
         if (file !== process.execPath || !Array.isArray(args) || !files.includes(args[0]) ||
-            !['status', 'plan', 'overlay'].includes(args[1]) || typeof cb !== 'function' ||
+            !['status', 'plan', 'overlay', 'revert'].includes(args[1]) || typeof cb !== 'function' ||
             (absentOnly && (args[1] !== 'status' || args[2] !== '--target' || !args[3] || fs.existsSync(args[3]))) ||
-            (pause && fs.existsSync(pause)) || (!oneShot && first(args[0], args[1]))) {
+            (pause && fs.existsSync(pause)) || (args[1] === 'revert' && !oneShot) ||
+            ((!oneShot || args[1] === 'revert') && first(args[0], args[1]))) {
             return execFile.apply(this, arguments);
         }
         const timeout = () => { throw Error('Timed out running ' + args[0] + ' ' + args[1]); };

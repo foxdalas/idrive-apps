@@ -259,6 +259,13 @@ card** sets where, kept in `turn_card_state_file`. Where the carplay
 build allows it, CarPlay asks the phone for the map alone and centres its
 car arrow in a narrow safe area (PATCH.md, Edit 4 "Safe area" and Edit 6).
 
+**Size** (`turn_card_size`, 75-150%, kept in `turn_card_state_file.size`)
+scales the card's layer around its horizontal centre and its top edge (the
+compact card's bottom edge). Above 125% the card is drawn narrower, so it
+stays within 450 pixels of the map, the part the cluster shows in full.
+The app's slider sends a `maneuver` example with `if_idle` while it moves:
+shown only while the navigation does not guide, ended once it does.
+
 **From map app (CarPlay)** selects the full cluster page with a 504x368
 safe area and turns off the overlay. The phone decides which directions
 to include. This choice (`carplay_card = phone`) leaves the overlay
@@ -968,19 +975,32 @@ code can be reused between fast runs. CI and filtered runs bypass saved passes.
 tests share firmware scans and SHA-256 work on byte-identical inputs.
 The first command of each kind through the CLI helper and the first
 install and removal hooks in each group use real subprocesses. Repeated
-hooks run the same code in a worker local to the test process. Each hook
-loads fresh modules and fixture settings. Repeated systemctl queries
-for the same simulated service state reuse the fixture script's answer.
-The worker exits with the test. Nothing runs between suites.
+hooks and their repeated reverts run in a worker local to the test.
+It reloads modules that depend on the fixture and keeps the scanners.
+Repeated systemctl queries for the same simulated service state reuse
+the fixture script's answer. The worker exits with the test. Nothing
+runs between suites.
 
 Socket daemons with the CLI helper run each patcher's first status, plan
 and overlay read per test group in a separate process, then use a worker.
-Rollback tests do the same for repeated plans made by this checkout.
-Plans made by older releases always run in separate processes. For fixtures
-with missing targets, the runner can execute the status command directly.
-Fault injection, hook deadline cases and boot processes stay separate.
-Use `make test WOC_REAL_CLI=1` for the same checks with separate processes
-throughout and no shared scans.
+The rollback parts count as one group. This checkout and the latest
+release (0.18.7 or later) each run repeated plans and restores in an
+isolated worker loaded from that version. Each scenario gets private
+copies of the saved plan and state. Reuse requires unchanged stock bytes
+and file identity. Older releases run in separate processes.
+
+The tests exercise density and card decisions directly. At every density
+from 150 to 400 the CLI must write the expected binary edits and a copy
+of the configuration with that density. Android Auto socket cases that
+need only a second service use a small synthetic CarPlay image.
+Dual-service checks use both originals.
+Recovery trip sequences share serialized state in memory between boots
+under a controlled clock. File durability, native boots, signals, fault
+injection and hook deadlines retain their integration tests.
+
+Use `make test WOC_REAL_CLI=1` to run the CLI in separate processes, use
+real firmware where supplied and keep state on disk, without worker reuse
+or shared scans.
 Boot recovery, logging and capture tests run independent cases side by
 side, each with its own temporary files.
 For one test, e.g. `make node-patchd_activate` or `make node-aapd.socket`,

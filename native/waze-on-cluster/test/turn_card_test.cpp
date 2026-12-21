@@ -917,10 +917,23 @@ int main()
         ok("choice: navigation starting ends an automatic preview immediately", ch.shown() == g && !ch.example());
         ch.set_guided(Maneuver());
         ok("choice: a cancelled automatic preview never comes back", ch.shown().kind == Maneuver::None);
+        ch.set_guiding(true);
+        ch.set_example(ex, 83000, true);
+        ok("choice: no automatic preview while the navigation guides between manoeuvres", !ch.example());
+        ch.set_guiding(false);
+        ch.set_example(ex, 83500, true);
+        ok("choice: slider example active before a route", ch.example());
+        ok("choice: the navigation starting to guide ends an automatic preview", ch.set_guiding(true) && !ch.example());
+        ch.set_guiding(false);
+        ch.set_example(ex, 83600, true);
+        Maneuver trip;
+        trip.arrival = "14:32";
+        ch.set_guided(trip);
+        ok("choice: trip without a maneuver retires an automatic preview", !ch.example() && ch.shown() == trip);
         ch.set_guided(g);
         ch.set_example(ex, 84000);
         ch.set_guided(g);
-        ok("choice: the explicit example button still overrides guidance", ch.shown() == ex);
+        ok("choice: the explicit example button still overrides guidance", !ch.set_guiding(true) && ch.shown() == ex);
     }
     {
         Maneuver example;

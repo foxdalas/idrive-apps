@@ -220,12 +220,13 @@ public:
         show_maneuver();
     }
 
-    /* Each pass of the main loop: the app's example ends once its time is
-     * up, whether or not the app's own end came. */
-    void tick(int64_t now)
+    /* Retire a slider example as soon as the route starts, including
+     * before its first manoeuvre arrives. */
+    void tick(int64_t now, bool guiding)
     {
         card_->tick(now);
-        if (choice_.expire(now)) {
+        const bool yielded = choice_.set_guiding(guiding);
+        if (choice_.expire(now) || yielded) {
             log_info("turn card: the app's example ends");
             show_maneuver();
         }
@@ -709,7 +710,7 @@ int serve(Config cfg)
         if (guided && guidance.take(&instruction))   /* each pass: it also subscribes once due */
             server.set_guided(instruction);
         const int64_t now = now_ms();
-        server.tick(now);
+        server.tick(now, guided && guidance.guiding() == 1);
         feed.set_bmw_route(guided && guidance.bmw_route());
         /* Hosts choose their own layout. A HUD on its own keeps the map alone. */
         const bool phone = card.phone() && feed.cluster() && !feed.cluster()->hosted();

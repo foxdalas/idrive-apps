@@ -141,6 +141,7 @@ const SIZE = '1088x480';
 /* The HUD map's size: HUD_STEP_PCT steps from HUD_MIN_PCT to HUD_MAX_PCT (85 %, the widest the HUD shows
  * whole), HUD_SIZE_STEPS of them. Standard (0) counts as the render's hud_standard_pct, else HUD_STANDARD_PCT,
  * about what iDrive 7's fitted box is. */
+const CARD_MIN_PCT = 75, CARD_MAX_PCT = 150, CARD_STEP_PCT = 5;
 const HUD_MIN_PCT = 30, HUD_MAX_PCT = 85, HUD_STEP_PCT = 5, HUD_STANDARD_PCT = 57;
 const HUD_SIZE_STEPS = (HUD_MAX_PCT - HUD_MIN_PCT) / HUD_STEP_PCT;
 /* Where the map can show, the choices in their order on the page. */
@@ -1071,7 +1072,7 @@ class WazeClusterControl extends EventEmitter {
 
     turnCardSize() {
         const v = this.renderStatus && this.renderStatus.turn_card_size_pct;
-        if (!Number.isInteger(v) || v < 75 || v > 150 || v % 5 !== 0) return null;
+        if (!Number.isInteger(v) || v < CARD_MIN_PCT || v > CARD_MAX_PCT || v % CARD_STEP_PCT) return null;
         return this._turnCardSizeAsked == null ? v : this._turnCardSizeAsked;
     }
 
@@ -1081,7 +1082,7 @@ class WazeClusterControl extends EventEmitter {
 
     turnCardSizeStep() {
         const pct = this.turnCardSize();
-        return pct == null ? null : (pct - 75) / 5;
+        return pct == null ? null : (pct - CARD_MIN_PCT) / CARD_STEP_PCT;
     }
 
     turnCardSizeText() {
@@ -1090,8 +1091,8 @@ class WazeClusterControl extends EventEmitter {
     }
 
     setTurnCardSizeStep(step) {
-        if (!Number.isInteger(step) || step < 0 || step > 15 || !this.canSetTurnCardSize()) return;
-        const pct = 75 + step * 5;
+        const pct = CARD_MIN_PCT + step * CARD_STEP_PCT;
+        if (!Number.isInteger(step) || step < 0 || pct > CARD_MAX_PCT || !this.canSetTurnCardSize()) return;
         if (pct === this.turnCardSize()) return;
         this._turnCardSizeAsked = pct;
         this.render.send({ cmd: 'turn_card_size', pct });

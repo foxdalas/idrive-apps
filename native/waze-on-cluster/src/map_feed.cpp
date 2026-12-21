@@ -478,6 +478,7 @@ void MapFeed::sync_overlay(Overlay &image, bool visible)
         io.w = image.w;
         io.h = image.h;
         io.fps = 5;
+        io.bilinear = &image == &card_;  // Only the card can be resized.
         if (strip) {
             slot_since_ = -1;
             slot_timer_paused_ = false;

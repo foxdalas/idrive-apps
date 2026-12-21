@@ -366,14 +366,39 @@ static void hud_bounds_test(const HudArt *art)
                 continue;
             const bool row = y >= kHudGuideSplit;
             const unsigned screen_x = (row ? kHudLanesX : kHudGuideX) + x;
-            if (screen_x < (row ? 510u : 425u) || screen_x >= 740u || (y >= 91 && y < 98))
+            const unsigned screen_y = row ? kHudLanesY + y - kHudGuideSplit : kHudGuideY + y;
+            if (screen_y < 104 || screen_y >= 176)
                 inside = false;
-            arrow |= !row && screen_x < 510;
-            label |= !row && screen_x > 650;
-            last_lane |= row && screen_x >= 698;
+            // The High3 grid runs from x=120 to 679, y=100 to 379.
+            // Account for the panel entering from 14 pixels to the left.
+            if (screen_x < (row ? 129u : 378u) || screen_x >= (row ? 355u : 672u) ||
+                (y >= 91 && y < 98))
+                inside = false;
+            arrow |= !row && screen_x < 430;
+            label |= !row && screen_x > 580;
+            last_lane |= row && screen_x >= 304;
         }
-    ok("HUD long label and six lanes inside the 85 percent window with a clear split",
+    ok("HUD six lanes to the left of the moving turn, inside the High3 grid",
        inside && arrow && label && last_lane);
+    // The animation's two properties can start a frame apart. Check the
+    // whole swept panel box, including a one-pixel filtering margin.
+    bool swept = true;
+    for (int kind = Maneuver::Straight; kind < Maneuver::Other; ++kind) {
+        m.kind = static_cast<Maneuver::Kind>(kind);
+        render_hud_guide(m, &pixels, art);
+        for (int y = 0; y < (int)kHudGuideSplit; ++y)
+            for (int x = 0; x < (int)kHudGuideW; ++x) {
+                if (!pixels.at(((size_t)y * kHudGuideW + x) * 4 + 3))
+                    continue;
+                for (float scale : {.75f, 1.f}) {
+                    const float left = kHudGuideX + kHudPivotX + (x - (int)kHudPivotX) * scale - 14;
+                    const float top = kHudGuideY + kHudPivotY + (y - (int)kHudPivotY) * scale;
+                    swept &= left >= 357 && left + 14 + scale <= 679 && top >= 101 && top + scale <= 180;
+                }
+            }
+    }
+    ok("HUD panel sweep clears the stationary row, warning area and High3 grid edges", swept);
+    m.kind = Maneuver::Right;
     for (int selected : {0, 6}) {
         m.lanes.assign(7, Lane{Lane::Straight, false});
         m.lanes[selected] = {selected ? Lane::Right : Lane::Left, true};
@@ -385,11 +410,11 @@ static void hud_bounds_test(const HudArt *art)
                 const auto *p = &pixels[(y * kHudGuideW + x) * 4];
                 if (!p[3])
                     continue;
-                if (x < 42 || x >= 278 || (x - 42) % 34 >= 32) {
+                if (x < 48 || x >= 272 || kHudLanesX + x < 128 || kHudLanesX + x >= 356) {
                     clipped = true;
                     continue;
                 }
-                const unsigned bit = 1u << ((x - 42) / 34);
+                const unsigned bit = 1u << ((x - 48) / 32);
                 seen |= bit;
                 if (p[0] * p[3] > 50000)
                     bright |= bit;
@@ -446,8 +471,16 @@ static void hud_art_test()
             hud_bounds_test(art.get());
             std::vector<uint8_t> expected, got;
             render_hud_marker(&expected, art.get());
-            ok("HUD art: marker and horizon bytes", expected.size() == kHudMarkerW * kHudMarkerH * 4 &&
-               !std::memcmp(expected.data(), data.data() + 8, expected.size()));
+            bool fit = expected.size() == kHudMarkerW * kHudMarkerH * 4;
+            for (unsigned y = 0; fit && y < kHudMarkerH; ++y)
+                for (unsigned x = 0; x < kHudMarkerW; ++x) {
+                    const unsigned i = (y * kHudMarkerW + x) * 4;
+                    if (x >= 224 && x < 576)
+                        fit &= !std::memcmp(expected.data() + i, data.data() + 8 + i, 4);
+                    if (x < 128 || x >= 672)
+                        fit &= expected[i + 3] == 0;
+                }
+            ok("HUD art: original centre with horizon fading inside the High3 grid", fit);
             data[10000] ^= 1;
             write_file(path, data);
             ok("HUD art: single-byte modification refused", refused("rejected"));
@@ -498,14 +531,14 @@ int main()
         std::vector<uint8_t> pixels;
         render_hud_marker(&pixels);
         auto alpha = [&](int x, int y) { return pixels.at(4 * (y * kHudMarkerW + x) + 3); };
-        ok("HUD marker keeps ten clear rows above the High3 ECE sign on the bench",
-           pixels.size() == kHudMarkerW * kHudMarkerH * 4 && kHudMarkerY >= 120 && kHudMarkerY + kHudMarkerH <= 276);
+        ok("HUD marker clears the first High3 assistance icon at y=183",
+           pixels.size() == kHudMarkerW * kHudMarkerH * 4 && kHudMarkerY >= 100 && kHudMarkerY + kHudMarkerH <= 176);
         ok("HUD marker is centred with a hollow tail",
            alpha(399, 10) > 245 && alpha(400, 10) > 245 && !alpha(380, 10) &&
            alpha(380, 22) > 160 && alpha(419, 22) > 160 && !alpha(400, 28));
         ok("HUD horizon dimmer at edges and below",
            alpha(400, 36) < 150 && alpha(400, 36) > alpha(400, 46) && alpha(400, 46) > alpha(400, 60) &&
-           alpha(400, 36) > alpha(80, 36) && alpha(0, 36) < 10 && alpha(400, 71) < 5);
+           alpha(400, 36) > alpha(80, 36) && !alpha(127, 36) && !alpha(672, 36) && alpha(400, 71) < 5);
         bool clear = true;
         for (int y = 0; y < 36; ++y)
             for (int x = 0; x < (int)kHudMarkerW; ++x)
@@ -535,14 +568,14 @@ int main()
         };
         ok("HUD three lanes use a 36px pitch with only the right arrow bright",
            pixels.size() == kHudGuideW * kHudGuideH * 4 && !pixels[3] &&
-           peak(97, 32) && peak(133, 32) < 40000 && peak(169, 32) > 60000 && !peak(201, 40));
+           peak(108, 32) && peak(144, 32) < 40000 && peak(180, 32) > 60000 && !peak(212, 40));
         for (size_t count = 2; count <= 6; ++count) {
             Maneuver row = m;
             row.lanes.assign(count, straight);
             row.lanes.back() = {Lane::Right, true};
             render_hud_guide(row, &pixels);
-            const int start = count == 6 ? 58 : count == 5 ? 79 : 97;
-            ok("HUD lane count selects the sHUD offset", !peak(0, start) && peak(start, 32) &&
+            const int start = 144 - (count - 1) * 18;
+            ok("HUD lanes stay centred inside their own column", !peak(0, start) && peak(start, 32) &&
                peak(start + 36 * (count - 1), 32) > 60000);
         }
         render_hud_guide(m, &pixels);

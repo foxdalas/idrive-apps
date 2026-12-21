@@ -507,7 +507,7 @@ bool hud_lane(const HudArt &art, Canvas *c, const Lane &lane, int x, int y)
 
 }  // namespace
 
-void render_hud_marker(std::vector<uint8_t> *rgba, const HudArt *art)
+static void marker_pixels(std::vector<uint8_t> *rgba, const HudArt *art)
 {
     if (art) {
         rgba->assign(art->marker(), art->marker() + kHudMarkerW * kHudMarkerH * 4);
@@ -551,6 +551,21 @@ void render_hud_marker(std::vector<uint8_t> *rgba, const HudArt *art)
                 c.blend(x, y, r / n, g / n, b / n, n / 16.f);
         }
     }
+}
+
+void render_hud_marker(std::vector<uint8_t> *rgba, const HudArt *art)
+{
+    marker_pixels(rgba, art);
+    // Both sets of artwork have an 800px horizon. Fade its ends before
+    // the edges of the High3 grid, retaining the original centre pixels.
+    for (unsigned y = 0; y < kHudMarkerH; ++y)
+        for (unsigned x = 0; x < 224; ++x) {
+            const unsigned k = x < 128 ? 0 : x - 128;
+            for (unsigned col : {x, kHudMarkerW - 1 - x}) {
+                auto &a = (*rgba)[4 * (y * kHudMarkerW + col) + 3];
+                a = (a * k + 48) / 96;
+            }
+        }
 }
 
 void render_hud_guide(const Maneuver &m, std::vector<uint8_t> *rgba, const HudArt *art)
@@ -612,11 +627,11 @@ void render_hud_guide(const Maneuver &m, std::vector<uint8_t> *rgba, const HudAr
 
     if (!lanes)
         return;
-    // The row travels in its own layer. On High3 the seventh lane
-    // needs a 34px pitch to keep the last 32px mask inside x < 740.
-    const int pitch = m.lanes.size() == 7 ? 34 : 36;
-    int lx = m.lanes.size() == 7 ? 42 : m.lanes.size() == 6 ? 58 : m.lanes.size() == 5 ? 79 : 97;
-    const int ly = 198 - kHudGuideY;
+    // Centre every row in the left column. At seven lanes the masks
+    // abut but do not overlap, even during the turn's entry motion.
+    const int pitch = m.lanes.size() == 7 ? 32 : 36;
+    int lx = (int(kHudGuideW) - 32 - (int(m.lanes.size()) - 1) * pitch) / 2;
+    const int ly = kHudGuideSplit + 2;
     for (const Lane &lane : m.lanes) {
         if (!art || !hud_lane(*art, &c, lane, lx, ly))
             draw_lane(&c, lane, lx, ly, 32, true);

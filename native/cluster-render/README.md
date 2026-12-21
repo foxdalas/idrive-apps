@@ -173,6 +173,9 @@ Every client's layers on a target are drawn in that target's scene.
   the BMW roadbook (0x300). Even with `yield` 0, the roadbook callbacks and
   all three slots must clear before the 1500 ms quiet interval starts.
   An accepted image upload does not confirm projection on the windshield.
+  The guarded 030 image client requires `guarded_hud=2` in the reply.
+  Versions with the previous layout do not offer a marker or instructions
+  during a mixed upgrade. An ordinary HUD map uses its own layout.
   On the standard HUD, `hud_yield_slots = 0x322` gives way
   to the lists alone (it keeps `hud` on 0x323, "The HUD").
   `map` gives way the same way

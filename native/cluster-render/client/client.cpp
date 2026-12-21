@@ -266,7 +266,9 @@ void Client::read_events()
             backend = j["backend"];
             targets = j["targets"];
             lane_card_ = j["lane_card"] == "1";
-            guarded_hud_ = j["guarded_hud"] == "1";
+            // Both peers must use the upper High3 layout. A mixed pair
+            // leaves the native HUD alone during upgrades and rollback.
+            guarded_hud_ = j["guarded_hud"] == "2";
             trip_large_ = j["trip_large"] == "1";
             repeats_ = j["repeat"] == "1";
             always_packed_ = j["always_packed"] == "1";

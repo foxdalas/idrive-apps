@@ -51,6 +51,18 @@ static void hud_sources()
         ok("030 leaves the standscreen to KOMBI", gps.state(4010) == Marker::Mode);
     }
     hud[5] = 0;
+    for (unsigned sport : {2, 3, 4, 5, 6, 15, 255}) {
+        hud[10] = sport;
+        gps.selection(hud, sizeof hud);
+        ok("030 reserves shift lights and sport views", gps.state(4010) != Marker::Ready);
+    }
+    hud[10] = 1;
+    for (unsigned extra : {0, 1, 2, 3, 4, 5, 6, 7}) {
+        hud[11] = extra;
+        gps.selection(hud, sizeof hud);
+        ok("030 reserves sport, off-road and unknown displays", (gps.state(4010) == Marker::Ready) == (extra <= 3));
+    }
+    hud[11] = 0;
     HudWarning warning;
     uint8_t message[10] = {};
     for (unsigned id = 1; id <= 18; ++id) {

@@ -1241,7 +1241,7 @@ void Server::op_layer(Client &c, const cr::Json &j, int64_t now_ms)
         if (str(j, "hud_instruction") == "1") {
             if (backend_ != "id7" || !spec.guarded_hud() || c.app != "waze-on-cluster" ||
                 iw != lp.rect.w || ih != lp.rect.h || lp.canvas ||
-                (lp.rect != Rect{432, 220, 320, 96} && lp.rect != Rect{460, 316, 320, 44})) {
+                !hud_instruction_part(lp.rect)) {
                 error(c, "layer", ref, "invalid HUD instruction");
                 return;
             }
@@ -1359,7 +1359,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
                                  {"backend", cr::json_quote(backend_)},
                                  {"targets", cr::json_quote(targets)},
                                  {"lane_card", targets.find("guide_auto:") != std::string::npos ? "1" : "0"},
-                                 {"guarded_hud", guarded_hud ? "1" : "0"},
+                                 {"guarded_hud", guarded_hud ? "2" : "0"},
                                  {"trip_large", targets.find("guide_auto:") != std::string::npos ? "1" : "0"},
                                  {"repeat", "1"},
                                  {"always_packed", "1"},

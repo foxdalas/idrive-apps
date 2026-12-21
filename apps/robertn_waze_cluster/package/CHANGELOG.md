@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.11.6
+
+Move the optional 030 HUD cues above the area used by Check Control
+and warning symbols in the High3 desktop scene. The lane row on the
+cluster map stays under the street name.
+
 ## 0.11.5
 
 The top map card can now show seven lanes and shared lanes with a

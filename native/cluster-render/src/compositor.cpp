@@ -2256,7 +2256,7 @@ static int hud_part(const LayerParams &p)
         p.prewarm || p.preload || p.contend || p.guide_hold || !p.yield || p.exclusive ||
         !p.hosted.empty() || p.canvas)
         return 0;
-    return p.rect == Rect{432, 220, 320, 96} ? 1 : p.rect == Rect{460, 316, 320, 44} ? 2 : 0;
+    return hud_instruction_part(p.rect);
 }
 
 bool Compositor::arrangement_needed(int64_t now_ms) const

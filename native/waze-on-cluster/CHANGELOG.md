@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.19.7
+
+Place the optional 030 marker, turn and lane arrows in the upper part of
+the High3 test grid. Keep the stationary lane row clear of the moving
+turn and leave sport and off-road displays to BMW. Use only a matching
+renderer for these cues.
+
 ## 0.19.6
 
 Show up to seven lanes on a full turn card and 030 HUD. Support a

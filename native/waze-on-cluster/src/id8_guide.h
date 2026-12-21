@@ -255,7 +255,7 @@ private:
         lo.w = kHudGuideW;
         lo.h = row ? kHudGuideH - kHudGuideSplit : kHudGuideSplit;
         lo.x = row ? kHudLanesX : kHudGuideX;
-        lo.y = (480 - 240) / 2 + kHudGuideY + (row ? kHudGuideSplit : 0);
+        lo.y = row ? kHudLanesY : kHudGuideY;
         lo.hud_instruction = true;
         lo.guide_hold = false;
         if (!row) {
@@ -280,7 +280,7 @@ private:
             client_->stop(layer_, scale_);
         cr::AnimationOptions a;
         a.property = "translate";
-        a.keys = "0:-21,-43,0 500:0,0,0";
+        a.keys = "0:-14,0,0 500:0,0,0";
         move_ = client_->animate(layer_, a);
         a.property = "scale";
         a.keys = "0:0.75,0.75,1 500:1,1,1";

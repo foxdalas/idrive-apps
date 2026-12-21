@@ -24,6 +24,15 @@ suspend the projection. A clear from one leaves the other active. An
 unknown or truncated update cannot dismiss a previously observed request.
 The Check Control counters include field lengths and counts only.
 
+The optional 030 marker and instructions use layout 2. In the High3
+desktop scene the test grid spans the central 560 by 280 pixels of
+the 800 by 480 layer. In normal selection the marker or the turn and
+its lane row use the upper band. The turn enters on the right, with
+the lane row to the left. On the cluster map the row stays below the
+street. Conditional and permanent sport displays, M View, off-road
+and unknown selections leave these HUD cues off. Static viewer bounds
+do not establish the optical limits, all live messages or their timing.
+
 `hud_projection_030` reports `position` or `turn` only after a shown
 event for this client's layer. The target's `hud_wait` reason has priority.
 Save logs includes transitions tagged `hud030: overlay=`. Confirm optical

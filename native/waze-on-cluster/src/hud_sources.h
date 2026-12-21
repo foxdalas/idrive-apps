@@ -176,7 +176,9 @@ struct HudMarkerSignal {
     void selection(const uint8_t *p, size_t n)
     {
         ready = p && n == 12 && p[0] == 2 && p[3] <= 7 && p[11] <= 7;
-        normal = ready && (p[3] == 1 || p[3] == 2) && !p[5];
+        // The sport shift lights use the same upper area. A configured
+        // conditional sport view can activate without another selection.
+        normal = ready && (p[3] == 1 || p[3] == 2) && !p[5] && p[10] <= 1 && p[11] <= 3;
     }
 
     void fix(int quality, int64_t now)

@@ -1292,7 +1292,8 @@ struct OldRenderer {
     int lfd = -1, cfd = -1;
     std::string in;
     std::vector<std::string> ops;
-    bool packed = false, fresh = false, guarded = false;
+    bool packed = false, fresh = false;
+    int guarded = 0;
     unsigned payloads = 0;
     std::string targets = "map:1088x480,panel:1920x720";   /* its hello's */
     std::string backend = "id7";
@@ -1353,7 +1354,7 @@ struct OldRenderer {
                     {"ev", cr::json_quote("hello")}, {"proto", "1"}, {"backend", cr::json_quote(backend)},
                     {"targets", cr::json_quote(targets)}, {"repeat", "1"}};
                 if (guarded)
-                    kv.push_back({"guarded_hud", "1"});
+                    kv.push_back({"guarded_hud", std::to_string(guarded)});
                 if (packed)
                     kv.push_back({"always_packed", "1"});
                 if (fresh)
@@ -2455,11 +2456,16 @@ static void position_hud()
     ok("old renderer declined without uploading marker", r.layer_op().empty() && !r.payloads && guide.status() == "error");
     tick(false);
     r.hang_up();
-    r.guarded = true;
+    r.guarded = 1;
+    for (int i = 0; i < 40; ++i) tick();
+    ok("the previous layout must not accept a new marker", r.layer_op().empty() && !r.payloads);
+    tick(false);
+    r.hang_up();
+    r.guarded = 2;
     for (int i = 0; i < 40; ++i) tick();
     cr::Json j;
     ok("idle HUD single upload, no contention or holds", cr::parse_json(r.layer_op(), &j) && j["target"] == "hud" &&
-       j["x"] == "0" && j["y"] == "204" && j["w"] == "800" && j["h"] == "72" && j["guide_hold"] == "0" &&
+       j["x"] == "0" && j["y"] == "104" && j["w"] == "800" && j["h"] == "72" && j["guide_hold"] == "0" &&
        j["contend"] == "0" && j["yield"] == "1" && !j.count("hud_instruction") &&
        r.payloads == 1 && guide.status() == "waiting");
     send(R"({"ev":"layer","ref":901,"state":"shown"})");
@@ -2483,7 +2489,7 @@ static void position_hud()
         guide.update(r.path, now += 100, true, 1, m);
         r.poll();
     }
-    ok("turn uses a new panel after idle", cr::parse_json(r.layer_op(), &j) && j["x"] == "432" && r.payloads == 2);
+    ok("turn uses a new panel after idle", cr::parse_json(r.layer_op(), &j) && j["x"] == "360" && r.payloads == 2);
 }
 
 // Exercise the real protocol, server, compositor and slot arbiter
@@ -2585,12 +2591,12 @@ static void projected_hud()
     ok("old server never gets a HUD layer", r.layer_op().empty() && !r.payloads);
     pump(false);
     r.hang_up();
-    r.guarded = true;
+    r.guarded = 2;
     pump(true);
     cr::Json j;
-    ok("030 guide preserves the right side of the 800x240 viewport", cr::parse_json(r.layer_op(), &j) && j["target"] == "hud" &&
+    ok("030 guide stays on the right above the High3 warning area", cr::parse_json(r.layer_op(), &j) && j["target"] == "hud" &&
        j["kind"] == "image" && j["hud_instruction"] == "1" && j["contend"] == "0" &&
-       j["x"] == "432" && j["y"] == "220" && r.payloads == 1);
+       j["x"] == "360" && j["y"] == "96" && r.payloads == 1);
     ok("panel animation uses the G65 pivot", j["h"] == "96" && std::stof(j["px"]) == 17 &&
        std::stof(j["py"]) == 15 && count("animate") == 2);
     m.distance = "100 m";
@@ -2602,8 +2608,8 @@ static void projected_hud()
     ok("distance changes keep the same panel motion", count("animate") == 2);
     m.lanes = {{Lane::Straight, false}, {Lane::Right, true}};
     pump(true);
-    ok("the independent lane layer stays below the panel", cr::parse_json(r.layer_op(), &j) &&
-       j["x"] == "460" && j["y"] == "316" && j["h"] == "44" && r.payloads == 3 && count("animate") == 2);
+    ok("the HUD lanes stay to the left, above the warning area", cr::parse_json(r.layer_op(), &j) &&
+       j["x"] == "82" && j["y"] == "126" && j["h"] == "44" && r.payloads == 3 && count("animate") == 2);
     ++step;
     pump(true);
     ok("a new CarPlay index with identical artwork restarts motion only", count("animate") == 4 &&
@@ -2612,12 +2618,12 @@ static void projected_hud()
     pump(true);
     ok("withdrawn lanes leave no stale image", count("drop") == 1 && r.payloads == 3);
     r.hang_up();
-    r.guarded = false;
+    r.guarded = 0;
     pump(true);
     ok("no layer replay after renderer downgrade", r.layer_op().empty() && r.payloads == 3);
 
     r.hang_up();
-    r.guarded = true;
+    r.guarded = 2;
     ProjectionGuide compact(true, {false, false, false});
     const auto animations = count("animate");
     m.road = "First Street";

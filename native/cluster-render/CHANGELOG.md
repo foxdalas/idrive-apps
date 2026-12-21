@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.10.12
+
+Advertise layout 2 for the guarded 030 HUD and check the same two
+instruction rectangles at upload and composition. Mixed preview versions
+leave the optional marker and turns off.
+
 ## 0.10.11
 
 On the 030 preview, fetch the normal lane cover while ETA is already

@@ -433,8 +433,9 @@ void GuidanceLink::observe_sample(Observer &o, const std::shared_ptr<vsomeip::me
         log_info("hud030: display=%u lanes=%u available=%u objects=%u following=%u acc=%u maneuver=%u",
                  scene.display, scene.lanes, scene.available, scene.objects, scene.following, scene.acc, scene.maneuver);
     else if (o.service == kKombi && o.event == 0x801a)
-        log_info("hud030: backlight=%u mode=%u additional=%u display=0x%08x standby=%u",
-                 unsigned(p[0]), unsigned(p[3]), unsigned(p[11]), unsigned(HudSources::word(p + 6)), unsigned(p[5]));
+        log_info("hud030: backlight=%u mode=%u additional=%u display=0x%08x standby=%u sport=%u",
+                 unsigned(p[0]), unsigned(p[3]), unsigned(p[11]), unsigned(HudSources::word(p + 6)),
+                 unsigned(p[5]), unsigned(p[10]));
     else if (o.service == 0xfb0c)
         log_info("hud030: fix=%d", fix);
 }

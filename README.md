@@ -2,9 +2,9 @@
 
 Personal test build for iDrive 7 and iDrive 8. This combination has only been checked offline. Test while parked. Do not rely on the experimental lane indications.
 
-In mgu Store refresh **foxdalas/idrive-apps** on **card-preview**. Install **Cluster renderer 0.10.12** from this source, then **Maps on cluster (card preview) 0.11.6**. Check **waze-on-cluster 0.19.7**. Keep mgu-deploy from the built-in source.
+In mgu Store refresh **foxdalas/idrive-apps** on **card-preview**. Choose **Maps on cluster (card preview) 0.11.8**. The update includes **waze-on-cluster 0.19.9** and the 030 HUD graphics. It requires **Cluster renderer 0.10.12** or newer. If your renderer is older, update it from the same source. Keep mgu-deploy from the built-in source.
 
-The optional HUD layout needs both updated components. During an upgrade, either old component leaves the new cues off. On the High3 desktop scene the normal HUD uses the upper band with lanes on the left and the turn on the right. Sport display options, M View, off-road, the map and detected warnings take priority. Actual optical limits and vehicle-specific messages still need a parked check.
+The position marker and turn panel use the upper band of the High3 desktop reference. Lanes appear on the left and the turn on the right. Sport display options, M View, off-road, the map and detected warnings take priority. Actual optical limits and vehicle-specific messages still need a parked check.
 
 ## Parked checks on iDrive 7 with CarPlay 030.016.002
 
@@ -16,11 +16,11 @@ The optional HUD layout needs both updated components. During an upgrade, either
 
 KOMBI retains speed, speed limits, warnings and driver assistance. Brake warning and emergency stop display requests suspend the overlay independently. Check Control messages still use the original BMW artwork. Turn the marker and G65 turns off separately to remove both experimental HUD overlays.
 
-## Optional graphics for the 030 HUD
+## Bundled 030 HUD graphics
 
-The GitHub update works on its own and includes built-in artwork. No BMW scene files, fonts or graphics are distributed here. If you have the separate local **G65 HUD graphics 1.0.0** pack for this preview, put its `mgu-repo/shud030-art` folder under `mgu-repo` at the USB drive root. Install **G65 HUD graphics** from USB in mgu Store. The pack supplies only artwork for the marker, turn panel and lanes on iDrive 7. It does not replace the speed display.
+This preview installs the marker, navigation symbols, lane arrows and bitmap text with the background tool. You only need the **card-preview** source. Existing settings are kept. A separately installed G65 HUD graphics pack can stay in place. The bundled copy takes precedence.
 
-Close and reopen the relevant overlay to reload the artwork. Check **Save logs** for `hud030: art=shud030-v1`. A missing or rejected pack leaves the built-in version working. To return to it, remove only **G65 HUD graphics** in mgu Store and reopen the overlay.
+After updating, open a fresh marker or turn layer. **Save logs** records `hud030: art=shud030-v1 source=package` after the bundled file has passed validation. If a separate pack was already active the artwork will look the same. The cluster continues to draw speed, signs and warnings. The graphics file contains no firmware or instrument cluster scenes.
 
 ## Other configurations
 
@@ -29,4 +29,4 @@ Close and reopen the relevant overlay to reload the artwork. Check **Save logs**
 
 ## Corresponding source
 
-Built from [the combined preview source](https://github.com/foxdalas/idrive-apps/tree/48c1b309e4317c97c598a612867c2b72a5a3b56f) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_waze_cluster waze-on-cluster cluster-render` with the project build dependencies. This branch unpacks the three artifacts and points the native component manifest at the prebuilt files for the Store's repo tree format. See LICENSE and bundled third-party notices.
+Built from [the combined preview source](https://github.com/foxdalas/idrive-apps/tree/29ee7f1414ee5022fe5d755cd1bca8a2baa1bf08) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_waze_cluster waze-on-cluster cluster-render` with the project build dependencies. This branch unpacks the three artifacts and points the native component manifest at the prebuilt files for the Store's repo tree format. See LICENSE and bundled third-party notices.

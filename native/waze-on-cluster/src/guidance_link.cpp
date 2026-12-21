@@ -327,11 +327,12 @@ void GuidanceLink::observe_sample(Observer &o, const std::shared_ptr<vsomeip::me
     const auto p = pl->get_data();
     const size_t n = pl->get_length();
     HudSources::Scene scene{};
+    const char *scene_failure = nullptr;
     int fix = -1;
     bool valid = false;
     switch (o.service) {
     case kGuidance: valid = n == 1 && p[0] <= 1; break;
-    case 0xfb09: valid = HudSources::scene(p, n, &scene); break;
+    case 0xfb09: valid = HudSources::scene(p, n, &scene, &scene_failure); break;
     case 0xfb0c: fix = HudSources::fix(p, n); valid = fix >= 0; break;
     case 0xb519: valid = n == 2 && !(p[0] == 255 && p[1] == 255); break;
     case kKombi: valid = n == 12 && p[0] <= 3 && p[3] <= 7 && p[11] <= 7; break;
@@ -349,6 +350,8 @@ void GuidanceLink::observe_sample(Observer &o, const std::shared_ptr<vsomeip::me
     }
     // Never log a payload, GPS coordinates, object IDs or vehicle speed.
     log_info("hud030: %s seen=%u decoded=%u bytes=%zu layout=%s", o.name, seen, decoded, n, valid ? "ok" : "unknown");
+    if (scene_failure)
+        log_info("hud030: scene rejected at %s", scene_failure);
     if (!valid)
         return;
     if (o.service == kGuidance)
@@ -683,11 +686,12 @@ void GuidanceLink::on_guiding(const std::shared_ptr<vsomeip::message> &msg, bool
 void GuidanceLink::on_lanes(const std::shared_ptr<vsomeip::message> &msg)
 {
     const auto pl = msg ? msg->get_payload() : nullptr;
-    auto rows = pl ? lane_rows(pl->get_data(), pl->get_length(), lane_order_ == 3) : LaneRows();
+    const char *failure = "missing";
+    auto rows = pl ? lane_rows(pl->get_data(), pl->get_length(), lane_order_ == 3, &failure) : LaneRows();
     const uint64_t event = rows.id;
     auto &row = rows.current;
     const bool two = !rows.next.empty();
-    const char *reason = row.empty() ? (pl && pl->get_length() == 5 ? "empty" : "unsupported") :
+    const char *reason = row.empty() ? (pl && pl->get_length() == 5 ? "empty" : failure ? failure : "unsupported") :
                          two ? "two-rows" : "one-row";
     if (two && (!preview_030_ || !rows.ordered)) {
         reason = "unconfirmed-sequence";

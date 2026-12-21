@@ -183,6 +183,15 @@ Every client's layers on a target are drawn in that target's scene.
   the map shows. BMW's seat-belt warning takes priority. The hold resumes
   when the warning clears and the box returns. A layer on `map` with
   `guide_hold` 0 keeps the box shown.
+  On 030 the normal Roadbook IC panel (50101 → 11310 → 0x01000310)
+  and its seat-belt layout (50102 → 11311 → 0x01000314) both import
+  GuidingPanels_Core (11410), including the maneuver widgets. The latter
+  uses ICGuidingPanelsReduced. A stock arrow may therefore remain visible
+  during a seat-belt reminder. The layout alone does not establish that
+  removing class 1024 content would preserve every warning. The renderer
+  leaves it alone and hides the WOC top card until both stock panels
+  have been clear for 120 ms. This also covers a short gap when the
+  cluster switches between those panels.
   On CarPlay 030_016_002 the preview renderer lets Maps on cluster draw
   one trip summary rectangle on this otherwise empty automatic hold.
   For the first 1.2 seconds of a trip layer, the hold may start as

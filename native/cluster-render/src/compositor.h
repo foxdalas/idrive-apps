@@ -1055,6 +1055,7 @@ private:
     uint64_t status_gen_ = 1;
     uint32_t last_lane_card_ = 0;
     bool stock_turn_ = false;
+    int64_t turn_resume_ms_ = -1;
     bool arrangement_dirty_ = true;
     /* Shader pacing (set_shader_pace_ms): by effect, its shaders' hash. */
     int shader_pace_ms_ = 0, shader_burst_ = 1;

@@ -424,6 +424,29 @@ int main()
             bad[offset] = 255;
             ok("unreliable, compound or inconsistent lanes: suppress the row", lane_row(bad.data(), bad.size()).empty());
         }
+        {
+            // The same 110-byte length seen on 030 can fail in unrelated fields.
+            Payload r, packet;
+            r.zeros(16).u8(0).u32(8).u32(1).zeros(16).u32(42);
+            for (unsigned d : {1, 5})
+                r.u32(d).u32(0).u8(d == 5).u32(0).u32(4).u32(d);
+            r.u32(12).u32(1).u32(2).u32(1).u8(1).u8(0);
+            packet.u32(r.b.size()).raw(r).u8(1);
+            const char *why = nullptr;
+            auto parse = [&]() { return lane_rows(packet.b.data(), packet.b.size(), false, &why); };
+            ok("110 bytes can also describe a supported row", packet.b.size() == 110 &&
+               parse().current.size() == 2 && !why);
+            packet.b[20] = 1;
+            ok("lane reason: unreliable", parse().current.empty() && why && std::string(why) == "unreliable");
+            packet.b[20] = 0;
+            packet.b[61] = 1;
+            ok("lane reason: extra information", parse().current.empty() && why &&
+               std::string(why) == "additional-lane-info");
+            packet.b[61] = 0;
+            packet.b[65] = 0;
+            ok("lane reason: directions count", parse().current.empty() && why &&
+               std::string(why) == "directions-count");
+        }
         auto shared = [](unsigned other, unsigned selected) {
             Payload r, packet;
             r.zeros(16).u8(0).u32(8).u32(1).zeros(16).u32(46);

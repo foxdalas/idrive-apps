@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Wait 120 ms before restoring the 030 top card between BMW turn panels.
+
 ## 0.10.7
 
 On the 030 preview, the top turn card steps aside while BMW shows

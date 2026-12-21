@@ -4160,6 +4160,8 @@ static void stock_turn_guard()
     r.slots.on_turn_visibility(0x01000310, 1);
     ok("030: foreground callback hides only top before slot report", count() == 1);
     r.slots.on_turn_visibility(0x01000310, 3);
+    r.step(1);
+    r.step(80);
     ok("030: parked box restores top without new pixels", count() == 2);
     r.slots.on_turn_visibility(kGuideWarning, 1);
     ok("030: warning variant also hides top immediately", count() == 1);
@@ -4167,7 +4169,17 @@ static void stock_turn_guard()
     r.slots.on_turn_visibility(kGuideWarning, 0);
     ok("030: warning still in table keeps top hidden", count() == 1);
     r.slots.on_slots({{0x105, 2, kGuideWarning, 1024, 3}}, r.now);
-    ok("030: warning parked restores top", count() == 2);
+    r.step(1);
+    r.step(22);
+    ok("030: no flash in a 22 ms gap between BMW panels", r.g("map")->visible().size() == 1);
+    r.slots.on_turn_visibility(0x01000310, 1);
+    r.step(1);
+    r.slots.on_turn_visibility(0x01000310, 3);
+    r.step(1);
+    r.step(119);
+    ok("030: handover restarts the entire quiet interval", r.g("map")->visible().size() == 1);
+    r.step(1);
+    ok("030: quiet slot restores top", r.g("map")->visible().size() == 2);
     r.slots.on_slots({{0x103, 2, 0x01000310, 0, 2}}, r.now);
     ok("030: visible background in alternate slot also blocks", count() == 1);
 }

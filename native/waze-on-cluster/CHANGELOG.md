@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+Report which field rejected a lane recommendation or 030 scene without
+logging the payload. Unknown rows still leave the stock lanes visible.
+
 ## 0.18.17
 
 Read the 59-byte GNSS report on 030 for diagnostic fix quality.

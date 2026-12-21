@@ -2249,7 +2249,7 @@ bool Compositor::uses(uint64_t owner, int target) const
 
 bool Compositor::arrangement_needed(int64_t now_ms) const
 {
-    if (arrangement_dirty_ || stock_turn_ != slots_->stock_turn_visible())
+    if (arrangement_dirty_ || stock_turn_ != (turn_resume_ms_ >= 0))
         return true;
     for (size_t ti = 0; ti < targets_.size(); ti++) {
         const Target &t = targets_[ti];
@@ -2296,6 +2296,14 @@ void Compositor::arrange(int64_t now_ms)
     now_ms_ = now_ms;
     settle_shaders();
     admit_shaders();
+    // KOMBI can leave a one-frame gap between the belt and normal
+    // panels. Hide immediately, then wait for a continuous clear interval.
+    if (slots_->stock_turn_visible())
+        turn_resume_ms_ = 0;
+    else if (turn_resume_ms_ == 0)
+        turn_resume_ms_ = now_ms + 120;
+    else if (turn_resume_ms_ > 0 && now_ms >= turn_resume_ms_)
+        turn_resume_ms_ = -1;
     if (!arrangement_needed(now_ms)) {
         for (Target &t : targets_)
             t.fade_ms = now_ms;
@@ -2306,7 +2314,7 @@ void Compositor::arrange(int64_t now_ms)
             reconcile();
             break;
         }
-    const bool stock = slots_->stock_turn_visible();
+    const bool stock = turn_resume_ms_ >= 0;
     if (stock_turn_ != stock)
         log_info("turn card: stock guidance %s", stock ? "visible" : "cleared");
     stock_turn_ = stock;

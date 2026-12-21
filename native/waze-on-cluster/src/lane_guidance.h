@@ -54,10 +54,17 @@ struct LaneRows {
     double gap = 0;
 };
 
-inline LaneRows lane_rows(const uint8_t *p, size_t n, bool single)
+inline LaneRows lane_rows(const uint8_t *p, size_t n, bool single, const char **failure = nullptr)
 {
+    if (failure)
+        *failure = nullptr;
+    auto reject = [failure](const char *field) {
+        if (failure)
+            *failure = field;
+        return LaneRows{};
+    };
     if (!p || n < 49 || n > 1024)
-        return {};
+        return reject("payload-size");
     size_t pos = 0;
     auto read = [&](size_t bytes) -> uint32_t {
         if (bytes > n - pos) {
@@ -70,13 +77,13 @@ inline LaneRows lane_rows(const uint8_t *p, size_t n, bool single)
         return v;
     };
     if (read(4) != n - 5)
-        return {};
+        return reject("array-size");
     LaneRows result;
     uint64_t first_remaining = 0;
     uint32_t first_position = 0;
     for (unsigned index = 0; index < 2; ++index) {
         if (pos >= n || n - pos < 49)
-            return {};
+            return reject("row-size");
         // GuidanceEvent: uid, distanceToDestination, unreliable, SourceId
         // (a union with a length, tag and value). GuidanceRangedEvent adds length.
         const uint64_t high = read(4);
@@ -84,12 +91,14 @@ inline LaneRows lane_rows(const uint8_t *p, size_t n, bool single)
         // Nonnegative, finite big-endian doubles sort by their bit pattern.
         const uint64_t hi = read(4);
         const uint64_t remaining = (hi << 32) | read(4);
-        if (pos >= n || read(1) != 0 || read(4) != 8 || read(4) != 1 || n - pos < 20)
-            return {};
+        if (pos >= n || read(1) != 0)
+            return reject("unreliable");
+        if (read(4) != 8 || read(4) != 1 || n - pos < 20)
+            return reject("source-id");
         pos += 16;
         const uint32_t bytes = read(4);
         if (!bytes || bytes > n - pos)
-            return {};
+            return reject("lane-array");
         const size_t end = pos + bytes;
         std::vector<Lane> lanes;
         bool any = false;
@@ -97,40 +106,50 @@ inline LaneRows lane_rows(const uint8_t *p, size_t n, bool single)
             const uint32_t d = read(4);
             if (lanes.size() >= 6 || (d != Lane::Straight && d != Lane::Left && d != Lane::Right &&
                                       d != Lane::SlightLeft && d != Lane::SlightRight))
-                return {};
+                return reject("direction");
             Lane lane{static_cast<Lane::Direction>(d), false};
             // A shared lane has one recommended direction and up to two
             // other legal branches. Reject ambiguous or unsupported geometry.
             const uint32_t others = read(4);
             auto cardinal = [](uint32_t v) { return v == Lane::Left || v == Lane::Straight || v == Lane::Right; };
             if (others % 4 || others > 8 || (others && !cardinal(d)))
-                return {};
+                return reject("branches");
             for (uint32_t j = 0; j < others; j += 4) {
                 const uint32_t branch = read(4);
                 if (!cardinal(branch) || branch == d ||
                     std::find(lane.alternatives.begin(), lane.alternatives.end(), branch) != lane.alternatives.end())
-                    return {};
+                    return reject("branch");
                 lane.alternatives.push_back(static_cast<Lane::Direction>(branch));
             }
             const uint32_t highlight = read(1);
-            if (highlight > 1 || read(4) != 0 || (!single && (read(4) != 4 || read(4) != d)))
-                return {};   // additionalLaneInfo, directionsToFollow
+            if (highlight > 1)
+                return reject("highlight");
+            if (read(4) != 0)
+                return reject("additional-lane-info");
+            if (!single && read(4) != 4)
+                return reject("directions-count");
+            if (!single && read(4) != d)
+                return reject("selected-direction");
             lane.highlighted = highlight == 1;
             lanes.push_back(lane);
             any = any || highlight;
         }
-        if (pos != end || lanes.size() < 2 || !any)
-            return {};
+        if (pos != end)
+            return reject("lane-boundary");
+        if (lanes.size() < 2)
+            return reject("lane-count");
+        if (!any)
+            return reject("no-highlight");
         const uint32_t markers = read(4);
         if (markers % 4 || markers / 4 > lanes.size() + 1)
-            return {};
+            return reject("marker-count");
         for (unsigned i = 0; i < markers; i += 4) {
             const uint32_t marker = read(4);
             if (marker != 1 && marker != 2)
-                return {};
+                return reject("marker");
         }
         if (n - pos < 3)
-            return {};
+            return reject("row-tail");
         const auto position = read(1);
         read(1);  // bargraphProgress
         if (!index) {
@@ -156,7 +175,7 @@ inline LaneRows lane_rows(const uint8_t *p, size_t n, bool single)
         if (n - pos == 1)
             return result;
     }
-    return {};  // extra rows or malformed tail
+    return reject("extra-rows");  // extra rows or malformed tail
 }
 
 inline std::vector<Lane> lane_row(const uint8_t *p, size_t n, bool single = false, uint64_t *event = nullptr)

@@ -53,36 +53,48 @@ struct HudSources {
     struct Scene {
         unsigned display, maneuver, acc, objects, lanes, available, following;
     };
-    static bool scene(const uint8_t *p, size_t n, Scene *out)
+    static bool scene(const uint8_t *p, size_t n, Scene *out, const char **failure = nullptr)
     {
-        // Timestamp, display state, ego, ACC, LSA, hands-off, five lights.
-        if (!p || !out || n < 89 || word(p + 4) >= 1000000000 || word(p + 8) > 2 ||
-            word(p + 24) > 4 || word(p + 28) > 4 || word(p + 40) > 4 ||
-            word(p + 44) > 4 || word(p + 48) > 4 || word(p + 56) > 4 || word(p + 68) > 2)
+        if (failure)
+            *failure = nullptr;
+        auto reject = [failure](const char *field) {
+            if (failure)
+                *failure = field;
             return false;
+        };
+        // Timestamp, display state, ego, ACC, LSA, hands-off, five lights.
+        if (!p || !out || n < 89)
+            return reject("header");
+        if (word(p + 4) >= 1000000000)
+            return reject("timestamp");
+        if (word(p + 8) > 2)
+            return reject("display");
+        if (word(p + 24) > 4 || word(p + 28) > 4 || word(p + 40) > 4 ||
+            word(p + 44) > 4 || word(p + 48) > 4 || word(p + 56) > 4 || word(p + 68) > 2)
+            return reject("assist-state");
         for (size_t i = 72; i < 77; ++i)
             if (p[i] > 1)
-                return false;
+                return reject("lights");
 
         const size_t objects = word(p + 77);
         if (objects > n - 89 || objects % 40 || objects / 40 > 256)
-            return false;
+            return reject("objects-size");
         const size_t lanes = word(p + 81 + objects);
         if (lanes > n - 89 - objects || lanes % 13 || lanes / 13 > 32)
-            return false;
+            return reject("lanes-size");
         // Extension records are opaque. The envelope must end at the last byte.
         if (word(p + 85 + objects + lanes) != n - 89 - objects - lanes)
-            return false;
+            return reject("extensions-size");
         Scene s{word(p + 8), word(p + 44), word(p + 24), unsigned(objects / 40), unsigned(lanes / 13), 0, 0};
         for (size_t i = 81; i < 81 + objects; i += 40) {
             if (word(p + i + 36) > 2 || !std::isfinite(real(p + i + 12)) || !std::isfinite(real(p + i + 16)))
-                return false;
+                return reject("object");
             s.following += word(p + i + 36) == 1;
         }
         for (size_t i = 85 + objects; i < 85 + objects + lanes; i += 13) {
             if (p[i + 4] > 1 || (p[i + 4] && (!std::isfinite(real(p + i + 5)) ||
                 !std::isfinite(real(p + i + 9)) || real(p + i + 9) <= 0)))
-                return false;
+                return reject("lane");
             s.available += p[i + 4];
         }
         *out = s;

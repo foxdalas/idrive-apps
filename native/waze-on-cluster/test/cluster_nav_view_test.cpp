@@ -48,7 +48,12 @@ static void hud_sources()
     bytes[77] = 0;
     bytes[134] = 0x7f;
     bytes[135] = 0xc0;
-    ok("030 scene: reject NaN width", !HudSources::scene(bytes, sizeof bytes, &scene));
+    const char *failure = nullptr;
+    ok("030 scene: reject NaN width", !HudSources::scene(bytes, sizeof bytes, &scene, &failure) &&
+       failure && std::string(failure) == "lane");
+    bytes[11] = 3;
+    ok("030 scene: distinguish display from geometry", !HudSources::scene(bytes, sizeof bytes, &scene, &failure) &&
+       failure && std::string(failure) == "display");
     uint8_t pos[67] = {};
     ok("030 GNSS: only the 59-byte wire layout", HudSources::fix(nullptr, 59) < 0 &&
        HudSources::fix(pos, 58) < 0 && HudSources::fix(pos, 67) < 0 && HudSources::fix(pos, 59) == 0);

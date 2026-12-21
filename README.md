@@ -4,6 +4,7 @@ Personal test build for iDrive 7 and iDrive 8. This combination has only been ch
 
 In mgu Store refresh **foxdalas/idrive-apps** on **card-preview**. Install **Cluster renderer 0.10.8** from this source, then **Maps on cluster (card preview) 0.10.16**. Check **waze-on-cluster 0.18.18**. Keep mgu-deploy from the built-in source.
 
+- On 030, Save logs now includes `hud-coding.txt` with the HUD presence marker and the boot provider's HUD_RES name when available. An unknown value can mean that the boot log was unavailable. The name alone cannot confirm which scene is loaded. The stock speedometer, speed limit and warning graphics remain unchanged.
 - A stock turn panel can still appear during route startup and in the reduced layout. The preview keeps an existing parked guide ready behind that layout and waits 120 ms before restoring the custom card.
 - While parked, start a route with the top card at 150%. Check that there is only one turn arrow during a BMW seat-belt reminder and that the custom card returns when the reminder clears. Stock warnings retain priority. Use **Save logs** after the route to check GNSS decoding and HUD arbitration.
 - Under **Head-up display** on the supported 030 firmware, check **CarPlay turns**, **Street name**, **Lane recommendations** and **Turn animation**. The first switch turns guidance on and off without changing the last three choices. Turn animation applies to the next maneuver. Settings are shared across drivers. Select **Cluster** only to edit them.
@@ -15,4 +16,4 @@ In mgu Store refresh **foxdalas/idrive-apps** on **card-preview**. Install **Clu
 
 ## Corresponding source
 
-Built from [the combined preview source](https://github.com/foxdalas/idrive-apps/tree/b0afe21c38b51f97188ecedaaa54d6b2775e372d) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_waze_cluster waze-on-cluster cluster-render` with the project build dependencies. This branch unpacks the three artifacts and points the native component manifest at the prebuilt files for the Store's repo tree format. See LICENSE and bundled third-party notices.
+Built from [the combined preview source](https://github.com/foxdalas/idrive-apps/tree/a665c6ce1a7e96369296047d79abbc4aea6ecbae) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_waze_cluster waze-on-cluster cluster-render` with the project build dependencies. This branch unpacks the three artifacts and points the native component manifest at the prebuilt files for the Store's repo tree format. See LICENSE and bundled third-party notices.

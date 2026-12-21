@@ -50,6 +50,7 @@
  *                          the crash handler and the kernel keep of crashes
  *                          (DUMPS, two levels deep, at most ENTRIES each),
  *                          never their contents
+ *       hud-coding.txt     HUD presence and optional boot-time HUD_RES name
  *       coding.txt         the cluster the car is coded with, the name the
  *                          firmware's provider gives it (coding.js), from
  *                          /run/variant/kombi, which only root and the
@@ -267,6 +268,34 @@ function report(dir) {
 
 /* ---- snapshot -------------------------------------------------------------- */
 
+/* The combined marker only reports presence. A coding name from the
+ * provider's boot log still does not identify a loaded KOMBI scene.
+ * Never copy arbitrary marker names or journal lines to the archive. */
+function hudCodingText() {
+    var dir = r('/run/variant/kombi_hud'), group = 'unknown', value = 'unknown';
+    try {
+        var names = fs.readdirSync(dir);
+        var kombi = require('./coding.js').readCoding(r(KOMBI)).kombi;
+        if (kombi && names.length === 1 && fs.lstatSync(dir + '/' + names[0]).isFile()) {
+            ['with_hud', 'without_hud'].forEach(function (g) {
+                if (names[0] === kombi + '_' + g) group = g;
+            });
+        }
+    } catch (e) { /* marker unavailable */ }
+    try {
+        var log = cp.execFileSync(NET_TOOLS.journalctl,
+            ['-b', '-q', '--no-pager', '-o', 'cat', '-u', 'runvariantp.service', '-n', '512'],
+            { encoding: 'utf8', timeout: 750, killSignal: 'SIGKILL', maxBuffer: 128 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+        var rows = log.split('\n').filter(function (line) { return line.indexOf('KOMBI_HUD.HUD_RES') >= 0; });
+        var match = rows.length === 1 && rows[0].match(/\brvp: KOMBI_HUD\.HUD_RES : (\w+) \((\w+)\)(?: -> (with_hud|without_hud))?\s*$/);
+        if (match && (!match[3] || group === 'unknown' || group === match[3])) {
+            var name = /^\d+$/.test(match[1]) ? match[2] : /^\d+$/.test(match[2]) ? match[1] : '';
+            if (/^(nicht_aktiv|mid_0|mid_1|high_2|high_3|khud|chud|mid_1_5|high_3_plus|high_4_G70|high_4_I20|high_3p_2021|mid_1_6|C_HUD_2)$/.test(name)) value = name;
+        }
+    } catch (e) { /* the provider can log only to DLT */ }
+    return 'kombi_hud ' + group + '\nhud_res ' + value + '\n';
+}
+
 function codingText() {
     var coding = require('./coding.js');
     return coding.statusText(coding.readCoding(r(KOMBI))) + '\n';
@@ -452,6 +481,7 @@ function snapshot(dir) {
         ['restartInfo-recmgr.xml', fileText(r(SIN + '/recmgr/restartInfo.xml'))],
         ['restartInfo-crashhandler.xml', fileText(r(SIN + '/crashhandler/restartInfo.xml'))],
         ['coding.txt', codingText],
+        ['hud-coding.txt', hudCodingText],
         ['recmgr-crashes.txt', crashesText],
         ['core-dumps.txt', dumpsText],
         ['aapd-crashes.txt', aapdCrashesText],

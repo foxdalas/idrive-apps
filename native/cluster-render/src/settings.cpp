@@ -192,6 +192,7 @@ void define_keys(cld::Config *cfg)
     /* the stock pop-up slots each target gives way to, and how long after */
     cfg->define("map_yield_slots", "0x111");
     cfg->define("panel_yield_slots", "");
+    cfg->define("hud_guard_030", "0");
     cfg->define("hud_yield_slots", "0x321,0x322");
     cfg->define("map_yield_ms", "1500");
     cfg->define("panel_yield_ms", "1500");
@@ -388,8 +389,14 @@ bool load_targets(const cld::Config &cfg, int generation, std::vector<TargetSpec
             *err = "target " + name + ": " + p + "linger_ms must be from 0 to 600000";
             return false;
         }
-        if (hud_auto_slot)
+        if (hud_auto_slot) {
+            // Restrict the preview to the standard profile. Never replace
+            // a custom yield list or enable the guide on other firmware.
+            if (preview030 && cfg.num("hud_guard_030") == 1 && t.width == 800 && t.height == 480 &&
+                t.yield_ms >= 1500 && t.yield_slots == std::vector<uint64_t>{0x321, 0x322})
+                t.yield_slots.insert(t.yield_slots.begin(), 0x300);
             hud_auto(&t);
+        }
         std::string why;
         if (generation == 7 && name == "hud" && !hud_rules(&t, &why)) {
             log_warn("target hud left out: %s", why.c_str());

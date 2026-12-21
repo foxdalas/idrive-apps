@@ -628,6 +628,7 @@ int serve(Config cfg)
     const bool hud_guide = eta030 && cfg.num("hud_guide_030") == 1;
     ProjectionGuide panel(hud_guide, {cfg.num("hud_road_030") == 1, cfg.num("hud_lanes_030") == 1,
                                      cfg.num("hud_motion_030") == 1});
+    int last_hud_state = -1;
     Maneuver instruction;
     Layouts layouts(vc.tex_width, vc.tex_height, vc.carplay_group, vc.src_crop, id8);
     KeyframeAsk keyframe_ask;
@@ -756,7 +757,19 @@ int serve(Config cfg)
                               : liveness.live(alt_state, producer.last_frame_ms(), now);
         const VideoProducer::StreamState st = producer.update_live(live, now);
         if (id8 || hud_guide) {
-            const bool available = !hud_guide || (guidance.on_hook() && !guidance.bmw_route() && !feed.hud_feed());
+            const bool available = !hud_guide || (feed.cluster() && guidance.on_hook() && !guidance.bmw_route() && !feed.hud_feed());
+            if (hud_guide) {
+                const int state = (live && !st.frozen) | (guided << 1) | ((provider == 1) << 2) |
+                                  (guidance.on_hook() << 3) | (guidance.bmw_route() << 4) |
+                                  ((feed.hud_feed() != nullptr) << 5) | ((feed.cluster() != nullptr) << 6) |
+                                  (guide_visible(true, provider, instruction) << 7);
+                if (state != last_hud_state) {
+                    log_info("hud030: projection live=%d guided=%d carplay=%d hook=%d bmw=%d map=%d cluster=%d turn=%d",
+                             state & 1, (state >> 1) & 1, (state >> 2) & 1, (state >> 3) & 1,
+                             (state >> 4) & 1, (state >> 5) & 1, (state >> 6) & 1, (state >> 7) & 1);
+                    last_hud_state = state;
+                }
+            }
             panel.update(fc.socket, now, live && !st.frozen && guided && available, provider, instruction,
                          guidance.carplay_step());
         }

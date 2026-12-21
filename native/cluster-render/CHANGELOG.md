@@ -2,8 +2,10 @@
 
 ## Unreleased
 
+## 0.10.6
+
 The optional 030 HUD mode waits for BMW guidance and pop-ups to clear
-before it displays CarPlay directions. Existing HUD settings stay unchanged.
+before it displays CarPlay directions. Other firmware keeps its existing HUD settings.
 
 ## 0.10.5
 

@@ -212,7 +212,7 @@ int main()
     {
         /* The iDrive 7 hud target with the shipped conf (or the defaults)
          * and pairs over it, as from the local conf. */
-        const auto hud = [&err](bool shipped_conf, const std::vector<std::string> &pairs, TargetSpec *out) {
+        const auto hud = [&err](bool shipped_conf, const std::vector<std::string> &pairs, TargetSpec *out, bool preview030 = false) {
             cld::Config c;
             define_keys(&c);
             if (shipped_conf && !c.load("cluster-render.conf", &err))
@@ -221,7 +221,7 @@ int main()
                 if (!c.set_pair(p, &err))
                     return false;
             std::vector<TargetSpec> t;
-            if (!load_targets(c, 7, &t, &err))
+            if (!load_targets(c, 7, &t, &err, preview030))
                 return false;
             for (const TargetSpec &s : t)
                 if (s.name == "hud") {
@@ -236,6 +236,13 @@ int main()
            "giving way to 0x371,0x372 its alternate",
            hud(true, {}, &h) && h.slot == 0x323 && h.width == 800 && h.height == 480 && h.yield_slots == standard_yield &&
                h.alt_slot == 0x373 && h.alt_width == 480 && h.alt_height == 240 && h.alt_yield_slots == f_yield);
+        h = TargetSpec();
+        ok("030 preview pins the guarded standard HUD", hud(true, {}, &h, true) && h.guarded_hud());
+        h = TargetSpec();
+        ok("030 guard can be disabled", hud(true, {"hud_guard_030 = 0"}, &h, true) && !h.guarded_hud() && h.alt_slot == 0x373);
+        h = TargetSpec();
+        ok("030 respects custom popup slots", hud(true, {"hud_yield_slots = 0x322"}, &h, true) &&
+           !h.guarded_hud() && h.yield_slots == std::vector<uint64_t>{0x322});
         h = TargetSpec();
         ok("hud_slot = auto by default as well", hud(false, {}, &h) && h.slot == 0x323 && h.alt_slot == 0x373);
         h = TargetSpec();

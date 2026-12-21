@@ -2,9 +2,13 @@
 
 ## Unreleased
 
+## 0.18.15
+
 On CarPlay 030.016.002, an experimental HUD option shows the next turn
-and recommended lanes when the HUD map is off. It is off by default
-and requires a renderer that yields to BMW guidance and pop-ups.
+and recommended lanes when the HUD map is off. This preview enables it
+only with the cluster map and a renderer that yields to BMW guidance
+and pop-ups.
+
 Bring the faster Android Auto display checks from upstream 0.18.7 to
 the preview when preparing or removing the map.
 

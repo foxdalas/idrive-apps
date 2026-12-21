@@ -175,7 +175,7 @@ if (process.env.WOC_SCANS) ENV.NODE_OPTIONS = (ENV.NODE_OPTIONS || '') + ' --req
 /* One hook run: { code, result (the last stdout line as JSON), out }. */
 function hook(which) {
     var cli = require('./fast_cli.js');
-    var r = cp.spawnSync(process.execPath, cli.hookArgs(PATCHD, which), { env: cli.hookEnv(ENV, which), encoding: 'utf8', timeout: 60000 });
+    var r = cli.hook(which, ENV, 60000, 'carplay');
     var lines = (r.stdout || '').split('\n').filter(function (l) { return l.trim(); });
     var result = null;
     try { result = JSON.parse(lines[lines.length - 1]); } catch (e) {}
@@ -195,7 +195,7 @@ var mountSeen = 0;
 /* The remounts since the last call. */
 function remounts() { var all = fs.readFileSync(MOUNT_CALLS, 'utf8').split('\n').filter(Boolean), n = all.slice(mountSeen); mountSeen = all.length; return n; }
 function verify() {
-    return cp.spawnSync(process.execPath, [PATCHER, 'verify', '--target', TGT], { encoding: 'utf8' }).stdout;
+    return require('./fast_cli.js').execute([PATCHER, 'verify', '--target', TGT]).stdout;
 }
 /* `apply`: an earlier release's patch of the file (this version has none). */
 function patcher(args) {
@@ -213,7 +213,7 @@ function planText() { try { return fs.readFileSync(IP.plan, 'utf8'); } catch (e)
 function armed() { return fs.existsSync(IP.env); }
 function noInmem() {
     [IP.record, IP.plan].forEach(function (f) { try { fs.unlinkSync(f); } catch (e) {} });
-    cp.execFileSync('rm', ['-rf', RUN]);
+    fs.rmSync(RUN, { recursive: true, force: true });
 }
 /* What the running carplay's memory holds at the plan's sites. */
 function mem() { return inmem.memState('carplay', 4242); }
@@ -225,7 +225,7 @@ function stops() { carplayProc.stop(PROC); }
  * carplay runs what is on disk. */
 function headUnitStart() {
     try { fs.unlinkSync(PENDING); } catch (e) {}
-    if (!inmem.current('carplay')) cp.execFileSync('rm', ['-rf', RUN]);
+    if (!inmem.current('carplay')) fs.rmSync(RUN, { recursive: true, force: true });
     return runs(TGT);
 }
 function fresh(buf) {
@@ -266,7 +266,7 @@ function daemonStatus() { return daemonCommand(null, function (m) { return m.ev 
  * and the first event after that done(event) accepts. */
 function daemonCommand(msg, done) {
     return new Promise(function (resolve, reject) {
-        var d = cp.spawn(process.execPath, [PATCHD], { env: ENV, stdio: ['ignore', 'ignore', 'inherit'] });
+        var d = cp.spawn(process.execPath, [PATCHD], { env: require('./fast_cli.js').daemonEnv(ENV), stdio: ['ignore', 'ignore', 'inherit'] });
         var sock = path.join(SOCKDIR, 'patch.sock');
         var tries = 0;
         (function connect() {
@@ -1084,7 +1084,7 @@ async function coding() {
     fresh(SRCBUF);
     earlierPatch();
     stops();
-    cp.execFileSync('rm', ['-rf', RUN]);
+    fs.rmSync(RUN, { recursive: true, force: true });
     var bootStep = cp.spawnSync(process.execPath, [path.join(__dirname, '..', 'recovery.js'), 'boot', 'carplay'], { env: ENV, encoding: 'utf8', timeout: 60000 });
     var toPlan = rec();
     ok('a patch in carplay\'s file at the boot step: put back as it ships before carplay starts, planned there and that start armed',

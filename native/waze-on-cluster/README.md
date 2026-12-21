@@ -944,15 +944,23 @@ daemons. The runner also checks test drivers, release tags, Node version,
 platform and supplied firmware. Matching firmware scans and compiled Node
 code can be reused between fast runs. CI and filtered runs bypass saved passes.
 
-`make test` executes every target with a new, empty scan directory. Patcher
-tests share pure firmware lookups within that run. Each group runs the
-first invocation of each CLI command through the shared helper and the
-first install and removal hooks with real subprocesses. Socket daemons
-launch a process for each patcher's first status, plan and overlay read.
-Repeated reads run in a worker to keep the socket responsive, or in process
-for one-shot hooks. Fault injection keeps real subprocesses.
-For a comparison with separate patcher processes throughout, use
-`make test WOC_REAL_CLI=1`.
+`make test` executes every target with a new, empty scan directory. The
+tests share firmware scans and SHA-256 work on byte-identical inputs.
+The first command of each kind through the CLI helper and the first
+install and removal hooks in each group use real subprocesses. Repeated
+hooks run the same code in a worker local to the test process. Each hook
+loads fresh modules and fixture settings. Repeated systemctl queries
+for the same simulated service state reuse the fixture script's answer.
+The worker exits with the test. Nothing runs between suites.
+
+Socket daemons with the CLI helper run each patcher's first status, plan
+and overlay read per test group in a separate process, then use a worker.
+Rollback tests do the same for repeated plans made by this checkout.
+Plans made by older releases always run in separate processes. For fixtures
+with missing targets, the runner can execute the status command directly.
+Fault injection, hook deadline cases and boot processes stay separate.
+Use `make test WOC_REAL_CLI=1` for the same checks with separate processes
+throughout and no shared scans.
 Boot recovery, logging and capture tests run independent cases side by
 side, each with its own temporary files.
 For one test, e.g. `make node-patchd_activate` or `make node-aapd.socket`,
@@ -980,8 +988,9 @@ removed between runs.
 
 The host suite starts long tests early. The renderer kit and Cargo share
 Make's job pool with the other tests. Host C++ builds use ccache when
-installed and host Cargo builds can use sccache. The head-unit release
-builds are independent of these caches.
+installed. Pass `RUSTC_WRAPPER=sccache` to opt in to a persistent cache
+server for host Cargo builds. The head-unit release builds are independent
+of these caches.
 
 `test-msdk-sw` takes `MFXSW`, a folder with the unit's `libmfxsw64.so` and
 the `libva.so.1` it needs (links to them do), and decodes

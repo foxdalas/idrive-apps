@@ -28,6 +28,11 @@ and can now show shared left, straight and right branches.
 Experimental CarPlay lane guidance can show a row of recommended lanes
 below the top card. It is off by default. Save logs includes the available
 observation profile when the head unit has a supported interface catalogue.
+## 0.18.6
+
+Maps on cluster reads the diagnostic app IDs without starting up the
+capture service’s code. CarPlay and Android Auto share the same checks
+for firmware build IDs.
 
 ## 0.18.5
 

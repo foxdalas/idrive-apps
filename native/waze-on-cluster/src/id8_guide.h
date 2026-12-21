@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "cluster_render/client.h"
+#include "hud_sources.h"
 #include "log.h"
 #include "turn_card.h"
 
@@ -61,19 +62,76 @@ struct HudGuideOptions {
     bool motion = true;
 };
 
+// The marker never substitutes for a missing instruction. It needs a
+// confirmed idle route and a live, non-blank CarPlay cluster picture.
+struct HudProjection {
+    bool turns, marker, cluster_only, stream, carplay_picture;
+    int provider, guiding;
+    bool hook, bmw;
+    HudMarkerSignal::State signal;
+
+    const char *plan(const Maneuver &m) const
+    {
+        if (!turns && !marker) return "off";
+        if (!cluster_only) return "map";
+        if (!stream || provider == 2) return "phone";
+        if (bmw) return "roadbook";
+        if (turns && hook && guide_visible(true, provider, m)) return "turn";
+        if (provider != 0 || guiding != 0 || hook) return "route";
+        if (!marker) return "ready";
+        if (!carplay_picture) return "phone";
+        switch (signal) {
+            case HudMarkerSignal::NoHud: return "hud";
+            case HudMarkerSignal::Mode: return "mode";
+            case HudMarkerSignal::NoFix: return "gps";
+            case HudMarkerSignal::Ready: return "position";
+        }
+        return "hud";
+    }
+};
+
 class ProjectionGuide {
 public:
     explicit ProjectionGuide(bool hud, HudGuideOptions options = {}) : hud_(hud), options_(options) {}
 
     void configure(HudGuideOptions options) { options_ = options; }
 
-    void update(const std::string &socket, int64_t now, bool live, int provider, const Maneuver &m, int step = -1)
+    // Report visibility only after a renderer acknowledgement for this
+    // layer. Receiving pixels or seeing another client's target is not one.
+    std::string status() const
     {
-        if (!guide_visible(live, provider, m)) {
+        if (refused_) return "error";
+        if (!client_) return "waiting";
+        const auto &wait = client_->hud_wait;
+        if (wait == "roadbook" || wait == "popup" || wait == "list" || wait == "occupied" ||
+            wait == "unknown" || wait == "quiet")
+            return wait;
+        if (!wait.empty()) return "unknown";
+        if (layer_state_ == "shown") return marker_ ? "position" : "turn";
+        if (layer_state_ == "error" || layer_state_ == "stalled") return "error";
+        if (layer_state_ == "suspended") return "occupied";
+        return "waiting";
+    }
+
+    void update(const std::string &socket, int64_t now, bool live, int provider, const Maneuver &m,
+                int step = -1, bool marker = false)
+    {
+        if (marker_ && !marker && layer_)
+            resume_turns_ = now + 1500;
+        if (marker_ != marker) {
             close();
             refused_ = false;
+        }
+        if (marker ? !(hud_ && live && provider == 0) : !guide_visible(live, provider, m)) {
+            close();
+            refused_ = false;
+            marker_ = false;
             return;
         }
+        // Never reuse a clear idle slot to jump the renderer's guard at
+        // route start. Close the old client before starting the new one.
+        if (!marker && now < resume_turns_) return;
+        marker_ = marker;
         if (refused_)
             return;
         if (!client_) {
@@ -82,7 +140,9 @@ public:
                 log_warn("guide: renderer declined image: %s", reason.c_str());
                 refused_ = true;
             };
-            client_->on_layer = [this](uint32_t, const std::string &state, const std::string &reason) {
+            client_->on_layer = [this](uint32_t ref, const std::string &state, const std::string &reason) {
+                if (ref == layer_)
+                    layer_state_ = state;
                 log_info("guide: %s %s %s", hud_ ? "hud" : "panel", state.c_str(), reason.c_str());
             };
         }
@@ -98,12 +158,12 @@ public:
         if (refused_ || !compatible) {
             if (hud_ && !compatible)
                 log_info("guide: HUD unavailable or missing stock guidance guard");
-            client_.reset();
+            close();
             refused_ = true;
             return;
         }
         if (hud_) {
-            if (!update_hud(m, step)) {
+            if (!(marker ? update_marker() : update_hud(m, step))) {
                 close();
                 refused_ = true;
             }
@@ -142,6 +202,26 @@ private:
         client_.reset();
         layer_ = lanes_ = move_ = scale_ = 0;
         step_ = -1;
+        layer_state_.clear();
+    }
+
+    bool update_marker()
+    {
+        if (layer_) return true;
+        cr::LayerOptions lo;
+        lo.target = "hud";
+        lo.w = kHudMarkerW;
+        lo.h = kHudMarkerH;
+        lo.y = kHudMarkerY;
+        lo.guide_hold = false;
+        cr::ImageOptions io;
+        io.w = lo.w;
+        io.h = lo.h;
+        io.fps = 1;
+        std::vector<uint8_t> pixels;
+        render_hud_marker(&pixels);
+        layer_ = client_->image(lo, io);
+        return layer_ && client_->pixels(layer_, {}, pixels.data(), pixels.size());
     }
 
     // Split in the transparent gap between the manoeuvre and the lanes.
@@ -238,6 +318,9 @@ private:
     Maneuver shown_;
     uint32_t layer_ = 0;
     bool refused_ = false;
+    bool marker_ = false;
+    int64_t resume_turns_ = -1;
+    std::string layer_state_;
 };
 
 }  // namespace woc

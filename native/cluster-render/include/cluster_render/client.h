@@ -477,6 +477,8 @@ public:
      * hold following it is disabled; the target's own mapping is disabled
      * (PROTOCOL.md). */
     std::map<std::string, bool> guide_disabled, disabled;
+    // Guarded HUD only, set before on_target. An older renderer leaves it empty.
+    std::string hud_wait;
     std::function<void(const std::string &op, uint32_t ref, const std::string &reason)> on_error;
     /* The shared upload cap changed (governor): KB/s now, the ceiling, why. */
     std::function<void(unsigned cap_kb, unsigned max_kb, const std::string &reason)> on_budget;

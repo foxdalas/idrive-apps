@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+On CarPlay 030.016.002, offer an optional marker between routes while
+the phone picture, HUD and position fix are available. Report projection
+state and reasons for yielding to the stock HUD.
+
 ## 0.18.18
 
 Include HUD presence and the boot provider’s HUD_RES name when available

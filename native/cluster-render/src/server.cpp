@@ -2501,8 +2501,9 @@ void Server::report(int64_t now_ms)
                 continue;   /* a hold: no client's target */
             const TargetStatus &s = slots_->status((int)t);
             Client::TargetSent &sent = c.target_sent[t];
+            const char *hud_wait = slots_->hud_wait((int)t);
             if (sent.valid && sent.state == s.state && sent.holder == s.holder && sent.rendering == s.rendering &&
-                sent.retry_ms == s.retry_ms && sent.reason == s.reason)
+                sent.retry_ms == s.retry_ms && sent.reason == s.reason && sent.hud_wait == hud_wait)
                 continue;
             sent.valid = true;
             sent.state = s.state;
@@ -2510,11 +2511,13 @@ void Server::report(int64_t now_ms)
             sent.rendering = s.rendering;
             sent.retry_ms = s.retry_ms;
             sent.reason = s.reason;
+            sent.hud_wait = hud_wait;
             send(c, cr::json_object({{"ev", cr::json_quote("target")},
                                      {"target", cr::json_quote(slots_->targets()[t].name)},
                                      {"state", cr::json_quote(target_state_name(s.state))},
                                      {"holder", cr::json_quote(holder_name(s.holder))},
                                      {"reason", cr::json_quote(s.reason)},
+                                     {"hud_wait", cr::json_quote(hud_wait)},
                                      {"retry_in_ms", std::to_string(s.retry_ms >= 0 ? std::max<int64_t>(0, s.retry_ms - now_ms)
                                                                                    : -1)},
                                      {"rendering", cr::json_quote(rendering_name(s.rendering))},

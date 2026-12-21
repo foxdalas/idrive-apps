@@ -244,7 +244,7 @@ async function main() {
     assert.deepStrictEqual(main.map(([id, type, name, text]) => (type === 'title' ? name : `${name} ${text}`)), [
         'wocTitle',
         'wocHeadGeneral General', 'wocShowOn Show on: Cluster', 'wocProfile Own settings for this driver', 'wocProfileStatus ', 'wocMap Cluster map: Off', 'wocLayoutsPending ', "wocGuide Hide BMW's turn box", 'wocTurnCard Turn card: Off', 'wocTurnCardCp Turn card: Off', 'wocTurnCardSize Size: —', 'wocTurnCardShow Show an example', 'wocTurnCardHint ', 'wocLogs Logs',
-        'wocHeadHud Head-up display', 'wocProjectionGuide CarPlay turns', 'wocProjectionRoad Street name',
+        'wocHeadHud Head-up display', 'wocProjectionStatus ', 'wocProjectionMarker G65 position marker', 'wocProjectionGuide CarPlay turns', 'wocProjectionRoad Street name',
         'wocProjectionLanes Lane recommendations', 'wocProjectionMotion Turn animation', 'wocHud HUD map: \u2014', "wocHudKeep Keep HUD map over BMW's pop-ups", 'wocHudSize Size: \u2014', 'wocHudPos Position: \u2014', 'wocHudLeft Move left',
         'wocHudRight Move right', 'wocHudUp Move up', 'wocHudDown Move down', 'wocHudCentre Centre',
         'wocHeadCarPlay CarPlay', 'wocStatus Status: Connecting…', 'wocEnable Patch', 'wocDisable Remove patch', 'wocCpColours Cluster map colours: Auto',
@@ -289,10 +289,10 @@ async function main() {
     assert.deepStrictEqual([components['28'].name].concat(['MinValue', 'MaxValue', 'NumberOfSteps'].map((k) => components['28'].rows[0][k].value)),
         ['wocAaZoom', 0, 25, 25], 'the zoom: one step for each 10 dpi from 150 to 400, as patchd ships');
     /* every info row reads "Name: Value" */
-    assert(main.filter(([, type, name]) => type === 'label' && !/^wocHead|^(wocProfileStatus|wocRestartStatus|wocWifi|wocWifiHint|wocTurnCardHint|wocCpSameViewOff|wocLayoutsPending)$/.test(name))
+    assert(main.filter(([, type, name]) => type === 'label' && !/^wocHead|^(wocProfileStatus|wocRestartStatus|wocWifi|wocWifiHint|wocProjectionStatus|wocTurnCardHint|wocCpSameViewOff|wocLayoutsPending)$/.test(name))
         .every(([, , , text]) => /^[A-Z][A-Za-z ]+: [A-Z\u2014]/.test(text)), 'info rows as Name: Value');
     const hidden = Object.values(components).filter((d) => d.properties && d.properties.Visible.value !== 1).map((d) => d.name);
-    assert.deepStrictEqual(hidden.sort(), ['wocCpSameViewOff', 'wocLayoutsPending', 'wocProfileStatus', 'wocProjectionGuide', 'wocProjectionLanes', 'wocProjectionMotion', 'wocProjectionRoad', 'wocRestart', 'wocRestartStatus',
+    assert.deepStrictEqual(hidden.sort(), ['wocCpSameViewOff', 'wocLayoutsPending', 'wocProfileStatus', 'wocProjectionGuide', 'wocProjectionLanes', 'wocProjectionMarker', 'wocProjectionMotion', 'wocProjectionRoad', 'wocProjectionStatus', 'wocRestart', 'wocRestartStatus',
         'wocTurnCardCp', 'wocTurnCardHint', 'wocTurnCardSize', 'wocWifi', 'wocWifiHint']);
     assert(/<component id="34" type="button" widget="LT_Button_2Row_1TextDyn">\s*<property id="2" value="0"\/>/.test(XML), 'application.xml: the restart, hidden');
     ['29', '30', '64', '94', '97', '98'].forEach((id) => assert(new RegExp(`<component id="${id}" type="label" widget="LT_Label_[23]Row_1TextDyn">\\s*<property id="2" value="0"\\/>\\s*` +
@@ -395,7 +395,7 @@ async function main() {
         const bound = logs.filter((l) => l.startsWith('info: BIND OK: ')).map((l) => l.split(' ')[3]).sort();
         assert.deepStrictEqual(bound, ['wocAaCard', 'wocAaDisable', 'wocAaEnable', 'wocCapture', 'wocCpSameView', 'wocDisable', 'wocEnable',
             'wocGuide', 'wocHudCentre', 'wocHudDown', 'wocHudKeep', 'wocHudLeft', 'wocHudRight', 'wocHudUp', 'wocLogs', 'wocLogsSave', 'wocProfile',
-            'wocProjectionGuide', 'wocProjectionLanes', 'wocProjectionMotion', 'wocProjectionRoad',
+            'wocProjectionGuide', 'wocProjectionLanes', 'wocProjectionMarker', 'wocProjectionMotion', 'wocProjectionRoad',
             'wocRestart', 'wocTurnCardShow'],
             'bound buttons and checkbox');
         assert.strictEqual(byName.wocRestart.visible, false, 'restart button hidden while the map shows');
@@ -626,12 +626,32 @@ async function main() {
         render.hudOptions = 15;
         render.announce(render.state, render.reason);
         await until('030 controls available', () => projections.every((row) => row.visible && row.enabled && row.selected));
+        const marker = byName.wocProjectionMarker, hp = byName.wocProjectionStatus;
+        assert(!marker.visible && !hp.visible, 'no marker or projection status on a previous tool');
+        render.hudMarker = 0;
+        render.hudProjection = 'gps';
+        render.announce(render.state, render.reason);
+        await until('marker opt-in and live reason', () => marker.visible && marker.enabled && !marker.selected &&
+            hp.visible && hp.text === 'HUD · Waiting for GPS');
+        marker.press();
+        await until('marker enabled', () => marker.selected && render.hudMarker === 1);
+        assert.strictEqual(render.hudOptions, 15);
+        for (const [state, label] of [['roadbook', 'BMW navigation'], ['position', 'G65 position marker'],
+            ['list', 'BMW list'], ['popup', 'BMW message'], ['turn', 'CarPlay turns']]) {
+            render.hudProjection = state;
+            render.announce(render.state, render.reason);
+            await until('projection ' + state, () => hp.visible && hp.text === 'HUD · ' + label);
+        }
         for (const i of [1, 2, 3, 0]) {
             projections[i].press();
             await until('projection option cleared', () => projections[i].selected === false);
         }
         assert.strictEqual(render.hudOptions, 0);
         assert(projections.slice(1).every((row) => !row.enabled));
+        assert(marker.selected && marker.enabled, 'idle marker independent of turns');
+        render.hudProjection = 'route';
+        render.announce(render.state, render.reason);
+        await until('no suggestion of turns with marker only', () => hp.text === 'HUD · Between routes only');
         await sleep(450); // the same button again after the HMI duplicate window
         projections[0].press();
         await until('switch on restores saved choices', () => projections[0].selected && projections[1].enabled);
@@ -639,10 +659,14 @@ async function main() {
         render.hud = 1;
         render.announce(render.state, render.reason);
         await until('HUD map keeps priority over projected turns', () => projections.every((row) => !row.enabled));
+        assert(!marker.enabled && !hp.visible, 'the HUD map also takes priority over an idle marker');
         render.hud = 0;
         render.hudOptions = null;
+        render.hudMarker = null;
+        render.hudProjection = null;
         render.announce(render.state, render.reason);
         await until('old tool hides options', () => projections.every((row) => !row.visible));
+        assert(!marker.visible && !hp.visible);
         render.received.length = 0;
         const guide = byName.wocGuide;
         await until('the switch enabled, ticked', () => guide.enabled === true && guide.selected === true);
@@ -1080,7 +1104,7 @@ async function main() {
         await until('applied', () => layoutsLine.visible === false);
         console.log('ok   map layouts: the line only while one waits for the next phone connection');
 
-        assert.deepStrictEqual([...shownOrHidden].filter((n) => !n.startsWith('wocLogsRow')).sort(), ['wocCpSameViewOff', 'wocLayoutsPending', 'wocProfileStatus', 'wocProjectionGuide', 'wocProjectionLanes', 'wocProjectionMotion', 'wocProjectionRoad', 'wocRestart', 'wocRestartStatus',
+        assert.deepStrictEqual([...shownOrHidden].filter((n) => !n.startsWith('wocLogsRow')).sort(), ['wocCpSameViewOff', 'wocLayoutsPending', 'wocProfileStatus', 'wocProjectionGuide', 'wocProjectionLanes', 'wocProjectionMarker', 'wocProjectionMotion', 'wocProjectionRoad', 'wocProjectionStatus', 'wocRestart', 'wocRestartStatus',
             'wocTurnCard', 'wocTurnCardCp', 'wocTurnCardHint', 'wocTurnCardShow', 'wocTurnCardSize', 'wocWifi', 'wocWifiHint'], 'only the conditional rows are shown and hidden');
         Object.values(components).filter((d) => !/^(wocRestart|wocWifi|wocProfileStatus|wocProjection|wocTurnCard|wocCpSameViewOff|wocLayoutsPending)/.test(d.name) && d.type !== 'title' && d.type !== 'preview')
             .forEach((d) => assert.strictEqual(byName[d.name].visible, true, `${d.name} stays on the page`));

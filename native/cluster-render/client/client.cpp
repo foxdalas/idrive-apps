@@ -175,6 +175,7 @@ void Client::disconnect(int64_t now_ms)
         kv.second.sent = false;
     lane_card_ = false;
     guarded_hud_ = false;
+    hud_wait.clear();
     trip_large_ = false;
     repeats_ = always_packed_ = preload_ = others_fps_ = render_state_ = samplers_ = host_layers_ = host_hide_ = host_layout_ = fresh_ms_ = canvas_ = curves_ = nodes_ = draw_ = instances_ = cube_ = values_ = shm_frames_ = bin_slot_ = scene_anim_ = over_order_ = text_ = false;
     shm_.clear();
@@ -313,6 +314,8 @@ void Client::read_events()
         } else if (ev == "layer" && on_layer) {
             on_layer((uint32_t)std::strtoul(j["ref"].c_str(), nullptr, 10), j["state"], j["reason"]);
         } else if (ev == "target") {
+            if (j["target"] == "hud")
+                hud_wait = j["hud_wait"];
             guide_disabled[j["target"]] = j["guide_disabled"] == "1";
             disabled[j["target"]] = j["disabled"] == "1";
             if (on_target)

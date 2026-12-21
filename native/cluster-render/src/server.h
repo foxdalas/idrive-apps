@@ -106,6 +106,7 @@ private:
             Rendering rendering = Rendering::None;
             int64_t retry_ms = -1;
             std::string reason;
+            std::string hud_wait;
         };
         std::map<uint32_t, LayerSent> layer_sent;       /* by ref: the state last sent */
         std::vector<TargetSent> target_sent;            /* by target index: the status last sent */

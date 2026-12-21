@@ -9,8 +9,9 @@
 
 namespace woc {
 
-// Read-only 030.016.002 diagnostics. Layout hypotheses from SWFL 5675
-// someip-interfaces.json. No readings from this probe reach the renderer.
+// Read-only 030.016.002 signals. Layouts from SWFL 5675
+// someip-interfaces.json. The position marker only needs a valid fix
+// and the HUD selection. No sensor values are sent to the renderer.
 // CommonAPI navigation uses big-endian words and byte lengths for arrays.
 // Unlike navigation, KombiIF explicitly specifies one-byte enums.
 struct HudSources {
@@ -99,6 +100,34 @@ struct HudSources {
         }
         *out = s;
         return true;
+    }
+};
+
+// Keep only the decisions derived from each notification. GNSS is
+// periodic (~1 Hz on 030). HUD selection is sent on change, including at
+// subscription. Invalidate it on service loss or an unrecognised event.
+struct HudMarkerSignal {
+    enum State { NoHud, Mode, NoFix, Ready };
+    bool ready = false, normal = false;
+    int64_t fixed_at = -1;
+
+    void selection(const uint8_t *p, size_t n)
+    {
+        ready = p && n == 12 && p[0] == 2 && p[3] <= 7 && p[11] <= 7;
+        normal = ready && (p[3] == 1 || p[3] == 2);
+    }
+
+    void fix(int quality, int64_t now)
+    {
+        fixed_at = quality == 2 || quality == 3 ? now : -1;
+    }
+
+    State state(int64_t now) const
+    {
+        if (!ready) return NoHud;
+        if (!normal) return Mode;
+        if (fixed_at < 0 || now < fixed_at || now - fixed_at >= 2500) return NoFix;
+        return Ready;
     }
 };
 }  // namespace woc

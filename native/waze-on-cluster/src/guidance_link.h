@@ -84,6 +84,7 @@
 
 #include "arrival.h"
 #include "hud_events.h"
+#include "hud_sources.h"
 #include "route_box.h"
 #include "guidance_hook.h"
 #include "guided_card.h"
@@ -104,6 +105,7 @@ public:
     void set_hook_socket(const std::string &path) { hook_path_ = path; }
 
     void observe_hud(bool enabled) { observe_hud_ = enabled; }
+    HudMarkerSignal::State hud_marker_state();
     void set_preview_030(bool enabled) { preview_030_ = enabled; }
     void set_lane_profile(const std::string &profile);
     /* Starts the application and its thread. false (and why) if vsomeip
@@ -190,6 +192,7 @@ private:
     RouteBoxDelay box_delay_;
     bool preview_030_ = false;
     bool observe_hud_ = false;
+    HudMarkerSignal marker_signal_;
     struct Observer {
         uint16_t service, instance, event, group;
         uint8_t major;

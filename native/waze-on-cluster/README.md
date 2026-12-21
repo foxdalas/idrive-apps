@@ -1,5 +1,25 @@
 # waze-on-cluster
 
+### Optional 030 windscreen marker
+
+On iDrive 7 with CarPlay 030.016.002, enabling both `hud_guide_030` and
+`hud_sources_030` offers a separate **G65 position marker** switch. It
+starts off. The switch is stored in the shared HUD preferences' `.marker`
+sidecar so older versions still understand the four turn settings.
+
+Select **Cluster** only and leave the BMW HUD on. With a visible CarPlay
+picture, no active route, normal HUD selection and a GNSS fix less than
+2.5 seconds old the client offers one transparent stationary cue. Its
+position on the glass is fixed. It uses no coordinates or direction.
+Starting a route closes it before requesting a fresh turn panel. A HUD
+map wins. BMW navigation, calls, lists and unknown slot states block
+both types of cue. The app leaves the speed, signs and warnings to KOMBI.
+
+`hud_projection_030` reports `position` or `turn` only after a shown
+event for this client's layer. The target's `hud_wait` reason has priority.
+Save logs includes transitions tagged `hud030: overlay=`. Confirm optical
+placement separately while parked. No scene file is installed on KOMBI.
+
 ### 030 trip strip experiment
 
 On iDrive 7 with CarPlay 030_016_002, the top card can draw trip details

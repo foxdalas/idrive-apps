@@ -348,6 +348,25 @@ static void scripts_test()
 int main()
 {
     {
+        std::vector<uint8_t> pixels;
+        render_hud_marker(&pixels);
+        auto alpha = [&](int x, int y) { return pixels.at(4 * (y * kHudMarkerW + x) + 3); };
+        ok("HUD marker fits the projection without scaling",
+           pixels.size() == kHudMarkerW * kHudMarkerH * 4 && kHudMarkerY + kHudMarkerH <= 360);
+        ok("HUD marker is centred with a hollow tail",
+           alpha(399, 10) > 245 && alpha(400, 10) > 245 && !alpha(380, 10) &&
+           alpha(380, 22) > 160 && alpha(419, 22) > 160 && !alpha(400, 28));
+        ok("HUD horizon dimmer at edges and below",
+           alpha(400, 36) < 150 && alpha(400, 36) > alpha(400, 46) && alpha(400, 46) > alpha(400, 60) &&
+           alpha(400, 36) > alpha(80, 36) && alpha(0, 36) < 10 && alpha(400, 71) < 5);
+        bool clear = true;
+        for (int y = 0; y < 36; ++y)
+            for (int x = 0; x < (int)kHudMarkerW; ++x)
+                if (x < 367 || x >= 433 || y >= 32)
+                    clear &= !alpha(x, y);
+        ok("marker leaves out numbers, signs and side panels", clear);
+    }
+    {
         Maneuver m;
         std::vector<uint8_t> pixels(32, 255);
         render_hud_guide(m, &pixels);

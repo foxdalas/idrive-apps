@@ -5477,6 +5477,7 @@ int main()
         row(0x322, 1, 0, 0);
         run(2000);
         ok("HUD polls for missing roadbook rows", joined().find("slots?") != std::string::npos);
+        ok("HUD distinguishes an unknown table", std::string(m.hud_wait(0)) == "unknown");
         ok("HUD waits for the roadbook report even with yield off", joined().find("request hud") == std::string::npos);
         row(0x300, 1, 0, 0);
         m.want(0, false, false, false, false);
@@ -5484,20 +5485,24 @@ int main()
         m.want(0, true, false, false, false);
         run(750);  // 030 roadbook appeared 747 ms after guidingProvider 1
         ok("no startup flash with a cached free table", joined().find("request hud") == std::string::npos);
+        ok("HUD identifies the quiet interval", std::string(m.hud_wait(0)) == "quiet");
         row(0x300, 2, 0x01000210, 1);
         run(2000);
         ok("no request over BMW guidance", joined().find("request hud") == std::string::npos);
+        ok("HUD identifies the occupied roadbook slot", std::string(m.hud_wait(0)) == "roadbook");
         row(0x300, 1, 0, 0);
         run(1400);
         ok("HUD waits out the cooldown", joined().find("request hud") == std::string::npos);
         run(350);
         ok("HUD available after the roadbook closes", joined().find("request hud") != std::string::npos);
+        ok("HUD wait cause clears with the block", !*m.hud_wait(0));
         m.on_shown(kPanelScene, now);
         run(20);
         calls.clear();
         m.on_other_foreground(0x01000211, now);
         run(20);
         ok("HUD releases before BMW phone guidance row", joined().find("release hud") != std::string::npos);
+        ok("HUD identifies the callback before its row", std::string(m.hud_wait(0)) == "roadbook");
         calls.clear();
         run(2300);
         ok("free table cannot override foreground callback", joined().find("request hud") == std::string::npos);
@@ -5511,6 +5516,13 @@ int main()
         ok("quiet time starts on first clear tick", joined().find("request hud") == std::string::npos);
         run(1500);
         ok("HUD returns after both sources clear", joined().find("request hud") != std::string::npos);
+        row(0x322, 2, 0x01000021, 1);
+        run(20);
+        ok("HUD identifies the list", std::string(m.hud_wait(0)) == "list");
+        row(0x321, 2, 0x01000022, 1);
+        row(0x322, 1, 0, 0);
+        run(20);
+        ok("HUD updates a wait cause without changing its state", std::string(m.hud_wait(0)) == "popup");
     }
     {
         /* The HUD's media pop-up (0x322): the HUD map gives way while it shows */

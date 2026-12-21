@@ -283,6 +283,8 @@ void GuidanceLink::observe_start()
                 if (up != (o.offered >= 0)) {
                     o.offered = up ? steady_ms() : -1;
                     o.last_log = -1;
+                    if (o.service == 0xfb0c)
+                        marker_signal_.fix(-1, 0);
                     log_info("hud030: %s %s", o.name, up ? "offered" : "gone");
                 }
             }, o.major, vsomeip::ANY_MINOR);
@@ -319,13 +321,17 @@ void GuidanceLink::observe_poll(bool kombi, bool guide)
     }
 }
 
+HudMarkerSignal::State GuidanceLink::hud_marker_state()
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    return marker_signal_.state(steady_ms());
+}
+
 void GuidanceLink::observe_sample(Observer &o, const std::shared_ptr<vsomeip::message> &msg)
 {
     auto pl = msg ? msg->get_payload() : nullptr;
-    if (!pl || !pl->get_data())
-        return;
-    const auto p = pl->get_data();
-    const size_t n = pl->get_length();
+    const auto p = pl ? pl->get_data() : nullptr;
+    const size_t n = p ? pl->get_length() : 0;
     HudSources::Scene scene{};
     const char *scene_failure = nullptr;
     int fix = -1;
@@ -344,7 +350,14 @@ void GuidanceLink::observe_sample(Observer &o, const std::shared_ptr<vsomeip::me
         seen = ++o.received;
         o.decoded += valid;
         decoded = o.decoded;
-        if (o.last_log >= 0 && now - o.last_log < (o.service == 0xfb09 ? 2000 : 10000))
+        // Process every update before the logging rate limit. Ignore
+        // delayed notifications after a service has gone away.
+        if (o.service == 0xfb0c)
+            marker_signal_.fix(o.offered >= 0 ? fix : -1, now);
+        if (o.service == kKombi)
+            marker_signal_.selection(kombi_up_ ? p : nullptr, n);
+        const int interval = o.service == kKombi ? 500 : o.service == 0xfb09 ? 2000 : 10000;
+        if (o.last_log >= 0 && now - o.last_log < interval)
             return;
         o.last_log = now;
     }
@@ -360,7 +373,8 @@ void GuidanceLink::observe_sample(Observer &o, const std::shared_ptr<vsomeip::me
         log_info("hud030: display=%u lanes=%u available=%u objects=%u following=%u acc=%u maneuver=%u",
                  scene.display, scene.lanes, scene.available, scene.objects, scene.following, scene.acc, scene.maneuver);
     else if (o.service == kKombi)
-        log_info("hud030: backlight=%u mode=%u additional=%u", unsigned(p[0]), unsigned(p[3]), unsigned(p[11]));
+        log_info("hud030: backlight=%u mode=%u additional=%u display=0x%08x standby=%u",
+                 unsigned(p[0]), unsigned(p[3]), unsigned(p[11]), unsigned(HudSources::word(p + 6)), unsigned(p[5]));
     else if (o.service == 0xfb0c)
         log_info("hud030: fix=%d", fix);
 }
@@ -545,6 +559,7 @@ void GuidanceLink::on_kombi_availability(bool up)
         if (up == kombi_up_)
             return;
         kombi_up_ = up;
+        marker_signal_.selection(nullptr, 0);
         if (up) {
             kombi_up_since_ = std::chrono::steady_clock::now();
         } else {

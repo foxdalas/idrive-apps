@@ -25,6 +25,33 @@ static void ok(const char *name, bool cond)
 
 static void hud_sources()
 {
+    HudMarkerSignal gps;
+    uint8_t hud[12] = {2, 0, 0, 1};
+    using Marker = HudMarkerSignal;
+    ok("030 marker needs an actual selection", gps.state(0) == Marker::NoHud);
+    gps.selection(hud, sizeof hud);
+    ok("030 marker needs a current fix", gps.state(0) == Marker::NoFix);
+    gps.fix(3, 500);
+    ok("030 marker expires without another GNSS sample", gps.state(2999) == Marker::Ready &&
+       gps.state(3000) == Marker::NoFix && gps.state(490) == Marker::NoFix);
+    gps.fix(2, 4000);
+    ok("030 marker accepts a fresh 2D fix", gps.state(4000) == Marker::Ready);
+    gps.fix(-1, 4001);
+    ok("030 marker drops an invalidated fix immediately", gps.state(4001) == Marker::NoFix);
+    gps.fix(3, 4010);
+    hud[3] = 0;
+    gps.selection(hud, 12);
+    ok("030 marker respects reduced mode", gps.state(4010) == Marker::Mode);
+    hud[3] = 2;
+    gps.selection(hud, 12);
+    ok("030 marker supports individual mode", gps.state(4010) == Marker::Ready);
+    gps.selection(hud, 11);
+    ok("030 marker rejects incomplete selection", gps.state(4011) == Marker::NoHud);
+    hud[0] = 1;
+    gps.selection(hud, 12);
+    ok("030 marker requires backlight ready", gps.state(4011) == Marker::NoHud);
+    gps.selection(nullptr, 12);
+    ok("030 marker clears on KombiIF loss", gps.state(4011) == Marker::NoHud);
     // One 40-byte detected object, one 13-byte lane, empty extension list.
     uint8_t bytes[142] = {};
     bytes[11] = 1;

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+On iDrive 7 with CarPlay 030.016.002, show the projection state and add
+a G65 position marker between routes. Turn it on under Head-up display
+with the map set to Cluster only. BMW still draws speed and warnings.
+
 ## 0.10.16
 
 Reduce top card flicker during BMW panel changes on 030. Keep a parked

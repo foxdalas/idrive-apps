@@ -814,19 +814,46 @@ class WazeClusterControl extends EventEmitter {
         this._write([[{ cmd: 'hud', hud_x: String(x), hud_y: String(y) }, { cmd: 'hud-pos', hud_x: x, hud_y: y }]]);
         this.emit('change');
     }
-    /* ---- the HUD map over BMW's pop-ups ---- */
-    /* True while the HUD map stays shown over them, false while it gives way;
-     * null while the render has not said. */
+    /* Available on 030 only when supported by the installed tool. */
     projectionOption(key) {
         const mask = this.renderStatus && this.renderStatus.hud_options_030;
+        if (!Number.isInteger(mask) || mask < 0 || mask > 15 || this.native()) return null;
+        if (key === 'marker') {
+            const value = this.renderStatus.hud_marker_030;
+            return value === 0 || value === 1 ? value === 1 : null;
+        }
         const bit = { guide: 1, road: 2, lanes: 4, motion: 8 }[key];
-        if (!Number.isInteger(bit) || !Number.isInteger(mask) || mask < 0 || mask > 15 || this.native()) return null;
-        return (mask & bit) !== 0;
+        return Number.isInteger(bit) ? (mask & bit) !== 0 : null;
+    }
+
+    projectionText() {
+        if (!this.render.connected() || this._loading() || this.projectionOption('guide') === null ||
+            this.clusterOn() !== true || this.hudOn() !== false) return '';
+        let label;
+        switch (this.renderStatus.hud_projection_030) {
+        case 'turn': label = t('CarPlay turns'); break;
+        case 'position': label = t('G65 position marker'); break;
+        case 'roadbook': label = t('BMW navigation'); break;
+        case 'popup': label = t('BMW message'); break;
+        case 'list': label = t('BMW list'); break;
+        case 'mode': label = t('Check HUD mode'); break;
+        case 'phone': label = t('Waiting for the phone'); break;
+        case 'gps': label = t('Waiting for GPS'); break;
+        case 'ready': case 'route':
+            label = this.projectionOption('guide') ? t('Waiting for a turn') : t('Between routes only');
+            break;
+        case 'quiet': label = t('Starting…'); break;
+        case 'unknown': case 'occupied': case 'hud': case 'waiting': label = t('Waiting for HUD'); break;
+        case 'error': label = t('Unavailable'); break;
+        default: return '';
+        }
+        return 'HUD · ' + label;
     }
 
     canSetProjection(key) {
         return this.render.connected() && !this._loading() && this.projectionOption(key) !== null &&
-            this.clusterOn() === true && this.hudOn() === false && (key === 'guide' || this.projectionOption('guide'));
+            this.clusterOn() === true && this.hudOn() === false &&
+            (key === 'guide' || key === 'marker' || this.projectionOption('guide'));
     }
 
     toggleProjection(key) {
@@ -835,6 +862,8 @@ class WazeClusterControl extends EventEmitter {
         }
     }
 
+    /* True while the HUD map stays shown over pop-ups, false while it gives
+     * way, null while the render has not said. */
     hudKeepShown() {
         if (this._loading()) {
             return null;

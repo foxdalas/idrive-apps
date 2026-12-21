@@ -667,6 +667,9 @@ public:
     void on_resource_request(const std::string &guid, unsigned resources, int64_t now_ms);
 
     const TargetStatus &status(int target) const { return t_[target].status; }
+    // Machine-readable cause for a guarded HUD wait. Empty for other
+    // targets and for waits unrelated to the stock content guard.
+    const char *hud_wait(int target) const;
     /* True when the target is requested (Acquiring, Parked, Shown,
      * Lingering): its layers are staged and flushed. */
     bool trip_blocked(int target) const;

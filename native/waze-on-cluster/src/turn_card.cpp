@@ -503,6 +503,57 @@ bool hud_lane(Canvas *c, const Lane &lane, int x, int y)
 
 }  // namespace
 
+#ifdef WOC_PRIVATE_HUD_MARKER
+#include "hud_marker.h"
+#endif
+
+void render_hud_marker(std::vector<uint8_t> *rgba)
+{
+#ifdef WOC_PRIVATE_HUD_MARKER
+    static_assert(sizeof kHudMarkerPixels == kHudMarkerW * kHudMarkerH * 4, "marker size");
+    rgba->assign(kHudMarkerPixels, kHudMarkerPixels + sizeof kHudMarkerPixels);
+#else
+    rgba->assign(kHudMarkerW * kHudMarkerH * 4, 0);
+    Canvas c{rgba, kHudMarkerH, kHudMarkerW};
+    // A soft blue falloff below the horizon, transparent at either end.
+    for (int y = 0; y < 36; ++y) {
+        const float v = 1.f - y / 36.f;
+        for (int x = 0; x < 800; ++x) {
+            const float u = (x + .5f) / 400.f - 1.f;
+            const float a = (1.f - u * u * u * u) * v;
+            c.blend(x, 36 + y, 67, 117, 220, .51f * a * a);
+        }
+    }
+    // Facets meet along the centre ridge. Supersample the silhouette
+    // and bevel together to leave no seam between them.
+    for (int y = 4; y < 31; ++y) {
+        for (int x = 368; x < 432; ++x) {
+            unsigned n = 0, r = 0, g = 0, b = 0;
+            for (int j = 0; j < 4; ++j) {
+                for (int i = 0; i < 4; ++i) {
+                    const float u = std::abs(x + (i + .5f) * .25f - 400.f) / 32.f;
+                    const float v = y + (j + .5f) * .25f - 4.f;
+                    const float back = 17.f + 7.f * u;
+                    if (v < 24.f * u || v > back + 2.5f * (1.f - u * u))
+                        continue;
+                    ++n;
+                    if (v > back) {
+                        r += 108; g += 149; b += 219;
+                    } else {
+                        const float shade = v / 24.f;
+                        r += unsigned((x < 400 ? 245 : 216) - 102 * shade);
+                        g += unsigned((x < 400 ? 249 : 230) - 74 * shade);
+                        b += unsigned(255 - 23 * shade);
+                    }
+                }
+            }
+            if (n)
+                c.blend(x, y, r / n, g / n, b / n, n / 16.f);
+        }
+    }
+#endif
+}
+
 void render_hud_guide(const Maneuver &m, std::vector<uint8_t> *rgba)
 {
     rgba->clear();

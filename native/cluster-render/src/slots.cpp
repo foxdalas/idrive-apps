@@ -191,6 +191,30 @@ Holder SlotManager::other_holder(int i) const
 
 static const char kPopupReason[] = "a stock pop-up shows in its place";
 
+const char *SlotManager::hud_wait(int i) const
+{
+    const auto &s = t_[i].status;
+    if (s.state != TargetState::Waiting || s.reason != kPopupReason || !specs_[i].guarded_hud())
+        return "";
+    if (!hud_roadbooks_.empty())
+        return "roadbook";
+    bool unknown = false;
+    for (uint64_t slot : specs_[i].yield_slots) {
+        const int status = slot_status(slot);
+        bool busy = status == 2;
+        const auto rows = slots_.find(slot);
+        if (rows != slots_.end())
+            for (const SlotInfo &row : rows->second)
+                busy |= row.content && (row.map_status == 1 || row.map_status == 2);
+        if (busy)
+            return slot == 0x300 ? "roadbook" : slot == 0x322 ? "list" : "popup";
+        unknown |= status != 1;
+    }
+    if (unknown)
+        return "unknown";
+    return t_[i].hud_settle ? "occupied" : "quiet";
+}
+
 /* The HMI's route guidance (HmiMain3D's roadbook scenes,
  * CRbIcRemoteActivityBase::getSceneID): on the HUD 0x01000200, 0x01000201,
  * 0x01000210 (BMW's guidance) and 0x01000211; on the cluster 0x01000300,

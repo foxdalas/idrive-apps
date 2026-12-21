@@ -2329,6 +2329,91 @@ static void turn_card()
        !card_layer(&r) && !r.feed->card_drawn() && r.st().state == "showing");
 }
 
+static void position_hud()
+{
+    Maneuver m;
+    m.kind = Maneuver::Right;
+    const HudProjection idle{true, true, true, true, true, 0, 0, false, false, HudMarkerSignal::Ready};
+    auto plan = [&](const HudProjection &v) { return std::string(v.plan(m)); };
+    auto v = idle;
+    ok("idle marker ignores leftover maneuver", plan(v) == "position");
+    v.marker = false;
+    ok("no idle marker by default", plan(v) == "ready");
+    v = idle; v.turns = false;
+    ok("marker can be used without turns", plan(v) == "position");
+    v = idle; v.cluster_only = false;
+    ok("HUD map owns projection", plan(v) == "map");
+    v = idle; v.provider = -1;
+    ok("unknown provider leaves HUD alone", plan(v) == "route");
+    v = idle; v.guiding = -1;
+    ok("unknown guidance leaves HUD alone", plan(v) == "route");
+    v = idle; v.provider = 2; v.hook = true;
+    ok("no position on Android Auto", plan(v) == "phone");
+    v = idle; v.carplay_picture = false;
+    ok("no marker on blank or unknown picture", plan(v) == "phone");
+    v = idle; v.stream = false;
+    ok("no projection with a lost stream", plan(v) == "phone");
+    v = idle; v.bmw = true;
+    ok("no marker on BMW route", plan(v) == "roadbook");
+    v = idle; v.signal = HudMarkerSignal::NoHud;
+    ok("no marker without confirmed HUD", plan(v) == "hud");
+    v.signal = HudMarkerSignal::Mode;
+    ok("no marker on reduced or unknown modes", plan(v) == "mode");
+    v.signal = HudMarkerSignal::NoFix;
+    ok("no marker without current fix", plan(v) == "gps");
+    v.provider = 1; v.hook = true; v.guiding = 1;
+    ok("turns independent of fix", plan(v) == "turn");
+    v = idle; v.provider = 1; v.hook = true;
+    Maneuver empty;
+    ok("no marker while waiting for a turn", std::string(v.plan(empty)) == "route");
+
+    OldRenderer r;
+    r.targets = "hud:800x480";
+    ProjectionGuide guide(true);
+    int64_t now = 0;
+    auto tick = [&](bool show = true) {
+        guide.update(r.path, now += 100, show, 0, m, -1, show);
+        r.poll();
+    };
+    auto send = [&](const std::string &msg) {
+        const auto packet = cr::encode(cr::kJson, msg);
+        ok("HUD event sent", write(r.cfd, packet.data(), packet.size()) == (ssize_t)packet.size());
+        tick();
+    };
+    for (int i = 0; i < 30; ++i) tick();
+    ok("old renderer declined without uploading marker", r.layer_op().empty() && !r.payloads && guide.status() == "error");
+    tick(false);
+    r.hang_up();
+    r.guarded = true;
+    for (int i = 0; i < 40; ++i) tick();
+    cr::Json j;
+    ok("idle HUD single upload, no contention or holds", cr::parse_json(r.layer_op(), &j) && j["target"] == "hud" &&
+       j["x"] == "0" && j["y"] == "274" && j["w"] == "800" && j["h"] == "72" && j["guide_hold"] == "0" &&
+       j["contend"] == "0" && j["yield"] == "1" && r.payloads == 1 && guide.status() == "waiting");
+    send(R"({"ev":"layer","ref":901,"state":"shown"})");
+    ok("another layer does not confirm the marker", guide.status() == "waiting");
+    send(R"({"ev":"target","target":"hud","state":"waiting","hud_wait":"roadbook"})");
+    send(R"({"ev":"target","target":"map","state":"shown"})");
+    ok("specific HUD wait survives other targets", guide.status() == "roadbook");
+    send(R"({"ev":"target","target":"hud","state":"waiting","hud_wait":"future"})");
+    ok("unknown reason maps to a known status", guide.status() == "unknown");
+    send(R"({"ev":"target","target":"hud","state":"shown"})");
+    send("{\"ev\":\"layer\",\"ref\":" + j["ref"] + ",\"state\":\"shown\"}");
+    ok("only the marker's layer confirms it", guide.status() == "position" && r.payloads == 1);
+    guide.update(r.path, now += 100, true, 1, m);
+    r.hang_up();
+    for (int i = 0; i < 14; ++i) {
+        guide.update(r.path, now += 100, true, 1, m);
+        r.poll();
+    }
+    ok("route begins with a fresh quiet period", r.cfd < 0 && guide.status() == "waiting");
+    for (int i = 0; i < 35; ++i) {
+        guide.update(r.path, now += 100, true, 1, m);
+        r.poll();
+    }
+    ok("turn uses a new panel after idle", cr::parse_json(r.layer_op(), &j) && j["x"] == "470" && r.payloads == 2);
+}
+
 static void projected_hud()
 {
     OldRenderer r;
@@ -2438,11 +2523,25 @@ int main()
            !saved.enabled(HudPreferences::Road) && saved.enabled(HudPreferences::Lanes) &&
            !saved.enabled(HudPreferences::Motion) && saved.set("guide", "1") && saved.status() == ",\"hud_options_030\":5");
         ok("HUD cannot override firmware gate", disabled.status().empty() && !disabled.set("guide", "1"));
+        unlink((path + ".marker").c_str());
+        HudPreferences pos(true, path, true, true, true, true);
+        ok("HUD marker requires the source gate and consent", !saved.set("marker", "1") &&
+           !disabled.set("marker", "1") && !pos.enabled(HudPreferences::Marker) &&
+           !pos.set("marker", "no") && pos.set("marker", "1") && pos.set("road", "1"));
+        HudPreferences with_pos(true, path, true, true, true, true), earlier(true, path, true, true, true);
+        ok("HUD marker survives a restart and old options can still be read",
+           with_pos.status() == ",\"hud_options_030\":7,\"hud_marker_030\":1" &&
+           earlier.status() == ",\"hud_options_030\":7" && with_pos.set("marker", "0"));
+        std::ofstream(path + ".marker") << "1\n0";
+        HudPreferences broken(true, path, true, true, true, true);
+        ok("an ambiguous marker file leaves the marker off", !broken.enabled(HudPreferences::Marker));
+        unlink((path + ".marker").c_str());
         std::ofstream(path) << "15x";
         HudPreferences invalid(true, path, true, true, true);
         ok("corrupt HUD choices leave projection off", !invalid.enabled(HudPreferences::Guide));
         unlink(path.c_str());
     }
+    position_hud();
     projected_hud();
     hosting();
     layers_hosting();

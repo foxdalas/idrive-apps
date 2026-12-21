@@ -9,6 +9,11 @@ row below. The card stays within 450 pixels as text grows; below the
 position arrow it remains one compact line. Keep the image layer when text
 wraps or trip times change, save size after adjustment settles, and let real
 directions take priority over automatic size examples.
+## 0.18.6
+
+Maps on cluster reads the diagnostic app IDs without starting up the
+capture service’s code. CarPlay and Android Auto share the same checks
+for firmware build IDs.
 
 ## 0.18.5
 

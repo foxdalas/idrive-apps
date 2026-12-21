@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.18.18
+
 Report which field rejected a lane recommendation or 030 scene without
 logging the payload. Unknown rows still leave the stock lanes visible.
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.10.16
+
+Reduce top card flicker during BMW panel changes on 030. Keep a parked
+guide ready while the reduced panel is visible. Stock panels may still appear.
+
 ## 0.10.15
 
 On 030 the top turn card yields while a stock turn panel is visible.

@@ -2085,6 +2085,101 @@ static void guide_030_late_table()
     }
 }
 
+static void lane_prefetch_030()
+{
+    const uint64_t id = 0x010004f2, stock = 0x01000311, reduced = 0x01000312;
+    for (int path = 0; path < 9; ++path) {
+        GuideRig r(true, {}, true);
+        r.port.preloads_ok = true;
+        TargetSpec lane;
+        lane.name = "lane"; lane.follows = "map"; lane.slot = 0x101; lane.scene_id = id;
+        lane.lane_preview = lane.take_over_stock = true;
+        lane.width = lane.height = 16; lane.linger_ms = 0; lane.take_over_contents = {stock};
+        r.m.add(lane);
+        auto step = [&](bool card, int dt = 10) {
+            r.now += dt;
+            r.m.follow(r.now, card);
+            r.m.tick(r.now);
+            return joined();
+        };
+        r.show_map();
+        r.pass();
+        r.m.on_fetched(kGuideScene, r.now);
+        r.rows(0x102, 2, {{0x01000313, 1}});
+        r.rows(0x101, 2, {{stock, 1}});
+        r.pass();
+        ok("030: no lane preload with just a map", !r.m.loaded(4) && !r.m.requested(4));
+        r.m.trip_layer(3, true, r.now);
+        r.rows(kGuideSlot, 1, {{kBelt, 3}, {kBox, 0}});
+        r.hold();
+        joined();
+        const auto first = step(false);
+        ok("030: active ETA prefetches without mapping or displacing the lower row",
+           r.m.loaded(4) && !r.m.requested(4) && first.find("load lane") != std::string::npos &&
+           first.find("take over") == std::string::npos);
+        if (path == 7 || path == 8) {
+            if (path == 7)
+                r.m.on_refused(id, Refusal::FetchFailed, "display rejected idle fetch", r.now);
+            else
+                step(false, SlotManager::kStartTimeoutMs);
+            joined();
+            r.pass(8500);
+            const auto retry = joined();
+            ok("030: a refused or timed-out speculative fetch stays idle",
+               retry.find("load lane") == std::string::npos && !r.m.loaded(4) && !r.m.requested(4));
+            ok("030: the next real row can recover a speculative fetch failure",
+               step(true).find("request lane") != std::string::npos && r.m.requested(4));
+            continue;
+        }
+        r.m.on_fetched(id, r.now);
+        if (path <= 3) {
+            if (path == 0) r.m.trip_layer(3, false, r.now);
+            if (path == 1) r.rows(0x101, 2, {{reduced, 1}, {stock, 3}});
+            if (path == 2) r.m.want(0, true, true, false);
+            if (path == 3) r.rows(0x102, 1, {{0x01000313, 0}});
+            const auto gone = step(false);
+            ok("030: stop, warning, opt-out or loss of road discards an unused fetch",
+               !r.m.loaded(4) && !r.m.requested(4) && gone.find("release lane") != std::string::npos &&
+               gone.find("take over") == std::string::npos);
+            continue;
+        }
+        if (path == 4) {
+            r.m.on_lost(id, "idle scene evicted", r.now);
+            joined();
+            r.pass(6500);
+            ok("030: no reload loop if the car drops a speculative lane fetch",
+               joined().find("load lane") == std::string::npos && !r.m.loaded(4) && !r.m.requested(4));
+            ok("030: an actual recommendation still works after eviction",
+               step(true).find("request lane") != std::string::npos && r.m.requested(4));
+            continue;
+        }
+        ok("030: first real card maps the fetched cover without waiting for a second fetch",
+           step(true).find("remap lane") != std::string::npos && r.m.requested(4));
+        r.rows(0x101, 2, {{stock, 1}, {id, 3}});
+        r.m.on_parked(id, r.now);
+        ok("030: first takeover follows a visible card", step(true).find("take over lane") != std::string::npos);
+        r.rows(0x101, 2, {{stock, 3}, {id, 1}});
+        r.m.on_shown(id, r.now);
+        step(true, 2000);
+        if (path == 5) {
+            r.rows(0x101, 2, {{reduced, 1}, {stock, 3}, {id, 3}});
+            const auto gone = step(true);
+            ok("030: warning releases the active lane cover and its fetch",
+               !r.m.requested(4) && !r.m.loaded(4) && gone.find("release lane") != std::string::npos);
+            continue;
+        }
+        auto clear = step(false);
+        ok("030: field clear immediately restores BMW while keeping the fetched scene",
+           !r.m.requested(4) && r.m.loaded(4) && clear.find("unmap lane") != std::string::npos);
+        r.rows(0x101, 2, {{stock, 1}, {id, 3}});
+        step(true);
+        ok("030: wait for actual unmap before reusing a parked cover", !r.m.requested(4));
+        r.rows(0x101, 2, {{stock, 1}});
+        ok("030: next card reuses the loaded cover after unmap is confirmed",
+           step(true).find("remap lane") != std::string::npos && r.m.requested(4));
+    }
+}
+
 static void guide_foreground_refresh()
 {
     GuideRig lanes(true, {}, true);
@@ -5698,6 +5793,7 @@ int main()
     guide_parked_warning();
     guide_quick_restart();
     guide_030_late_table();
+    lane_prefetch_030();
     guide_foreground_refresh();
     guide_follows_the_map();
     map_gives_way_to_assisted_driving_view();

@@ -452,6 +452,10 @@ int main()
             auto wire = junction030(n, spec == 114 || spec == 139);
             auto parsed = lane_rows(wire.data(), wire.size(), false);
             const auto &gray = parsed.current;
+            const std::string marks = spec == 110 ? "1,*5" : spec == 114 ? "1+2,*5" :
+                                      spec == 139 ? "1+2,1,*5" : "1,1,1,*5";
+            ok("030 lane diagnostic contains only ordered arrows and highlights",
+               lane_marks(gray) == marks && lane_marks(parsed.next) == "-");
             ok("030: muted directions coexist with the preferred right lane",
                wire.size() == size_t(spec) && parsed.id == 37 && gray.size() == n &&
                parsed.muted == n - 1 && conventional_row(gray) &&
@@ -479,6 +483,20 @@ int main()
             g.set_lanes(gray, 109102, parsed.id, true);
             ok("030: a new process can reuse a lane UID", g.lanes(109102) == gray);
         }
+        for (unsigned count : {7, 8}) {
+            const auto packet = junction030(count, true);
+            const char *why = nullptr;
+            const auto rows = lane_rows(packet.data(), packet.size(), false, &why);
+            if (count == 7) {
+                ok("030: seven lanes with a shared left branch retain the rightmost selection",
+                   rows.current.size() == 7 && rows.muted == 6 && conventional_row(rows.current) &&
+                   rows.current.front().alternatives.size() == 1 && rows.current.back().highlighted &&
+                   lanes_match(Maneuver::Right, rows.current));
+            } else {
+                ok("030: eight lanes are rejected as a whole",
+                   rows.current.empty() && why && std::string(why) == "lane-count");
+            }
+        }
         for (unsigned d : {4, 7, 8, 9}) {
             auto wire = junction030(2, false);
             wire[73] = wire[90] = d;
@@ -494,11 +512,11 @@ int main()
             bad[offset] = offset == 61 ? 1 : 255;
             ok("030: reject inconsistent or highlighted NONE", lane_row(bad.data(), bad.size()).empty());
         }
-        auto shared = [](unsigned other, unsigned selected) {
+        auto shared = [](unsigned other, unsigned selected, unsigned primary = 5) {
             Payload r, packet;
             r.zeros(16).u8(0).u32(8).u32(1).zeros(16).u32(46);
             r.u32(1).u32(0).u8(0).u32(0).u32(4).u32(1);
-            r.u32(5).u32(4).u32(other).u8(1).u32(0).u32(4).u32(selected);
+            r.u32(primary).u32(4).u32(other).u8(1).u32(0).u32(4).u32(selected);
             r.u32(0).u8(1).u8(0);
             packet.u32(r.b.size()).raw(r).u8(1);
             return lane_row(packet.b.data(), packet.b.size());
@@ -509,6 +527,27 @@ int main()
                lanes_match(Maneuver::Right, branches) && !lanes_match(Maneuver::Straight, branches));
         ok("duplicate, unsupported or contradictory branches suppress the entire row",
            shared(5, 5).empty() && shared(99, 5).empty() && shared(1, 1).empty());
+        {
+            for (unsigned d : {3, 6}) {
+                auto muted = junction030(2, true);
+                muted[64] = d;
+                const auto row = lane_row(muted.data(), muted.size());
+                ok("030: a muted fork retains its oblique branch on a single stem",
+                   row.size() == 2 && !row[0].highlighted && row[0].alternatives.size() == 1 &&
+                   row[0].alternatives[0] == d && row[1].highlighted && lanes_match(Maneuver::Right, row));
+                const auto straight = shared(d, 1, 1);
+                ok("030: a shared fork can highlight just the through direction",
+                   straight.size() == 2 && straight.back().direction == Lane::Straight &&
+                   straight.back().alternatives.size() == 1 && straight.back().alternatives.front() == d &&
+                   lanes_match(Maneuver::Straight, straight));
+                const auto turn = shared(1, d, d);
+                ok("030: the selected exit can share a lane with through traffic",
+                   turn.size() == 2 && lanes_match(d == 3 ? Maneuver::ExitLeft : Maneuver::ExitRight, turn) &&
+                   !lanes_match(Maneuver::Straight, turn));
+            }
+            ok("030: distinct sides can share a lane, ambiguous same-side branches stay suppressed",
+               shared(6, 5).empty() && shared(3, 5).size() == 2 && shared(7, 5).empty() && shared(2, 3, 3).empty());
+        }
         p.b[99] = 0;
         ok("no highlighted lane: no recommendation", decode().empty());
         PhoneGuidance g;

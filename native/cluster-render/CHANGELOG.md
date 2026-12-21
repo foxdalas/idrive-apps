@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.10.11
+
+On the 030 preview, fetch the normal lane cover while ETA is already
+shown. Use it only once the top map card shows lane recommendations.
+Allow the next junction to reuse a confirmed fetch and stop retrying
+an unused one if the display drops it.
+
 ## 0.10.10
 
 Keep the normal BMW lane strip covered during a 030 slot handoff while

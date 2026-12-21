@@ -42,6 +42,9 @@ struct TurnCardSize {
  * showed above the card. */
 const int kTurnCardX = 364, kTurnCardBottomY = 418, kTurnCardTopY = 16;
 
+// RoadbookLaneGuiding on High3 has one widget per lane, indexed 0..6.
+constexpr unsigned kMaxLaneCount = 7;
+
 struct Lane {
     // Values of GuidingTypes.TurnDirection. NONE is not drawable.
     enum Direction { Straight = 1, Left = 2, SlightLeft = 3, HardLeft = 4, Right = 5,
@@ -97,7 +100,7 @@ struct Maneuver {
 
     // A short CarPlay handoff can keep an already visible trip strip.
     bool trip_only() const { return kind == None && !arrival.empty(); }
-    bool has_lanes() const { return lanes.size() >= 2 && lanes.size() <= 6; }
+    bool has_lanes() const { return lanes.size() >= 2 && lanes.size() <= kMaxLaneCount; }
 
     bool operator==(const Maneuver &o) const
     {
@@ -123,7 +126,7 @@ bool maneuver_from_command(const std::map<std::string, std::string> &msg, Maneuv
 // Transparent native-size image for the 030 HUD. No map, trip or plate.
 // Crop the transparent 800x240 sHUD viewport to its guidance area.
 // Centre the viewport vertically on the 800x480 target without resampling.
-// Keep the full label and the six-lane row inside the central 85% of
+// Keep the full label and the complete lane row inside the central 85% of
 // the high target, with their own anchors. Both images have clear padding.
 const unsigned kHudGuideX = 432, kHudLanesX = 460, kHudGuideY = 100;
 const unsigned kHudPivotX = 17, kHudPivotY = 15;

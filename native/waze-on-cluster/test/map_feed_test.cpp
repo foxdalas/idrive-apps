@@ -2019,7 +2019,7 @@ static void lane_slot_030()
     r.feed->set_card(m, false, 150);
     r.pump(500, &f);
     ok("030 lanes: ETA at 150% alone cannot claim the lane slot", front(normal));
-    for (unsigned count : {2, 3, 4}) {
+    for (unsigned count : {2, 3, 4, 7}) {
         const auto packet = woc_test::junction030(count, count == 3);
         m.lanes = lane_row(packet.data(), packet.size());
         r.feed->set_card(m, false, 150);
@@ -2027,6 +2027,22 @@ static void lane_slot_030()
         ok("030: masked branches on a 150% top card replace the lower row beside ETA",
            lanes_match(m.kind, m.lanes) && front(hold) && !front(normal));
     }
+    const auto overflow = woc_test::junction030(8, false);
+    m.lanes = lane_row(overflow.data(), overflow.size());
+    r.feed->set_card(m, false, 150);
+    r.pump(500, &f);
+    ok("030: no cropped recommendation replaces the eight-lane row", m.lanes.empty() && front(normal));
+    const auto wide = woc_test::junction030(7, true);
+    m.lanes = lane_row(wide.data(), wide.size());
+    r.feed->set_card(m, false, 150);
+    r.pump(800, &f);
+    ok("030: seven lanes on the next top card recover the slot", front(hold) && !front(normal));
+    // The five rapid deliberate releases above exercise the renderer's
+    // anti-flapping backoff. Keep the row steady through its reset, as on
+    // an approach where the junction remains the same for over a minute.
+    const auto requests = r.port.taken_over.size();
+    r.pump(11000, &f);
+    ok("030: a long approach keeps the same claim", front(hold) && requests == r.port.taken_over.size());
     m.lanes.clear();
     r.feed->set_card(m, false, 150);
     r.pump(500, &f);

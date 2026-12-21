@@ -194,14 +194,15 @@ private:
     int64_t lane_window_ms_ = -1;
     unsigned lane_events_ = 0, lane_nonempty_ = 0, lane_repeats_ = 0;
     std::vector<Lane> last_row_;
-    std::string last_decode_;
+    std::string last_decode_, last_lane_marks_;
+    size_t last_lane_bytes_ = 0;
     unsigned last_muted_ = 0;
     RouteBoxDelay box_delay_;
     bool preview_030_ = false;
     bool observe_hud_ = false;
     HudMarkerSignal marker_signal_;
     HudRoute hud_route_;
-    HudWarning warning_;
+    HudAlerts alerts_;
     struct Observer {
         uint16_t service, instance, event, group;
         uint8_t major;
@@ -212,10 +213,11 @@ private:
     };
     // Same 030 uid 5000 policy and provider settle delay as Guidance.
     // KombiIF fields share the existing clock subscription.
-    Observer observers_[11] = {
+    Observer observers_[13] = {
         {0xfb09, 128, 0x8005, 5, 1, "scene"},
         {0xfb0c, 128, 0x8004, 4, 4, "gnss"},
         {0xb519, 1, 0x8008, 3, 1, "speed"},
+        {0xb519, 1, 0x803d, 3, 1, "displayedCC"},
         {0xfb1a, 128, 0x800f, 15, 7, "speedWarnings"},
         {0xfb1a, 128, 0x8010, 16, 7, "tpegOnly"},
         {0xfb1a, 128, 0x8011, 17, 7, "generalWarnings"},
@@ -223,8 +225,10 @@ private:
         {0xb51b, 1, 0x801a, 1, 1, "selection"},
         {0xb51b, 1, 0x8001, 1, 1, "checkControl"},
         {0xb51b, 1, 0x8036, 1, 1, "hudConfig"},
-        {0xb50e, 1, 0x8041, 1, 1, "warningRequest"}
+        {0xb50e, 1, 0x8041, 1, 1, "warningRequest"},
+        {0xb50e, 1, 0x8036, 1, 1, "emergencyRequest"}
     };
+    bool owns_service(const Observer &o) const;
     void observe_start();
     void observe_poll(bool kombi, bool guide);
     HudEvents hud_events_;

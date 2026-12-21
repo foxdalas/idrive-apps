@@ -19,6 +19,10 @@ already visible, the renderer can offer a transparent layer in the HUD
 map slot. It reveals the turn only if KOMBI grants that slot and withdraws
 its navigation. A HUD map, calls, lists, detected warnings and unknown
 slot states take precedence. KOMBI still draws speed, signs and warnings.
+On 030 the brake coordinator and the emergency stop display can each
+suspend the projection. A clear from one leaves the other active. An
+unknown or truncated update cannot dismiss a previously observed request.
+The Check Control counters include field lengths and counts only.
 
 `hud_projection_030` reports `position` or `turn` only after a shown
 event for this client's layer. The target's `hud_wait` reason has priority.
@@ -235,10 +239,19 @@ left-to-right lane order, rejects descending rows and hides asymmetric
 recommendations on identical markings. This filter cannot verify the
 actual order on a car. Verify against the phone while parked.
 Save logs includes the detected profile and supported lane counts when
-available. Set lane_profile to off in a build to disable the feature.
+available. On 030, `marks=1+2,*5/-` describes the decoded directions
+before the ordering checks. Commas separate lanes, + joins branches,
+* marks a recommendation and / separates the current and following rows.
+The codes are 1 straight, 2/3/4 left/slight left/hard left, 5/6/7 right/
+slight right/hard right, 8/9 right/left U-turn. A dash means no decoded
+row. This line carries no event IDs, names, positions or distances.
+Use the `card input` line to check the final selection. Set lane_profile
+to off in a build to disable the feature.
 
-The top card accepts two to six lanes per reliable row. Shared lanes
-can combine left, straight and right on one stem. Only the direction the
+The top card accepts two to seven lanes per reliable row. Shared lanes
+can combine left, straight and right on one stem. The direction-array
+profile also accepts a slight exit in place of either side arrow.
+Only the direction the
 car recommends on a highlighted lane is white. Other branches stay grey.
 Multiple recommended directions on one lane, special lanes, ambiguous
 rows or conflicting turns suppress the strip. On the 030 CarPlay preview,

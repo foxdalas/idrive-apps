@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.11.5
+
+The top map card can now show seven lanes and shared lanes with a
+slight exit. On 030 the display can prepare the lane cover before a
+junction. Emergency stop display requests take priority over G65 cues.
+
 ## 0.11.4
 
 Show supported CarPlay lane arrows on the top map card and keep the

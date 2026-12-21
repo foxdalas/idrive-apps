@@ -133,6 +133,39 @@ struct HudWarning {
     }
 };
 
+// FASuS.statusRequestEMS (030 RequestEMSWrapper). Byte 2 requests
+// a display. Neither the separate call request nor its timer identifies
+// the eight G65 stages. Do not infer a warning icon or severity from them.
+struct HudEmergency {
+    bool active = false;
+    int display = -1;
+
+    bool update(const uint8_t *p, size_t n)
+    {
+        display = p && n == 7 && p[2] <= 2 ? p[2] : -1;
+        if (display >= 0)
+            active = display != 0;
+        return display >= 0;
+    }
+
+    const char *name() const
+    {
+        if (display < 0) return "unknown";
+        return !display ? "clear" : display == 1 ? "initial" : "countdown";
+    }
+};
+
+struct HudAlerts {
+    HudWarning warning;
+    HudEmergency emergency;
+    bool blocked() const { return warning.active || emergency.active; }
+    void disconnected()
+    {
+        warning.update(nullptr, 0);
+        emergency.update(nullptr, 0);
+    }
+};
+
 // GNSS is periodic (~1 Hz on 030). HUD selection is sent on change,
 // including at subscription. Invalidate on service loss or an unknown mode.
 struct HudMarkerSignal {

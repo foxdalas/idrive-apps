@@ -374,6 +374,29 @@ static void hud_bounds_test(const HudArt *art)
         }
     ok("HUD long label and six lanes inside the 85 percent window with a clear split",
        inside && arrow && label && last_lane);
+    for (int selected : {0, 6}) {
+        m.lanes.assign(7, Lane{Lane::Straight, false});
+        m.lanes[selected] = {selected ? Lane::Right : Lane::Left, true};
+        render_hud_guide(m, &pixels, art);
+        unsigned seen = 0, bright = 0;
+        bool clipped = false;
+        for (unsigned y = kHudGuideSplit; y < kHudGuideH; ++y)
+            for (unsigned x = 0; x < kHudGuideW; ++x) {
+                const auto *p = &pixels[(y * kHudGuideW + x) * 4];
+                if (!p[3])
+                    continue;
+                if (x < 42 || x >= 278 || (x - 42) % 34 >= 32) {
+                    clipped = true;
+                    continue;
+                }
+                const unsigned bit = 1u << ((x - 42) / 34);
+                seen |= bit;
+                if (p[0] * p[3] > 50000)
+                    bright |= bit;
+            }
+        ok("HUD seven separate lane masks, selected edge only, inside the projection",
+           !clipped && seen == 127 && bright == (1u << selected));
+    }
 }
 
 static void hud_art_test()
@@ -787,6 +810,43 @@ int main()
             ok("lane count changes leave street labels and distances in place",
                std::equal(a.begin(), a.begin() + 24 * 300 * 4, b.begin()) &&
                std::equal(a.begin() + 55 * 300 * 4, a.begin() + 79 * 300 * 4, b.begin() + 55 * 300 * 4));
+            {
+                auto wide = pair;
+                wide.distance = "90 m";
+                wide.following_distance = "40 m";
+                wide.road = "Park";
+                wide.lanes.assign(7, {Lane::Straight, false});
+                wide.lanes.back() = {Lane::Right, true};
+                wide.next_lanes.assign(7, {Lane::Straight, false});
+                wide.next_lanes.front() = {Lane::Left, true};
+                auto one = wide;
+                one.next_lanes.clear();
+                for (unsigned pct : {75u, 100u, 125u, 150u}) {
+                    render_turn_card(wide, &a, false, pct);
+                    auto sz = render_turn_card(one, &b, false, pct);
+                    ok("seven per turn: the next row is optional when it would crowd the first",
+                       (a == b) == (pct == 150));
+                    for (int selected : {0, 6}) {
+                        auto row = one;
+                        if (!selected)
+                            row.lanes = wide.next_lanes;
+                        sz = render_turn_card(row, &b, false, pct);
+                        int bar = 0, left = sz.w, right = 0;
+                        for (unsigned y = kTurnCardH + 1; y < sz.content_h; ++y)
+                            for (unsigned x = 0; x < sz.w; ++x) {
+                                const auto *p = &b[(y * sz.w + x) * 4];
+                                if (p[0] == 73 && p[1] == 198 && p[2] == 255) {
+                                    ++bar;
+                                    left = std::min(left, int(x));
+                                    right = std::max(right, int(x));
+                                }
+                            }
+                        ok("seven lanes: one full underline, with breathing room on either edge",
+                           bar == 72 && left >= 12 && right < int(sz.w) - 12 &&
+                           (selected ? left > int(sz.w) - 64 : right < 64));
+                    }
+                }
+            }
             pair.following_distance = "123456789 ft";
             single = pair;
             single.next_lanes.clear();
@@ -798,6 +858,16 @@ int main()
         render_turn_card(turn, &label);
         ok("shared lane retains the grey straight branch and bright right turn",
            grey(label, 220, 60, 233, 70) > 5 && white(label, 230, 69, 241, 82) > 4);
+        turn.lanes.back().direction = Lane::SlightRight;
+        render_turn_card(turn, &label);
+        ok("a shared oblique exit keeps the through arrow muted and both branches on the same stem",
+           grey(label, 220, 60, 230, 70) > 5 && white(label, 232, 63, 240, 73) > 4 &&
+           white(label, 224, 80, 229, 85) > 8 && white(label, 218, 80, 223, 85) == 0);
+        turn.lanes.back() = {Lane::Straight, true, {Lane::SlightLeft, Lane::SlightRight}};
+        render_turn_card(turn, &label);
+        ok("both oblique arms can stay grey around a single highlighted through arrow",
+           grey(label, 212, 63, 221, 73) > 4 && grey(label, 232, 63, 240, 73) > 4 &&
+           white(label, 223, 61, 229, 75) > 15 && white(label, 212, 63, 220, 73) == 0);
         Maneuver trip;
         trip.kind = Maneuver::Right;
         trip.distance = "150 m";

@@ -416,7 +416,9 @@ void draw_lane(Canvas *c, const Lane &lane, int x, int y, int size = 28, bool pa
                 arrow(&ic, {{13, 44}, {13, 14}, {26, 14}}, 9);
             else
                 arrow(&ic, {{24, 44}, {24, 24}, {34, 24}}, 7);
-        } else if (paired && (d == Lane::SlightLeft || d == Lane::SlightRight))
+        } else if (!lane.alternatives.empty() && (d == Lane::SlightLeft || d == Lane::SlightRight))
+            arrow(&ic, {{24, 44}, {24, 30}, {37, 17}}, 7);
+        else if (paired && (d == Lane::SlightLeft || d == Lane::SlightRight))
             arrow(&ic, {{15, 44}, {15, 28}, {29, 14}}, 8);
         else if (d == Lane::Straight)
             arrow(&ic, {{24, 45}, {24, 15}}, 0);
@@ -610,14 +612,15 @@ void render_hud_guide(const Maneuver &m, std::vector<uint8_t> *rgba, const HudAr
 
     if (!lanes)
         return;
-    const int offset = m.lanes.size() == 6 ? 15 : m.lanes.size() == 5 ? 36 : 54;
-    // The row travels in its own layer. These positions are local to it.
-    int lx = 43 + offset;
+    // The row travels in its own layer. On High3 the seventh lane
+    // needs a 34px pitch to keep the last 32px mask inside x < 740.
+    const int pitch = m.lanes.size() == 7 ? 34 : 36;
+    int lx = m.lanes.size() == 7 ? 42 : m.lanes.size() == 6 ? 58 : m.lanes.size() == 5 ? 79 : 97;
     const int ly = 198 - kHudGuideY;
     for (const Lane &lane : m.lanes) {
         if (!art || !hud_lane(*art, &c, lane, lx, ly))
             draw_lane(&c, lane, lx, ly, 32, true);
-        lx += 36;
+        lx += pitch;
     }
 }
 
@@ -782,7 +785,7 @@ TurnCardSize render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, boo
     // distances and all the lane arrows before shortening either street.
     const std::string gap = m.following_distance.empty() ? "" : "+" + m.following_distance;
     const bool pair = !compact && distance && m.has_lanes() && m.next_lanes.size() >= 2 &&
-                      m.next_lanes.size() <= 6 && m.following != Maneuver::None && !gap.empty();
+                      m.next_lanes.size() <= kMaxLaneCount && m.following != Maneuver::None && !gap.empty();
     int first_w = 0, second_w = 0;
     std::vector<CardRun> first_distance, next_distance;
     if (pair) {
@@ -861,7 +864,8 @@ TurnCardSize render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, boo
         const int text_end = (int)w - 12;
         const int bottom = main_h + extra_h;
         const int inset = extra_h == 32 ? 1 : 4;
-        const int pitch = 46, n = m.has_lanes() ? (int)m.lanes.size() : 0;
+        const int n = m.has_lanes() ? (int)m.lanes.size() : 0;
+        const int pitch = n ? std::min(46, ((int)w - 16) / n) : 0;
         if (!n) {
             Maneuver next;
             next.kind = m.following;

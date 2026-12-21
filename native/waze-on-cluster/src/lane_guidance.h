@@ -55,6 +55,28 @@ struct LaneRows {
     unsigned muted = 0;  // lanes with NONE and only otherDirections on 030
 };
 
+// Only the checked direction enums and highlights, in wire order. A
+// comma separates lanes, '+' joins arrows on one stem and '*' marks
+// the direction to follow. Omit event IDs, positions and distances.
+inline std::string lane_marks(const std::vector<Lane> &row)
+{
+    if (row.empty() || row.size() > kMaxLaneCount)
+        return "-";
+    std::string out;
+    for (const Lane &lane : row) {
+        if (!out.empty())
+            out += ',';
+        if (lane.highlighted)
+            out += '*';
+        out += char('0' + lane.direction);
+        for (auto d : lane.alternatives) {
+            out += '+';
+            out += char('0' + d);
+        }
+    }
+    return out;
+}
+
 inline LaneRows lane_rows(const uint8_t *p, size_t n, bool single, const char **failure = nullptr)
 {
     if (failure)
@@ -104,7 +126,7 @@ inline LaneRows lane_rows(const uint8_t *p, size_t n, bool single, const char **
         std::vector<Lane> lanes;
         bool any = false;
         while (pos < end) {
-            if (lanes.size() >= 6)
+            if (lanes.size() >= kMaxLaneCount)
                 return reject("lane-count");
             if (end - pos < 8)
                 return reject("lane-boundary");
@@ -126,14 +148,23 @@ inline LaneRows lane_rows(const uint8_t *p, size_t n, bool single, const char **
             if (d < Lane::Straight || d > Lane::UTurnLeft)
                 return reject(muted ? "muted-direction" : "direction");
             Lane lane{static_cast<Lane::Direction>(d), false};
-            auto cardinal = [](uint32_t v) { return v == Lane::Left || v == Lane::Straight || v == Lane::Right; };
-            if (others % 4 || others > 8 || (others && !cardinal(d)))
+            // A shared arrow can fork once per side. Two branches on
+            // the same side or a U-turn would overlap in a small cell.
+            auto arm = [single](uint32_t v) -> unsigned {
+                if (v == Lane::Straight) return 1;
+                if (v == Lane::Left || (!single && v == Lane::SlightLeft)) return 2;
+                if (v == Lane::Right || (!single && v == Lane::SlightRight)) return 4;
+                return 0;
+            };
+            unsigned used = arm(d);
+            if (others % 4 || others > 8 || (others && !used))
                 return reject("branches");
             for (uint32_t j = 0; j < others; j += 4) {
                 const uint32_t branch = read(4);
-                if (!cardinal(branch) || branch == d ||
-                    std::find(lane.alternatives.begin(), lane.alternatives.end(), branch) != lane.alternatives.end())
+                const unsigned side = arm(branch);
+                if (!side || (used & side))
                     return reject("branch");
+                used |= side;
                 lane.alternatives.push_back(static_cast<Lane::Direction>(branch));
             }
             const uint32_t highlight = read(1);
@@ -316,7 +347,7 @@ inline bool lanes_match(Maneuver::Kind kind, const std::vector<Lane> &lanes)
         default: return false;
         }
     }
-    return highlighted && lanes.size() >= 2 && lanes.size() <= 6;
+    return highlighted && lanes.size() >= 2 && lanes.size() <= kMaxLaneCount;
 }
 
 }  // namespace woc

@@ -66,6 +66,43 @@ static void hud_sources()
     ok("030 a short or missing warning update is not a clear",
        !warning.update(message, 9) && !warning.update(nullptr, 10) && warning.active);
     ok("030 explicit clear allows overlay", warning.update(message, 10) && !warning.active);
+    {
+        HudAlerts alerts;
+        auto &ems = alerts.emergency;
+        uint8_t request[7] = {1, 25, 0};
+        ok("030 a call or timer alone is not a request for a display",
+           ems.update(request, 7) && !alerts.blocked() && std::string(ems.name()) == "clear");
+        request[0] = 0;
+        request[1] = 0;
+        request[2] = 1;
+        ok("030 initial emergency stop display suspends the overlay",
+           ems.update(request, 7) && alerts.blocked() && std::string(ems.name()) == "initial");
+        request[2] = 2;
+        ok("030 stop countdown stays protected even at zero seconds",
+           ems.update(request, 7) && alerts.blocked() && std::string(ems.name()) == "countdown");
+        for (unsigned id : {3, 13, 14, 15, 255}) {
+            request[2] = id;
+            ok("030 unknown emergency display cannot release an active request",
+               !ems.update(request, 7) && alerts.blocked() && std::string(ems.name()) == "unknown");
+        }
+        request[2] = 0;
+        bool ignored = !ems.update(nullptr, 7) && !ems.update(message, sizeof message);
+        for (size_t len = 0; len < 7; ++len)
+            ignored &= !ems.update(request, len);
+        alerts.disconnected();
+        ok("030 emergency display survives malformed updates and service loss", ignored && alerts.blocked());
+        message[3] = 11;
+        alerts.warning.update(message, 10);
+        ok("030 clearing the emergency request cannot override a collision warning",
+           ems.update(request, 7) && alerts.blocked());
+        request[2] = 1;
+        ems.update(request, 7);
+        message[3] = 0;
+        ok("030 clearing a collision warning cannot override the emergency request",
+           alerts.warning.update(message, 10) && alerts.blocked());
+        request[2] = 0;
+        ok("030 both explicit clears restore eligibility", ems.update(request, 7) && !alerts.blocked());
+    }
     gps.selection(hud, 11);
     ok("030 marker rejects incomplete selection", gps.state(4011) == Marker::NoHud);
     hud[0] = 1;

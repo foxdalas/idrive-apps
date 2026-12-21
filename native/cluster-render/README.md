@@ -214,7 +214,12 @@ Every client's layers on a target are drawn in that target's scene.
   signals a layout change, not the message itself. Either can remain
   mapped without arrows. With automatic guidance on 030, the private
   0x010004f2 hold in 0x101 replaces only normal lanes while the CarPlay
-  card shows recommendations. The reduced layout stays available and
+  card shows recommendations. With ETA already shown on the normal
+  layout, the display can fetch the lane scene before the next junction.
+  A fetch alone never maps the scene. When a recommendation ends,
+  the display can unmap and keep that fetch for the next junction.
+  A lost idle fetch waits for actual lane data or a new trip.
+  The reduced layout stays available and
   suspends both the hold and the trip strip. Removing 0x010004f2 from
   scene_ids_allowed disables this experiment. Verify on a parked car.
   A car that needs a fixed slot sets `guide_slots = 0x103` (or any slot) in

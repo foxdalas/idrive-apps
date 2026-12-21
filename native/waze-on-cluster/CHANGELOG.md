@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.19.6
+
+Show up to seven lanes on a full turn card and 030 HUD. Support a
+shared lane with a slight exit and record the decoded arrow layout in
+Save logs. Suspend the HUD overlay during an emergency stop display
+request, independently of collision warnings.
+
 ## 0.19.5
 
 On 030, read CarPlay lanes whose unselected arrows are only in

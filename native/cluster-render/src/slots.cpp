@@ -653,15 +653,26 @@ void SlotManager::follow(int64_t now_ms, bool lanes_shown)
         const bool lead_on = lead >= 0 && (t_[lead].status.state == TargetState::Shown ||
                                            (lead_kept && (t.kept || (t.requested && (t.lock_hold || locked(i))))));
         bool shown = lead_on && !declined && (boxed || prepare);
+        bool lane_warm = false;
         if (spec.lane_preview) {
             const int guide = index("guide_auto");
             // Do not infer a replacement from the map, ETA or a parked row.
             // Check Control and a missing road status both restore BMW lanes.
             const SlotInfo *front = holder_row(i);
             const bool normal = front && front->content == 0x01000311 && front->map_status == 1 && !front->klass;
-            shown = shown && lanes_shown && guide >= 0 && specs_[guide].trip_preview &&
-                    !trip_blocked(guide) && !locked(i) && t_[lead].status.state == TargetState::Shown &&
-                    t_[lead].wanted && (cover || (slot_status(spec.slot) == 2 && (normal || (t.requested && !front))));
+            const bool clear = lead_on && !declined && guide >= 0 && specs_[guide].trip_preview &&
+                               !trip_blocked(guide) && !locked(i) && t_[lead].status.state == TargetState::Shown &&
+                               t_[lead].wanted;
+            const bool trip = guide >= 0 && t_[guide].trip_start >= 0;
+            if (!trip)
+                t.warm_dropped = false;
+            // Fetch only. A map and ETA can prepare the scene but can
+            // never suppress the stock strip without a drawn lane row.
+            lane_warm = clear && trip && t_[guide].status.state == TargetState::Shown &&
+                        !t.given_up && !t.kept && !t.warm_dropped && port_->preloads() &&
+                        (cover || (slot_status(spec.slot) == 2 && normal) || (t.loaded && t.unmapping));
+            shown = shown && lanes_shown && clear &&
+                    (cover || (slot_status(spec.slot) == 2 && (normal || (t.requested && !front))));
         }
 
         SlotInfo row;
@@ -704,8 +715,19 @@ void SlotManager::follow(int64_t now_ms, bool lanes_shown)
                 continue;
             }
         }
-        if ((y || t.given_up || (spec.lane_preview && !shown)) && (t.requested || t.kept))
+        lane_warm = lane_warm && !y && !t.given_up;
+        if (lane_warm && !lanes_shown && cover && t.status.state == TargetState::Shown) {
+            // Clear the visible cover immediately on an empty field. Keep
+            // only its fetch, and wait for confirmation before reusing it.
+            if (unmap(i, now_ms))
+                port_->refresh_slots();
+            else
+                lane_warm = false;
+        }
+        if ((y || t.given_up || (spec.lane_preview && !shown)) && (t.requested || t.kept)) {
             release(i, now_ms);
+            lane_warm = false;
+        }
         // Between routes, unmap a shown guide without discarding its
         // fetch. Releasing it and immediately fetching it again races the
         // display's removal of the old copy on a quick route restart.
@@ -718,7 +740,7 @@ void SlotManager::follow(int64_t now_ms, bool lanes_shown)
         const bool warm = spec.trip_preview && lead_on && !declined && !t.given_up &&
                           t_[lead].wanted && t_[lead].status.state == TargetState::Shown &&
                           !t.kept && (ending || (!t.requested && (t.loaded || (!y && !reduced && !t.warm_dropped))));
-        want(i, show, !reduced, true, true, warm);
+        want(i, show, !reduced, true, true, warm || lane_warm);
     }
 }
 
@@ -1436,9 +1458,11 @@ void SlotManager::to_loaded(int i, int64_t now_ms)
     t.status.rendering = Rendering::None;
     t.ladder = 0;
     t.removed_ms = -1;
-    /* The stock HMI's content shows again because of us, as at a release. */
-    t.takeovers = 0;
-    t.takeover_ms = t.takeover_sent_ms + kTakeOverMs[0];
+    // Rapid changes of lane data must not bypass the hold's backoff.
+    if (!specs_[i].lane_preview) {
+        t.takeovers = 0;
+        t.takeover_ms = t.takeover_sent_ms + kTakeOverMs[0];
+    }
     set(i, TargetState::Loaded, Holder::None, "", now_ms);
 }
 
@@ -1477,6 +1501,12 @@ void SlotManager::tick_loaded(int i, int64_t now_ms, bool *poll_slots)
             return;
         const bool accepted = port_->fetch_accepted(spec), stalled = accepted || t.no_fetch > 0;
         port_->no_answer(spec, now_ms);
+        if (spec.lane_preview && !t.wanted) {
+            log_info("target %s: unused lane fetch timed out, waiting for recommendations", spec.name.c_str());
+            t.warm_dropped = true;
+            release(i, now_ms);
+            return;
+        }
         take_down(i, now_ms);
         if (stalled)
             stalled_fetch(i, stall_text(accepted), now_ms);
@@ -1490,7 +1520,7 @@ void SlotManager::tick_loaded(int i, int64_t now_ms, bool *poll_slots)
             t.ladder = 0;
         return;
     }
-    if ((t.reshow || spec.trip_preview) && t.unmapping) {
+    if ((t.reshow || spec.trip_preview || spec.lane_preview) && t.unmapping) {
         if (now_ms - t.since_ms < kNotMappedMs) {
             *poll_slots = true;
             return;
@@ -1504,7 +1534,8 @@ void SlotManager::tick_loaded(int i, int64_t now_ms, bool *poll_slots)
         return;
     }
     // A first map after a fetch is not a second map request.
-    const bool first_guide = spec.trip_preview && spec.slot && t.load_ms == t.last_request_ms && !t.unmapping;
+    const bool first_guide = (spec.trip_preview || spec.lane_preview) && spec.slot &&
+                             t.load_ms == t.last_request_ms && !t.unmapping;
     if (!first_guide && now_ms - t.last_request_ms < kMinRequestGapMs)
         return;
     if (yields(i, now_ms) || lock_holds(i, now_ms)) {
@@ -1905,6 +1936,16 @@ void SlotManager::on_refused(uint64_t scene_id, Refusal r, const std::string &wh
     /* Who holds the slot, read while our scene still counts as ours. */
     Target &t = t_[i];
     const bool loading = t.status.state == TargetState::Loading;
+    if (loading && specs_[i].lane_preview && !t.wanted && r != Refusal::NoSlot &&
+        r != Refusal::UnknownContent && r != Refusal::Config) {
+        // Do not put an optional preload on the retry ladder, or delay
+        // an actual recommendation while waiting to retry the fetch.
+        log_info("target %s: unused lane fetch refused (%s), waiting for recommendations",
+                 specs_[i].name.c_str(), why.c_str());
+        t.warm_dropped = true;
+        release(i, now_ms);
+        return;
+    }
     /* A map refused with the slot locked: the fetch is kept for the unlock. */
     if (r != Refusal::Busy && lock_trusted(i, now_ms) && keep(i, now_ms))
         return;
@@ -1977,7 +2018,8 @@ void SlotManager::on_lost(uint64_t scene_id, const std::string &why, int64_t now
         return;
     const TargetState s = t_[i].status.state;
     if (t_[i].loaded) {
-        if (specs_[i].trip_preview && s == TargetState::Loaded && !t_[i].wanted && t_[i].trip_start < 0) {
+        if ((specs_[i].trip_preview || specs_[i].lane_preview) && s == TargetState::Loaded &&
+            !t_[i].wanted && t_[i].trip_start < 0) {
             // Some displays evict an unused fetch. A retry ladder for
             // idle preload must not delay the next real trip.
             log_info("target %s: unused guide evicted, waiting for the next trip", specs_[i].name.c_str());
@@ -2241,7 +2283,7 @@ void SlotManager::on_slots(const std::vector<SlotInfo> &slots, int64_t now_ms)
         for (const SlotInfo &r : slots_[specs_[i].slot])
             mapped = mapped || (r.content == specs_[i].scene_id &&
                                 (r.map_status == 1 || r.map_status == 2 ||
-                                 ((t.reshow || specs_[i].trip_preview) && r.map_status == 3)));
+                                 ((t.reshow || specs_[i].trip_preview || specs_[i].lane_preview) && r.map_status == 3)));
         if (!mapped) {
             t.unmapping = false;
             t.still_mapped_ms = -1;

@@ -246,12 +246,17 @@ bool SlotManager::popup_blocks(int i, int64_t now_ms)
         for (const SlotInfo &r : rows->second)
             shown = shown || (r.content != 0 && (guarded || !is_guidance(r.content)) && (r.map_status == 1 || r.map_status == 2));
     }
+    const bool new_block = guarded && shown && (t.popup_ms < 0 || !t.hud_settle);
     if (guarded && (shown || t.hud_settle)) {
         t.hud_settle = shown;
         if (!shown)
             t.popup_ms = now_ms;
     }
     if (shown) {
+        if (new_block)
+            log_info("target hud: blocked, roadbook 0x1000210=%d 0x1000211=%d, slot status 0x300=%d 0x321=%d 0x322=%d 0x323=%d",
+                     (int)hud_roadbooks_.count(0x01000210), (int)hud_roadbooks_.count(0x01000211),
+                     slot_status(0x300), slot_status(0x321), slot_status(0x322), slot_status(0x323));
         if (t.popup_ms < 0)
             log_info("target %s: stock content shows in a slot it gives way to (a pop-up, or parked behind it)", spec.name.c_str());
         t.popup_ms = now_ms;
@@ -313,12 +318,13 @@ bool SlotManager::fall_back(int i, const std::string &why, int64_t now_ms)
     return true;
 }
 
-// Only gate the map overlay. A content callback can beat the slot table
-// by several frames, but never authorizes taking a slot from the HMI.
+// A callback alone never identifies the slot. Drop the early foreground
+// observation on any transition, including a warning or background.
 void SlotManager::on_turn_visibility(uint64_t content, uint32_t status)
 {
     if (content != 0x01000310 && content != kGuideWarning)
         return;
+    turn_front_ms_ = -1;
     if (status == 1 || status == 2)
         visible_turns_.insert(content);
     else
@@ -889,8 +895,8 @@ void SlotManager::on_other_fetch_failed(uint64_t content, int64_t now_ms)
 }
 
 // The content event can lead the slot table by hundreds of milliseconds.
-// For the cluster, only request a fresh table. follow() still
-// decides from its rows, including warnings and the selected guide slot.
+// Request a fresh table. A parked guide can also use this observation
+// while the named turn row still reports the pre-map state.
 void SlotManager::on_other_foreground(uint64_t content, int64_t now_ms)
 {
     // A BMW HUD roadbook may arrive before the corresponding slot row.
@@ -911,6 +917,8 @@ void SlotManager::on_other_foreground(uint64_t content, int64_t now_ms)
         const int lead = index(spec.follows);
         if (lead < 0 || !t_[lead].guide_hold || !t_[lead].wanted)
             continue;
+        if (visible_turns_.count(content) && !visible_turns_.count(kGuideWarning))
+            turn_front_ms_ = now_ms;
         guide_poll_ms_ = now_ms + 1000;
         log_info("target %s: stock turn box foreground, refreshing slot table", spec.name.c_str());
         port_->refresh_slots();
@@ -1375,6 +1383,7 @@ void SlotManager::on_availability(bool up, int64_t now_ms)
     slots_.clear();
     hud_roadbooks_.clear();
     visible_turns_.clear();
+    turn_front_ms_ = -1;
     for (size_t i = 0; i < specs_.size(); ++i)
         t_[i].hud_settle = specs_[i].guarded_hud();
     away_.clear();
@@ -1520,6 +1529,35 @@ void SlotManager::park(int i, int64_t now_ms)
     port_->refresh_slots();
 }
 
+// 030 startup: the display can confirm our guide is parked before it
+// updates the turn row. Require all three observations for this trip.
+// Never infer a slot from an id, or change the shared table.
+const SlotInfo *SlotManager::early_turn_row(int i, int64_t now_ms) const
+{
+    const auto &spec = specs_[i];
+    const auto &t = t_[i];
+    const uint64_t box = 0x01000310;
+    if (!spec.trip_preview || spec.slot != 0x105 || !t.preparing || t.trip_start < 0 ||
+        t.status.state != TargetState::Parked || !t.requested || locked(i) ||
+        turn_front_ms_ < t.trip_start || now_ms < turn_front_ms_ || now_ms - turn_front_ms_ > 250 ||
+        !visible_turns_.count(box) || visible_turns_.count(kGuideWarning) || slot_status(spec.slot) != 1)
+        return nullptr;
+    const SlotInfo *listed = nullptr;
+    for (const auto &entry : slots_) {
+        for (const auto &s : entry.second) {
+            if (s.content == box) {
+                if (listed || s.slot != spec.slot || s.klass || s.map_status)
+                    return nullptr;
+                listed = &s;
+            } else if (s.slot == spec.slot && s.map_status &&
+                       !(s.map_status == 3 && (s.content == kGuideWarning || s.content == spec.scene_id))) {
+                return nullptr;
+            }
+        }
+    }
+    return listed;
+}
+
 /* Parked behind the stock HMI's content while a layer contends: that
  * content is unmapped as the HMI, so the display shows ours (and the HMI's,
  * mapped again, parks behind it). Only content of the stock HMI, only in the
@@ -1531,7 +1569,15 @@ void SlotManager::take_over(int i, int64_t now_ms)
     if (!spec.take_over_stock || !t.contend || (now_ms < t.takeover_ms && !t.lock_takeover))
         return;
     const SlotInfo *row = holder_row(i);
-    if (!row || holder_of(row->content, row->slot) != Holder::Stock)
+    if (!row) {
+        row = early_turn_row(i, now_ms);
+        if (!row)
+            return;
+        log_info("target %s: parked behind listed turn box, foreground callback %lld ms ago",
+                 spec.name.c_str(), (long long)(now_ms - turn_front_ms_));
+        turn_front_ms_ = -1;
+    }
+    if (holder_of(row->content, row->slot) != Holder::Stock)
         return;
     /* Copies: a take-over's answer can replace the rows. */
     std::vector<SlotInfo> unmapped(1, *row), behind;

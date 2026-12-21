@@ -1999,6 +1999,48 @@ static void guide_parked_warning()
     ok("030: ending guidance during the warning releases the parked scene", !r.m.requested(3));
 }
 
+// Replay 16:10:30 UTC. The cached row names the ordinary turn while
+// parked is reported 183 ms before the occupied slot report.
+static void guide_030_late_table()
+{
+    enum Case { Normal, Warning, Expired, Background, Ambiguous, Gone, Disabled };
+    for (Case test : {Normal, Warning, Expired, Background, Ambiguous, Gone, Disabled}) {
+        GuideRig r(true, {}, true);
+        r.port.preloads_ok = true;
+        r.show_map();
+        r.pass();
+        r.m.on_fetched(kGuideScene, r.now);
+        r.pass(100);
+        r.m.trip_layer(3, true, r.now);
+        r.pass(150);
+        r.rows(kGuideSlot, 1, {{kBelt, 3}, {kBox, 0}});
+        r.m.on_turn_visibility(kBox, 1);
+        r.m.on_other_foreground(kBox, r.now);
+        joined();
+        r.pass(90);
+        ok("030: listing and foreground alone cannot displace BMW", joined().find("take over") == std::string::npos);
+        if (test == Warning) r.m.on_turn_visibility(kBelt, 1);
+        if (test == Expired) r.pass(200);
+        if (test == Background) r.m.on_turn_visibility(kBox, 2);
+        if (test == Ambiguous) r.rows(0x103, 1, {{kBox, 0}});
+        if (test == Gone) r.m.on_turn_visibility(kBox, 0);
+        if (test == Disabled) r.m.want(0, true, true, false);
+        r.now += 4;
+        r.m.on_parked(kGuideScene, r.now);
+        r.pass();
+        const auto first = joined();
+        ok("030: only fresh normal parked guide acts before the delayed slot row",
+           (first.find("take over guide_auto 0x1000310") != std::string::npos) == (test == Normal) &&
+           first.find("take over guide_auto 0x1000314") == std::string::npos);
+        if (test == Normal) {
+            r.pass(170);
+            r.rows(kGuideSlot, 2, {{kGuideScene, 3}, {kBox, 1}, {kBelt, 3}});
+            r.pass();
+            ok("030: late occupied row does not repeat the request", joined().find("take over") == std::string::npos);
+        }
+    }
+}
+
 static void guide_foreground_refresh()
 {
     GuideRig lanes(true, {}, true);
@@ -5364,6 +5406,7 @@ int main()
     quiet_console();
     guide_warm();
     guide_parked_warning();
+    guide_030_late_table();
     guide_foreground_refresh();
     guide_follows_the_map();
     map_gives_way_to_assisted_driving_view();

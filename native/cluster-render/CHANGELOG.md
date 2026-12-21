@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+On 030, act on the normal turn at startup once the display confirms our
+guide is parked, the slot lists the turn and its foreground event is fresh.
+Log the HUD roadbook and pop-up slot states when projection is blocked.
+
 ## 0.10.8
 
 Fetch the 030 guide without occupying a slot when the map is shown.

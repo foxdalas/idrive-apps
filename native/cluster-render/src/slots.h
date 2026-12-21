@@ -982,6 +982,7 @@ private:
     /* The row shown in the target's slot (map status foreground or
      * background) with content not ours; null: none. */
     const SlotInfo *holder_row(int i) const;
+    const SlotInfo *early_turn_row(int i, int64_t now_ms) const;
     /* The table shows the target's own scene id in its slot. */
     bool named(int i) const;
     /* A pop-up shows in one of the target's yield slots, or went less than
@@ -1064,6 +1065,7 @@ private:
     int64_t reconnect_ms_ = kNoMapping;   /* the last on_renderer_stuck */
     std::set<uint64_t> visible_turns_;
     std::set<uint64_t> hud_roadbooks_;  // foreground callbacks can precede the slot table
+    int64_t turn_front_ms_ = -1;
     int64_t slot_poll_ms_ = 0, guide_poll_ms_ = 0;
     std::map<uint64_t, int64_t> released_;   /* scene id -> its release not yet followed by a request */
     std::map<uint64_t, Subscribers> subs_;   /* by published scene id */

@@ -125,6 +125,7 @@
 #include "../src/map_feeds.h"
 #include "../src/id8_hud.h"
 #include "../src/id8_guide.h"
+#include "../src/hud_preferences.h"
 #include "../src/atlas_scale.h"
 
 using namespace woc;
@@ -2412,6 +2413,13 @@ static void projected_hud()
     m.distance = "50 m";
     compact_pump();
     ok("compact HUD still updates distance", r.payloads == 5 && m.road == "Second Street");
+    compact.configure({true, true, false});
+    m.lanes = {{Lane::Straight, false}, {Lane::Right, true}};
+    compact_pump();
+    ok("HUD restores street and lanes live without entry motion", r.payloads == 7 && count("animate") == animations);
+    compact.configure({false, false, false});
+    compact_pump();
+    ok("HUD drops lanes and hides road without changing source", r.payloads == 8 && m.has_lanes() && !m.road.empty());
 }
 
 int main()
@@ -2419,6 +2427,22 @@ int main()
     layout_frames();
     signal(SIGPIPE, SIG_IGN);
     setvbuf(stdout, nullptr, _IONBF, 0);
+    {
+        const std::string path = "/tmp/woc-test-hud-" + std::to_string(getpid());
+        unlink(path.c_str());
+        HudPreferences p(true, path, true, true, true);
+        ok("HUD defaults and strict commands", p.enabled(HudPreferences::Guide) && !p.set("unknown", "1") &&
+           !p.set("guide", "2") && p.set("road", "0") && p.set("motion", "0") && p.set("guide", "0"));
+        HudPreferences saved(true, path, true, true, true), disabled(false, path, true, true, true);
+        ok("HUD retains independent preferences after restart", !saved.enabled(HudPreferences::Guide) &&
+           !saved.enabled(HudPreferences::Road) && saved.enabled(HudPreferences::Lanes) &&
+           !saved.enabled(HudPreferences::Motion) && saved.set("guide", "1") && saved.status() == ",\"hud_options_030\":5");
+        ok("HUD cannot override firmware gate", disabled.status().empty() && !disabled.set("guide", "1"));
+        std::ofstream(path) << "15x";
+        HudPreferences invalid(true, path, true, true, true);
+        ok("corrupt HUD choices leave projection off", !invalid.enabled(HudPreferences::Guide));
+        unlink(path.c_str());
+    }
     projected_hud();
     hosting();
     layers_hosting();

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.10.14
+
+On CarPlay 030.016.002, set Show on to Cluster to adjust the projected
+turn, street name, lane recommendations and turn animation. The choices
+are shared across drivers and saved for the next start.
+
 ## 0.10.13
 
 On iDrive 7 with CarPlay 030.016.002, select Cluster with the HUD map

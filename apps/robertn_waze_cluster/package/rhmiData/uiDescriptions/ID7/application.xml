@@ -76,6 +76,22 @@
                 <property id="2" value="1"/>
                 <property id="3" value="0"/>
             </component>
+            <component id="101" type="checkBox" widget="LT_CheckBox_2Row_1TextDyn">
+                <property id="2" value="0"/>
+                <property id="3" value="3"/>
+            </component>
+            <component id="102" type="checkBox" widget="LT_CheckBox_2Row_1TextDyn">
+                <property id="2" value="0"/>
+                <property id="3" value="3"/>
+            </component>
+            <component id="103" type="checkBox" widget="LT_CheckBox_2Row_1TextDyn">
+                <property id="2" value="0"/>
+                <property id="3" value="3"/>
+            </component>
+            <component id="104" type="checkBox" widget="LT_CheckBox_2Row_1TextDyn">
+                <property id="2" value="0"/>
+                <property id="3" value="3"/>
+            </component>
             <component id="50" type="label" widget="LT_Label_2Row_1TextDyn">
                 <property id="2" value="1"/>
                 <property id="3" value="0"/>

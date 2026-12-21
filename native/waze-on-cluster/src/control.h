@@ -4,6 +4,7 @@
  * and the tool (README.md "Using it").
  *
  *   owner -> tool  {"cmd":"cluster","on":"0"|"1"}  the map on the cluster off or on
+ *                  {"cmd":"hud_option_030","key":"guide"|"road"|"lanes"|"motion","on":0|1}
  *                  {"cmd":"hud","on":"0"|"1"}  the map on the HUD off or on
  *                  {"cmd":"hud","hud_width_pct":"0"|"20".."100"}  the HUD map's size
  *                  {"cmd":"hud","hud_x":"-800".."800","hud_y":...}  where it is, from the centre
@@ -16,6 +17,7 @@
  *                  (turn_card.h's kinds; "exit": a roundabout's, in degrees); kind "none": nothing
  *   tool -> owner  {"ev":"status",...,"hide_bmw_guidance":0|1,"guide_disabled":0|1,
  *                   "cluster":0|1,"hud":0|1,"hud_state":"off"|"disabled"|"idle"|"starting"|"showing"|...,
+ *                   "hud_options_030":0..15 (optional bits 1 guide, 2 road, 4 lanes, 8 motion),
  *                   "hud_width_pct":...,"hud_x":...,"hud_y":...,"hud_keep_shown":0|1,
  *                   "turn_card":"off"|"bottom"|"top","carplay_card":0|1}
  *                  carplay_card only when the phone's full layout is available; 1 turns the overlay off

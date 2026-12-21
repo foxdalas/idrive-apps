@@ -65,6 +65,8 @@ class ProjectionGuide {
 public:
     explicit ProjectionGuide(bool hud, HudGuideOptions options = {}) : hud_(hud), options_(options) {}
 
+    void configure(HudGuideOptions options) { options_ = options; }
+
     void update(const std::string &socket, int64_t now, bool live, int provider, const Maneuver &m, int step = -1)
     {
         if (!guide_visible(live, provider, m)) {
@@ -231,7 +233,7 @@ private:
     uint32_t lanes_ = 0, move_ = 0, scale_ = 0;
     int step_ = -1;
     const bool hud_;
-    const HudGuideOptions options_;
+    HudGuideOptions options_;
     std::unique_ptr<cr::Client> client_;
     Maneuver shown_;
     uint32_t layer_ = 0;

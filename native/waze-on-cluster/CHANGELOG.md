@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.18.16
+
+The CarPlay 030.016.002 HUD accepts live changes to guidance, street
+names, lane recommendations and turn animation. Preferences survive
+a restart and do not change the cluster card or BMW alerts.
+
 ## 0.18.15
 
 On CarPlay 030.016.002, an experimental HUD option shows the next turn

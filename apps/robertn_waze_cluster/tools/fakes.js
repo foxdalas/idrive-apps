@@ -192,6 +192,7 @@ class FakeRender extends LineServer {
         }
         /* turnCard null: a tool without the turn card */
         if (this.turnCard !== null && this.turnCard !== undefined) s.turn_card = this.carplayCard ? 'off' : this.turnCard;
+        if (this.hudOptions != null) s.hud_options_030 = this.hudOptions;
         if (this.turnCardSize !== null) s.turn_card_size_pct = this.turnCardSize || 100;
         if (this.carplayCard !== undefined) s.carplay_card = this.carplayCard;
         if (this.turnCardBlocked) s.turn_card_blocked = this.turnCardBlocked;
@@ -246,6 +247,11 @@ class FakeRender extends LineServer {
         }
         if (msg.cmd === 'turn_card' && msg.mode === 'phone' && this.carplayCard !== undefined) {
             this.carplayCard = 1;
+            this._broadcast(this._status());
+        }
+        if (msg.cmd === 'hud_option_030' && this.hudOptions != null) {
+            const bit = { guide: 1, road: 2, lanes: 4, motion: 8 }[msg.key];
+            this.hudOptions = msg.on ? this.hudOptions | bit : this.hudOptions & ~bit;
             this._broadcast(this._status());
         }
         if (msg.cmd === 'turn_card_size' && Number.isInteger(msg.pct) && msg.pct >= 75 && msg.pct <= 150 && msg.pct % 5 === 0) {

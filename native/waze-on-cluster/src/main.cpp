@@ -52,6 +52,7 @@
 #include "head_unit.h"
 #include "id8_hud.h"
 #include "id8_guide.h"
+#include "hud_preferences.h"
 #include "keyframe_ask.h"
 #include "keys.h"
 #include "layout_state.h"
@@ -85,7 +86,7 @@ const char kUnreadLocalConf[] = "/var/opt/waze-on-cluster/waze-on-cluster.local.
 
 /* turn_card_blocked: why the turn card gets no manoeuvres
  * (cluster_nav_view.h), "" when nothing keeps them away. */
-std::string status_line(const FeedStatus &s, const TurnCardSetting &card, const char *turn_card_blocked)
+std::string status_line(const FeedStatus &s, const TurnCardSetting &card, const char *turn_card_blocked, const HudPreferences &hud)
 {
     return "{\"ev\":\"status\",\"state\":" + json_escape(s.state) + ",\"target\":" + json_escape(s.target) +
            ",\"page\":" + json_escape(s.page) + ",\"reason\":" + json_escape(s.reason) +
@@ -94,7 +95,7 @@ std::string status_line(const FeedStatus &s, const TurnCardSetting &card, const 
            ",\"hide_bmw_guidance\":" + (s.guide_hold ? "1" : "0") +
            ",\"guide_disabled\":" + (s.guide_disabled ? "1" : "0") +
            ",\"cluster\":" + (s.cluster ? "1" : "0") +
-           ",\"hud\":" + (s.hud ? "1" : "0") + ",\"hud_state\":" + json_escape(s.hud_state) +
+           ",\"hud\":" + (s.hud ? "1" : "0") + ",\"hud_state\":" + json_escape(s.hud_state) + hud.status() +
            ",\"hud_width_pct\":" + std::to_string(s.hud_width_pct) +
            (s.hud_standard_pct ? ",\"hud_standard_pct\":" + std::to_string(s.hud_standard_pct) : std::string()) +
            ",\"hud_x\":" + std::to_string(s.hud_offset_x) + ",\"hud_y\":" + std::to_string(s.hud_offset_y) +
@@ -112,7 +113,8 @@ std::string status_line(const FeedStatus &s, const TurnCardSetting &card, const 
 
 class Server : public Control::Handler {
 public:
-    Server(MapFeeds *feeds, GuideSetting *guide, TurnCardSetting *card, bool id8) : feeds_(feeds), guide_(guide), id8_(id8), card_(card) {}
+    Server(MapFeeds *feeds, GuideSetting *guide, TurnCardSetting *card, bool id8, HudPreferences &hud)
+        : feeds_(feeds), guide_(guide), id8_(id8), card_(card), hud_(hud) {}
     void set_control(Control *c) { control_ = c; }
     /* The layout a test asks for (the layout command; empty: none). */
     const std::string &test_layout() const { return test_layout_; }
@@ -128,7 +130,9 @@ public:
         auto hx = msg.find("hud_x"), hy = msg.find("hud_y"), on = msg.find("on");
         auto keep = msg.find("hud_keep_shown");
         if (id8_ && cmd != "hud" && cmd != "cluster") return;
-        if (cmd == "guide" && hide != msg.end() && guide_->set(hide->second)) {
+        if (cmd == "hud_option_030" && msg.count("key") && on != msg.end()) {
+            hud_.set(msg.at("key"), on->second);
+        } else if (cmd == "guide" && hide != msg.end() && guide_->set(hide->second)) {
             log_info("guide: BMW's turn box %s while the map shows", guide_->hide() ? "hidden" : "shown");
             feeds_->set_guide_hold(guide_->hide());
         } else if (cmd == "turn_card" && msg.count("mode") && card_->set(msg.at("mode"))) {
@@ -255,6 +259,7 @@ private:
     GuideSetting *guide_;
     bool id8_;
     TurnCardSetting *card_;
+    HudPreferences &hud_;
     CardChoice choice_;
     Control *control_ = nullptr;
     std::string test_layout_;
@@ -596,7 +601,10 @@ int serve(Config cfg)
     MapFeeds feed(fc, !id8 && cfg.num("cluster") == 1, cfg.num("hud") == 1, (unsigned)cfg.num("hud_fps"));
     TurnCardSetting card(cfg.str("turn_card"), cfg.str("turn_card_state_file"));
     if (!id8) feed.set_turn_card(card.mode() != TurnCardSetting::Off, card.mode() == TurnCardSetting::Top, card.size_pct());
-    Server server(&feed, &guide, &card, id8);
+    const bool hud_guide = eta030 && cfg.num("hud_guide_030") == 1;
+    HudPreferences hud_options(hud_guide, cfg.str("turn_card_state_file") + ".hud030",
+                               cfg.num("hud_road_030") == 1, cfg.num("hud_lanes_030") == 1, cfg.num("hud_motion_030") == 1);
+    Server server(&feed, &guide, &card, id8, hud_options);
     Control control(&server);
     server.set_control(&control);
     if (!control.listen(cfg.str("socket_path"), (unsigned)std::strtoul(cfg.str("socket_mode").c_str(), nullptr, 8),
@@ -625,9 +633,7 @@ int serve(Config cfg)
     const AltScreen alt((uint16_t)cfg.num("alt_screen_port"), (uint32_t)cfg.num("alt_screen_uid"));
     StreamLiveness liveness(vc.stall_ms);
     NativeSession native;
-    const bool hud_guide = eta030 && cfg.num("hud_guide_030") == 1;
-    ProjectionGuide panel(hud_guide, {cfg.num("hud_road_030") == 1, cfg.num("hud_lanes_030") == 1,
-                                     cfg.num("hud_motion_030") == 1});
+    ProjectionGuide panel(hud_guide);
     int last_hud_state = -1;
     Maneuver instruction;
     Layouts layouts(vc.tex_width, vc.tex_height, vc.carplay_group, vc.src_crop, id8);
@@ -757,7 +763,11 @@ int serve(Config cfg)
                               : liveness.live(alt_state, producer.last_frame_ms(), now);
         const VideoProducer::StreamState st = producer.update_live(live, now);
         if (id8 || hud_guide) {
-            const bool available = !hud_guide || (feed.cluster() && guidance.on_hook() && !guidance.bmw_route() && !feed.hud_feed());
+            const bool available = !hud_guide || (hud_options.enabled(HudPreferences::Guide) && feed.cluster() &&
+                                                   guidance.on_hook() && !guidance.bmw_route() && !feed.hud_feed());
+            if (hud_guide)
+                panel.configure({hud_options.enabled(HudPreferences::Road), hud_options.enabled(HudPreferences::Lanes),
+                                 hud_options.enabled(HudPreferences::Motion)});
             if (hud_guide) {
                 const int state = (live && !st.frozen) | (guided << 1) | ((provider == 1) << 2) |
                                   (guidance.on_hook() << 3) | (guidance.bmw_route() << 4) |
@@ -813,7 +823,7 @@ int serve(Config cfg)
             status = status_line(fs, card,
                                  turn_card_blocked(guided && !guidance.on_hook() && card.mode() != TurnCardSetting::Off &&
                                                        feed.card_has_map(),
-                                                   guidance.guiding(), guidance.nav_view()));
+                                                   guidance.guiding(), guidance.nav_view()), hud_options);
             /* The frame rate changes the status every second; the log keeps
              * to its state, reason and target, so the app's last lines are not
              * all status. */

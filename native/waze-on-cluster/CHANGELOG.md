@@ -112,6 +112,10 @@ row below. The card stays within 450 pixels as text grows; below the
 position arrow it remains one compact line. Keep the image layer when text
 wraps or trip times change, save size after adjustment settles, and let real
 directions take priority over automatic size examples.
+## 0.18.7
+
+Maps on cluster checks Android Auto’s display configuration faster when
+preparing or removing the map.
 
 ## 0.18.6
 

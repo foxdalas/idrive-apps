@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.19.9
+
 Load the G65 navigation artwork included in Maps on cluster on iDrive 7
 with CarPlay 030. Verify it before use and report its source in Save logs.
 An existing graphics add-on can stay installed.

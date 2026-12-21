@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.8
+
 G65 navigation graphics for the optional 030 HUD marker, turns and lanes
 now install with Maps on cluster from the same Store source. Your HUD
 settings stay in place.

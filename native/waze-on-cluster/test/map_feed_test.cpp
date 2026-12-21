@@ -126,6 +126,8 @@
 #include "../src/id8_hud.h"
 #include "../src/id8_guide.h"
 #include "../src/hud_preferences.h"
+#include "../src/lane_guidance.h"
+#include "event_payload.h"
 #include "../src/atlas_scale.h"
 
 using namespace woc;
@@ -192,6 +194,7 @@ struct Rig {
         u.yield_ms = 1500;
         sc.targets = {m, p};
         if (id7) {
+            u.yield_slots = {0x300, 0x321, 0x322};
             g.name = "guide_auto";
             g.trip_preview = true;
             g.width = 1920; g.height = 720;
@@ -2008,6 +2011,30 @@ static void lane_slot_030()
     r.feed->set_card(m, false);
     r.pump(1000, &f);
     ok("030 lanes: top card resumes after compact", front(hold));
+    // Same setup as the car. 311 is continuously mapped, while the
+    // actual row changes over SOME/IP without a slot notification.
+    m.road = "Park Avenue";
+    m.arrival = "19:17";
+    m.lanes.clear();
+    r.feed->set_card(m, false, 150);
+    r.pump(500, &f);
+    ok("030 lanes: ETA at 150% alone cannot claim the lane slot", front(normal));
+    for (unsigned count : {2, 3, 4}) {
+        const auto packet = woc_test::junction030(count, count == 3);
+        m.lanes = lane_row(packet.data(), packet.size());
+        r.feed->set_card(m, false, 150);
+        r.pump(800, &f);
+        ok("030: masked branches on a 150% top card replace the lower row beside ETA",
+           lanes_match(m.kind, m.lanes) && front(hold) && !front(normal));
+    }
+    m.lanes.clear();
+    r.feed->set_card(m, false, 150);
+    r.pump(500, &f);
+    ok("030: clearing lane data restores the lower slot even while ETA is still present", front(normal));
+    m.lanes = {{Lane::Straight, false}, {Lane::Right, true}};
+    r.feed->set_card(m, false, 150);
+    r.pump(800, &f);
+    ok("030: next junction can use the lane slot", front(hold));
     r.feed->set_card(nullptr, 0, 0, 0, 0);
     r.pump(500, &f);
     ok("030 lanes: no overlay leaves the original arrows", front(normal));
@@ -2336,7 +2363,7 @@ static void position_hud()
 {
     Maneuver m;
     m.kind = Maneuver::Right;
-    const HudProjection idle{true, true, true, true, true, 0, 0, false, false, HudMarkerSignal::Ready};
+    const HudProjection idle{true, true, true, true, false, 0, 0, false, false, HudMarkerSignal::Ready};
     auto plan = [&](const HudProjection &v) { return std::string(v.plan(m)); };
     auto v = idle;
     ok("idle marker ignores leftover maneuver", plan(v) == "position");
@@ -2351,13 +2378,38 @@ static void position_hud()
     v = idle; v.guiding = -1;
     ok("unknown guidance leaves HUD alone", plan(v) == "route");
     v = idle; v.provider = 2; v.hook = true;
-    ok("no position on Android Auto", plan(v) == "phone");
-    v = idle; v.carplay_picture = false;
-    ok("no marker on blank or unknown picture", plan(v) == "phone");
+    ok("no position on Android Auto", plan(v) == "route");
+    v.guiding = 1;
+    ok("Android Auto has its own live source", plan(v) == "turn");
+    v.stream = false;
+    ok("no Android Auto instruction with a lost stream", plan(v) == "phone");
     v = idle; v.stream = false;
-    ok("no projection with a lost stream", plan(v) == "phone");
-    v = idle; v.bmw = true;
-    ok("no marker on BMW route", plan(v) == "roadbook");
+    ok("idle HUD marker independent of a phone stream", plan(v) == "position");
+    v.warning = true;
+    ok("warning always removes marker", plan(v) == "warning");
+    v.warning = false;
+    v.bmw = true;
+    ok("no marker during BMW handoff", plan(v) == "roadbook");
+    Maneuver hud;
+    v.guiding = 1;
+    ok("BMW cannot borrow a phone or cluster turn", std::string(v.plan(v.instruction(m, hud))) == "roadbook");
+    hud.kind = Maneuver::Left;
+    ok("BMW without phone uses the specific HUD roadbook", v.instruction(m, hud).kind == Maneuver::Left &&
+       std::string(v.plan(v.instruction(m, hud))) == "turn");
+    v.hook = true;
+    ok("BMW rejects a lingering phone hook", plan(v) == "roadbook");
+    v.hook = false;
+    v.warning = true;
+    ok("warning removes native instruction", plan(v) == "warning");
+    v = idle; v.provider = 1; v.guiding = 1; v.stream = false; v.hook = true;
+    ok("no stale phone instruction on loss of its stream", plan(v) == "phone");
+    v.stream = true;
+    ok("CarPlay keeps the phone's own turn", v.instruction(m, hud).kind == Maneuver::Right && plan(v) == "turn");
+    v.warning = true;
+    ok("warning removes phone instruction", plan(v) == "warning");
+    v.warning = false;
+    v.signal = HudMarkerSignal::Mode;
+    ok("no instruction over standscreen or reduced HUD", plan(v) == "mode");
     v = idle; v.signal = HudMarkerSignal::NoHud;
     ok("no marker without confirmed HUD", plan(v) == "hud");
     v.signal = HudMarkerSignal::Mode;
@@ -2392,7 +2444,8 @@ static void position_hud()
     cr::Json j;
     ok("idle HUD single upload, no contention or holds", cr::parse_json(r.layer_op(), &j) && j["target"] == "hud" &&
        j["x"] == "0" && j["y"] == "204" && j["w"] == "800" && j["h"] == "72" && j["guide_hold"] == "0" &&
-       j["contend"] == "0" && j["yield"] == "1" && r.payloads == 1 && guide.status() == "waiting");
+       j["contend"] == "0" && j["yield"] == "1" && !j.count("hud_instruction") &&
+       r.payloads == 1 && guide.status() == "waiting");
     send(R"({"ev":"layer","ref":901,"state":"shown"})");
     ok("another layer does not confirm the marker", guide.status() == "waiting");
     send(R"({"ev":"target","target":"hud","state":"waiting","hud_wait":"roadbook"})");
@@ -2415,6 +2468,73 @@ static void position_hud()
         r.poll();
     }
     ok("turn uses a new panel after idle", cr::parse_json(r.layer_op(), &j) && j["x"] == "432" && r.payloads == 2);
+}
+
+// Exercise the real protocol, server, compositor and slot arbiter
+// together. The simulated port reports the two independent DCSM rows.
+static void hud_arbitration_030()
+{
+    for (int provider : {0, 1, 2}) {
+        Rig r(false, 6000, false, false, true, true);
+        const uint64_t road = 0x01000210, phone = 0x01000211;
+        auto &slots = r.svc->slots();
+        const int hi = slots.index("hud");
+        r.port.table = {{0x300, 2, phone, 1024, 3}, {0x300, 2, road, 0, 1},
+                        {0x301, 1}, {0x302, 1}, {0x321, 1}, {0x322, 1}, {0x323, 1}};
+        r.port.refresh_slots();
+        slots.on_other_foreground(road, r.now);
+        Maneuver m;
+        m.kind = Maneuver::Right;
+        m.distance = "200 m";
+        m.road = "South Street";
+        if (provider == 1)
+            m.lanes = {{Lane::Straight, false}, {Lane::Right, true}};
+        ProjectionGuide guide(true, {true, true, false});
+        auto tick = [&](int ms) {
+            for (int step = 0; step < ms; step += 10) {
+                guide.update(r.path, r.now, true, provider, m);
+                r.pump(10);
+            }
+        };
+        auto displayed = [&]() {
+            // ImageLayer::on_display remembers a successful upload even
+            // after detach. Inspect the quads in the actual last flush.
+            const auto *g = r.gpu.graph("hud");
+            return g ? g->visible().size() : size_t(0);
+        };
+        tick(1450);
+        ok("HUD 030: roadbook remains in front during the quiet interval",
+           !slots.requested(hi) && displayed() == 0 && guide.status() != "turn");
+        for (int i = 0; i < 50 && slots.status(hi).state != crs::TargetState::Shown; ++i)
+            tick(10);
+        tick(50);
+        ok("HUD 030: even a shown callback cannot put pixels over the roadbook",
+           slots.requested(hi) && slots.hud_hidden(hi) && displayed() == 0 && guide.status() != "turn");
+        if (provider == 2) {
+            tick(4500);
+            ok("HUD 030: no grant leaves the OEM roadbook and stops requesting",
+               !slots.requested(hi) && displayed() == 0 && guide.status() == "roadbook" &&
+               r.port.requests == 1 && r.port.taken_over.empty());
+            continue;
+        }
+        slots.on_turn_visibility(road, 3);
+        for (auto &row : r.port.table)
+            if (row.slot >= 0x300 && row.slot <= 0x302) {
+                row.status = 0;
+                if (row.slot == 0x300)
+                    row.map_status = 3;
+            }
+        r.port.refresh_slots();
+        tick(1200);
+        ok("HUD 030: a full KOMBI grant exposes exactly our instruction and its optional row",
+           slots.requested(hi) && !slots.hud_hidden(hi) && displayed() == (provider == 1 ? 2u : 1u) &&
+           guide.status() == "turn" && r.port.taken_over.empty());
+        slots.on_turn_visibility(0x01000312, 1);
+        tick(80);
+        ok("HUD 030: Check Control immediately removes the slot", !slots.requested(hi));
+        ok("HUD 030: no image displayed during Check Control", displayed() == 0);
+        ok("HUD 030: client reports Check Control", guide.status() == "popup");
+    }
 }
 
 static void projected_hud()
@@ -2453,7 +2573,8 @@ static void projected_hud()
     pump(true);
     cr::Json j;
     ok("030 guide preserves the right side of the 800x240 viewport", cr::parse_json(r.layer_op(), &j) && j["target"] == "hud" &&
-       j["kind"] == "image" && j["x"] == "432" && j["y"] == "220" && r.payloads == 1);
+       j["kind"] == "image" && j["hud_instruction"] == "1" && j["contend"] == "0" &&
+       j["x"] == "432" && j["y"] == "220" && r.payloads == 1);
     ok("panel animation uses the G65 pivot", j["h"] == "96" && std::stof(j["px"]) == 17 &&
        std::stof(j["py"]) == 15 && count("animate") == 2);
     m.distance = "100 m";
@@ -2546,6 +2667,7 @@ int main()
     }
     position_hud();
     projected_hud();
+    hud_arbitration_030();
     hosting();
     layers_hosting();
     hosted_wake();

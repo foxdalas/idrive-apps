@@ -130,7 +130,7 @@ public:
     {
         src_[s] = State();
         if (s == CarPlay) {
-            clear_lanes();
+            reset_lanes();
             update_ = CarPlayUpdate();
             reset_descriptions();
         }
@@ -153,6 +153,9 @@ public:
     void set_lanes(const std::vector<Lane> &row, int64_t now, uint64_t id = 0,
                    bool bind_turn = false, const std::vector<Lane> &next = {}, double gap = 0);
     void clear_lanes() { lanes_.retire(); pending_ = {}; next_lanes_.clear(); }
+    // A retired event belongs to a single provider session. A new
+    // CarPlay process can reuse its UID, including on the same road.
+    void reset_lanes() { lanes_ = {}; pending_ = {}; next_lanes_.clear(); }
     const std::vector<Lane> &next_lanes() const { return next_lanes_; }
     const char *lane_reason(int64_t now) const { return lanes_.reason(now); }
     const std::vector<Lane> &lanes(int64_t now);

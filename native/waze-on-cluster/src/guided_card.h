@@ -70,7 +70,7 @@ public:
     void set_provider(int provider)
     {
         if (provider_ != provider)
-            clear_lanes();
+            lanes_ = {};
         provider_ = provider;
         follow();
     }

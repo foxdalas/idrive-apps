@@ -112,6 +112,7 @@ Layer fields for `layer` and `set` (all optional):
 | `preload` | 0 | 1, visible or not: while any layer on the target has it, the display keeps the target's scene loaded without showing it (`loading`, then `loaded`), so a layer that wants the target later is shown with no load (README.md "Arbitration"). No effect where the display cannot keep a scene loaded unshown (iDrive 8): there the target never reports `loading` or `loaded` |
 | `contend` | 0 | 1 retries the slot after the stock HMI takes it (2, 5, 10, 20, then every 30 s), and on a target that takes over from the stock HMI (`map`), takes it from the stock content; 0 waits until it is free |
 | `lane_card` | 0 | 030 preview only, advertised in hello. Maps on cluster marks a map image with visible lane recommendations. Only a drawn, uploaded card can request the normal lane hold. |
+| `hud_instruction` | 0 | 030 preview only. At creation, Maps on cluster can mark an unscaled HUD turn image at (432,220) 320×96 and an optional lane image at (460,316) 320×44. Both must belong to one client. |
 | `guide_hold` | 1 | on a target guide holds follow (`map`, iDrive 7): 0 keeps them released while this layer wants the target, so the stock HMI's turn box shows (README.md "Arbitration") |
 | `yield` | 1 | on a target with yield slots (`hud`; `map`, iDrive 7): 0 keeps the target shown over the stock HMI's pop-ups, and under its assisted driving view, while this layer wants it (README.md "Arbitration") |
 | `remember` | 0 | an iDrive 8 dynamic widget remembers its selection in each layout while any visible layer with this option is ready or prewarmed. Static-focus widgets ignore it. |
@@ -1173,6 +1174,14 @@ On a guarded `hud:800x480` target, `hud_wait` distinguishes a `roadbook`,
 `quiet` interval before retry. A change sends another target event even
 when the state remains `waiting`. Empty or missing means there is no
 additional detail. Use the layer state for visibility.
+
+On High3 a compatible instruction can wait in a transparent scene while
+the normal BMW roadbook is active. The renderer asks only for its own HUD
+map slot. It shows the instruction after the display confirms that slot
+and clears the competing navigation. During the offer `hud_wait` reports
+`roadbook`. A declined offer waits until the roadbook clears. An unknown
+slot after an unconfirmed promotion can require closing and reopening the
+overlay. Markers, HUD maps and mixed layers cannot initiate this handoff.
 
 Layer states (a scene's too, [above](#scene-files)): `shown`; `waiting`
 (its target is not shown yet or is taken, an asset it samples is not

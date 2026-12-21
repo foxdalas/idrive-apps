@@ -1238,6 +1238,15 @@ void Server::op_layer(Client &c, const cr::Json &j, int64_t now_ms)
             error(c, "layer", ref, "sampling must be nearest or bilinear");
             return;
         }
+        if (str(j, "hud_instruction") == "1") {
+            if (backend_ != "id7" || !spec.guarded_hud() || c.app != "waze-on-cluster" ||
+                iw != lp.rect.w || ih != lp.rect.h || lp.canvas ||
+                (lp.rect != Rect{432, 220, 320, 96} && lp.rect != Rect{460, 316, 320, 44})) {
+                error(c, "layer", ref, "invalid HUD instruction");
+                return;
+            }
+            lp.hud_instruction = true;
+        }
         id = comp_->add_image(c.id, target, lp, (uint32_t)iw, (uint32_t)ih, (uint32_t)fps,
                               s == "nearest" ? Sampling::Nearest : Sampling::Bilinear, now_ms, &err);
     } else if (kind == "effect") {

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.11.4
+
+Show supported CarPlay lane arrows on the top map card and keep the
+ordinary strip clear beside ETA while the card shows them. Rename the
+030 HUD control to G65 turns. It can also use BMW HUD instructions.
+The G65 position marker can work without a phone between routes.
+
 ## 0.11.3
 
 Move the G65 position marker up and leave more room at the right edge

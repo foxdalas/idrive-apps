@@ -55,7 +55,7 @@ inline bool same_hud_panel(const Maneuver &a, const Maneuver &b)
            a.other_angles == b.other_angles;
 }
 
-// These options affect CarPlay instructions only. Lane arrows are
+// These options affect HUD instructions only. Lane arrows are
 // recommendations, independent of any camera-derived road geometry.
 struct HudGuideOptions {
     bool road = true;
@@ -63,31 +63,36 @@ struct HudGuideOptions {
     bool motion = true;
 };
 
-// The marker never substitutes for a missing instruction. It needs a
-// confirmed idle route and a live, non-blank CarPlay cluster picture.
+// The phone feed is required only for a projected phone route. Native
+// instructions come exclusively from the HUD screen in ViewsUpdate.
 struct HudProjection {
-    bool turns, marker, cluster_only, stream, carplay_picture;
+    bool turns, marker, cluster_only, stream, warning;
     int provider, guiding;
     bool hook, bmw;
     HudMarkerSignal::State signal;
+
+    const Maneuver &instruction(const Maneuver &phone, const Maneuver &hud) const
+    {
+        return provider == 0 ? hud : phone;
+    }
 
     const char *plan(const Maneuver &m) const
     {
         if (!turns && !marker) return "off";
         if (!cluster_only) return "map";
-        if (!stream || provider == 2) return "phone";
-        if (bmw) return "roadbook";
-        if (turns && hook && guide_visible(true, provider, m)) return "turn";
+        if (warning) return "warning";
+        if (signal == HudMarkerSignal::NoHud) return "hud";
+        if (signal == HudMarkerSignal::Mode) return "mode";
+        const bool turn = turns && guiding == 1 && m.kind != Maneuver::None && m.kind != Maneuver::Other;
+        if (bmw)
+            return provider == 0 && !hook && turn ? "turn" : "roadbook";
+        if (provider == 1 || provider == 2) {
+            if (!stream) return "phone";
+            return hook && turn ? "turn" : "route";
+        }
         if (provider != 0 || guiding != 0 || hook) return "route";
         if (!marker) return "ready";
-        if (!carplay_picture) return "phone";
-        switch (signal) {
-            case HudMarkerSignal::NoHud: return "hud";
-            case HudMarkerSignal::Mode: return "mode";
-            case HudMarkerSignal::NoFix: return "gps";
-            case HudMarkerSignal::Ready: return "position";
-        }
-        return "hud";
+        return signal == HudMarkerSignal::Ready ? "position" : "gps";
     }
 };
 
@@ -117,13 +122,18 @@ public:
     void update(const std::string &socket, int64_t now, bool live, int provider, const Maneuver &m,
                 int step = -1, bool marker = false)
     {
-        if (marker_ && !marker && layer_)
+        const bool handoff = hud_ && provider_ != provider && layer_;
+        if ((marker_ && !marker && layer_) || handoff)
             resume_turns_ = now + 1500;
-        if (marker_ != marker) {
+        if (marker_ != marker || (hud_ && provider_ != provider)) {
             close();
             refused_ = false;
         }
-        if (marker ? !(hud_ && live && provider == 0) : !guide_visible(live, provider, m)) {
+        provider_ = provider;
+        const bool turn = hud_ ? live && provider >= 0 && provider <= 2 &&
+                                 m.kind != Maneuver::None && m.kind != Maneuver::Other :
+                                 guide_visible(live, provider, m);
+        if (marker ? !(hud_ && live && provider == 0) : !turn) {
             close();
             refused_ = false;
             marker_ = false;
@@ -246,6 +256,7 @@ private:
         lo.h = row ? kHudGuideH - kHudGuideSplit : kHudGuideSplit;
         lo.x = row ? kHudLanesX : kHudGuideX;
         lo.y = (480 - 240) / 2 + kHudGuideY + (row ? kHudGuideSplit : 0);
+        lo.hud_instruction = true;
         lo.guide_hold = false;
         if (!row) {
             lo.pivot = true;
@@ -323,6 +334,7 @@ private:
 
     uint32_t lanes_ = 0, move_ = 0, scale_ = 0;
     int step_ = -1;
+    int provider_ = -1;
     const bool hud_;
     HudGuideOptions options_;
     std::unique_ptr<cr::Client> client_;

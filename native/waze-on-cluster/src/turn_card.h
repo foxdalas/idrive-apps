@@ -43,7 +43,9 @@ struct TurnCardSize {
 const int kTurnCardX = 364, kTurnCardBottomY = 418, kTurnCardTopY = 16;
 
 struct Lane {
-    enum Direction { Straight = 1, Left = 2, SlightLeft = 3, Right = 5, SlightRight = 6 };
+    // Values of GuidingTypes.TurnDirection. NONE is not drawable.
+    enum Direction { Straight = 1, Left = 2, SlightLeft = 3, HardLeft = 4, Right = 5,
+                     SlightRight = 6, HardRight = 7, UTurnRight = 8, UTurnLeft = 9 };
     Direction direction;
     bool highlighted;
     std::vector<Direction> alternatives = {};

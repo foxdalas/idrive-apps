@@ -2247,6 +2247,18 @@ bool Compositor::uses(uint64_t owner, int target) const
     return false;
 }
 
+// Set only for a WOC image by the server. Recheck mutable properties
+// after edits. HUD maps, markers, scene files and mixed clients always
+// keep the ordinary wait-for-clear policy.
+static int hud_part(const LayerParams &p)
+{
+    if (!p.hud_instruction || p.klass != Klass::Content || !p.visible || p.opacity <= 0 ||
+        p.prewarm || p.preload || p.contend || p.guide_hold || !p.yield || p.exclusive ||
+        !p.hosted.empty() || p.canvas)
+        return 0;
+    return p.rect == Rect{432, 220, 320, 96} ? 1 : p.rect == Rect{460, 316, 320, 44} ? 2 : 0;
+}
+
 bool Compositor::arrangement_needed(int64_t now_ms) const
 {
     if (arrangement_dirty_ || stock_turn_ != (turn_resume_ms_ >= 0))
@@ -2258,7 +2270,7 @@ bool Compositor::arrangement_needed(int64_t now_ms) const
             return true;
         const TargetStatus &ts = slots_->status((int)ti);
         const bool kept = slots_->kept((int)ti);
-        if (slots_->trip_blocked((int)ti) != t.trip_blocked ||
+        if (slots_->trip_blocked((int)ti) != t.trip_blocked || slots_->hud_hidden((int)ti) != t.hud_hidden ||
             ts.state != t.last_slot_state || ts.rendering != t.last_rendering || kept != t.last_kept)
             return true;
         if (fade_ms_ > 0 && t.graph) {
@@ -2272,7 +2284,7 @@ bool Compositor::arrangement_needed(int64_t now_ms) const
         const Layer &l = *e.layer;
         const LayerParams &p = l.params;
         const Entry::ArrSnap &s = e.arr_snap;
-        if (p.klass != s.klass || p.z != s.z || p.others_fps != s.others_fps || p.visible != s.visible ||
+        if (hud_part(p) != s.hud_part || p.klass != s.klass || p.z != s.z || p.others_fps != s.others_fps || p.visible != s.visible ||
             p.exclusive != s.exclusive || p.prewarm != s.prewarm || p.preload != s.preload ||
             p.contend != s.contend || p.guide_hold != s.guide_hold || p.yield != s.yield || p.remember != s.remember ||
             l.ready(now_ms) != s.ready || (l.on_display() && !e.fx_wait) != s.shown || !l.refusal().empty() != s.refused)
@@ -2333,6 +2345,10 @@ void Compositor::arrange(int64_t now_ms)
         t.last_kept = slots_->kept((int)ti);
         std::vector<StackItem> &items = items_[ti];
         items.clear();
+        const bool guarded = slots_->targets()[ti].guarded_hud();
+        bool eligible = guarded && !content((int)ti);
+        uint64_t hud_owner = 0;
+        int parts = 0;
         for (auto &kv : layers_) {
             Entry &e = kv.second;
             const Layer &l = *e.layer;
@@ -2340,6 +2356,7 @@ void Compositor::arrange(int64_t now_ms)
                 continue;
             const LayerParams &p = l.params;
             Entry::ArrSnap &s = e.arr_snap;
+            s.hud_part = hud_part(p);
             s.klass = p.klass;
             s.z = p.z;
             s.others_fps = p.others_fps;
@@ -2374,8 +2391,17 @@ void Compositor::arrange(int64_t now_ms)
             it.yield = p.yield;
             it.remember = p.remember;
             it.shown = s.shown;
+            if (eligible) {
+                eligible = s.hud_part && !(parts & s.hud_part) && l.layer_kind() == LayerKind::Image &&
+                           (!parts || e.owner == hud_owner) && it.visible && (s.hud_part == 2 || it.ready);
+                parts |= s.hud_part;
+                hud_owner = e.owner;
+            }
             items.push_back(it);
         }
+        if (guarded)
+            slots_->hud_instruction((int)ti, eligible && (parts & 1) ? hud_owner : 0);
+        t.hud_hidden = slots_->hud_hidden((int)ti);
         if (slots_->targets()[ti].trip_preview) {
             bool present = false;
             for (StackItem &item : items) {
@@ -2403,6 +2429,8 @@ void Compositor::arrange(int64_t now_ms)
             t.arr.contend = t.arr.contend || scenes_[sc].contend;
         }
         fade((int)ti, t, now_ms);
+        if (t.hud_hidden)
+            t.arr.drawn.clear();  // do not display a turn until KOMBI has yielded the normal roadbook
         if (t.trip_blocked)
             t.arr.drawn.clear();  // never fade the previous ETA over a warning
         // An image on a guide hold must never request the hold itself.
@@ -3605,7 +3633,8 @@ LayerState Compositor::state(uint32_t id, std::string *reason) const
         return LayerState::Hidden;
     // A stock alert can outlast the client's initial display timeout.
     // Keep the layer pending on the hold until the alert leaves.
-    if ((stock_turn_ && top_turn_card(l.params)) || slots_->hold_yielding(l.target()) || slots_->trip_blocked(l.target()))
+    if ((stock_turn_ && top_turn_card(l.params)) || slots_->hold_yielding(l.target()) ||
+        slots_->trip_blocked(l.target()) || slots_->hud_hidden(l.target()))
         return LayerState::Suspended;
     if (!l.ready(now_ms_) || !assets_have(e))
         return LayerState::Stalled;

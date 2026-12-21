@@ -661,6 +661,7 @@ private:
             bool contend = false, guide_hold = true, yield = true, remember = false;
             bool ready = false, shown = false, refused = false;
             bool have = true, clean = true, aref = false;
+            int hud_part = 0;
         } arr_snap;
         std::map<std::pair<uint32_t, std::string>, uint32_t> binds;   /* (part, sampler) -> asset */
         std::map<std::pair<uint32_t, std::string>, uint32_t> links;   /* (part, uniform) -> value */
@@ -769,6 +770,7 @@ private:
         std::vector<uint32_t> touched;
         /* Cached slot snapshot from the last arrange(). */
         bool trip_blocked = false;
+        bool hud_hidden = false;
         TargetState last_slot_state = TargetState::Idle;
         Rendering last_rendering = Rendering();
         bool last_kept = false;

@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "guided_card.h"
+#include "hud_events.h"
 #include "event_payload.h"
 #include "route_box.h"
 
@@ -65,6 +66,50 @@ int main()
     }
     std::vector<RouteBoxEvent> e;
     Maneuver m;
+
+    {
+        HudRoute route;
+        HudEvents count;
+        HudEvents::Span main;
+        auto views = [&](const Payload &screens, int64_t now) {
+            Payload packet;
+            packet.u32(screens.b.size()).raw(screens).zeros(32);
+            auto &b = packet.b;
+            if (!HudEvents::parse(b.data(), b.size(), &count, &main)) {
+                route.clear();
+                return false;
+            }
+            route.update(b.data(), b.size(), main, now);
+            return true;
+        };
+        const auto hud = turn("90", 4, "East Street", 5);
+        const auto other = turn("500", 4, "HUD.RB.Main", 2);
+        Payload mixed;
+        mixed.screen(kClusterRouteBox, {other}).screen("HUD.RB.All", {other});
+        ok("030 HUD: no instruction from cluster text or All view", views(mixed, 100) &&
+           route.current(100).kind == Maneuver::None && !main.bytes && count.all_views == 1);
+        mixed.screen("HUD.RB.Main", {hud, empty_slot()}).screen("CID.WidgetRB.Big", {other});
+        ok("030 HUD: extract the exact HUD screen from a mixed packet", views(mixed, 200) &&
+           count.main_views == 1 && count.all_views == 1 && route.current(200).kind == Maneuver::Right &&
+           route.current(200).distance == "90 m" && route.current(200).road == "East Street");
+        ok("030 HUD: unrelated screens cannot extend a turn",
+           views(Payload().screen("IC.RB.Main", {other}), 2400) && route.current(2699).kind == Maneuver::Right &&
+           route.current(2700).kind == Maneuver::None && route.current(199).kind == Maneuver::None);
+        for (const auto &bad : std::vector<std::vector<Payload>>{
+                 {}, {empty_slot()}, {empty_slot(), hud}, {turn("90", 4, "Unknown", 42)},
+                 {turn("90", 255, "Unknown", 5)}, {event(18, Payload{})}, {event(2, Payload{})}}) {
+            views(mixed, 3000);
+            ok("030 HUD: a clear, unknown, or partial turn removes the previous one",
+               views(Payload().screen("HUD.RB.Main", bad), 3100) && route.current(3100).kind == Maneuver::None);
+        }
+        views(mixed, 4000);
+        route.clear();
+        ok("030 HUD: source change clears the roadbook", route.current(4000).kind == Maneuver::None);
+        auto cut = mixed;
+        cut.b.pop_back();
+        ok("030 HUD: malformed trailing screen invalidates even a good first view", !views(cut, 4100) && !main.bytes);
+        ok("030 HUD: duplicate screen rejected", !views(mixed.screen("HUD.RB.Main", {other}), 4200) && !main.bytes);
+    }
 
     ok("an empty slot is the 37 bytes a car sends, a turn's head its 60 after the text",
        empty_slot().b.size() == 8 + 37 && turn("0", 4, "R. Exemplo", 7).b.size() == 8 + 144);

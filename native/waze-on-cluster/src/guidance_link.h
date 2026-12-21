@@ -105,7 +105,13 @@ public:
     void set_hook_socket(const std::string &path) { hook_path_ = path; }
 
     void observe_hud(bool enabled) { observe_hud_ = enabled; }
-    HudMarkerSignal::State hud_marker_state();
+    struct HudState {
+        HudMarkerSignal::State signal;
+        int provider, guiding;
+        bool hook, bmw, warning;
+        Maneuver roadbook;
+    };
+    HudState hud_state();
     void set_preview_030(bool enabled) { preview_030_ = enabled; }
     void set_lane_profile(const std::string &profile);
     /* Starts the application and its thread. false (and why) if vsomeip
@@ -189,10 +195,13 @@ private:
     unsigned lane_events_ = 0, lane_nonempty_ = 0, lane_repeats_ = 0;
     std::vector<Lane> last_row_;
     std::string last_decode_;
+    unsigned last_muted_ = 0;
     RouteBoxDelay box_delay_;
     bool preview_030_ = false;
     bool observe_hud_ = false;
     HudMarkerSignal marker_signal_;
+    HudRoute hud_route_;
+    HudWarning warning_;
     struct Observer {
         uint16_t service, instance, event, group;
         uint8_t major;
@@ -202,8 +211,8 @@ private:
         unsigned received = 0, decoded = 0;
     };
     // Same 030 uid 5000 policy and provider settle delay as Guidance.
-    // The last entry shares the existing clock subscription.
-    Observer observers_[8] = {
+    // KombiIF fields share the existing clock subscription.
+    Observer observers_[11] = {
         {0xfb09, 128, 0x8005, 5, 1, "scene"},
         {0xfb0c, 128, 0x8004, 4, 4, "gnss"},
         {0xb519, 1, 0x8008, 3, 1, "speed"},
@@ -211,7 +220,10 @@ private:
         {0xfb1a, 128, 0x8010, 16, 7, "tpegOnly"},
         {0xfb1a, 128, 0x8011, 17, 7, "generalWarnings"},
         {0xfb1a, 128, 0x8012, 18, 7, "guidableRoad"},
-        {0xb51b, 1, 0x801a, 1, 1, "selection"}
+        {0xb51b, 1, 0x801a, 1, 1, "selection"},
+        {0xb51b, 1, 0x8001, 1, 1, "checkControl"},
+        {0xb51b, 1, 0x8036, 1, 1, "hudConfig"},
+        {0xb50e, 1, 0x8041, 1, 1, "warningRequest"}
     };
     void observe_start();
     void observe_poll(bool kombi, bool guide);

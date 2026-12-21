@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.19.5
+
+On 030, read CarPlay lanes whose unselected arrows are only in
+otherDirections. Handle sharp turns, U-turns and reused lane identifiers
+after CarPlay restarts. Offer G65 turns from the BMW HUD roadbook and
+supported phone routes. Allow the idle marker without a phone picture.
+Yield to detected Check Control and brake warning requests.
+
 ## 0.19.4
 
 Raise the idle HUD marker to clear the High3 speed limit sign in the

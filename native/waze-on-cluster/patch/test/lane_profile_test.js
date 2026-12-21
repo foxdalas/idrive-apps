@@ -53,10 +53,18 @@ layout('GuidanceEvent', 'uid,distanceToDestination,unreliable,sourceId');
 layout('GuidanceRangedEvent', 'length');
 types[prefix + 'GuidanceEventID'] = {dataRef: 'UInt64'};
 types[prefix + 'BargraphProgress'] = {dataRef: 'UInt8'};
-types[prefix + 'TurnDirection'] = {items: {STRAIGHT_ON: 1, LEFT: 2, SLIGHT_LEFT: 3, RIGHT: 5, SLIGHT_RIGHT: 6}};
+types[prefix + 'TurnDirection'] = {items: {NONE: 0, STRAIGHT_ON: 1, LEFT: 2, SLIGHT_LEFT: 3, HARD_LEFT: 4,
+    RIGHT: 5, SLIGHT_RIGHT: 6, HARD_RIGHT: 7, UTURN_RIGHT: 8, UTURN_LEFT: 9}};
 types[prefix + 'AdditionalLaneInfo'] = {items: {NONE: 0}};
 fields.currentLaneGuiding = field('CurrentLaneGuiding', 19);
 assert.strictEqual(profile.detect(catalogue), 'checked:21,5,19');
+for (const name of ['NONE', 'HARD_LEFT', 'HARD_RIGHT', 'UTURN_RIGHT', 'UTURN_LEFT']) {
+    const items = types[prefix + 'TurnDirection'].items;
+    const old = items[name];
+    items[name] = 15;
+    assert.throws(() => profile.detect(catalogue));
+    items[name] = old;
+}
 types[prefix + 'Lane'].members.pop();
 assert.strictEqual(profile.detect(catalogue), 'single:21,5,19');
 types[prefix + 'Lane'].members.pop();

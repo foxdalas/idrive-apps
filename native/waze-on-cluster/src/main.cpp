@@ -773,24 +773,25 @@ int serve(Config cfg)
                 panel.configure({hud_options.enabled(HudPreferences::Road), hud_options.enabled(HudPreferences::Lanes),
                                  hud_options.enabled(HudPreferences::Motion)});
                 const bool marker = hud_options.enabled(HudPreferences::Marker);
+                const auto hud = guidance.hud_state();
                 const HudProjection request{
-                    hud_options.enabled(HudPreferences::Guide), marker, feed.cluster() && !feed.hud_feed(),
-                    guided && live && !st.frozen && !st.stream_lost,
-                    alt_state == AltScreen::Connected && !map_aa && st.picture == Picture::Shown,
-                    provider, guidance.guiding(), guidance.on_hook(), guidance.bmw_route(),
-                    marker ? guidance.hud_marker_state() : HudMarkerSignal::NoHud};
-                const std::string plan = request.plan(instruction);
+                    hud_options.enabled(HudPreferences::Guide), marker, guided && feed.cluster() && !feed.hud_feed(),
+                    live && !st.frozen && !st.stream_lost && provider == hud.provider,
+                    hud.warning, hud.provider, hud.guiding, hud.hook, hud.bmw, hud.signal};
+                const Maneuver &turn = request.instruction(instruction, hud.roadbook);
+                const std::string plan = request.plan(turn);
                 const bool show = plan == "turn" || plan == "position";
-                panel.update(fc.socket, now, show, provider, instruction, guidance.carplay_step(), plan == "position");
+                panel.update(fc.socket, now, show, hud.provider, turn,
+                             hud.provider == 1 ? guidance.carplay_step() : -1, plan == "position");
                 const std::string next = show ? panel.status() : plan;
                 if (projected != next) {
                     projected = next;
-                    log_info("hud030: overlay=%s request=%s", projected.c_str(), plan.c_str());
+                    log_info("hud030: overlay=%s request=%s provider=%d", projected.c_str(), plan.c_str(), hud.provider);
                 }
                 const int state = (live && !st.frozen) | (guided << 1) | ((provider == 1) << 2) |
                                   (guidance.on_hook() << 3) | (guidance.bmw_route() << 4) |
                                   ((feed.hud_feed() != nullptr) << 5) | ((feed.cluster() != nullptr) << 6) |
-                                  (guide_visible(true, provider, instruction) << 7);
+                                  ((plan == "turn") << 7);
                 if (state != last_hud_state) {
                     log_info("hud030: projection live=%d guided=%d carplay=%d hook=%d bmw=%d map=%d cluster=%d turn=%d",
                              state & 1, (state >> 1) & 1, (state >> 2) & 1, (state >> 3) & 1,

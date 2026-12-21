@@ -447,6 +447,53 @@ int main()
             ok("lane reason: directions count", parse().current.empty() && why &&
                std::string(why) == "directions-count");
         }
+        for (auto spec : {110, 114, 139, 160}) {
+            const size_t n = spec < 130 ? 2 : spec == 139 ? 3 : 4;
+            auto wire = junction030(n, spec == 114 || spec == 139);
+            auto parsed = lane_rows(wire.data(), wire.size(), false);
+            const auto &gray = parsed.current;
+            ok("030: muted directions coexist with the preferred right lane",
+               wire.size() == size_t(spec) && parsed.id == 37 && gray.size() == n &&
+               parsed.muted == n - 1 && conventional_row(gray) &&
+               !gray.front().highlighted && gray.front().direction == Lane::Straight &&
+               gray.front().alternatives.size() == (spec == 114 || spec == 139 ? 1u : 0u) &&
+               gray.back().highlighted && gray.back().direction == Lane::Right &&
+               lanes_match(Maneuver::Right, gray) && !lanes_match(Maneuver::Straight, gray));
+            bool whole = true;
+            for (size_t len = 0; len < wire.size(); ++len)
+                whole &= lane_rows(wire.data(), len, false).current.empty();
+            ok("030: no partial result on a short message", whole);
+            PhoneGuidance g;
+            feed(&g, maneuver(4, 2, "Market"));
+            feed(&g, update(1, "150", 2, {4}));
+            g.set_lanes(gray, 100, parsed.id, true);
+            feed(&g, update(1, "120", 2, {4}), 100, 108090);
+            ok("030: recommendations survive the 108 second interval seen on the road",
+               !gray.empty() && g.lanes(108090) == gray);
+            g.set_lanes({}, 108091, 0, true);
+            ok("030: clear removes every branch at the same turn", g.lanes(108091).empty());
+            g.gone(PhoneGuidance::CarPlay);
+            feed(&g, maneuver(4, 2, "Park"), 101, 109100);
+            feed(&g, update(1, "150", 2, {4}), 101, 109101);
+            ok("030: process change has no previous recommendations", g.lanes(109101).empty());
+            g.set_lanes(gray, 109102, parsed.id, true);
+            ok("030: a new process can reuse a lane UID", g.lanes(109102) == gray);
+        }
+        for (unsigned d : {4, 7, 8, 9}) {
+            auto wire = junction030(2, false);
+            wire[73] = wire[90] = d;
+            auto got = lane_row(wire.data(), wire.size());
+            const auto kind = d == 4 ? Maneuver::SharpLeft : d == 7 ? Maneuver::SharpRight :
+                              d == 8 ? Maneuver::UTurnRight : Maneuver::UTurn;
+            ok("030: sharp turns and U-turns keep their direction",
+               got.size() == 2 && got.back().direction == d && lanes_match(kind, got) &&
+               !lanes_match(Maneuver::Straight, got) && !lanes_match(d == 9 ? Maneuver::UTurnRight : Maneuver::UTurn, got));
+        }
+        for (size_t offset : {52, 56, 60, 61, 65, 69}) {
+            auto bad = junction030(2, false);
+            bad[offset] = offset == 61 ? 1 : 255;
+            ok("030: reject inconsistent or highlighted NONE", lane_row(bad.data(), bad.size()).empty());
+        }
         auto shared = [](unsigned other, unsigned selected) {
             Payload r, packet;
             r.zeros(16).u8(0).u32(8).u32(1).zeros(16).u32(46);

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.10.10
+
+Keep the normal BMW lane strip covered during a 030 slot handoff while
+the map card displays matching recommendations. Reuse the turn cover
+between routes. Avoid a feedback loop when High3 disables its other
+navigation slots. Keep an offered HUD turn invisible until the display
+confirms the handoff and stop retrying an unconfirmed overlay.
+
 ## 0.10.9
 
 On 030, act on the normal turn at startup once the display confirms our

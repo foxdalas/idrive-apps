@@ -525,6 +525,7 @@ public:
      * waits for its map status, the port asking again meanwhile, and a
      * target the slot table reports unmapped waits to be mapped again. */
     static const int64_t kNotMappedMs = 3000;
+    static const int64_t kLanePromotionMs = 500;
     /* A failed fetch this recent makes the content's unmap hide the slot
      * (Hidden slot). */
     static const int64_t kHiddenWindowMs = 60000;
@@ -670,6 +671,10 @@ public:
     // Machine-readable cause for a guarded HUD wait. Empty for other
     // targets and for waits unrelated to the stock content guard.
     const char *hud_wait(int target) const;
+    // Exactly one ready WOC HUD turn panel, optionally with its own lane row.
+    // Never grant a marker, video or another client's layers this transition.
+    void hud_instruction(int i, uint64_t owner);
+    bool hud_hidden(int i) const;
     /* True when the target is requested (Acquiring, Parked, Shown,
      * Lingering): its layers are staged and flushed. */
     bool trip_blocked(int target) const;
@@ -850,10 +855,13 @@ private:
         bool boxed = false;
         int64_t trip_start = -1;
         bool preparing = false;
+        bool warm_dropped = false;  // no more speculative loads until a new trip or map
         int64_t box_ms = -1;
         /* A pop-up in one of its yield slots was last seen shown then. */
         int64_t popup_ms = -1;
         bool hud_settle = false;
+        uint64_t hud_owner = 0, hud_offer = 0;
+        bool hud_confirmed = false, hud_declined = false, hud_refreshed = false, hud_unconfirmed = false;
         /* Accepted and not mapped since then (Accepted, not mapped); -1:
          * mapped, or not accepted yet. */
         int64_t unmapped_ms = -1;
@@ -991,6 +999,10 @@ private:
     /* A pop-up shows in one of the target's yield slots, or went less than
      * its yield_ms ago; never while a wanting layer has yield false, and
      * route guidance never counts (is_guidance). */
+    bool hud_owns_navigation(int i, int64_t now_ms, bool handoff = false) const;
+    bool hud_normal(int i) const;
+    bool hud_warning() const;
+    bool hud_handoff(int i, int64_t now_ms);
     bool popup_blocks(int i, int64_t now_ms);
     /* A shown scene the display removed: evidence for the governor, a
      * share target's only logged. */
@@ -1020,6 +1032,7 @@ private:
     /* One of the hold's take_over_contents is mapped (shown or parked) in
      * its slot, by the latest report naming the slot. */
     bool box_mapped(int i) const;
+    bool lane_covered(int i, int64_t now_ms) const;
     /* A hold's scene lost while its slot is not locked, or (move) its move
      * to another slot, locked or not. */
     void note_loss(int i, const char *how, int64_t now_ms, bool move = false);

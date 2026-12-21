@@ -1999,6 +1999,50 @@ static void guide_parked_warning()
     ok("030: ending guidance during the warning releases the parked scene", !r.m.requested(3));
 }
 
+static void guide_quick_restart()
+{
+    for (bool dropped : {false, true}) {
+        GuideRig r(true, {}, true);
+        r.port.preloads_ok = true;
+        r.show_map();
+        r.pass();
+        r.m.on_fetched(kGuideScene, r.now);
+        r.m.trip_layer(3, true, r.now);
+        r.rows(kGuideSlot, 1, {{kBelt, 3}, {kBox, 0}});
+        r.hold();
+        r.pass(25000);
+        r.m.trip_layer(3, false, r.now);
+        r.rows(kGuideSlot, 2, {{kBelt, 0}, {kBox, 0}, {kGuideScene, 1}});
+        joined();
+        r.pass(3120);
+        const auto ended = joined();
+        ok("030: end the trip without throwing away the loaded guide",
+           r.state(3) == TargetState::Loaded && !r.m.requested(3) &&
+           ended.find("unmap guide_auto") != std::string::npos &&
+           ended.find("release guide_auto") == std::string::npos && ended.find("load guide_auto") == std::string::npos);
+        r.rows(kGuideSlot, 1, {{kBelt, 0}, {kBox, 0}, {kGuideScene, 0}});
+        r.pass(280);
+        if (dropped) {
+            r.m.on_lost(kGuideScene, "fetch removed", r.now);
+            joined();
+            r.pass(24000);
+            ok("030: an evicted idle guide does not cycle through background loads",
+               r.state(3) == TargetState::Idle && joined().find("load guide_auto") == std::string::npos);
+        }
+        r.pass(210);
+        joined();
+        r.m.trip_layer(3, true, r.now);
+        r.rows(kGuideSlot, 1, {{kBelt, 3}, {kBox, 0}, {kGuideScene, 0}});
+        r.pass(20);
+        const auto resumed = joined();
+        ok(dropped ? "030: new trip requests an evicted guide without waiting for the preload ladder"
+                   : "030: quick route restart maps the retained guide without refetching",
+           r.state(3) == TargetState::Acquiring &&
+           resumed.find(dropped ? "request guide_auto" : "remap guide_auto") != std::string::npos &&
+           resumed.find("take over") == std::string::npos);
+    }
+}
+
 // Replay 16:10:30 UTC. The cached row names the ordinary turn while
 // parked is reported 183 ms before the occupied slot report.
 static void guide_030_late_table()
@@ -2070,14 +2114,79 @@ static void guide_foreground_refresh()
     ok("030: no lane hold without road clearance", !step(true));
     lanes.rows(0x102, 2, {{0x01000313, 1}});
     ok("030: no lane hold without displayed recommendations", !step(false));
+    SlotInfo ordinary, reduced_lanes;
+    ordinary.slot = 0x101; ordinary.status = 2; ordinary.content = 0x01000311; ordinary.map_status = 1;
+    reduced_lanes = ordinary;
+    reduced_lanes.klass = 1024; reduced_lanes.content = 0x01000312; reduced_lanes.map_status = 3;
+    lanes.m.on_slots({reduced_lanes, ordinary}, lanes.now);
     ok("030: lane card with normal layout asks for its own slot", step(true));
-    lanes.rows(0x101, 2, {{lane.scene_id, 1}, {0x01000311, 3}, {0x01000312, 3}});
+    SlotInfo cover = ordinary;
+    cover.content = lane.scene_id; cover.map_status = 3;
+    lanes.m.on_slots({reduced_lanes, ordinary, cover}, lanes.now);
+    lanes.m.on_parked(lane.scene_id, lanes.now);
+    joined();
+    ok("030: only ordinary lanes are displaced", step(true) && joined().find("take over") != std::string::npos);
+    // Same sequence as the 030 map handoff. The ordinary row disappears
+    // before the parked scene is promoted, leaving an available slot.
+    lanes.now += 88;
+    cover.status = ordinary.status = reduced_lanes.status = 1;
+    ordinary.map_status = 0;
+    lanes.m.on_slots({reduced_lanes, ordinary, cover}, lanes.now);
+    ok("030: parked lane cover survives the transient available slot", step(true));
+    ordinary.map_status = 3;
+    lanes.m.on_slots({reduced_lanes, ordinary, cover}, lanes.now);
+    lanes.now += 82;
+    ok("030: no release while both lane rows are parked", step(true));
+    cover.status = ordinary.status = reduced_lanes.status = 2;
+    cover.map_status = 1;
+    lanes.m.on_slots({reduced_lanes, ordinary, cover}, lanes.now);
     lanes.m.on_shown(lane.scene_id, lanes.now);
     ok("030: parked ordinary lanes keep the replacement", step(true));
+    ordinary.map_status = 0;
+    lanes.m.on_slots({reduced_lanes, ordinary, cover}, lanes.now);
+    lanes.now += 108000;
+    ok("030: confirmed cover survives a long recommendation without a re-map", step(true));
     lanes.rows(0x101, 2, {{0x01000312, 1}, {lane.scene_id, 3}, {0x01000311, 3}});
     ok("030: Check Control releases the lane slot immediately", !step(true));
     lanes.rows(0x101, 2, {{0x01000311, 3}, {0x01000314, 1}});
     ok("030: a warning never triggers a lane hold", !step(true));
+    for (int path = 0; path < 7; ++path) {
+        GuideRig r(true, {}, true);
+        r.m.add(lane);
+        r.show_map();
+        r.rows(0x102, 2, {{0x01000313, 1}});
+        ordinary.map_status = 1;
+        ordinary.status = reduced_lanes.status = cover.status = 2;
+        cover.map_status = 3;
+        r.m.on_slots({ordinary, reduced_lanes}, r.now);
+        r.m.follow(r.now, true);
+        r.m.tick(r.now);
+        r.m.on_slots({cover, ordinary, reduced_lanes}, r.now);
+        r.m.on_parked(lane.scene_id, r.now);
+        joined();
+        r.m.follow(r.now, true);
+        r.m.tick(r.now);
+        ok("030: lane transition starts with exactly the ordinary owner",
+           r.m.requested(4) && joined().find("take over lane 0x1000311") != std::string::npos);
+        cover.status = ordinary.status = reduced_lanes.status = path == 3 ? 0 : 1;
+        ordinary.map_status = 0;
+        if (path == 4) reduced_lanes.map_status = 1;
+        if (path == 5) cover.map_status = 0;
+        std::vector<SlotInfo> rows{ordinary, reduced_lanes, cover};
+        if (path == 6) {
+            SlotInfo foreign = cover;
+            foreign.content = 0x010004ab;
+            rows.push_back(foreign);
+        }
+        r.now += path == 0 ? 500 : 100;
+        r.m.on_slots(rows, r.now);
+        if (path == 2) r.rows(0x102, 1, {{0x01000313, 3}});
+        r.m.follow(r.now, path != 1);
+        r.m.tick(r.now);
+        ok("030: release on timeout, no card, no road, lock, warning, missing cover or foreign row",
+           !r.m.requested(4) && joined().find("take over") == std::string::npos);
+        reduced_lanes.map_status = 3;
+    }
     GuideRig early(true, {}, true);
     early.show_map();
     early.rows(kGuideSlot, 1, {{kBelt, 3}, {kBox, 0}});
@@ -5364,6 +5473,187 @@ static void hud_auto()
     calls.clear();
 }
 
+// On High3, showing the BRM slot disables the three empty navigation
+// slots. Both orders of the own-slot report relative to that tick occur.
+static void hud_roadbook_030()
+{
+    const uint64_t road = 0x01000210, phone = 0x01000211;
+    for (int scenario = 0; scenario < 13; ++scenario) {
+        FakePort port;
+        FakeScenes scenes;
+        SlotManager m{&port, &scenes};
+        TargetSpec hud;
+        hud.name = "hud"; hud.slot = 0x323; hud.scene_id = kPanelScene;
+        hud.width = 800; hud.height = 480;
+        hud.yield_slots = {0x300, 0x321, 0x322};
+        m.add(hud);
+        int64_t now = 100000;
+        const auto run = [&](int ms) { for (int d = 0; d < ms; d += 10) m.tick(now += 10); };
+        auto normal = [&]() {
+            m.on_other_foreground(road, now);
+            m.on_slots({{0x300, 2, phone, 1024, 3}, {0x300, 2, road, 0, 1},
+                        {0x301, 1}, {0x302, 1}, {0x321, 1}, {0x322, 1}, {0x323, 1}}, now);
+        };
+        calls.clear();
+        normal();
+        m.want(0, true, false, false, true);
+        if (scenario != 0)
+            m.hud_instruction(0, 47);
+        if (scenario == 1) m.on_slots({{0x300, 2, phone, 1024, 1}, {0x300, 2, road, 0, 3}}, now);
+        if (scenario == 2) m.on_slots({{0x301, 2, 0x12000321, 0, 1}}, now);
+        if (scenario == 3) m.on_slots({{0x300, 2, phone, 1, 3}, {0x300, 2, road, 0, 1}}, now);
+        if (scenario == 4) m.on_slots({{0x101, 2, 0x01000312, 1024, 1}}, now);
+        if (scenario == 5) m.on_turn_visibility(0x01000314, 1);
+        if (scenario == 6) m.on_slots({{0x321, 2, 0x01000021, 0, 1}}, now);
+        if (scenario < 7) {
+            run(3000);
+            ok("HUD: ordinary client, call, foreign content and warnings cannot request over guidance",
+               !m.requested(0) && joined().find("request hud") == std::string::npos);
+            continue;
+        }
+        run(1500);
+        ok("HUD: no request while 300 settles", !m.requested(0));
+        run(60);
+        const auto actions = joined();
+        ok("HUD: one ordinary request in 323, with no pixels over 300",
+           m.requested(0) && m.hud_hidden(0) && actions.find("request hud") != std::string::npos &&
+           actions.find("take-over") == std::string::npos && actions.find("unmap") == std::string::npos);
+        if (scenario == 7) {
+            m.on_parked(kPanelScene, now);
+        } else {
+            m.on_shown(kPanelScene, now);
+            run(70);
+            ok("HUD: a shown callback alone does not permit a single turn pixel", m.hud_hidden(0));
+        }
+        if (scenario <= 8) {
+            run(5500);
+            const auto retry = joined();
+            ok("HUD: staying parked or missing 323 drops the offer without a retry loop",
+               !m.requested(0) && retry.find("release hud") != std::string::npos &&
+               retry.find("request hud") == std::string::npos);
+            m.on_other_unmapped(road, now);
+            m.on_slots({{0x300, 1, phone}, {0x300, 1, road}}, now);
+            m.hud_instruction(0, 0);
+            m.want(0, false, false);
+            run(200);
+            normal();
+            m.hud_instruction(0, 48);
+            m.want(0, true, false);
+            run(1600);
+            ok("HUD: a confirmed new route can be offered again", m.requested(0) && m.hud_hidden(0));
+            continue;
+        }
+        m.on_turn_visibility(road, 3);
+        m.on_slots({{0x300, 0, phone, 1024, 3}, {0x300, 0, road, 0, 3}, {0x301, 0}, {0x302, 0}}, now);
+        run(30);
+        ok("HUD: a parked roadbook without the 323 row remains hidden", m.hud_hidden(0));
+        m.on_slots({{0x323, 2, kPanelScene, 0, 1}}, now);
+        run(2200);
+        ok("HUD: KOMBI grants our HUD only with both slot and visibility evidence",
+           m.requested(0) && !m.hud_hidden(0) && m.status(0).state == TargetState::Shown);
+        if (scenario == 9) m.on_other_foreground(phone, now);
+        if (scenario == 10) m.on_turn_visibility(0x01000312, 1);
+        if (scenario == 11) m.hud_instruction(0, 48);
+        if (scenario == 12) m.on_other_foreground(road, now);
+        run(10);
+        ok("HUD: phone, lower warning, client change or roadbook return revokes immediately",
+           !m.requested(0) && joined().find("release hud") != std::string::npos);
+    }
+}
+
+static void hud_high3_interlock()
+{
+    const uint64_t road = 0x01000210, phone = 0x01000211;
+    for (bool late : {false, true}) {
+        FakePort port;
+        FakeScenes scenes;
+        SlotManager m{&port, &scenes};
+        TargetSpec hud;
+        hud.name = "hud"; hud.slot = 0x323; hud.scene_id = kPanelScene;
+        hud.width = 800; hud.height = 480;
+        hud.yield_slots = {0x300, 0x321, 0x322};
+        m.add(hud);
+        int64_t now = 100000;
+        const auto run = [&](int ms) { for (int d = 0; d < ms; d += 10) m.tick(now += 10); };
+        const auto empty = [&](unsigned s) {
+            m.on_slots({{0x302, s}, {0x301, s}, {0x300, s, phone, 1024, 0}, {0x300, s, road}}, now);
+        };
+        const auto own = [&]() { m.on_slots({{0x323, 2, kPanelScene, 0, 1}}, now); };
+        const auto clear = [&]() {
+            empty(1);
+            m.on_slots({{0x321, 1}, {0x322, 1}, {0x323, 1, kPanelScene}}, now);
+        };
+        const auto released = [&]() { return joined().find("release hud") != std::string::npos; };
+        const auto requested = [&]() { return joined().find("request hud") != std::string::npos; };
+        calls.clear();
+        m.want(0, true, false, false, false);
+        clear();
+        empty(0);
+        run(3000);
+        ok("HUD disabled navigation slots before a request remain blocked", !requested());
+        clear();
+        run(1600);
+        ok("HUD asks after the quiet interval", requested());
+        m.on_shown(kPanelScene, now);
+        run(10);
+        m.on_slots({{0x302, 0}}, now);
+        m.on_slots({{0x301, 0}}, now);
+        run(20);
+        m.on_slots({{0x300, 0, phone, 1024, 0}, {0x300, 0, road}}, now);
+        if (late) run(60);
+        own();
+        run(5000);
+        const std::string feedback = joined();
+        ok(late ? "HUD keeps marker with a delayed 323 row" : "HUD keeps marker with an immediate 323 row",
+           m.status(0).state == TargetState::Shown && feedback.find("release hud") == std::string::npos &&
+           feedback.find("request hud") == std::string::npos);
+        if (late)
+            m.on_other_foreground(road, now);
+        else
+            m.on_slots({{0x322, 2, 0x01000021, 0, 1}}, now);
+        run(10);
+        ok("HUD still yields immediately to a roadbook callback or list", released());
+        m.on_other_unmapped(road, now);
+        clear();
+        run(1450);
+        ok("HUD still waits out the entire quiet interval", !requested());
+        run(200);
+        ok("HUD recovers after the actual interruption", requested());
+        m.on_shown(kPanelScene, now);
+        empty(0);
+        own();
+        run(1000);
+        ok("HUD interlock can follow a fresh request", !released());
+        if (late)
+            m.on_slots({{0x300, 0, phone, 1024, 3}}, now);
+        else
+            m.on_slots({{0x321, 0}}, now);
+        run(10);
+        ok("HUD never ignores parked phone guidance or a disabled popup slot", released());
+        clear();
+        run(1700);
+        m.on_shown(kPanelScene, now);
+        m.on_slots({{0x300, 0, road}}, now);
+        own();
+        run(10);
+        ok("HUD a lone disabled 300 is not the High3 interlock", released());
+        clear();
+        run(1700);
+        m.on_shown(kPanelScene, now);
+        empty(0);
+        run(500);
+        ok("HUD requires confirmation from the own slot after the callback", released());
+        clear();
+        run(5000);
+        ok("HUD missing 323 cannot start another release loop on the next free table", !requested());
+        m.want(0, false, false);
+        run(200);
+        m.want(0, true, false);
+        run(1650);
+        ok("HUD a new client can request after a missing 323", requested());
+    }
+}
+
 int main()
 {
     incident_lines();
@@ -5406,6 +5696,7 @@ int main()
     quiet_console();
     guide_warm();
     guide_parked_warning();
+    guide_quick_restart();
     guide_030_late_table();
     guide_foreground_refresh();
     guide_follows_the_map();
@@ -5453,6 +5744,8 @@ int main()
     preload_unmap_table();
     preload_stalls_no_reconnect();
     hud_auto();
+    hud_high3_interlock();
+    hud_roadbook_030();
     {
         FakePort port;
         FakeScenes scenes;

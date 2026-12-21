@@ -832,10 +832,10 @@ class WazeClusterControl extends EventEmitter {
             this.clusterOn() !== true || this.hudOn() !== false) return '';
         let label;
         switch (this.renderStatus.hud_projection_030) {
-        case 'turn': label = t('CarPlay turns'); break;
+        case 'turn': label = t('G65 turns'); break;
         case 'position': label = t('G65 position marker'); break;
         case 'roadbook': label = t('BMW navigation'); break;
-        case 'popup': label = t('BMW message'); break;
+        case 'warning': case 'popup': label = t('BMW message'); break;
         case 'list': label = t('BMW list'); break;
         case 'mode': label = t('Check HUD mode'); break;
         case 'phone': label = t('Waiting for the phone'); break;

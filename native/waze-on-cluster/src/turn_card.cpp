@@ -406,7 +406,11 @@ void draw_lane(Canvas *c, const Lane &lane, int x, int y, int size = 28, bool pa
 {
     auto branch = [&](Lane::Direction d, bool muted) {
         Icon ic;
-        if (paired && (d == Lane::Left || d == Lane::Right)) {
+        if (d == Lane::UTurnLeft || d == Lane::UTurnRight)
+            arrow(&ic, {{14, 44}, {14, 9}, {33, 9}, {33, 28}}, 9);
+        else if (d == Lane::HardLeft || d == Lane::HardRight)
+            arrow(&ic, {{12, 44}, {12, 10}, {31, 27}}, 9);
+        else if (paired && (d == Lane::Left || d == Lane::Right)) {
             // Centre the whole silhouette, including the arrowhead.
             if (lane.alternatives.empty())
                 arrow(&ic, {{13, 44}, {13, 14}, {26, 14}}, 9);
@@ -420,7 +424,8 @@ void draw_lane(Canvas *c, const Lane &lane, int x, int y, int size = 28, bool pa
             arrow(&ic, {{18, 45}, {18, 31}, {29, 20}}, 9);
         else
             arrow(&ic, {{24, 45}, {24, 26}, {34, 26}}, 6);
-        draw_shape(c, ic, x, y, size, d == Lane::Left || d == Lane::SlightLeft, muted);
+        const bool left = d == Lane::Left || d == Lane::SlightLeft || d == Lane::HardLeft || d == Lane::UTurnLeft;
+        draw_shape(c, ic, x, y, size, left, muted);
     };
     for (auto d : lane.alternatives)
         branch(d, true);

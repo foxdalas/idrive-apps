@@ -285,12 +285,15 @@ void GuidanceLink::observe_start()
                     o.last_log = -1;
                     if (o.service == 0xfb0c)
                         marker_signal_.fix(-1, 0);
+                    if (o.service == 0xb50e)
+                        warning_.update(nullptr, 0);
+                    wake();
                     log_info("hud030: %s %s", o.name, up ? "offered" : "gone");
                 }
             }, o.major, vsomeip::ANY_MINOR);
         app_->request_service(o.service, o.instance, o.major, vsomeip::ANY_MINOR);
     }
-    log_info("hud030: observing scene, gnss, speed and selection");
+    log_info("hud030: observing scene, gnss, speed, selection, checkControl and warningRequest");
 }
 
 void GuidanceLink::observe_poll(bool kombi, bool guide)
@@ -321,10 +324,12 @@ void GuidanceLink::observe_poll(bool kombi, bool guide)
     }
 }
 
-HudMarkerSignal::State GuidanceLink::hud_marker_state()
+GuidanceLink::HudState GuidanceLink::hud_state()
 {
     std::lock_guard<std::mutex> lock(mutex_);
-    return marker_signal_.state(steady_ms());
+    const int64_t now = steady_ms();
+    return {marker_signal_.state(now), card_.provider(), card_.guiding(), on_hook_.load(),
+            card_.bmw_route(), warning_.active, hud_route_.current(now)};
 }
 
 void GuidanceLink::observe_sample(Observer &o, const std::shared_ptr<vsomeip::message> &msg)
@@ -341,23 +346,42 @@ void GuidanceLink::observe_sample(Observer &o, const std::shared_ptr<vsomeip::me
     case 0xfb09: valid = HudSources::scene(p, n, &scene, &scene_failure); break;
     case 0xfb0c: fix = HudSources::fix(p, n); valid = fix >= 0; break;
     case 0xb519: valid = n == 2 && !(p[0] == 255 && p[1] == 255); break;
-    case kKombi: valid = n == 12 && p[0] <= 3 && p[3] <= 7 && p[11] <= 7; break;
+    case kKombi:
+        if (o.event == 0x801a)
+            valid = n == 12 && p[0] <= 3 && p[3] <= 7 && p[11] <= 7;
+        else
+            valid = (o.event == 0x8001 && n == 10) || (o.event == 0x8036 && n == 8);
+        break;
     }
+    const char *warning_name = nullptr;
+    bool blocked = false;
     unsigned seen, decoded;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         const auto now = steady_ms();
         seen = ++o.received;
-        o.decoded += valid;
-        decoded = o.decoded;
         // Process every update before the logging rate limit. Ignore
         // delayed notifications after a service has gone away.
+        const auto before = marker_signal_.state(now);
+        bool changed = false;
         if (o.service == 0xfb0c)
             marker_signal_.fix(o.offered >= 0 ? fix : -1, now);
-        if (o.service == kKombi)
+        if (o.service == kKombi && o.event == 0x801a)
             marker_signal_.selection(kombi_up_ ? p : nullptr, n);
+        if (o.service == 0xb50e) {
+            const int last = warning_.symbol;
+            valid = warning_.update(o.offered >= 0 ? p : nullptr, n);
+            warning_name = warning_.name();
+            blocked = warning_.active;
+            changed = warning_.symbol != last;
+        }
+        changed |= marker_signal_.state(now) != before;
+        if (changed)
+            wake();
+        o.decoded += valid;
+        decoded = o.decoded;
         const int interval = o.service == kKombi ? 500 : o.service == 0xfb09 ? 2000 : 10000;
-        if (o.last_log >= 0 && now - o.last_log < interval)
+        if (!changed && o.last_log >= 0 && now - o.last_log < interval)
             return;
         o.last_log = now;
     }
@@ -365,6 +389,8 @@ void GuidanceLink::observe_sample(Observer &o, const std::shared_ptr<vsomeip::me
     log_info("hud030: %s seen=%u decoded=%u bytes=%zu layout=%s", o.name, seen, decoded, n, valid ? "ok" : "unknown");
     if (scene_failure)
         log_info("hud030: scene rejected at %s", scene_failure);
+    if (warning_name)
+        log_info("hud030: warning=%s blocked=%d", warning_name, int(blocked));
     if (!valid)
         return;
     if (o.service == kGuidance)
@@ -372,7 +398,7 @@ void GuidanceLink::observe_sample(Observer &o, const std::shared_ptr<vsomeip::me
     else if (o.service == 0xfb09)
         log_info("hud030: display=%u lanes=%u available=%u objects=%u following=%u acc=%u maneuver=%u",
                  scene.display, scene.lanes, scene.available, scene.objects, scene.following, scene.acc, scene.maneuver);
-    else if (o.service == kKombi)
+    else if (o.service == kKombi && o.event == 0x801a)
         log_info("hud030: backlight=%u mode=%u additional=%u display=0x%08x standby=%u",
                  unsigned(p[0]), unsigned(p[3]), unsigned(p[11]), unsigned(HudSources::word(p + 6)), unsigned(p[5]));
     else if (o.service == 0xfb0c)
@@ -519,6 +545,7 @@ void GuidanceLink::on_availability(bool up)
         if (up == up_)
             return;
         up_ = up;
+        hud_route_.clear();
         if (up)
             up_since_ = std::chrono::steady_clock::now();
         else
@@ -535,6 +562,8 @@ void GuidanceLink::on_guide_availability(bool up)
         if (up == guide_up_)
             return;
         guide_up_ = up;
+        hud_route_.clear();
+        on_hook_.store(false);
         if (up) {
             guide_up_since_ = std::chrono::steady_clock::now();
         } else {
@@ -545,7 +574,7 @@ void GuidanceLink::on_guide_availability(bool up)
             guiding_.store(-1);
             bmw_route_.store(false);
             arrival_.clear();
-            phone_.clear_lanes();
+            phone_.reset_lanes();
         }
     }
     log_info("guidance: the navigation's Guidance service %s", up ? "offered" : "gone");
@@ -559,6 +588,7 @@ void GuidanceLink::on_kombi_availability(bool up)
         if (up == kombi_up_)
             return;
         kombi_up_ = up;
+        hud_route_.clear();
         marker_signal_.selection(nullptr, 0);
         if (up) {
             kombi_up_since_ = std::chrono::steady_clock::now();
@@ -676,7 +706,15 @@ void GuidanceLink::on_guiding(const std::shared_ptr<vsomeip::message> &msg, bool
         else
             card_.set_state(v);
         if (before != v) {
-            phone_.clear_lanes();
+            hud_route_.clear();
+            // A new provider can arrive after take() published the old
+            // phone instruction but before the HUD samples its state.
+            // Revalidate the source at the next take() before projecting.
+            on_hook_.store(false);
+            if (provider)
+                phone_.reset_lanes();
+            else
+                phone_.clear_lanes();
             card_.clear_lanes();
         }
         now = card_.guiding();
@@ -728,9 +766,11 @@ void GuidanceLink::on_lanes(const std::shared_ptr<vsomeip::message> &msg)
             row.clear();
             reason = "inactive-provider";
         }
-        if (last_decode_ != reason) {
+        if (last_decode_ != reason || last_muted_ != rows.muted) {
             last_decode_ = reason;
-            log_info("guidance: lane field %s, %zu bytes", reason, pl ? (size_t)pl->get_length() : 0);
+            last_muted_ = rows.muted;
+            log_info("guidance: lane field %s, %zu bytes, muted=%u", reason,
+                     pl ? (size_t)pl->get_length() : 0, rows.muted);
         }
         if (lane_window_ms_ < 0)
             lane_window_ms_ = steady_ms();
@@ -799,7 +839,8 @@ void GuidanceLink::on_destination(const std::shared_ptr<vsomeip::message> &msg)
 void GuidanceLink::observe_views(const uint8_t *p, size_t n, const std::vector<RouteBoxEvent> &cluster)
 {
     HudEvents sample;
-    if (!HudEvents::parse(p, n, &sample)) {
+    HudEvents::Span main;
+    if (!HudEvents::parse(p, n, &sample, &main)) {
         // Keep fallback tags separate from the complete ViewsUpdate counts.
         const auto now = steady_ms();
         std::lock_guard<std::mutex> lock(mutex_);
@@ -815,13 +856,21 @@ void GuidanceLink::observe_views(const uint8_t *p, size_t n, const std::vector<R
     std::lock_guard<std::mutex> lock(mutex_);
     const auto now = steady_ms();
     const int source = provider();
+    if (sample.bad || !up_ || !guide_up_ || card_.guiding() != 1) {
+        if (hud_route_.current(now).kind != Maneuver::None)
+            wake();
+        hud_route_.clear();
+    } else if (hud_route_.update(p, n, main, now)) {
+        wake();
+    }
     if (hud_provider_ != source) {
         hud_events_ = {};
         hud_provider_ = source;
         hud_log_ms_ = -1;
     }
     auto &v = hud_events_;
-    const bool first = (sample.links && !v.links) || (sample.valid && !v.valid) || (sample.bad && !v.bad);
+    const bool first = (sample.links && !v.links) || (sample.valid && !v.valid) || (sample.bad && !v.bad) ||
+                       (sample.main_views && !v.main_views) || (sample.all_views && !v.all_views);
     bool new_kind = false;
     for (unsigned i = 0; i < 23; ++i)
         new_kind |= sample.kinds[i] && !v.kinds[i];
@@ -829,6 +878,8 @@ void GuidanceLink::observe_views(const uint8_t *p, size_t n, const std::vector<R
     if (!first && !new_kind && hud_log_ms_ >= 0 && now - hud_log_ms_ < 10000)
         return;
     hud_log_ms_ = now;
+    log_info("hud030: route provider=%d main=%u all=%u maneuver=%d", source,
+             v.main_views, v.all_views, int(hud_route_.current(now).kind));
     std::string counts;
     for (unsigned i = 0; i < 23; ++i)
         if (v.kinds[i])
@@ -840,8 +891,11 @@ void GuidanceLink::observe_views(const uint8_t *p, size_t n, const std::vector<R
 void GuidanceLink::on_message(const std::shared_ptr<vsomeip::message> &msg)
 {
     const std::shared_ptr<vsomeip::payload> pl = msg ? msg->get_payload() : nullptr;
-    if (!pl)
+    if (!pl) {
+        if (observe_hud_)
+            observe_views(nullptr, 0, {});
         return;
+    }
     std::vector<RouteBoxEvent> events;
     const bool cluster = parse_route_box(pl->get_data(), pl->get_length(), kClusterRouteBox, &events);
     if (observe_hud_)

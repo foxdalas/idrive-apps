@@ -534,6 +534,8 @@ std::vector<std::pair<std::string, std::string>> Client::fields(const char *op, 
         {"opacity", num(lo.opacity)}};
     if (lane_card_)
         kv.push_back({"lane_card", flag(lo.lane_card)});
+    if (guarded_hud_ && lo.hud_instruction)
+        kv.push_back({"hud_instruction", "1"});
     if (lo.w && lo.h) {
         kv.push_back({"w", num(lo.w)});
         kv.push_back({"h", num(lo.h)});

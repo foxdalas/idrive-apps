@@ -244,7 +244,7 @@ async function main() {
     assert.deepStrictEqual(main.map(([id, type, name, text]) => (type === 'title' ? name : `${name} ${text}`)), [
         'wocTitle',
         'wocHeadGeneral General', 'wocShowOn Show on: Cluster', 'wocProfile Own settings for this driver', 'wocProfileStatus ', 'wocMap Cluster map: Off', 'wocLayoutsPending ', "wocGuide Hide BMW's turn box", 'wocTurnCard Turn card: Off', 'wocTurnCardCp Turn card: Off', 'wocTurnCardSize Size: —', 'wocTurnCardShow Show an example', 'wocTurnCardHint ', 'wocLogs Logs',
-        'wocHeadHud Head-up display', 'wocProjectionStatus ', 'wocProjectionMarker G65 position marker', 'wocProjectionGuide CarPlay turns', 'wocProjectionRoad Street name',
+        'wocHeadHud Head-up display', 'wocProjectionStatus ', 'wocProjectionMarker G65 position marker', 'wocProjectionGuide G65 turns', 'wocProjectionRoad Street name',
         'wocProjectionLanes Lane recommendations', 'wocProjectionMotion Turn animation', 'wocHud HUD map: \u2014', "wocHudKeep Keep HUD map over BMW's pop-ups", 'wocHudSize Size: \u2014', 'wocHudPos Position: \u2014', 'wocHudLeft Move left',
         'wocHudRight Move right', 'wocHudUp Move up', 'wocHudDown Move down', 'wocHudCentre Centre',
         'wocHeadCarPlay CarPlay', 'wocStatus Status: Connecting…', 'wocEnable Patch', 'wocDisable Remove patch', 'wocCpColours Cluster map colours: Auto',
@@ -637,7 +637,7 @@ async function main() {
         await until('marker enabled', () => marker.selected && render.hudMarker === 1);
         assert.strictEqual(render.hudOptions, 15);
         for (const [state, label] of [['roadbook', 'BMW navigation'], ['position', 'G65 position marker'],
-            ['list', 'BMW list'], ['popup', 'BMW message'], ['turn', 'CarPlay turns']]) {
+            ['list', 'BMW list'], ['popup', 'BMW message'], ['warning', 'BMW message'], ['turn', 'G65 turns']]) {
             render.hudProjection = state;
             render.announce(render.state, render.reason);
             await until('projection ' + state, () => hp.visible && hp.text === 'HUD · ' + label);

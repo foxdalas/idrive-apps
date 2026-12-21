@@ -45,6 +45,27 @@ static void hud_sources()
     hud[3] = 2;
     gps.selection(hud, 12);
     ok("030 marker supports individual mode", gps.state(4010) == Marker::Ready);
+    for (unsigned screen : {1, 2, 3, 6, 7}) {
+        hud[5] = screen;
+        gps.selection(hud, 12);
+        ok("030 leaves the standscreen to KOMBI", gps.state(4010) == Marker::Mode);
+    }
+    hud[5] = 0;
+    HudWarning warning;
+    uint8_t message[10] = {};
+    for (unsigned id = 1; id <= 18; ++id) {
+        message[3] = id;
+        ok("030 warning requests suppress our overlay",
+           warning.update(message, 10) && warning.active && std::string(warning.name()) != "unknown");
+    }
+    for (unsigned id : {19, 253, 254, 255}) {
+        message[3] = id;
+        ok("030 an unknown symbol cannot dismiss an active warning", !warning.update(message, 10) && warning.active);
+    }
+    message[3] = 0;
+    ok("030 a short or missing warning update is not a clear",
+       !warning.update(message, 9) && !warning.update(nullptr, 10) && warning.active);
+    ok("030 explicit clear allows overlay", warning.update(message, 10) && !warning.active);
     gps.selection(hud, 11);
     ok("030 marker rejects incomplete selection", gps.state(4011) == Marker::NoHud);
     hud[0] = 1;

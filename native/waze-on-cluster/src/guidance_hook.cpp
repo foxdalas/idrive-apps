@@ -289,7 +289,7 @@ bool PhoneGuidance::on_datagram(const uint8_t *p, size_t n, int pid, int64_t now
         const int previous_second = update_.list.size() > 1 ? update_.list[1] : -1;
         const int previous = update_.list.empty() ? -1 : update_.list.front();
         if (s.pid != pid) {   /* another carplay: nothing of the last one's */
-            clear_lanes();
+            reset_lanes();
             reset_descriptions();
             update_ = CarPlayUpdate();
         }

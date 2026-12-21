@@ -7,13 +7,18 @@ On iDrive 7 with CarPlay 030.016.002, enabling both `hud_guide_030` and
 starts off. The switch is stored in the shared HUD preferences' `.marker`
 sidecar so older versions still understand the four turn settings.
 
-Select **Cluster** only and leave the BMW HUD on. With a visible CarPlay
-picture, no active route, normal HUD selection and a GNSS fix less than
-2.5 seconds old the client offers one transparent stationary cue. Its
-position on the glass is fixed. It uses no coordinates or direction.
-Starting a route closes it before requesting a fresh turn panel. A HUD
-map wins. BMW navigation, calls, lists and unknown slot states block
-both types of cue. The app leaves the speed, signs and warnings to KOMBI.
+Select **Cluster** only and leave the BMW HUD on. With no active route,
+normal HUD selection and a GNSS fix less than 2.5 seconds old the client
+offers one stationary cue, even without phone video. Its position on the
+glass is fixed. It uses no coordinates or direction.
+
+Starting a route closes the marker. **G65 turns** uses the active phone's
+instructions while its map is live. For a BMW route it requires a fresh
+instruction from the HUD.RB.Main screen. If the normal BMW roadbook is
+already visible, the renderer can offer a transparent layer in the HUD
+map slot. It reveals the turn only if KOMBI grants that slot and withdraws
+its navigation. A HUD map, calls, lists, detected warnings and unknown
+slot states take precedence. KOMBI still draws speed, signs and warnings.
 
 `hud_projection_030` reports `position` or `turn` only after a shown
 event for this client's layer. The target's `hud_wait` reason has priority.
@@ -46,6 +51,14 @@ the panel or the current-road slot. A higher-priority stock event hides
 the strip until the hold resumes. ETA updates continue in the meantime.
 If the hold itself is unavailable the strip falls back to the map.
 Other CarPlay builds and iDrive 8 keep their usual layout.
+
+While the top card shows validated lane guidance, the preview renderer
+also covers the ordinary BMW lane strip in slot 0x101. It releases that
+cover when the recommendation clears, when the card goes away or when
+Check Control needs the reduced layout. The first arrow in a muted
+lane's otherDirections list supplies its shape only. Highlighting always
+comes from the source. Save logs includes the row decode reason, muted
+count and the numbers of received and selected lanes.
 
 Test while parked. Check for clipping or overlap near the clock, verify
 that the media widget remains visible and save logs. A shown scene alone
@@ -248,7 +261,7 @@ sits above the recommended lanes on the right. Without a street name
 the lanes are centred vertically. Both turns share one divider position.
 Long street names shorten before the lane arrows or distances. If the
 two distances and lane strips cannot fit, keep the immediate row.
-A lane change within one junction is not interpreted as two turns. Stock cluster lanes remain enabled.
+A lane change within one junction is treated as a single event.
 
 The field lacks a confirmed CarPlay maneuver ID. A matching direction
 alone cannot prove association, so this is for controlled testing only.

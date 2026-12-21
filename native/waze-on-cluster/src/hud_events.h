@@ -3,13 +3,19 @@
 #define WOC_HUD_EVENTS_H
 
 #include "hud_sources.h"
+#include "route_box.h"
 
 namespace woc {
 
-// Diagnostic only. Do not retain text, identifiers, positions or distances.
-// All offsets and variant numbers are hypotheses for SWFL 5675 (030).
+// Diagnostics keep counts only. The optional span refers to one fully
+// validated ViewsUpdate and never outlives its caller's buffer.
 struct HudEvents {
+    struct Span {
+        size_t start = 0, bytes = 0;
+        unsigned events = 0;
+    };
     unsigned views = 0, events = 0, bad = 0, nil = 0, links = 0, valid = 0, other = 0;
+    unsigned main_views = 0, all_views = 0;
     unsigned kinds[23]{};
     static uint32_t word(const uint8_t *p) { return HudSources::word(p); }
 
@@ -65,8 +71,11 @@ struct HudEvents {
     }
 
     // ViewsUpdate is a byte-counted map followed by four doubles.
-    static bool parse(const uint8_t *p, size_t n, HudEvents *out)
+    static bool parse(const uint8_t *p, size_t n, HudEvents *out, Span *main = nullptr)
     {
+        if (main)
+            *main = {};
+        Span found;
         if (!p || n < 36 || n > 1048576 || word(p) != n - 36)
             return false;
         HudEvents result;
@@ -79,11 +88,19 @@ struct HudEvents {
             q += 4;
             if (len < 4 || len > end - q - 17 || std::memcmp(p + q, "\xef\xbb\xbf", 3) || p[q + len - 1])
                 return false;
+            // Match the exact map key, never a string inside an event.
+            const bool hud = len == 15 && !std::memcmp(p + q + 3, "HUD.RB.Main", 11);
+            if (hud && ++result.main_views != 1)
+                return false;
+            if (len == 14 && !std::memcmp(p + q + 3, "HUD.RB.All", 10))
+                ++result.all_views;
             q += len + 13;
             const size_t size = word(p + q);
             q += 4;
             if (size > end - q)
                 return false;
+            if (hud)
+                found = {q - 4, size + 4, 0};
             const size_t stop = q + size;
             while (q < stop) {
                 if (stop - q < 8 || result.events >= 4096)
@@ -93,17 +110,23 @@ struct HudEvents {
                 q += 8;
                 if (bytes > stop - q)
                     return false;
+                if (hud && ++found.events > 16)
+                    return false;
                 result.event(tag, p + q, bytes);
                 q += bytes;
             }
         }
         *out = result;
+        if (main)
+            *main = found;
         return true;
     }
 
     void add(const HudEvents &v)
     {
         views += v.views;
+        main_views += v.main_views;
+        all_views += v.all_views;
         events += v.events;
         bad += v.bad;
         nil += v.nil;
@@ -113,6 +136,38 @@ struct HudEvents {
         for (unsigned i = 0; i < 23; ++i)
             kinds[i] += v.kinds[i];
     }
+};
+
+// Keep a HUD instruction separate from the cluster's held card. A
+// rebuild, unknown arrow, or explicit empty update removes it at once.
+class HudRoute {
+public:
+    void clear() { turn_ = {}; at_ = -1; }
+    bool update(const uint8_t *p, size_t n, const HudEvents::Span &view, int64_t now)
+    {
+        if (!view.bytes)
+            return false; // another screen cannot refresh this instruction
+        std::vector<RouteBoxEvent> events;
+        Maneuver next;
+        if (!p || view.start > n || view.bytes > n - view.start ||
+            !parse_event_list(p + view.start, view.bytes, &events) || events.size() != view.events ||
+            events.empty() || !event_known(events[0].kind, events[0].direction) ||
+            !unit_known(events[0].unit) || !route_box_maneuver(events, &next) ||
+            next.kind == Maneuver::Other || next.kind == Maneuver::None)
+            next = {};
+        const bool changed = !(next == current(now));
+        turn_ = next;
+        at_ = next.kind == Maneuver::None ? -1 : now;
+        return changed;
+    }
+
+    Maneuver current(int64_t now) const
+    {
+        return at_ >= 0 && now >= at_ && now - at_ < 2500 ? turn_ : Maneuver{};
+    }
+private:
+    int64_t at_ = -1;
+    Maneuver turn_;
 };
 }  // namespace woc
 #endif

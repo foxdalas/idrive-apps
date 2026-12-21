@@ -52,6 +52,7 @@ struct LaneRows {
     uint64_t id = 0;
     bool ordered = false;
     double gap = 0;
+    unsigned muted = 0;  // lanes with NONE and only otherDirections on 030
 };
 
 inline LaneRows lane_rows(const uint8_t *p, size_t n, bool single, const char **failure = nullptr)
@@ -103,14 +104,28 @@ inline LaneRows lane_rows(const uint8_t *p, size_t n, bool single, const char **
         std::vector<Lane> lanes;
         bool any = false;
         while (pos < end) {
-            const uint32_t d = read(4);
-            if (lanes.size() >= 6 || (d != Lane::Straight && d != Lane::Left && d != Lane::Right &&
-                                      d != Lane::SlightLeft && d != Lane::SlightRight))
-                return reject("direction");
+            if (lanes.size() >= 6)
+                return reject("lane-count");
+            if (end - pos < 8)
+                return reject("lane-boundary");
+            const uint32_t follow = read(4);
+            uint32_t others = read(4);
+            // 030 CarPlay leaves directionToFollow at NONE on an
+            // unselected lane. All its arrows are in otherDirections,
+            // and directionsToFollow is empty. Retain the first actual
+            // arrow as the drawing stem only. It must stay muted.
+            const bool muted = !single && !follow;
+            uint32_t d = follow;
+            if (muted) {
+                if (!others || others > 12 || others % 4 || others > end - pos)
+                    return reject("muted-branches");
+                d = read(4);
+                others -= 4;
+                ++result.muted;
+            }
+            if (d < Lane::Straight || d > Lane::UTurnLeft)
+                return reject(muted ? "muted-direction" : "direction");
             Lane lane{static_cast<Lane::Direction>(d), false};
-            // A shared lane has one recommended direction and up to two
-            // other legal branches. Reject ambiguous or unsupported geometry.
-            const uint32_t others = read(4);
             auto cardinal = [](uint32_t v) { return v == Lane::Left || v == Lane::Straight || v == Lane::Right; };
             if (others % 4 || others > 8 || (others && !cardinal(d)))
                 return reject("branches");
@@ -122,13 +137,13 @@ inline LaneRows lane_rows(const uint8_t *p, size_t n, bool single, const char **
                 lane.alternatives.push_back(static_cast<Lane::Direction>(branch));
             }
             const uint32_t highlight = read(1);
-            if (highlight > 1)
+            if (highlight > 1 || (muted && highlight))
                 return reject("highlight");
             if (read(4) != 0)
                 return reject("additional-lane-info");
-            if (!single && read(4) != 4)
+            if (!single && read(4) != (muted ? 0u : 4u))
                 return reject("directions-count");
-            if (!single && read(4) != d)
+            if (!single && !muted && read(4) != d)
                 return reject("selected-direction");
             lane.highlighted = highlight == 1;
             lanes.push_back(lane);
@@ -242,10 +257,12 @@ private:
 inline bool conventional_row(const std::vector<Lane> &row)
 {
     auto rank = [](Lane::Direction d) {
-        return d == Lane::Left ? -2 : d == Lane::SlightLeft ? -1 :
-               d == Lane::Right ? 2 : d == Lane::SlightRight ? 1 : 0;
+        return d == Lane::UTurnLeft ? -4 : d == Lane::HardLeft ? -3 :
+               d == Lane::Left ? -2 : d == Lane::SlightLeft ? -1 :
+               d == Lane::Right ? 2 : d == Lane::SlightRight ? 1 :
+               d == Lane::HardRight ? 3 : d == Lane::UTurnRight ? 4 : 0;
     };
-    int last_min = -3, last_max = -3;
+    int last_min = -5, last_max = -5;
     bool distinct = false;
     for (size_t i = 0; i < row.size(); ++i) {
         int low = rank(row[i].direction), high = low;
@@ -277,16 +294,24 @@ inline bool lanes_match(Maneuver::Kind kind, const std::vector<Lane> &lanes)
             if (l.direction != Lane::Straight) return false;
             break;
         case Maneuver::Left:
+        case Maneuver::SharpLeft:
         case Maneuver::SlightLeft:
         case Maneuver::KeepLeft:
         case Maneuver::ExitLeft:
-            if (l.direction != Lane::Left && l.direction != Lane::SlightLeft) return false;
+            if (l.direction != Lane::Left && l.direction != Lane::SlightLeft && l.direction != Lane::HardLeft) return false;
             break;
         case Maneuver::Right:
+        case Maneuver::SharpRight:
         case Maneuver::SlightRight:
         case Maneuver::KeepRight:
         case Maneuver::ExitRight:
-            if (l.direction != Lane::Right && l.direction != Lane::SlightRight) return false;
+            if (l.direction != Lane::Right && l.direction != Lane::SlightRight && l.direction != Lane::HardRight) return false;
+            break;
+        case Maneuver::UTurn:
+            if (l.direction != Lane::UTurnLeft) return false;
+            break;
+        case Maneuver::UTurnRight:
+            if (l.direction != Lane::UTurnRight) return false;
             break;
         default: return false;
         }

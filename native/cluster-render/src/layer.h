@@ -55,6 +55,7 @@ struct LayerParams {
     bool visible = true, exclusive = false, prewarm = false, contend = false;
     bool preload = false;     /* its target's scene kept fetched, not mapped, while nothing shows it (slots.h) */
     bool lane_capable = false, lane_card = false;
+    bool hud_instruction = false;  // set only on creation, by the server
     bool guide_hold = true;   /* false: no guide hold for its target while it wants it (slots.h) */
     bool yield = true;        /* false: its target gives way to no stock pop-up while it wants it (slots.h) */
     bool remember = false;    /* remember this iDrive 8 widget while the layer wants it */

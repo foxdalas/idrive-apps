@@ -139,6 +139,28 @@ inline Payload empty_slot()
     return event(kRouteBoxEmpty, d);
 }
 
+// 030 CarPlay uses NONE + otherDirections for an unusable
+// choice, and directionsToFollow is empty for that lane. These
+// are constructed messages with the lengths observed on 030.
+inline std::vector<uint8_t> junction030(unsigned count, bool fork)
+{
+    Payload r, packet;
+    r.zeros(7).u8(37).zeros(8).u8(0).u32(8).u32(1).zeros(16).u32(count * 21 + (fork ? 4 : 0));
+    for (unsigned i = 1; i < count; ++i) {
+        r.u32(0).u32(i == 1 && fork ? 8 : 4).u32(1);
+        if (i == 1 && fork)
+            r.u32(2);
+        r.u8(0).u32(0).u32(0);
+    }
+    r.u32(5).u32(0).u8(1).u32(0).u32(4).u32(5);
+    r.u32(4 * (count + 1)).u32(2);
+    for (unsigned i = 0; i < count; ++i)
+        r.u32(i == count - 1 ? 1 : 2);
+    r.u8(count - 1).u8(0);
+    packet.u32(r.b.size()).raw(r).u8(count - 1);
+    return packet.b;
+}
+
 }  // namespace woc_test
 
 #endif

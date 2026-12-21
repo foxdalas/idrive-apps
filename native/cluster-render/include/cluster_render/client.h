@@ -55,6 +55,7 @@ struct LayerOptions {
     bool preload = false;            /* keeps the target's scene loaded on the display while not shown */
     bool contend = false;            /* retries a slot the stock HMI takes */
     bool lane_card = false;           /* 030 preview: top map image contains lane recommendations */
+    bool hud_instruction = false;     /* 030 preview: this is a HUD instruction or its companion row */
     bool guide_hold = true;          /* false: the stock HMI's guidance box shows while this layer wants the map */
     bool yield = true;               /* false: the target stays shown over the stock HMI's pop-ups while this layer wants it */
     bool remember = false;            /* remember this iDrive 8 widget while the layer wants its target */

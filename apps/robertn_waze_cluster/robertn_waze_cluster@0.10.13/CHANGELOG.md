@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.10.13
+
+On iDrive 7 with CarPlay 030.016.002, select Cluster with the HUD map
+off to test the projected turn and lane recommendations. Use Save logs
+to record the test. The experiment requires cluster-render 0.10.6.
+
 ## 0.10.12
 
 Bring the shared firmware checks and diagnostic app ID handling from

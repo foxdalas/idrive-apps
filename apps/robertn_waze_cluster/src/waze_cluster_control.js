@@ -817,6 +817,24 @@ class WazeClusterControl extends EventEmitter {
     /* ---- the HUD map over BMW's pop-ups ---- */
     /* True while the HUD map stays shown over them, false while it gives way;
      * null while the render has not said. */
+    projectionOption(key) {
+        const mask = this.renderStatus && this.renderStatus.hud_options_030;
+        const bit = { guide: 1, road: 2, lanes: 4, motion: 8 }[key];
+        if (!Number.isInteger(bit) || !Number.isInteger(mask) || mask < 0 || mask > 15 || this.native()) return null;
+        return (mask & bit) !== 0;
+    }
+
+    canSetProjection(key) {
+        return this.render.connected() && !this._loading() && this.projectionOption(key) !== null &&
+            this.clusterOn() === true && this.hudOn() === false && (key === 'guide' || this.projectionOption('guide'));
+    }
+
+    toggleProjection(key) {
+        if (this.canSetProjection(key)) {
+            this.render.send({ cmd: 'hud_option_030', key, on: this.projectionOption(key) ? 0 : 1 });
+        }
+    }
+
     hudKeepShown() {
         if (this._loading()) {
             return null;

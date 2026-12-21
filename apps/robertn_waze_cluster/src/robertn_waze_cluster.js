@@ -43,6 +43,8 @@ const TURN_CARD_HINT_NAME = 'wocTurnCardHint';
 const HEAD_GENERAL_NAME = 'wocHeadGeneral';
 const HEAD_HUD_NAME = 'wocHeadHud';
 const HUD_NAME = 'wocHud';
+const PROJECTION = { wocProjectionGuide: 'guide', wocProjectionRoad: 'road',
+    wocProjectionLanes: 'lanes', wocProjectionMotion: 'motion' };
 const HUD_KEEP_NAME = 'wocHudKeep';
 const SHOW_ON_NAME = 'wocShowOn';
 const PROFILE_NAME = 'wocProfile';
@@ -188,7 +190,7 @@ class WazeClusterApp extends OnlineApp {
             HEAD_GENERAL_NAME, HEAD_HUD_NAME, SHOW_ON_NAME, PROFILE_NAME, PROFILE_STATUS_NAME, HUD_NAME, HUD_KEEP_NAME, HUD_SIZE_NAME, HUD_POS_NAME]
             .concat(Object.values(HUD_MOVE_NAMES), [HUD_CENTRE_NAME, CAPTURE_NAME, CAPTURE_STATUS,
                 LOGS_NAME, LOGS_SAVE, LOGS_STATUS, LOGS_PREVIEW, LOGS_URL], LOGS_ROW_NAMES);
-        if (!this._id8()) names.push(PREVIEW_NAME, CP_TURN_CARD_NAME, TURN_CARD_SIZE_NAME);
+        if (!this._id8()) names.push(PREVIEW_NAME, CP_TURN_CARD_NAME, TURN_CARD_SIZE_NAME, ...Object.keys(PROJECTION));
         names.forEach((name) => { this._components[name] = rhmi.getByName(name); });
         const missing = names.filter((name) => !this._components[name]);
         if (missing.length) {
@@ -216,6 +218,13 @@ class WazeClusterApp extends OnlineApp {
             this._control.toggleGuidance();
         });
         this._bind(TURN_CARD_SHOW_NAME, () => this._control.showTurnCardExample());
+        if (!this._id8()) {
+            Object.keys(PROJECTION).forEach((name) => this._bind(name, () => {
+                delete this._written[`selected:${name}`];
+                this._control.toggleProjection(PROJECTION[name]);
+                this._render();
+            }));
+        }
         this._bind(HUD_KEEP_NAME, () => {
             /* as for the turn box: the render's answer decides the tick */
             delete this._written[`selected:${HUD_KEEP_NAME}`];
@@ -666,6 +675,17 @@ class WazeClusterApp extends OnlineApp {
         const cardHint = c.turnCardHint();
         this._write(TURN_CARD_HINT_NAME, cardHint);
         this._setVisibleComp(TURN_CARD_HINT_NAME, cardHint !== '');
+        if (!this._id8()) {
+            const labels = { guide: t('CarPlay turns'), road: t('Street name'),
+                lanes: t('Lane recommendations'), motion: t('Turn animation') };
+            Object.keys(PROJECTION).forEach((name) => {
+                const key = PROJECTION[name], checked = c.projectionOption(key);
+                this._write(name, labels[key]);
+                this._setVisibleComp(name, checked !== null);
+                this._setSelected(name, checked === true);
+                this._setEnabled(name, c.canSetProjection(key));
+            });
+        }
         this._write(HUD_NAME, c.hudText());
         this._write(HUD_KEEP_NAME, t("Keep HUD map over BMW's pop-ups"));
         this._setSelected(HUD_KEEP_NAME, c.hudKeepShown() === true);

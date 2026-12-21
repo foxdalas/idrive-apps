@@ -2,8 +2,9 @@
 
 Personal test build for iDrive 7 and iDrive 8. This combination has only been checked offline. Test while parked. Do not rely on the experimental lane indications.
 
-In mgu Store refresh **foxdalas/idrive-apps** on **card-preview**. Install **Cluster renderer 0.10.6** from this source, then **Maps on cluster (card preview) 0.10.13**. Check **waze-on-cluster 0.18.15**. Keep mgu-deploy from the built-in source.
+In mgu Store refresh **foxdalas/idrive-apps** on **card-preview**. Install **Cluster renderer 0.10.6** from this source, then **Maps on cluster (card preview) 0.10.14**. Check **waze-on-cluster 0.18.16**. Keep mgu-deploy from the built-in source.
 
+- Under **Head-up display** on the supported 030 firmware, check **CarPlay turns**, **Street name**, **Lane recommendations** and **Turn animation**. The first switch turns guidance on and off without changing the last three choices. Turn animation applies to the next maneuver. Settings are shared across drivers. Select **Cluster** only to edit them.
 - On iDrive 7 CarPlay 030.016.002, while parked, select **Cluster** only under **Show on**. Enable **At the top** and **Hide BMW's turn box**. Leave the car's head-up display on. Start CarPlay guidance, wait 30 seconds, then change the destination. Check the turn, street, ETA and any lane recommendations supplied by the phone. Inspect the right side of the HUD for a turn cue. The experiment requires the standard HUD and yields to BMW guidance, calls and lists. A blank HUD is possible.
 - Open and close a media list. Check the return of guidance. The HUD map takes priority if selected. Stop the route and check that the cue disappears. Use **Save logs**. The hud030 diagnostics report projection state, route events, mode, warning flags and fix quality without storing coordinates or speed values. These diagnostics do not draw warnings, speed, traffic or road geometry.
 - This build uses the bundled app icons and fonts. It does not contain proprietary vehicle graphics. Do not rely on the experimental display for driving.
@@ -12,4 +13,4 @@ In mgu Store refresh **foxdalas/idrive-apps** on **card-preview**. Install **Clu
 
 ## Corresponding source
 
-Built from [the combined preview source](https://github.com/foxdalas/idrive-apps/tree/4d40f3aa6c4f993e26c3b23739f5c5983dda8766) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_waze_cluster waze-on-cluster cluster-render` with the project build dependencies. This branch unpacks the three artifacts and points the native component manifest at the prebuilt files for the Store's repo tree format. See LICENSE and bundled third-party notices.
+Built from [the combined preview source](https://github.com/foxdalas/idrive-apps/tree/c0d2f05224e5bf143e9d0a1338be89a157608bf3) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_waze_cluster waze-on-cluster cluster-render` with the project build dependencies. This branch unpacks the three artifacts and points the native component manifest at the prebuilt files for the Store's repo tree format. See LICENSE and bundled third-party notices.

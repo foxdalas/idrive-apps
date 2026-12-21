@@ -13,7 +13,12 @@ const TURN_CARD = {
         { label: 'At the top', image: 'card-top', text: 'Place directions at the top. The street wraps beside the arrow, with trip times below.' }
     ]
 };
+const PROJECTION = { image: 'hud', text: 'For CarPlay turns, set Show on to Cluster only.' };
 const MAIN = {
+    wocProjectionGuide: PROJECTION,
+    wocProjectionRoad: PROJECTION,
+    wocProjectionLanes: PROJECTION,
+    wocProjectionMotion: PROJECTION,
     wocShowOn: {
         image: 'both',
         text: 'Switch between the cluster and HUD without reconnecting your phone.',

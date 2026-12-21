@@ -2,7 +2,9 @@
 
 Personal test build for iDrive 7 and iDrive 8. This combination has only been checked offline. Test while parked. Do not rely on the experimental lane indications.
 
-In mgu Store refresh **foxdalas/idrive-apps** on **card-preview**. Install **Cluster renderer 0.10.11** from this source, then **Maps on cluster (card preview) 0.11.5**. Check **waze-on-cluster 0.19.6**. Keep mgu-deploy from the built-in source.
+In mgu Store refresh **foxdalas/idrive-apps** on **card-preview**. Install **Cluster renderer 0.10.12** from this source, then **Maps on cluster (card preview) 0.11.6**. Check **waze-on-cluster 0.19.7**. Keep mgu-deploy from the built-in source.
+
+The optional HUD layout needs both updated components. During an upgrade, either old component leaves the new cues off. On the High3 desktop scene the normal HUD uses the upper band with lanes on the left and the turn on the right. Sport display options, M View, off-road, the map and detected warnings take priority. Actual optical limits and vehicle-specific messages still need a parked check.
 
 ## Parked checks on iDrive 7 with CarPlay 030.016.002
 
@@ -27,4 +29,4 @@ Close and reopen the relevant overlay to reload the artwork. Check **Save logs**
 
 ## Corresponding source
 
-Built from [the combined preview source](https://github.com/foxdalas/idrive-apps/tree/c2c3e9c8ceaa9eba72c63590f8e42f9da8d6a1d6) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_waze_cluster waze-on-cluster cluster-render` with the project build dependencies. This branch unpacks the three artifacts and points the native component manifest at the prebuilt files for the Store's repo tree format. See LICENSE and bundled third-party notices.
+Built from [the combined preview source](https://github.com/foxdalas/idrive-apps/tree/48c1b309e4317c97c598a612867c2b72a5a3b56f) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_waze_cluster waze-on-cluster cluster-render` with the project build dependencies. This branch unpacks the three artifacts and points the native component manifest at the prebuilt files for the Store's repo tree format. See LICENSE and bundled third-party notices.

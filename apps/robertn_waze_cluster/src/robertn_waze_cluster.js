@@ -680,7 +680,7 @@ class WazeClusterApp extends OnlineApp {
             const projection = c.projectionText();
             this._write(PROJECTION_STATUS, projection);
             this._setVisibleComp(PROJECTION_STATUS, projection !== '');
-            const labels = { marker: t('G65 position marker'), guide: t('CarPlay turns'), road: t('Street name'),
+            const labels = { marker: t('G65 position marker'), guide: t('G65 turns'), road: t('Street name'),
                 lanes: t('Lane recommendations'), motion: t('Turn animation') };
             Object.keys(PROJECTION).forEach((name) => {
                 const key = PROJECTION[name], checked = c.projectionOption(key);

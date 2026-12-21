@@ -13,9 +13,9 @@ const TURN_CARD = {
         { label: 'At the top', image: 'card-top', text: 'Place directions at the top. The street wraps beside the arrow, with trip times below.' }
     ]
 };
-const PROJECTION = { image: 'hud', text: 'For CarPlay turns, set Show on to Cluster only.' };
+const PROJECTION = { image: 'hud', text: 'For G65 turns, set Show on to Cluster only.' };
 const MAIN = {
-    wocProjectionMarker: { image: 'hud', text: 'With Cluster only, see a marker between CarPlay routes.' },
+    wocProjectionMarker: { image: 'hud', text: 'With Cluster only, the marker appears when no route is active.' },
     wocProjectionGuide: PROJECTION,
     wocProjectionRoad: PROJECTION,
     wocProjectionLanes: PROJECTION,

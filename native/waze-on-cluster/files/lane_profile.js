@@ -45,8 +45,10 @@ function detect(catalogue) {
         layout('GuidanceEvent') !== 'uid,distanceToDestination,unreliable,sourceId' ||
         layout('GuidanceRangedEvent') !== 'length' || type('GuidanceEventID').dataRef !== 'UInt64' ||
         type('BargraphProgress').dataRef !== 'UInt8' || type('AdditionalLaneInfo').items.NONE !== 0 ||
-        direction.STRAIGHT_ON !== 1 || direction.LEFT !== 2 || direction.SLIGHT_LEFT !== 3 ||
-        direction.RIGHT !== 5 || direction.SLIGHT_RIGHT !== 6)
+        direction.NONE !== 0 || direction.STRAIGHT_ON !== 1 || direction.LEFT !== 2 ||
+        direction.SLIGHT_LEFT !== 3 || direction.HARD_LEFT !== 4 || direction.RIGHT !== 5 ||
+        direction.SLIGHT_RIGHT !== 6 || direction.HARD_RIGHT !== 7 ||
+        direction.UTURN_RIGHT !== 8 || direction.UTURN_LEFT !== 9)
         throw new Error('unsupported lane layout');
     return (lane === base ? 'single' : 'checked') + profile(catalogue, 'observe').slice('observe'.length);
 }

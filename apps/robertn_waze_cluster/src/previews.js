@@ -15,6 +15,7 @@ const TURN_CARD = {
 };
 const PROJECTION = { image: 'hud', text: 'For CarPlay turns, set Show on to Cluster only.' };
 const MAIN = {
+    wocProjectionMarker: { image: 'hud', text: 'With Cluster only, see a marker between CarPlay routes.' },
     wocProjectionGuide: PROJECTION,
     wocProjectionRoad: PROJECTION,
     wocProjectionLanes: PROJECTION,

@@ -43,7 +43,8 @@ const TURN_CARD_HINT_NAME = 'wocTurnCardHint';
 const HEAD_GENERAL_NAME = 'wocHeadGeneral';
 const HEAD_HUD_NAME = 'wocHeadHud';
 const HUD_NAME = 'wocHud';
-const PROJECTION = { wocProjectionGuide: 'guide', wocProjectionRoad: 'road',
+const PROJECTION_STATUS = 'wocProjectionStatus';
+const PROJECTION = { wocProjectionMarker: 'marker', wocProjectionGuide: 'guide', wocProjectionRoad: 'road',
     wocProjectionLanes: 'lanes', wocProjectionMotion: 'motion' };
 const HUD_KEEP_NAME = 'wocHudKeep';
 const SHOW_ON_NAME = 'wocShowOn';
@@ -190,7 +191,7 @@ class WazeClusterApp extends OnlineApp {
             HEAD_GENERAL_NAME, HEAD_HUD_NAME, SHOW_ON_NAME, PROFILE_NAME, PROFILE_STATUS_NAME, HUD_NAME, HUD_KEEP_NAME, HUD_SIZE_NAME, HUD_POS_NAME]
             .concat(Object.values(HUD_MOVE_NAMES), [HUD_CENTRE_NAME, CAPTURE_NAME, CAPTURE_STATUS,
                 LOGS_NAME, LOGS_SAVE, LOGS_STATUS, LOGS_PREVIEW, LOGS_URL], LOGS_ROW_NAMES);
-        if (!this._id8()) names.push(PREVIEW_NAME, CP_TURN_CARD_NAME, TURN_CARD_SIZE_NAME, ...Object.keys(PROJECTION));
+        if (!this._id8()) names.push(PREVIEW_NAME, CP_TURN_CARD_NAME, TURN_CARD_SIZE_NAME, PROJECTION_STATUS, ...Object.keys(PROJECTION));
         names.forEach((name) => { this._components[name] = rhmi.getByName(name); });
         const missing = names.filter((name) => !this._components[name]);
         if (missing.length) {
@@ -676,7 +677,10 @@ class WazeClusterApp extends OnlineApp {
         this._write(TURN_CARD_HINT_NAME, cardHint);
         this._setVisibleComp(TURN_CARD_HINT_NAME, cardHint !== '');
         if (!this._id8()) {
-            const labels = { guide: t('CarPlay turns'), road: t('Street name'),
+            const projection = c.projectionText();
+            this._write(PROJECTION_STATUS, projection);
+            this._setVisibleComp(PROJECTION_STATUS, projection !== '');
+            const labels = { marker: t('G65 position marker'), guide: t('CarPlay turns'), road: t('Street name'),
                 lanes: t('Lane recommendations'), motion: t('Turn animation') };
             Object.keys(PROJECTION).forEach((name) => {
                 const key = PROJECTION[name], checked = c.projectionOption(key);

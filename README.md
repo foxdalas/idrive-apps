@@ -2,7 +2,7 @@
 
 Personal test build for iDrive 7 and iDrive 8. This combination has only been checked offline. Test while parked. Do not rely on the experimental lane indications.
 
-In mgu Store refresh **foxdalas/idrive-apps** on **card-preview**. Install **Cluster renderer 0.10.9** from this source, then **Maps on cluster (card preview) 0.11.2**. Check **waze-on-cluster 0.19.3**. Keep mgu-deploy from the built-in source.
+In mgu Store refresh **foxdalas/idrive-apps** on **card-preview**. Install **Cluster renderer 0.10.9** from this source, then **Maps on cluster (card preview) 0.11.3**. Check **waze-on-cluster 0.19.4**. Keep mgu-deploy from the built-in source.
 
 ## Parked test on iDrive 7 with CarPlay 030.016.002
 
@@ -27,4 +27,4 @@ Close and reopen the relevant overlay to reload the artwork. Check **Save logs**
 
 ## Corresponding source
 
-Built from [the combined preview source](https://github.com/foxdalas/idrive-apps/tree/183d98c92ba4b52fa78cbbbba9e649fa77a21f44) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_waze_cluster waze-on-cluster cluster-render` with the project build dependencies. This branch unpacks the three artifacts and points the native component manifest at the prebuilt files for the Store's repo tree format. See LICENSE and bundled third-party notices.
+Built from [the combined preview source](https://github.com/foxdalas/idrive-apps/tree/36f96160756bb49ae54d43e3937c0bd55a5c682f) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_waze_cluster waze-on-cluster cluster-render` with the project build dependencies. This branch unpacks the three artifacts and points the native component manifest at the prebuilt files for the Store's repo tree format. See LICENSE and bundled third-party notices.

@@ -8,7 +8,7 @@
       "title": "Maps on cluster (card preview)",
       "build": "unit",
       "requires": {
-        "waze-on-cluster": "0.19.3"
+        "waze-on-cluster": "0.19.4"
       },
       "uninstallable": true,
       "mguHmi": [

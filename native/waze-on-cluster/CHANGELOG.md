@@ -50,7 +50,7 @@ Clear stale turn distances and lane hints. Keep receiving manoeuvres on
 long routes. Use the iDrive clock format for arrival times. Retry the 030
 trip strip twice at one-minute intervals after falling back to the map.
 
-## 0.18.7
+## Preview 0.18.7
 
 Test while parked. On CarPlay 030_016_002 the top card tries slot 0x102
 only when the cluster reports it available. Check the media widget and
@@ -108,6 +108,7 @@ row below. The card stays within 450 pixels as text grows; below the
 position arrow it remains one compact line. Keep the image layer when text
 wraps or trip times change, save size after adjustment settles, and let real
 directions take priority over automatic size examples.
+
 ## 0.18.7
 
 Maps on cluster checks Android Auto’s display configuration faster when

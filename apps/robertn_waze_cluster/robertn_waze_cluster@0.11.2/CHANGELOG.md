@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.11.2
+
+Support optional local artwork for the G65 position marker and CarPlay
+turns on the 030 head-up display. Fix Cyrillic distance units.
+
 ## 0.11.1
 
 On iDrive 7 with CarPlay 030.016.002, show the projection state and add

@@ -141,6 +141,40 @@ struct Rig {
     }
 };
 
+static void warm_guide()
+{
+    Rig r;
+    TargetSpec g;
+    g.name = "guide_auto";
+    g.follows = "map";
+    g.trip_preview = g.take_over_stock = true;
+    g.take_over_contents = {0x01000310};
+    g.scene_id = 0x010004f1;
+    g.width = 1920;
+    g.height = 720;
+    g.table_slots = {0x105, 0x103};
+    r.m.add(g);
+    r.map_asked(true);
+    r.port.on_map_status(kMap, 0, dcsm::E_MAP_STATUS_MAPPED_FOREGROUND, r.now);
+    calls.clear();
+    r.m.follow(r.now);
+    r.tick();
+    ok("030: warm fetch only", calls_are("fetch " + hex(g.scene_id)));
+    r.port.on_reply(dcsm::kReqFetchContent, true, dcsm::E_DCSM_OK, "E_DCSM_OK", r.now);
+    r.port.on_fetch_status(g.scene_id, dcsm::E_FETCH_STATUS_FETCHED, r.now);
+    r.m.trip_layer(2, true, r.now);
+    r.port.on_slots({{0x105, 1, 0x01000310, 0, 0}}, r.now);
+    r.port.on_map_status(kGuideWarning, 3, dcsm::E_MAP_STATUS_MAPPED_FOREGROUND, r.now);
+    r.m.follow(r.now);
+    r.tick();
+    ok("030: warm fetch stays unmapped when warning callback precedes rows",
+       calls_are("") && r.m.status(2).state == TargetState::Loaded);
+    r.port.on_map_status(kGuideWarning, 1, dcsm::E_MAP_STATUS_UNMAPPED, r.now);
+    r.m.follow(r.now);
+    r.tick();
+    ok("030: warm scene first map uses the resolved slot", calls_are("map " + hex(g.scene_id) + " class 0 slot 0x105"));
+}
+
 static void stock_foreground()
 {
     Rig r;
@@ -907,6 +941,7 @@ static void hidden_slot()
 int main()
 {
     basics();
+    warm_guide();
     stock_foreground();
     parked();
     take_over();

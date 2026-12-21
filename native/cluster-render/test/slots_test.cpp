@@ -1936,6 +1936,36 @@ struct GuideRig : Rig {
     }
 };
 
+static void guide_warm()
+{
+    GuideRig r(true, {}, true);
+    r.port.preloads_ok = true;
+    r.show_map();
+    joined();
+    r.pass();
+    ok("030: warm a guide before any trip without choosing or mapping a slot",
+       r.state(3) == TargetState::Loading && !r.guide_slot() && !r.m.requested(3) &&
+       joined().find("load guide_auto") != std::string::npos);
+    r.m.on_fetched(kGuideScene, r.now);
+    r.pass(80);
+    r.m.trip_layer(3, true, r.now);
+    r.rows(kGuideSlot, 1, {{kBelt, 3}, {kBox, 0}});
+    joined();
+    r.pass();
+    const auto calls = joined();
+    ok("030: warm guide maps on first reservation without a second fetch",
+       r.m.requested(3) && r.guide_slot() == kGuideSlot &&
+       calls.find("remap guide_auto") != std::string::npos && calls.find("release") == std::string::npos);
+    GuideRig stopped(true, {}, true);
+    stopped.port.preloads_ok = true;
+    stopped.show_map();
+    stopped.pass();
+    stopped.m.on_fetched(kGuideScene, stopped.now);
+    stopped.m.want(0, true, true, false);
+    stopped.pass();
+    ok("030: warm guide drops its fetch when map opts out", stopped.state(3) == TargetState::Idle);
+}
+
 static void guide_parked_warning()
 {
     GuideRig r(true, {}, true);
@@ -5332,6 +5362,7 @@ int main()
     removal_retry();
     rendering();
     quiet_console();
+    guide_warm();
     guide_parked_warning();
     guide_foreground_refresh();
     guide_follows_the_map();

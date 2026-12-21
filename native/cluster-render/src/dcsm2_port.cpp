@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 Robert Nisipeanu */
 #include "dcsm2_port.h"
+#include <algorithm>
 
 #include <cstdio>
 
@@ -161,6 +162,12 @@ bool Dcsm2Port::remap(const TargetSpec &t, int64_t now_ms)
     if (!up_ || it == contents_.end() || it->second.phase != Phase::Kept || !it->second.fetched)
         return false;
     Content &c = it->second;
+    if (c.load && c.spec.trip_preview && !c.spec.slot) {
+        const auto &allowed = c.spec.table_slots;
+        if (!t.slot || std::find(allowed.begin(), allowed.end(), t.slot) == allowed.end())
+            return false;
+        c.spec.slot = t.slot;
+    }
     c.phase = Phase::Mapping;
     c.map_asked = true;
     c.accepted_ms = -1;

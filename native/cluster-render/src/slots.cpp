@@ -501,7 +501,14 @@ void SlotManager::follow(int64_t now_ms, bool lanes_shown)
         }
         if ((y || t.given_up || (spec.lane_preview && !shown)) && (t.requested || t.kept))
             release(i, now_ms);
-        want(i, shown && !y && !t.given_up, true);
+        // Fetch only. No slot is reserved until the HMI identifies the
+        // turn box. A hidden map or explicit opt-out drops the warm scene.
+        const bool reduced = spec.trip_preview && visible_turns_.count(kGuideWarning);
+        const bool warm = spec.trip_preview && lead_on && !declined && !t.given_up &&
+                          t_[lead].wanted && t_[lead].status.state == TargetState::Shown &&
+                          !t.requested && !t.kept && (t.loaded || (!y && !reduced));
+        const bool show = shown && !y && !t.given_up && (!reduced || t.requested);
+        want(i, show, !reduced, true, true, warm);
     }
 }
 
@@ -596,6 +603,13 @@ void SlotManager::move_hold(int i, uint64_t slot, const std::string &why, int64_
     log_info("target %s: hold moves to slot 0x%llx, %s (%s); ours 0x%llx; slot 0x%llx %s", spec.name.c_str(),
              (unsigned long long)slot, why.c_str(), was, (unsigned long long)spec.scene_id, (unsigned long long)slot,
              rows_text(slot).c_str());
+    if (spec.trip_preview && !spec.slot && t.loaded && !t.unmapping &&
+        (t.status.state == TargetState::Loading || t.status.state == TargetState::Loaded)) {
+        // Fetch has no slot. Bind on the first map without discarding it.
+        spec.slot = slot;
+        status_gen_++;
+        return;
+    }
     if (spec.slot)
         note_loss(i, "moved with the box to another slot", now_ms, true);
     take_down(i, now_ms);
@@ -1117,7 +1131,7 @@ void SlotManager::load(int i, int64_t now_ms)
     preparing_ = -1;
     if (!prepared)
         return;
-    log_info("target %s: a layer has preload 1: fetching scene 0x%llx, not mapping it", spec.name.c_str(),
+    log_info("target %s: preload: fetching scene 0x%llx, not mapping it", spec.name.c_str(),
              (unsigned long long)spec.scene_id);
     t.loaded = true;
     t.load_done = t.unmapping = false;
@@ -1234,7 +1248,9 @@ void SlotManager::tick_loaded(int i, int64_t now_ms, bool *poll_slots)
         set(i, TargetState::Waiting, Holder::None, "hidden, not unmapped", now_ms, now_ms);
         return;
     }
-    if (now_ms - t.last_request_ms < kMinRequestGapMs)
+    // A first map after a fetch is not a second map request.
+    const bool first_guide = spec.trip_preview && spec.slot && t.load_ms == t.last_request_ms && !t.unmapping;
+    if (!first_guide && now_ms - t.last_request_ms < kMinRequestGapMs)
         return;
     if (yields(i, now_ms) || lock_holds(i, now_ms)) {
         *poll_slots = true;

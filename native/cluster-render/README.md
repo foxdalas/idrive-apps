@@ -194,6 +194,12 @@ Every client's layers on a target are drawn in that target's scene.
   cluster switches between those panels.
   On CarPlay 030_016_002 the preview renderer lets Maps on cluster draw
   one trip summary rectangle on this otherwise empty automatic hold.
+  While the map is shown with guide hold enabled, DCSM can fetch the
+  transparent guide without mapping it. Its first map uses the slot
+  identified by the display. This saves the fetch on a warm start but
+  cannot prevent the HMI from winning the first frame. If the reduced
+  panel arrives with both normal guidance and our guide already parked,
+  the existing guide can stay parked until that panel leaves.
   For the first 1.2 seconds of a trip layer, the hold may start as
   soon as the display lists the unmapped turn box in free slot 0x105.
   The normal rules still govern take-over and yielding. Drawing the

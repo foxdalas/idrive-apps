@@ -4,6 +4,7 @@
 
 ## 0.10.8
 
+Fetch the 030 guide without occupying a slot when the map is shown.
 Wait 120 ms before restoring the 030 top card between BMW turn panels.
 Keep an already parked guide ready behind the reduced navigation panel
 while the map and trip are active. BMW keeps the foreground.

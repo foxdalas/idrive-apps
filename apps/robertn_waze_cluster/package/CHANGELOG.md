@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.10.15
+
+On 030 the top turn card yields while a stock turn panel is visible.
+Save logs after the test to check GNSS fix quality and HUD availability.
+
 ## 0.10.14
 
 On CarPlay 030.016.002, set Show on to Cluster to adjust the projected

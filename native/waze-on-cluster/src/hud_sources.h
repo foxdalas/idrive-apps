@@ -38,8 +38,11 @@ struct HudSources {
     // Only the fix quality is retained. Never log location, heading or time.
     static int fix(const uint8_t *p, size_t n)
     {
-        // GNSSFixType, date + time, heading, Wgs84Coordinate3D incl. Distance.
-        if (!p || n != 67 || word(p) > 3 || p[4] > 1 || p[9] > 1 || p[21] > 1 || p[22] > 1)
+        // 030 RawGNSSPositionData: fix 4, date 5, time 4 (including
+        // ClockTimeMinutes), heading 8, validity flags 2, lon/lat 16,
+        // height Distance 20 (unit 4 and two doubles). No trailing fields.
+        if (!p || n != 59 || word(p) > 3 || p[4] > 1 || p[9] > 1 || p[21] > 1 || p[22] > 1 ||
+            word(p + 39) > 6)
             return -1;
         if (word(p) < 2 || !p[21])
             return 0;

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.10.7
+
 On the 030 preview, the top turn card steps aside while BMW shows
 its turn panel, including the version shown during a seat-belt warning.
 

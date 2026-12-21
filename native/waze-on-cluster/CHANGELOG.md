@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.18.17
+
+Read the 59-byte GNSS report on 030 for diagnostic fix quality.
+Coordinates, heading and time are never written to the log.
+
 ## 0.18.16
 
 The CarPlay 030.016.002 HUD accepts live changes to guidance, street

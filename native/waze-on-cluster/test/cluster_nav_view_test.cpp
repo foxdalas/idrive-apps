@@ -50,13 +50,28 @@ static void hud_sources()
     bytes[135] = 0xc0;
     ok("030 scene: reject NaN width", !HudSources::scene(bytes, sizeof bytes, &scene));
     uint8_t pos[67] = {};
-    ok("030 GNSS: unknown layout vs no fix", HudSources::fix(pos, 66) < 0 && HudSources::fix(pos, 67) == 0);
+    ok("030 GNSS: only the 59-byte wire layout", HudSources::fix(nullptr, 59) < 0 &&
+       HudSources::fix(pos, 58) < 0 && HudSources::fix(pos, 67) < 0 && HudSources::fix(pos, 59) == 0);
     pos[3] = 3;
+    ok("030 GNSS: coordinates unavailable", HudSources::fix(pos, 59) == 0);
     pos[21] = 1;
-    ok("030 GNSS: valid zero coordinates", HudSources::fix(pos, 67) == 3);
+    pos[42] = 4;
+    ok("030 GNSS: valid zero coordinates", HudSources::fix(pos, 59) == 3);
+    pos[3] = 2;
+    pos[23] = 0x40;
+    pos[24] = 0x00;
     pos[31] = 0x40;
+    pos[32] = 0x45;
+    ok("030 GNSS: big endian 2D fix", HudSources::fix(pos, 59) == 2);
     pos[32] = 0x57;
-    ok("030 GNSS: reject invalid latitude", HudSources::fix(pos, 67) < 0);
+    ok("030 GNSS: reject invalid latitude", HudSources::fix(pos, 59) < 0);
+    pos[32] = 0x45;
+    pos[23] = 0x7f;
+    pos[24] = 0xf8;
+    ok("030 GNSS: reject NaN longitude", HudSources::fix(pos, 59) < 0);
+    pos[23] = pos[24] = 0;
+    pos[42] = 7;
+    ok("030 GNSS: reject unknown height unit", HudSources::fix(pos, 59) < 0);
 }
 
 static void hud_events()

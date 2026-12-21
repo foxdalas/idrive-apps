@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.11.3
+
+Move the G65 position marker up and leave more room at the right edge
+for street names and six-lane guidance on the 030 HUD.
+
 ## 0.11.2
 
 Support optional local artwork for the G65 position marker and CarPlay

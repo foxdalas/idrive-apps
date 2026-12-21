@@ -121,14 +121,20 @@ bool maneuver_from_command(const std::map<std::string, std::string> &msg, Maneuv
 // Transparent native-size image for the 030 HUD. No map, trip or plate.
 // Crop the transparent 800x240 sHUD viewport to its guidance area.
 // Centre the viewport vertically on the 800x480 target without resampling.
-const unsigned kHudGuideX = 470, kHudGuideY = 100;
+// Keep the full label and the six-lane row inside the central 85% of
+// the high target, with their own anchors. Both images have clear padding.
+const unsigned kHudGuideX = 432, kHudLanesX = 460, kHudGuideY = 100;
+const unsigned kHudPivotX = 17, kHudPivotY = 15;
 const unsigned kHudGuideW = 320, kHudGuideH = 140;
+const unsigned kHudGuideSplit = 96;  // clear gap before the independent lane row
 class HudArt;
 void render_hud_guide(const Maneuver &m, std::vector<uint8_t> *rgba, const HudArt *art = nullptr);
 
 // Only the neutral position cue and its horizon. Speed, signs and
 // assistance belong to the instrument cluster.
-const unsigned kHudMarkerY = 274, kHudMarkerW = 800, kHudMarkerH = 72;
+// The High3 desktop scene's ECE sign starts at y=286 in an 800x480
+// overlay. Keep even the faint tail of the horizon above it.
+const unsigned kHudMarkerY = 204, kHudMarkerW = 800, kHudMarkerH = 72;
 void render_hud_marker(std::vector<uint8_t> *rgba, const HudArt *art = nullptr);
 
 const unsigned kClockW = 450, kClockH = 42;

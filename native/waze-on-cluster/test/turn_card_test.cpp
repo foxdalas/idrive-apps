@@ -348,6 +348,34 @@ static void scripts_test()
     card_pack_dir(WOC_FONTS);
 }
 
+static void hud_bounds_test(const HudArt *art)
+{
+    Maneuver m;
+    m.kind = Maneuver::Right;
+    m.distance = "1200 yd";
+    m.road = "Gran Via de les Corts Catalanes";
+    m.lanes.assign(6, Lane{Lane::Straight, false});
+    m.lanes.back() = {Lane::Right, true};
+    std::vector<uint8_t> pixels;
+    render_hud_guide(m, &pixels, art);
+    bool inside = pixels.size() == kHudGuideW * kHudGuideH * 4;
+    bool arrow = false, label = false, last_lane = false;
+    for (unsigned y = 0; inside && y < kHudGuideH; ++y)
+        for (unsigned x = 0; x < kHudGuideW; ++x) {
+            if (!pixels[(y * kHudGuideW + x) * 4 + 3])
+                continue;
+            const bool row = y >= kHudGuideSplit;
+            const unsigned screen_x = (row ? kHudLanesX : kHudGuideX) + x;
+            if (screen_x < (row ? 510u : 425u) || screen_x >= 740u || (y >= 91 && y < 98))
+                inside = false;
+            arrow |= !row && screen_x < 510;
+            label |= !row && screen_x > 650;
+            last_lane |= row && screen_x >= 698;
+        }
+    ok("HUD long label and six lanes inside the 85 percent window with a clear split",
+       inside && arrow && label && last_lane);
+}
+
 static void hud_art_test()
 {
     const std::string dir = scratch_dir();
@@ -392,6 +420,7 @@ static void hud_art_test()
         auto art = HudArt::load(path.c_str(), &state);
         ok("HUD art: approved sample", art && state == "shud030-v1");
         if (art) {
+            hud_bounds_test(art.get());
             std::vector<uint8_t> expected, got;
             render_hud_marker(&expected, art.get());
             ok("HUD art: marker and horizon bytes", expected.size() == kHudMarkerW * kHudMarkerH * 4 &&
@@ -440,13 +469,14 @@ static void hud_art_test()
 
 int main()
 {
+    hud_bounds_test(nullptr);
     hud_art_test();
     {
         std::vector<uint8_t> pixels;
         render_hud_marker(&pixels);
         auto alpha = [&](int x, int y) { return pixels.at(4 * (y * kHudMarkerW + x) + 3); };
-        ok("HUD marker fits the projection without scaling",
-           pixels.size() == kHudMarkerW * kHudMarkerH * 4 && kHudMarkerY + kHudMarkerH <= 360);
+        ok("HUD marker keeps ten clear rows above the High3 ECE sign on the bench",
+           pixels.size() == kHudMarkerW * kHudMarkerH * 4 && kHudMarkerY >= 120 && kHudMarkerY + kHudMarkerH <= 276);
         ok("HUD marker is centred with a hollow tail",
            alpha(399, 10) > 245 && alpha(400, 10) > 245 && !alpha(380, 10) &&
            alpha(380, 22) > 160 && alpha(419, 22) > 160 && !alpha(400, 28));

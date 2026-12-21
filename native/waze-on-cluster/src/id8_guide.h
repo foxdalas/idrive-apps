@@ -238,20 +238,19 @@ private:
 
     // Split in the transparent gap between the manoeuvre and the lanes.
     // The projected panel moves about its top left, the lane row stays put.
-    static constexpr unsigned kSplit = 96;
     uint32_t hud_image(bool row)
     {
         cr::LayerOptions lo;
         lo.target = "hud";
         lo.w = kHudGuideW;
-        lo.h = row ? kHudGuideH - kSplit : kSplit;
-        lo.x = kHudGuideX;
-        lo.y = (480 - 240) / 2 + kHudGuideY + (row ? kSplit : 0);
+        lo.h = row ? kHudGuideH - kHudGuideSplit : kHudGuideSplit;
+        lo.x = row ? kHudLanesX : kHudGuideX;
+        lo.y = (480 - 240) / 2 + kHudGuideY + (row ? kHudGuideSplit : 0);
         lo.guide_hold = false;
         if (!row) {
             lo.pivot = true;
-            lo.px = 487 - kHudGuideX;
-            lo.py = 115 - kHudGuideY;
+            lo.px = kHudPivotX;
+            lo.py = kHudPivotY;
         }
         cr::ImageOptions io;
         io.w = lo.w;
@@ -296,7 +295,7 @@ private:
             render_hud_guide(m, &pixels, art_.get());
             if (pixels.size() != kHudGuideW * kHudGuideH * 4)
                 return false;
-            const size_t split = kHudGuideW * kSplit * 4;
+            const size_t split = kHudGuideW * kHudGuideSplit * 4;
             if (!layer_)
                 layer_ = hud_image(false);
             if (!layer_ || (panel && !client_->pixels(layer_, {}, pixels.data(), split)))

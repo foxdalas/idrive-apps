@@ -558,7 +558,7 @@ void render_hud_guide(const Maneuver &m, std::vector<uint8_t> *rgba, const HudAr
                                                    [](const Lane &l) { return l.highlighted; });
     // G65 projected mode sends a single step and a merged row. Keep the
     // main panel fixed as lane information comes and goes.
-    const int x = 487 - kHudGuideX, y = 115 - kHudGuideY;
+    const int x = kHudPivotX, y = kHudPivotY;
     if (!art || !hud_maneuver(*art, &c, m, x + 7, y + 7)) {
         draw_icon(&c, m, x + 7, y + 7, 52);
         if (numbered_exit(m))
@@ -606,7 +606,8 @@ void render_hud_guide(const Maneuver &m, std::vector<uint8_t> *rgba, const HudAr
     if (!lanes)
         return;
     const int offset = m.lanes.size() == 6 ? 15 : m.lanes.size() == 5 ? 36 : 54;
-    int lx = 513 - kHudGuideX + offset;
+    // The row travels in its own layer. These positions are local to it.
+    int lx = 43 + offset;
     const int ly = 198 - kHudGuideY;
     for (const Lane &lane : m.lanes) {
         if (!art || !hud_lane(*art, &c, lane, lx, ly))

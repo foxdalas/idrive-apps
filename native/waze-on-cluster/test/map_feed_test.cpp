@@ -2391,7 +2391,7 @@ static void position_hud()
     for (int i = 0; i < 40; ++i) tick();
     cr::Json j;
     ok("idle HUD single upload, no contention or holds", cr::parse_json(r.layer_op(), &j) && j["target"] == "hud" &&
-       j["x"] == "0" && j["y"] == "274" && j["w"] == "800" && j["h"] == "72" && j["guide_hold"] == "0" &&
+       j["x"] == "0" && j["y"] == "204" && j["w"] == "800" && j["h"] == "72" && j["guide_hold"] == "0" &&
        j["contend"] == "0" && j["yield"] == "1" && r.payloads == 1 && guide.status() == "waiting");
     send(R"({"ev":"layer","ref":901,"state":"shown"})");
     ok("another layer does not confirm the marker", guide.status() == "waiting");
@@ -2414,7 +2414,7 @@ static void position_hud()
         guide.update(r.path, now += 100, true, 1, m);
         r.poll();
     }
-    ok("turn uses a new panel after idle", cr::parse_json(r.layer_op(), &j) && j["x"] == "470" && r.payloads == 2);
+    ok("turn uses a new panel after idle", cr::parse_json(r.layer_op(), &j) && j["x"] == "432" && r.payloads == 2);
 }
 
 static void projected_hud()
@@ -2453,7 +2453,7 @@ static void projected_hud()
     pump(true);
     cr::Json j;
     ok("030 guide preserves the right side of the 800x240 viewport", cr::parse_json(r.layer_op(), &j) && j["target"] == "hud" &&
-       j["kind"] == "image" && j["x"] == "470" && j["y"] == "220" && r.payloads == 1);
+       j["kind"] == "image" && j["x"] == "432" && j["y"] == "220" && r.payloads == 1);
     ok("panel animation uses the G65 pivot", j["h"] == "96" && std::stof(j["px"]) == 17 &&
        std::stof(j["py"]) == 15 && count("animate") == 2);
     m.distance = "100 m";
@@ -2466,7 +2466,7 @@ static void projected_hud()
     m.lanes = {{Lane::Straight, false}, {Lane::Right, true}};
     pump(true);
     ok("the independent lane layer stays below the panel", cr::parse_json(r.layer_op(), &j) &&
-       j["y"] == "316" && j["h"] == "44" && r.payloads == 3 && count("animate") == 2);
+       j["x"] == "460" && j["y"] == "316" && j["h"] == "44" && r.payloads == 3 && count("animate") == 2);
     ++step;
     pump(true);
     ok("a new CarPlay index with identical artwork restarts motion only", count("animate") == 4 &&

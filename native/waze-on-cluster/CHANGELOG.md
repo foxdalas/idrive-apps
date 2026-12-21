@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.19.4
+
+Raise the idle HUD marker to clear the High3 speed limit sign in the
+reference layout. Move the turn label and lane arrows in from the right
+edge. Confirm the result on your windscreen while parked.
+
 ## 0.19.3
 
 On CarPlay 030.016.002, the HUD marker and turn panel can use a separate

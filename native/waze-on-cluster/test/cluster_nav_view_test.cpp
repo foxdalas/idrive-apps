@@ -9,6 +9,7 @@
 #include <string>
 
 #include "cluster_nav_view.h"
+#include "hud_sources.h"
 
 using namespace woc;
 
@@ -20,8 +21,45 @@ static void ok(const char *name, bool cond)
     if (!cond) failures++;
 }
 
+static void hud_sources()
+{
+    // One 40-byte detected object, one 13-byte lane, empty extension list.
+    uint8_t bytes[142] = {};
+    bytes[11] = 1;
+    bytes[47] = 2;
+    bytes[80] = 40;
+    bytes[120] = 1;
+    bytes[124] = 13;
+    bytes[129] = 1;
+    bytes[134] = 0x40;
+    bytes[135] = 0x60;
+    HudSources::Scene scene{};
+    ok("030 scene: independently parse ACC target, lane and maneuver",
+       HudSources::scene(bytes, sizeof bytes, &scene) && scene.display == 1 && scene.available == 1 &&
+       scene.objects == 1 && scene.following == 1 && scene.maneuver == 2);
+    bool rejects = true;
+    for (size_t i = 0; i < sizeof bytes; ++i)
+        rejects &= !HudSources::scene(bytes, i, &scene);
+    ok("030 scene: reject every truncated prefix", rejects);
+    bytes[77] = 255;
+    ok("030 scene: reject oversized list", !HudSources::scene(bytes, sizeof bytes, &scene));
+    bytes[77] = 0;
+    bytes[134] = 0x7f;
+    bytes[135] = 0xc0;
+    ok("030 scene: reject NaN width", !HudSources::scene(bytes, sizeof bytes, &scene));
+    uint8_t pos[67] = {};
+    ok("030 GNSS: unknown layout vs no fix", HudSources::fix(pos, 66) < 0 && HudSources::fix(pos, 67) == 0);
+    pos[3] = 3;
+    pos[21] = 1;
+    ok("030 GNSS: valid zero coordinates", HudSources::fix(pos, 67) == 3);
+    pos[31] = 0x40;
+    pos[32] = 0x57;
+    ok("030 GNSS: reject invalid latitude", HudSources::fix(pos, 67) < 0);
+}
+
 int main()
 {
+    hud_sources();
     /* u32 content, u8 preselection, u8 navigation display type, u8 brightness,
      * u8 entertainment display, u8 rev counter display */
     uint8_t p[] = {0xff, 0xff, 0xff, 0xfe, 0x0e, 0x00, 0x00, 0x06, 0x00};

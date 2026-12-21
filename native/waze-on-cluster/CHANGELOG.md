@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.18.12
+
+CarPlay 030.016.002 diagnostic preview. Save logs includes scene counts,
+GNSS fix quality, speed field validity and HUD mode when available.
+The diagnostic records neither coordinates nor speed values. No HUD
+graphics or settings change.
+
 ## 0.18.11
 
 Mark the top card while it displays CarPlay lane guidance on 030 so

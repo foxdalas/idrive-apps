@@ -493,7 +493,7 @@ int serve(Config cfg)
         {"cluster", 0, 1},          {"hud", 0, 1},                   {"hud_fps", 1, 30},
         {"hud_width_pct", 0, 100},  {"hud_offset_x", -800, 800},     {"hud_offset_y", -800, 800},
         {"hud_scale_down", 0, 1},   {"hud_round_corners", 0, 1},     {"hud_black_background", 0, 1},
-        {"hud_keep_shown", 0, 1},
+        {"hud_keep_shown", 0, 1}, {"hud_sources_030", 0, 1},
         {"freeze_ms", 0, 600000},   {"freeze_min_fps", 1, 60},       {"alt_screen_port", 0, 65535},
         {"idle_ms", 1000, 600000},  {"blank_ms", 1000, 600000},
         {"alt_screen_uid", 0, 4294967294L}, {"gpu_copy", 0, 1},   {"hosted_vpp_scale", 0, 1},
@@ -608,6 +608,7 @@ int serve(Config cfg)
      * sig_fd). */
     GuidanceLink guidance;
     guidance.set_preview_030(eta030);
+    guidance.observe_hud(eta030 && cfg.num("hud_sources_030") == 1);
     guidance.set_hook_socket(cfg.str("guidance_socket"));
     guidance.set_lane_profile(cfg.str("lane_profile"));
     bool guided = false, guidance_tried = cfg.num("guidance") != 1;

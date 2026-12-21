@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#ifndef WOC_HUD_SOURCES_H
+#define WOC_HUD_SOURCES_H
+
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+
+namespace woc {
+
+// Read-only 030.016.002 diagnostics. Layout hypotheses from SWFL 5675
+// someip-interfaces.json. No readings from this probe reach the renderer.
+// CommonAPI navigation uses big-endian words and byte lengths for arrays.
+// Unlike navigation, KombiIF explicitly specifies one-byte enums.
+struct HudSources {
+    static uint32_t word(const uint8_t *p)
+    {
+        return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3];
+    }
+    static float real(const uint8_t *p)
+    {
+        uint32_t bits = word(p);
+        float value;
+        static_assert(sizeof value == sizeof bits, "float32");
+        std::memcpy(&value, &bits, sizeof value);
+        return value;
+    }
+    static double decimal(const uint8_t *p)
+    {
+        uint64_t bits = uint64_t(word(p)) << 32 | word(p + 4);
+        double value;
+        static_assert(sizeof value == sizeof bits, "float64");
+        std::memcpy(&value, &bits, sizeof value);
+        return value;
+    }
+
+    // Only the fix quality is retained. Never log location, heading or time.
+    static int fix(const uint8_t *p, size_t n)
+    {
+        // GNSSFixType, date + time, heading, Wgs84Coordinate3D incl. Distance.
+        if (!p || n != 67 || word(p) > 3 || p[4] > 1 || p[9] > 1 || p[21] > 1 || p[22] > 1)
+            return -1;
+        if (word(p) < 2 || !p[21])
+            return 0;
+        const double lon = decimal(p + 23), lat = decimal(p + 31);
+        return std::abs(lon) <= 180 && std::abs(lat) <= 90 ? int(word(p)) : -1;
+    }
+
+    struct Scene {
+        unsigned display, maneuver, acc, objects, lanes, available, following;
+    };
+    static bool scene(const uint8_t *p, size_t n, Scene *out)
+    {
+        // Timestamp, display state, ego, ACC, LSA, hands-off, five lights.
+        if (!p || !out || n < 89 || word(p + 4) >= 1000000000 || word(p + 8) > 2 ||
+            word(p + 24) > 4 || word(p + 28) > 4 || word(p + 40) > 4 ||
+            word(p + 44) > 4 || word(p + 48) > 4 || word(p + 56) > 4 || word(p + 68) > 2)
+            return false;
+        for (size_t i = 72; i < 77; ++i)
+            if (p[i] > 1)
+                return false;
+
+        const size_t objects = word(p + 77);
+        if (objects > n - 89 || objects % 40 || objects / 40 > 256)
+            return false;
+        const size_t lanes = word(p + 81 + objects);
+        if (lanes > n - 89 - objects || lanes % 13 || lanes / 13 > 32)
+            return false;
+        // Extension records are opaque. The envelope must end at the last byte.
+        if (word(p + 85 + objects + lanes) != n - 89 - objects - lanes)
+            return false;
+        Scene s{word(p + 8), word(p + 44), word(p + 24), unsigned(objects / 40), unsigned(lanes / 13), 0, 0};
+        for (size_t i = 81; i < 81 + objects; i += 40) {
+            if (word(p + i + 36) > 2 || !std::isfinite(real(p + i + 12)) || !std::isfinite(real(p + i + 16)))
+                return false;
+            s.following += word(p + i + 36) == 1;
+        }
+        for (size_t i = 85 + objects; i < 85 + objects + lanes; i += 13) {
+            if (p[i + 4] > 1 || (p[i + 4] && (!std::isfinite(real(p + i + 5)) ||
+                !std::isfinite(real(p + i + 9)) || real(p + i + 9) <= 0)))
+                return false;
+            s.available += p[i + 4];
+        }
+        *out = s;
+        return true;
+    }
+};
+}  // namespace woc
+#endif

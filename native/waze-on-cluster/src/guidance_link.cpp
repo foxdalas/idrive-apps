@@ -19,6 +19,7 @@
 #include <vsomeip/vsomeip.hpp>
 
 #include "arrival.h"
+#include "hud_sources.h"
 #include "lane_guidance.h"
 #include "cluster_nav_view.h"
 #include "log.h"
@@ -256,6 +257,8 @@ bool GuidanceLink::start(std::string *err)
         kVehicleMajor, vsomeip::ANY_MINOR);
     app_->register_message_handler(kVehicle, kVehicleInstance, kUnits,
                                    [this](const std::shared_ptr<vsomeip::message> &m) { on_units(m); });
+    if (observe_hud_)
+        observe_start();
     app_->request_service(kService, kInstance, kMajor, vsomeip::ANY_MINOR);
     app_->request_service(kGuidance, kInstance, kGuidanceMajor, vsomeip::ANY_MINOR);
     app_->request_service(kKombi, kKombiInstance, kKombiMajor, vsomeip::ANY_MINOR);
@@ -265,6 +268,92 @@ bool GuidanceLink::start(std::string *err)
     log_info("guidance: vsomeip application %s, waiting for the navigation's route box (0x%04x.0x%04x)", kAppName,
              (unsigned)kService, (unsigned)kInstance);
     return true;
+}
+
+void GuidanceLink::observe_start()
+{
+    for (auto &o : observers_) {
+        app_->register_message_handler(o.service, o.instance, o.event,
+            [this, &o](const std::shared_ptr<vsomeip::message> &m) { observe_sample(o, m); });
+        if (o.service == kKombi)
+            continue;
+        app_->register_availability_handler(o.service, o.instance,
+            [this, &o](vsomeip::service_t, vsomeip::instance_t, bool up) {
+                std::lock_guard<std::mutex> lock(mutex_);
+                if (up != (o.offered >= 0)) {
+                    o.offered = up ? steady_ms() : -1;
+                    o.last_log = -1;
+                    log_info("hud030: %s %s", o.name, up ? "offered" : "gone");
+                }
+            }, o.major, vsomeip::ANY_MINOR);
+        app_->request_service(o.service, o.instance, o.major, vsomeip::ANY_MINOR);
+    }
+    log_info("hud030: observing scene, gnss, speed and selection");
+}
+
+void GuidanceLink::observe_poll(bool kombi)
+{
+    const auto now = steady_ms();
+    for (auto &o : observers_) {
+        // Only this loop starts subscriptions. Never hold the callback
+        // lock across a vsomeip call. The routing manager handles reconnects.
+        if (o.requested)
+            continue;
+        if (o.service == kKombi) {
+            if (!kombi)
+                continue;
+        } else {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (o.offered < 0 || now - o.offered < kSettleMs)
+                continue;
+        }
+        o.requested = true;
+        app_->request_event(o.service, o.instance, o.event, std::set<vsomeip::eventgroup_t>{o.group},
+                            vsomeip::event_type_e::ET_UNKNOWN, vsomeip::reliability_type_e::RT_UNKNOWN);
+        if (o.service != kKombi)
+            app_->subscribe(o.service, o.instance, o.group, o.major, o.event);
+        log_info("hud030: %s requested", o.name);
+    }
+}
+
+void GuidanceLink::observe_sample(Observer &o, const std::shared_ptr<vsomeip::message> &msg)
+{
+    auto pl = msg ? msg->get_payload() : nullptr;
+    if (!pl || !pl->get_data())
+        return;
+    const auto p = pl->get_data();
+    const size_t n = pl->get_length();
+    HudSources::Scene scene{};
+    int fix = -1;
+    bool valid = false;
+    switch (o.service) {
+    case 0xfb09: valid = HudSources::scene(p, n, &scene); break;
+    case 0xfb0c: fix = HudSources::fix(p, n); valid = fix >= 0; break;
+    case 0xb519: valid = n == 2 && !(p[0] == 255 && p[1] == 255); break;
+    case kKombi: valid = n == 12 && p[0] <= 3 && p[3] <= 7 && p[11] <= 7; break;
+    }
+    unsigned seen, decoded;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const auto now = steady_ms();
+        seen = ++o.received;
+        o.decoded += valid;
+        decoded = o.decoded;
+        if (o.last_log >= 0 && now - o.last_log < (o.service == 0xfb09 ? 2000 : 10000))
+            return;
+        o.last_log = now;
+    }
+    // Never log a payload, GPS coordinates, object IDs or vehicle speed.
+    log_info("hud030: %s seen=%u decoded=%u bytes=%zu layout=%s", o.name, seen, decoded, n, valid ? "ok" : "unknown");
+    if (!valid)
+        return;
+    if (o.service == 0xfb09)
+        log_info("hud030: display=%u lanes=%u available=%u objects=%u following=%u acc=%u maneuver=%u",
+                 scene.display, scene.lanes, scene.available, scene.objects, scene.following, scene.acc, scene.maneuver);
+    else if (o.service == kKombi)
+        log_info("hud030: backlight=%u mode=%u additional=%u", unsigned(p[0]), unsigned(p[3]), unsigned(p[11]));
+    else if (o.service == 0xfb0c)
+        log_info("hud030: fix=%d", fix);
 }
 
 void GuidanceLink::stop()
@@ -296,6 +385,17 @@ void GuidanceLink::stop()
         for (const auto &f : fields_) {
             app_->unsubscribe(kGuidance, kInstance, f.group);
             app_->release_event(kGuidance, kInstance, f.event);
+        }
+    }
+    if (observe_hud_) {
+        for (auto &o : observers_) {
+            if (o.requested) {
+                if (o.service != kKombi)
+                    app_->unsubscribe(o.service, o.instance, o.group, o.event);
+                app_->release_event(o.service, o.instance, o.event);
+            }
+            if (o.service != kKombi)
+                app_->release_service(o.service, o.instance);
         }
     }
     app_->release_service(kService, kInstance);
@@ -817,6 +917,8 @@ bool GuidanceLink::take(Maneuver *m)
                  "offered %lld s ago",
                  (long long)(kSettleMs / 1000));
     }
+    if (observe_hud_)
+        observe_poll(kombi_subscribe);
     if (kombi_subscribe) {
         app_->request_event(kKombi, kKombiInstance, kShowTimeDate, std::set<vsomeip::eventgroup_t>{kKombiGroup},
                             vsomeip::event_type_e::ET_UNKNOWN, vsomeip::reliability_type_e::RT_UNKNOWN);

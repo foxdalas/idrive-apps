@@ -101,6 +101,7 @@ public:
     /* The hooks' socket (guidance_socket); "" none. Before start(). */
     void set_hook_socket(const std::string &path) { hook_path_ = path; }
 
+    void observe_hud(bool enabled) { observe_hud_ = enabled; }
     void set_preview_030(bool enabled) { preview_030_ = enabled; }
     void set_lane_profile(const std::string &profile);
     /* Starts the application and its thread. false (and why) if vsomeip
@@ -184,6 +185,26 @@ private:
     std::string last_decode_;
     RouteBoxDelay box_delay_;
     bool preview_030_ = false;
+    bool observe_hud_ = false;
+    struct Observer {
+        uint16_t service, instance, event, group;
+        uint8_t major;
+        const char *name;
+        int64_t offered = -1, last_log = -1;
+        bool requested = false;
+        unsigned received = 0, decoded = 0;
+    };
+    // Same 030 uid 5000 policy and provider settle delay as Guidance.
+    // The last entry shares the existing clock subscription.
+    Observer observers_[4] = {
+        {0xfb09, 128, 0x8005, 5, 1, "scene"},
+        {0xfb0c, 128, 0x8004, 4, 4, "gnss"},
+        {0xb519, 1, 0x8008, 3, 1, "speed"},
+        {0xb51b, 1, 0x801a, 1, 1, "selection"}
+    };
+    void observe_start();
+    void observe_poll(bool kombi);
+    void observe_sample(Observer &o, const std::shared_ptr<vsomeip_v3::message> &msg);
     PhoneGuidance phone_;   /* shared with the lane callback under mutex_ */
     GuidedCard card_;
     LocalClock clock_;       /* the car's local time of day (arrival.h) */

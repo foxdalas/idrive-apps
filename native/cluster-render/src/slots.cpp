@@ -313,6 +313,38 @@ bool SlotManager::fall_back(int i, const std::string &why, int64_t now_ms)
     return true;
 }
 
+// Only gate the map overlay. A content callback can beat the slot table
+// by several frames, but never authorizes taking a slot from the HMI.
+void SlotManager::on_turn_visibility(uint64_t content, uint32_t status)
+{
+    if (content != 0x01000310 && content != kGuideWarning)
+        return;
+    if (status == 1 || status == 2)
+        visible_turns_.insert(content);
+    else
+        visible_turns_.erase(content);
+}
+
+bool SlotManager::stock_turn_visible() const
+{
+    const int guide = index("guide_auto");
+    if (guide < 0 || !specs_[guide].trip_preview)
+        return false;
+    if (!visible_turns_.empty())
+        return true;
+    // The warning variant can appear before auto has selected a slot.
+    for (uint64_t slot : {0x105, 0x103}) {
+        auto rows = slots_.find(slot);
+        if (rows == slots_.end())
+            continue;
+        for (const auto &s : rows->second)
+            if ((s.content == kGuideWarning || s.content == 0x01000310) &&
+                (s.map_status == 1 || s.map_status == 2))
+                return true;
+    }
+    return false;
+}
+
 // The clock area belongs to KOMBI. Require positive evidence that
 // the road row is available, even when our turn-box hold is shown.
 bool SlotManager::trip_blocked(int i) const
@@ -1302,6 +1334,7 @@ void SlotManager::on_availability(bool up, int64_t now_ms)
         status_gen_++;
     slots_.clear();
     hud_roadbooks_.clear();
+    visible_turns_.clear();
     for (size_t i = 0; i < specs_.size(); ++i)
         t_[i].hud_settle = specs_[i].guarded_hud();
     away_.clear();
@@ -1714,6 +1747,11 @@ void SlotManager::on_slots(const std::vector<SlotInfo> &slots, int64_t now_ms)
     std::map<uint64_t, std::vector<SlotInfo>> rows;
     for (const SlotInfo &s : slots)
         rows[s.slot].push_back(s);
+    // After confirmation the table owns visibility. A later replacement
+    // of this slot can then clear the guard even if a callback is lost.
+    for (const SlotInfo &s : slots)
+        if ((s.slot == 0x105 || s.slot == 0x103) && (s.map_status == 1 || s.map_status == 2))
+            visible_turns_.erase(s.content);
     /* The boot hold ends with the stock HMI's content mapped: none of our
      * scene ids, which share its range. */
     for (const SlotInfo &s : slots) {

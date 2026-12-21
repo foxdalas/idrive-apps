@@ -121,7 +121,7 @@ struct Rig {
      * as cluster-render's main sets it. start: the remembered ceiling the
      * cap starts at (0: budget). */
     explicit Rig(uint64_t budget = 0, CompositorLimits lim = CompositorLimits(), bool share_hud = false,
-                 bool own_panel = false, uint64_t start = 0)
+                 bool own_panel = false, uint64_t start = 0, bool preview = false)
     {
         TargetSpec m;
         m.name = "map"; m.slot = 0x100; m.scene_id = 0x010004f0; m.width = W; m.height = H; m.linger_ms = 2000;
@@ -137,6 +137,13 @@ struct Rig {
         slots.add(m);
         slots.add(p);
         slots.add(h);
+        if (preview) {
+            TargetSpec g;
+            g.name = "guide_auto"; g.follows = "map"; g.scene_id = 0x010004f1;
+            g.width = 1920; g.height = 720; g.trip_preview = true;
+            g.table_slots = {0x105, 0x103}; g.take_over_contents = {0x01000310};
+            slots.add(g);
+        }
         GovernorConfig gc;
         gc.max_bps = budget;
         gc.floor_bps = budget / 3;
@@ -4134,8 +4141,40 @@ static void value_keys()
        g->made_by[1] == 2 * key_bytes(big) && g->made_by[2] == key_bytes(layer_keys));
 }
 
+static void stock_turn_guard()
+{
+    Rig r(0, {}, false, false, 0, true);
+    std::string err;
+    auto image = [&](unsigned w, unsigned h) {
+        LayerParams p = params(Klass::Content, R(394, 16, w, h));
+        p.lane_capable = true;
+        uint32_t id = r.comp->add_image(1, r.map, p, w, h, 5, Sampling::Nearest, r.now, &err);
+        std::vector<uint8_t> px(w * h * 4, 200);
+        static_cast<ImageLayer *>(r.comp->layer(1, id))->update({}, px.data(), px.size(), &err);
+    };
+    image(300, 110);
+    image(360, 34);
+    r.step(10);
+    auto count = [&]() { r.step(40); return r.g("map")->visible().size(); };
+    ok("030: top and compact layers start visible", count() == 2);
+    r.slots.on_turn_visibility(0x01000310, 1);
+    ok("030: foreground callback hides only top before slot report", count() == 1);
+    r.slots.on_turn_visibility(0x01000310, 3);
+    ok("030: parked box restores top without new pixels", count() == 2);
+    r.slots.on_turn_visibility(kGuideWarning, 1);
+    ok("030: warning variant also hides top immediately", count() == 1);
+    r.slots.on_slots({{0x105, 2, kGuideWarning, 1024, 1}, {0x105, 2, 0x01000310, 0, 3}}, r.now);
+    r.slots.on_turn_visibility(kGuideWarning, 0);
+    ok("030: warning still in table keeps top hidden", count() == 1);
+    r.slots.on_slots({{0x105, 2, kGuideWarning, 1024, 3}}, r.now);
+    ok("030: warning parked restores top", count() == 2);
+    r.slots.on_slots({{0x103, 2, 0x01000310, 0, 2}}, r.now);
+    ok("030: visible background in alternate slot also blocks", count() == 1);
+}
+
 int main()
 {
+    stock_turn_guard();
     image_first_upload();
     repeats();
     share_hud();

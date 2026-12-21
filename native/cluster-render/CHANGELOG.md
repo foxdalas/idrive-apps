@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+On the 030 preview, the top turn card steps aside while BMW shows
+its turn panel, including the version shown during a seat-belt warning.
+
 ## 0.10.6
 
 The optional 030 HUD mode waits for BMW guidance and pop-ups to clear

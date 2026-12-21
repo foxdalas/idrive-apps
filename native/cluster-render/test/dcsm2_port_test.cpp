@@ -155,7 +155,12 @@ static void stock_foreground()
     r.map_asked(true);
     calls.clear();
     r.port.on_map_status(0x01000310, 3, dcsm::E_MAP_STATUS_MAPPED_FOREGROUND, r.now);
-    ok("030: stock foreground callback asks for rows only", calls_are("slots?"));
+    ok("030: stock foreground callback asks for rows only", calls_are("slots?") && r.m.stock_turn_visible());
+    r.port.on_map_status(kGuideWarning, 3, dcsm::E_MAP_STATUS_MAPPED_FOREGROUND, r.now);
+    r.port.on_map_status(0x01000310, 1, dcsm::E_MAP_STATUS_MAPPED_INVISIBLE, r.now);
+    ok("030: warning outlives ordinary box without a take-over", calls_are("") && r.m.stock_turn_visible());
+    r.port.on_map_status(kGuideWarning, 1, dcsm::E_MAP_STATUS_UNMAPPED, r.now);
+    ok("030: callback-only warning clears", !r.m.stock_turn_visible());
     calls.clear();
 }
 

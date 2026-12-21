@@ -2249,7 +2249,7 @@ bool Compositor::uses(uint64_t owner, int target) const
 
 bool Compositor::arrangement_needed(int64_t now_ms) const
 {
-    if (arrangement_dirty_)
+    if (arrangement_dirty_ || stock_turn_ != slots_->stock_turn_visible())
         return true;
     for (size_t ti = 0; ti < targets_.size(); ti++) {
         const Target &t = targets_[ti];
@@ -2284,6 +2284,13 @@ bool Compositor::arrangement_needed(int64_t now_ms) const
     return false;
 }
 
+// The 030 WOC client sends top cards as 300..360 wide textures at
+// 75..150%, at least 110 high. Compact cards and ETA have shorter textures.
+static bool top_turn_card(const LayerParams &p)
+{
+    return p.lane_capable && p.rect.w >= 300 && p.rect.w <= 360 && p.rect.h >= 110;
+}
+
 void Compositor::arrange(int64_t now_ms)
 {
     now_ms_ = now_ms;
@@ -2299,6 +2306,10 @@ void Compositor::arrange(int64_t now_ms)
             reconcile();
             break;
         }
+    const bool stock = slots_->stock_turn_visible();
+    if (stock_turn_ != stock)
+        log_info("turn card: stock guidance %s", stock ? "visible" : "cleared");
+    stock_turn_ = stock;
     arrangement_dirty_ = false;
     status_gen_++;
     items_.resize(targets_.size());
@@ -2344,6 +2355,8 @@ void Compositor::arrange(int64_t now_ms)
             it.z = p.z;
             it.seq = l.seq();
             it.visible = p.visible && e.error.empty() && !s.refused && !s.aref;
+            if (stock_turn_ && top_turn_card(p))
+                it.visible = false;
             it.ready = s.ready && s.have;
             it.exclusive = p.exclusive;
             it.prewarm = p.prewarm;
@@ -3584,7 +3597,7 @@ LayerState Compositor::state(uint32_t id, std::string *reason) const
         return LayerState::Hidden;
     // A stock alert can outlast the client's initial display timeout.
     // Keep the layer pending on the hold until the alert leaves.
-    if (slots_->hold_yielding(l.target()) || slots_->trip_blocked(l.target()))
+    if ((stock_turn_ && top_turn_card(l.params)) || slots_->hold_yielding(l.target()) || slots_->trip_blocked(l.target()))
         return LayerState::Suspended;
     if (!l.ready(now_ms_) || !assets_have(e))
         return LayerState::Stalled;

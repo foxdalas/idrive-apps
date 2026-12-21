@@ -670,6 +670,8 @@ public:
     /* True when the target is requested (Acquiring, Parked, Shown,
      * Lingering): its layers are staged and flushed. */
     bool trip_blocked(int target) const;
+    bool stock_turn_visible() const;
+    void on_turn_visibility(uint64_t content, uint32_t status);
     void trip_layer(int target, bool present, int64_t now_ms);
     bool hold_yielding(int target) const { return t_[target].yielding != 0; }
     bool requested(int target) const { return t_[target].requested; }
@@ -1060,6 +1062,7 @@ private:
     bool settling_ = false;   /* settling(), as of the last tick() */
     int preparing_ = -1;      /* the target acquire() or load() publishes now */
     int64_t reconnect_ms_ = kNoMapping;   /* the last on_renderer_stuck */
+    std::set<uint64_t> visible_turns_;
     std::set<uint64_t> hud_roadbooks_;  // foreground callbacks can precede the slot table
     int64_t slot_poll_ms_ = 0, guide_poll_ms_ = 0;
     std::map<uint64_t, int64_t> released_;   /* scene id -> its release not yet followed by a request */

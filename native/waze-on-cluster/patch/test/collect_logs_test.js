@@ -217,6 +217,10 @@ coding[0x2c + 0x75a] = 7 << 1;
 coding.write('WBA8E9C50GK123456', 0x100);
 mk('dev/shm/rawcodingdata', coding);
 mk('run/variant/kombi/high_4_1', '');
+mk('run/variant/kombi_hud/high_4_1_with_hud', '');
+XENV.WOC_JOURNALCTL = path.join(bin, 'hud-journal');
+fs.writeFileSync(XENV.WOC_JOURNALCTL, '#!/bin/sh\ncase " $* " in *" -u runvariantp.service "*) echo "$HUD_ROW";; esac\n', { mode: 0o755 });
+XENV.HUD_ROW = 'rvp: KOMBI_HUD.HUD_RES : high_3 (4) -> with_hud';
 /* the deploy tool: its version, the tools, state.json with what must stay */
 fs.mkdirSync(path.join(U, 'var/opt/mgu-deploy/versions/0.8.9'), { recursive: true });
 fs.symlinkSync('versions/0.8.9', path.join(U, 'var/opt/mgu-deploy/current'));
@@ -289,6 +293,7 @@ assert.strictEqual(get('patch-record-aapd.json'), fs.readFileSync(path.join(U, '
     assert.strictEqual(get(n), fs.readFileSync(path.join(U, 'var/opt/waze-on-cluster', ['boot-recovery.json', 'shutdown', 'shutdown-aapd'][i]), 'utf8'), n);
 });
 assert.strictEqual(get('aa-boot-recovery.json'), fs.readFileSync(path.join(U, 'var/opt/waze-on-cluster/aa-boot-recovery.json'), 'utf8'));
+assert.strictEqual(get('hud-coding.txt'), 'kombi_hud with_hud\nhud_res high_3\n');
 assert.strictEqual(get('coding.txt'), 'kombi high_4_1\n');
 assert(get('aapd-status.txt').indexOf('target:          ' + AAPD + '\n') === 0 && /^coding: +kombi high_4_1$/m.test(get('aapd-status.txt')), get('aapd-status.txt'));
 assert(/^file: +.*\/usr\/bin\/aapd$|^error: /m.test(get('aapd-probe.txt')), get('aapd-probe.txt'));
@@ -387,10 +392,13 @@ cp.execFileSync(process.execPath, [path.join(CUR, 'logs_extra.js'), 'snapshot', 
 assert(Date.now() - t0 < 6000, 'bounded: ' + (Date.now() - t0) + ' ms');
 assert(/\(sqlite3 killed after 2000 ms\)\n$/.test(fs.readFileSync(path.join(snap2, 'recmgr-crashes.txt'), 'utf8')));
 cp.execFileSync('rm', ['-rf', path.join(U, 'var/opt/public/sin/recmgr'), path.join(U, 'var/opt/kerneldump')]);
+mk('run/variant/kombi_hud/private', '');
+XENV.HUD_ROW = 'rvp: KOMBI_HUD.HUD_RES : private (4) -> with_hud';
 var snap3 = path.join(dir, 'snap3');
 fs.mkdirSync(snap3);
 cp.execFileSync(process.execPath, [path.join(CUR, 'logs_extra.js'), 'snapshot', snap3], { env: XENV });
-assert.deepStrictEqual(fs.readdirSync(snap3).sort(), ['aapd-crashes.txt', 'coding.txt', 'core-dumps.txt', 'restartInfo-crashhandler.xml']);
+assert.strictEqual(fs.readFileSync(path.join(snap3, 'hud-coding.txt'), 'utf8'), 'kombi_hud unknown\nhud_res unknown\n');
+assert.deepStrictEqual(fs.readdirSync(snap3).sort(), ['aapd-crashes.txt', 'coding.txt', 'core-dumps.txt', 'hud-coding.txt', 'restartInfo-crashhandler.xml']);
 assert(fs.readFileSync(path.join(snap3, 'core-dumps.txt'), 'utf8').indexOf('kerneldump') < 0);
 console.log('ok   a hung sqlite3 is killed at 2 s; what is absent is left out');
 

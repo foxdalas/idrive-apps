@@ -4,6 +4,9 @@
 
 ## 0.18.18
 
+Include HUD presence and the boot provider’s HUD_RES name when available
+in saved logs. Neither changes the vehicle coding or HUD selection.
+
 Report which field rejected a lane recommendation or 030 scene without
 logging the payload. Unknown rows still leave the stock lanes visible.
 

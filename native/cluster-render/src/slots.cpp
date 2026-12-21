@@ -351,6 +351,11 @@ bool SlotManager::trip_blocked(int i) const
 {
     if (!specs_[i].trip_preview)
         return false;
+    // Keep a parked scene transparent throughout a reduced-panel handoff,
+    // even if the lower road row comes back before the panel leaves.
+    SlotInfo front;
+    if (visible_turns_.count(kGuideWarning) || yield_to(i, &front) == kGuideWarning)
+        return true;
     // Roadbook IC 50105 (LaneGuiding_ReducedCCM) signals that the
     // normal lower layout has yielded space to Check Control.
     auto lanes = slots_.find(0x101);
@@ -475,6 +480,25 @@ void SlotManager::follow(int64_t now_ms, bool lanes_shown)
         }
         if (y && y != kGuideWarning && !(spec.lane_preview && y == 0x01000312) && t.requested && t.park_loss != ParkLoss::Counted)
             note_loss(i, "yielded to other content", now_ms);
+        // On 030 the display can already have parked the transparent scene
+        // behind the reduced panel. Keep that existing mapping only. Never
+        // request or take over a slot while the reduced panel is in front.
+        if (spec.trip_preview && y == kGuideWarning && row.klass == 1024 && row.map_status == 1 &&
+            shown && !t.given_up && t.requested && t.status.state == TargetState::Parked &&
+            t.trip_start >= 0 && t_[lead].wanted && t_[lead].status.state == TargetState::Shown &&
+            slot_status(spec.slot) == 2 && !locked(i)) {
+            bool ours = false, normal = false, other = false;
+            for (const SlotInfo &s : slots_.at(spec.slot)) {
+                ours |= s.content == spec.scene_id && s.map_status == 3;
+                normal |= s.content == 0x01000310 && s.map_status == 3;
+                other |= s.content != kGuideWarning && (s.map_status == 1 || s.map_status == 2);
+            }
+            if (ours && normal && !other) {
+                t.park_loss = ParkLoss::None;
+                want(i, true, false);
+                continue;
+            }
+        }
         if ((y || t.given_up || (spec.lane_preview && !shown)) && (t.requested || t.kept))
             release(i, now_ms);
         want(i, shown && !y && !t.given_up, true);

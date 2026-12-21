@@ -1936,6 +1936,39 @@ struct GuideRig : Rig {
     }
 };
 
+static void guide_parked_warning()
+{
+    GuideRig r(true, {}, true);
+    r.show_map();
+    r.m.trip_layer(3, true, r.now);
+    r.rows(0x102, 2, {{0x01000313, 1}});
+    r.rows(kGuideSlot, 1, {{kBelt, 0}, {kBox, 3}});
+    r.pass();
+    r.m.on_parked(kGuideScene, r.now);
+    r.m.on_slots({{kGuideSlot, 2, kBelt, 1024, 1}, {kGuideSlot, 2, kBox, 0, 3},
+                  {kGuideSlot, 2, kGuideScene, 0, 3}}, r.now);
+    joined();
+    r.pass(42300);
+    const auto parked_calls = joined();
+    ok("030: keep a parked guide transparent throughout the reduced panel",
+       r.state(3) == TargetState::Parked && r.m.requested(3) && r.m.trip_blocked(3) &&
+       r.m.hold_yielding(3) && parked_calls.find("take over") == std::string::npos &&
+       parked_calls.find("release") == std::string::npos && parked_calls.find("request") == std::string::npos);
+    r.rows(kGuideSlot, 2, {{kGuideScene, 1}, {kBox, 3}, {kBelt, 3}});
+    r.m.on_shown(kGuideScene, r.now);
+    r.pass();
+    ok("030: display promotes the existing guide without a new fetch",
+       r.state(3) == TargetState::Shown && !r.m.trip_blocked(3) && !r.m.hold_yielding(3) &&
+       joined().find("request") == std::string::npos);
+    r.m.on_parked(kGuideScene, r.now);
+    r.m.on_slots({{kGuideSlot, 2, kBelt, 1024, 1}, {kGuideSlot, 2, kBox, 0, 3},
+                  {kGuideSlot, 2, kGuideScene, 0, 3}}, r.now);
+    r.pass();
+    r.m.trip_layer(3, false, r.now);
+    r.pass();
+    ok("030: ending guidance during the warning releases the parked scene", !r.m.requested(3));
+}
+
 static void guide_foreground_refresh()
 {
     GuideRig lanes(true, {}, true);
@@ -5299,6 +5332,7 @@ int main()
     removal_retry();
     rendering();
     quiet_console();
+    guide_parked_warning();
     guide_foreground_refresh();
     guide_follows_the_map();
     map_gives_way_to_assisted_driving_view();

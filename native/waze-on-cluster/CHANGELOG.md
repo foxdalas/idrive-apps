@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+Bring the faster Android Auto display checks from upstream 0.18.7 to
+the preview when preparing or removing the map.
+
 ## 0.18.14
 
 Bring the shared firmware checks and diagnostic app ID handling from

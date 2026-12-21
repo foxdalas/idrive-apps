@@ -83,6 +83,8 @@
 #include <vector>
 
 #include "arrival.h"
+#include "hud_events.h"
+#include "route_box.h"
 #include "guidance_hook.h"
 #include "guided_card.h"
 #include "turn_card.h"
@@ -196,14 +198,22 @@ private:
     };
     // Same 030 uid 5000 policy and provider settle delay as Guidance.
     // The last entry shares the existing clock subscription.
-    Observer observers_[4] = {
+    Observer observers_[8] = {
         {0xfb09, 128, 0x8005, 5, 1, "scene"},
         {0xfb0c, 128, 0x8004, 4, 4, "gnss"},
         {0xb519, 1, 0x8008, 3, 1, "speed"},
+        {0xfb1a, 128, 0x800f, 15, 7, "speedWarnings"},
+        {0xfb1a, 128, 0x8010, 16, 7, "tpegOnly"},
+        {0xfb1a, 128, 0x8011, 17, 7, "generalWarnings"},
+        {0xfb1a, 128, 0x8012, 18, 7, "guidableRoad"},
         {0xb51b, 1, 0x801a, 1, 1, "selection"}
     };
     void observe_start();
-    void observe_poll(bool kombi);
+    void observe_poll(bool kombi, bool guide);
+    HudEvents hud_events_;
+    int hud_provider_ = -2;
+    int64_t hud_log_ms_ = -1, hud_bad_ms_ = -1;
+    void observe_views(const uint8_t *p, size_t n, const std::vector<RouteBoxEvent> &cluster);
     void observe_sample(Observer &o, const std::shared_ptr<vsomeip_v3::message> &msg);
     PhoneGuidance phone_;   /* shared with the lane callback under mutex_ */
     GuidedCard card_;

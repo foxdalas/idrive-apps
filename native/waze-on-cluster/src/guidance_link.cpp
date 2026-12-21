@@ -275,7 +275,7 @@ void GuidanceLink::observe_start()
     for (auto &o : observers_) {
         app_->register_message_handler(o.service, o.instance, o.event,
             [this, &o](const std::shared_ptr<vsomeip::message> &m) { observe_sample(o, m); });
-        if (o.service == kKombi)
+        if (o.service == kKombi || o.service == kGuidance)
             continue;
         app_->register_availability_handler(o.service, o.instance,
             [this, &o](vsomeip::service_t, vsomeip::instance_t, bool up) {
@@ -291,7 +291,7 @@ void GuidanceLink::observe_start()
     log_info("hud030: observing scene, gnss, speed and selection");
 }
 
-void GuidanceLink::observe_poll(bool kombi)
+void GuidanceLink::observe_poll(bool kombi, bool guide)
 {
     const auto now = steady_ms();
     for (auto &o : observers_) {
@@ -301,6 +301,9 @@ void GuidanceLink::observe_poll(bool kombi)
             continue;
         if (o.service == kKombi) {
             if (!kombi)
+                continue;
+        } else if (o.service == kGuidance) {
+            if (!guide)
                 continue;
         } else {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -327,6 +330,7 @@ void GuidanceLink::observe_sample(Observer &o, const std::shared_ptr<vsomeip::me
     int fix = -1;
     bool valid = false;
     switch (o.service) {
+    case kGuidance: valid = n == 1 && p[0] <= 1; break;
     case 0xfb09: valid = HudSources::scene(p, n, &scene); break;
     case 0xfb0c: fix = HudSources::fix(p, n); valid = fix >= 0; break;
     case 0xb519: valid = n == 2 && !(p[0] == 255 && p[1] == 255); break;
@@ -347,7 +351,9 @@ void GuidanceLink::observe_sample(Observer &o, const std::shared_ptr<vsomeip::me
     log_info("hud030: %s seen=%u decoded=%u bytes=%zu layout=%s", o.name, seen, decoded, n, valid ? "ok" : "unknown");
     if (!valid)
         return;
-    if (o.service == 0xfb09)
+    if (o.service == kGuidance)
+        log_info("hud030: %s=%u provider=%d", o.name, unsigned(p[0]), provider());
+    else if (o.service == 0xfb09)
         log_info("hud030: display=%u lanes=%u available=%u objects=%u following=%u acc=%u maneuver=%u",
                  scene.display, scene.lanes, scene.available, scene.objects, scene.following, scene.acc, scene.maneuver);
     else if (o.service == kKombi)
@@ -394,7 +400,7 @@ void GuidanceLink::stop()
                     app_->unsubscribe(o.service, o.instance, o.group, o.event);
                 app_->release_event(o.service, o.instance, o.event);
             }
-            if (o.service != kKombi)
+            if (o.service != kKombi && o.service != kGuidance)
                 app_->release_service(o.service, o.instance);
         }
     }
@@ -761,6 +767,8 @@ void GuidanceLink::on_destination(const std::shared_ptr<vsomeip::message> &msg)
             destination_logged_at_ = now;
         }
     }
+    if (log_it && observe_hud_)
+        log_info("hud030: destinationValid=%d provider=%d", HudEvents::destination(d, n), provider());
     if (log_it)
         log_info("guidance: finalDestinationInfo, %zu bytes, the first %zu: %s (arrival %s, distance %s, duration %s)",
                  n, fixed, hex(d, fixed).c_str(), arrival.empty() ? "none" : arrival.c_str(),
@@ -769,13 +777,57 @@ void GuidanceLink::on_destination(const std::shared_ptr<vsomeip::message> &msg)
         wake();
 }
 
+void GuidanceLink::observe_views(const uint8_t *p, size_t n, const std::vector<RouteBoxEvent> &cluster)
+{
+    HudEvents sample;
+    if (!HudEvents::parse(p, n, &sample)) {
+        // Keep fallback tags separate from the complete ViewsUpdate counts.
+        const auto now = steady_ms();
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (hud_bad_ms_ < 0 || now - hud_bad_ms_ >= 5000) {
+            std::string tags;
+            for (const auto &event : cluster)
+                tags += " " + std::to_string(event.kind);
+            log_info("hud030: views layout unknown bytes=%zu provider=%d cluster tags%s", n, provider(), tags.c_str());
+            hud_bad_ms_ = now;
+        }
+        sample.bad = 1;
+    }
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto now = steady_ms();
+    const int source = provider();
+    if (hud_provider_ != source) {
+        hud_events_ = {};
+        hud_provider_ = source;
+        hud_log_ms_ = -1;
+    }
+    auto &v = hud_events_;
+    const bool first = (sample.links && !v.links) || (sample.valid && !v.valid) || (sample.bad && !v.bad);
+    bool new_kind = false;
+    for (unsigned i = 0; i < 23; ++i)
+        new_kind |= sample.kinds[i] && !v.kinds[i];
+    v.add(sample);
+    if (!first && !new_kind && hud_log_ms_ >= 0 && now - hud_log_ms_ < 10000)
+        return;
+    hud_log_ms_ = now;
+    std::string counts;
+    for (unsigned i = 0; i < 23; ++i)
+        if (v.kinds[i])
+            counts += " " + std::to_string(i) + "=" + std::to_string(v.kinds[i]);
+    log_info("hud030: provider=%d views=%u events=%u bad=%u nil=%u links=%u valid=%u other=%u tags%s",
+             source, v.views, v.events, v.bad, v.nil, v.links, v.valid, v.other, counts.c_str());
+}
+
 void GuidanceLink::on_message(const std::shared_ptr<vsomeip::message> &msg)
 {
     const std::shared_ptr<vsomeip::payload> pl = msg ? msg->get_payload() : nullptr;
     if (!pl)
         return;
     std::vector<RouteBoxEvent> events;
-    if (!parse_route_box(pl->get_data(), pl->get_length(), kClusterRouteBox, &events))
+    const bool cluster = parse_route_box(pl->get_data(), pl->get_length(), kClusterRouteBox, &events);
+    if (observe_hud_)
+        observe_views(pl->get_data(), pl->get_length(), events);
+    if (!cluster)
         return;   /* about other screens only */
     Maneuver m;
     const bool whole = route_box_maneuver(events, &m);
@@ -918,7 +970,7 @@ bool GuidanceLink::take(Maneuver *m)
                  (long long)(kSettleMs / 1000));
     }
     if (observe_hud_)
-        observe_poll(kombi_subscribe);
+        observe_poll(kombi_subscribe, guide_subscribe);
     if (kombi_subscribe) {
         app_->request_event(kKombi, kKombiInstance, kShowTimeDate, std::set<vsomeip::eventgroup_t>{kKombiGroup},
                             vsomeip::event_type_e::ET_UNKNOWN, vsomeip::reliability_type_e::RT_UNKNOWN);

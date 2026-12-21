@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.18.13
+
+The 030 diagnostic preview counts route events across all views and checks
+road link and destination validity. Save logs also captures the navigation
+warning settings. The probe records no coordinates or street names and
+does not change guidance or the display.
+
 ## 0.18.12
 
 CarPlay 030.016.002 diagnostic preview. Save logs includes scene counts,

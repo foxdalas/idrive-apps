@@ -10,6 +10,8 @@
 
 #include "cluster_nav_view.h"
 #include "hud_sources.h"
+#include "hud_events.h"
+#include "event_payload.h"
 
 using namespace woc;
 
@@ -57,9 +59,50 @@ static void hud_sources()
     ok("030 GNSS: reject invalid latitude", HudSources::fix(pos, 67) < 0);
 }
 
+static void hud_events()
+{
+    using namespace woc_test;
+    Payload links;
+    links.zeros(218);
+    for (unsigned offset : {14u, 52u, 104u, 142u, 180u})
+        links.b[offset] = 1;
+    auto d = head("100", 4, "A", 2);
+    d.u8(0).u8(90).u8(1).u32(2).raw(event(2, links));
+    Payload screens, packet;
+    screens.screen("IC.RB.Main", {turn("120", 4, "A", 5), event(18, Payload{}), event(19, Payload{})});
+    screens.screen("CID.WidgetRB.Big", {event(5, d), event(21, Payload{})});
+    packet.u32(screens.b.size()).raw(screens).zeros(32);
+    HudEvents result;
+    auto &b = packet.b;
+    ok("030 views: all screens, including later union tags",
+       HudEvents::parse(b.data(), b.size(), &result) && result.views == 2 && result.events == 5 &&
+       result.kinds[18] == 1 && result.kinds[19] == 1 && result.kinds[21] == 1 &&
+       result.nil == 1 && result.links == 1 && result.valid == 1);
+    bool rejects = true;
+    for (size_t i = 0; i < b.size(); ++i)
+        rejects &= !HudEvents::parse(b.data(), i, &result);
+    ok("030 views: reject truncated packet", rejects);
+    b[4] = 255;
+    ok("030 views: invalid view length leaves counts intact",
+       !HudEvents::parse(b.data(), b.size(), &result) && result.events == 5);
+    links.b[180] = 0;
+    Payload fork_data;
+    fork_data.u32(1).raw(event(2, links)).u32(0);
+    result.event(4, fork_data.b.data(), fork_data.b.size());
+    ok("030 links: distinguish present from fully valid", result.links == 2 && result.valid == 1);
+    Payload dest;
+    dest.zeros(26).str("20").zeros(20).u8(1).zeros(42).u32(4).u32(1).zeros(13);
+    ok("030 destination: validity only", HudEvents::destination(dest.b.data(), dest.b.size()) == 1);
+    dest.b[56] = 0;
+    ok("030 destination: no position", HudEvents::destination(dest.b.data(), dest.b.size()) == 0);
+    dest.b[26] = 255;
+    ok("030 destination: bad string length", HudEvents::destination(dest.b.data(), dest.b.size()) == -1);
+}
+
 int main()
 {
     hud_sources();
+    hud_events();
     /* u32 content, u8 preselection, u8 navigation display type, u8 brightness,
      * u8 entertainment display, u8 rev counter display */
     uint8_t p[] = {0xff, 0xff, 0xff, 0xfe, 0x0e, 0x00, 0x00, 0x06, 0x00};

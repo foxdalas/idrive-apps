@@ -11,10 +11,11 @@
 
 namespace woc {
 
-// Optional data-only Store component for the 030 projection. Owned by one
+// Validated artwork for the 030 projection. Owned by one
 // projection at a time. Never supplies input values, layers or geometry.
 class HudArt {
 public:
+    static std::unique_ptr<HudArt> installed(const char *package, const char *addon, std::string *status);
     static std::unique_ptr<HudArt> load(const char *file, std::string *status);
     HudArt(const HudArt &) = delete;
     HudArt &operator=(const HudArt &) = delete;

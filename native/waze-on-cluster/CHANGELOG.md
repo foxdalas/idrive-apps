@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Load the G65 navigation artwork included in Maps on cluster on iDrive 7
+with CarPlay 030. Verify it before use and report its source in Save logs.
+An existing graphics add-on can stay installed.
+
 ## 0.19.7
 
 Place the optional 030 marker, turn and lane arrows in the upper part of

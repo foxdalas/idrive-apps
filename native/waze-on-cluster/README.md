@@ -38,22 +38,22 @@ event for this client's layer. The target's `hud_wait` reason has priority.
 Save logs includes transitions tagged `hud030: overlay=`. Confirm optical
 placement separately while parked. No scene file is installed on KOMBI.
 
-#### Optional HUD artwork
+#### Bundled HUD artwork
 
-The built-in graphics work without a separate download. On a supported
-030 HUD the client also accepts a local **G65 HUD graphics** data component
-at `/var/opt/shud030-art/current/shud030.bin`. It supplies the position
-marker, turn and lane symbols, and fonts for the turn panel. The files are
-not part of this repository. There are no executables or services in this
-component. It does not change the cluster card or the stock HUD scene.
+The 030 preview includes the G65 position marker, manoeuvre and lane
+symbols, and bitmap text in `artwork/shud030.bin`. The Store installs it
+with the background tool at `/var/opt/waze-on-cluster/current/shud030.bin`.
+Updating the preview from its usual repository keeps all HUD preferences.
+No separate graphics component, additional repository or USB drive is
+required. Speed, road signs and warnings remain under KOMBI control.
 
-Each new marker or turn layer takes a snapshot of the installed file and
-verifies its size, format and digest. A running layer keeps its copy until
-it closes. Turn that overlay off and on to pick up a change. Save logs
-shows `hud030: art=shud030-v1` when the pack loads. A missing file
-(`builtin`), a read error (`unavailable`) or a failed check (`rejected`)
-leaves the built-in artwork in use. Numbered roundabouts and unsupported
-lane shapes also keep the built-in drawing where needed.
+Each new marker or turn layer verifies the file size, format and digest
+and holds its own copy until the layer closes. Save logs reports
+`hud030: art=shud030-v1 source=package` on success. If the file is absent,
+an older installation of `shud030-art` can still supply the artwork
+(`source=addon`). If the bundled file is unreadable or fails validation,
+the client uses the built-in drawing. Numbered roundabouts and unsupported
+lane shapes retain their existing drawing where needed.
 
 ### 030 trip strip experiment
 

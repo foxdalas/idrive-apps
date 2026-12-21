@@ -246,10 +246,11 @@ MF_SRC   = test/map_feed_test.cpp src/map_feed.cpp src/map_feeds.cpp src/turn_ca
 objs = $(foreach s,$(1),$(if $(filter $(CR)/%,$(s)),$(patsubst $(CR)/%.cpp,$(2)/cr/%.o,$(s)),$(patsubst %.cpp,$(2)/%.o,$(s))))
 
 # Every host test uses the same include order. Only the turn card test
-# embeds the absolute font directory; keep that define off shared objects.
+# embeds the paths of its font and HUD fixtures. Keep them off shared objects.
 CARD_SRC = src/turn_card.cpp src/hud_art.cpp src/card_font.cpp src/card_font_data.cpp src/card_pack.cpp $(CR)/src/scene_file.cpp
 CARD_FONTS = -DWOC_FONTS='"$(abspath fonts)"'
-$(OBJ)/test/turn_card_test.o: HOST_FLAGS += $(CARD_FONTS)
+$(OBJ)/test/turn_card_test.o: HOST_FLAGS += $(CARD_FONTS) -DWOC_HUD_ART='"$(abspath artwork/shud030.bin)"'
+$(OBJ)/test/turn_card_test.o: artwork/shud030.bin
 HOST_CXX := $(if $(shell command -v ccache 2>/dev/null),CCACHE_BASEDIR=$(abspath ..) ccache )$(CXX)
 
 $(OBJ)/cr/%.o: $(CR)/%.cpp Makefile

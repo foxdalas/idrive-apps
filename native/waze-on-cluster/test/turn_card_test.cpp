@@ -436,7 +436,18 @@ static void hud_art_test()
         return !HudArt::load(path.c_str(), &state) && state == why;
     };
     ok("HUD art: optional, absent", refused("builtin"));
+    const std::string addon = dir + "/addon.bin";
+    auto installed = [&](const char *why, bool loaded = false) {
+        std::string state;
+        auto art = HudArt::installed(path.c_str(), addon.c_str(), &state);
+        return bool(art) == loaded && state == why;
+    };
+    ok("HUD art: neither file installed", installed("builtin"));
+    write_file(addon, "short");
+    ok("HUD art: try an older installation only when the package has no file",
+       installed("rejected source=addon"));
     ok("HUD art: do not follow a link", !symlink("missing", path.c_str()) && refused("unavailable"));
+    ok("HUD art: a bad package link cannot select an add-on", installed("unavailable source=package"));
     unlink(path.c_str());
     ok("HUD art: special file refused without a wait", !mkfifo(path.c_str(), 0600) && refused("rejected"));
     unlink(path.c_str());
@@ -448,7 +459,9 @@ static void hud_art_test()
     ok("HUD art: right magic and length with wrong pixels", refused("rejected"));
     write_file(path, wrong + "x");
     ok("HUD art: too long", refused("rejected"));
+    ok("HUD art: reject a damaged package before the add-on", installed("rejected source=package"));
     unlink(path.c_str());
+    unlink(addon.c_str());
 
     {
         Maneuver m;
@@ -461,10 +474,21 @@ static void hud_art_test()
         ok("HUD art: Cyrillic units are not all rendered as question marks", !metres.empty() && metres != other);
     }
 
-    // The local pack is never part of a source checkout.
-    if (const char *sample = std::getenv("WOC_HUD_ART_SAMPLE")) {
-        std::string data = read_file(sample), state;
+    // The distributed artwork is mandatory in a preview build. Tests may
+    // also point at the actual file unpacked by the Store.
+    {
+        const char *sample = std::getenv("WOC_HUD_ART_SAMPLE");
+        std::string data = read_file(sample ? sample : WOC_HUD_ART), state;
+        write_file(addon, data);
+        ok("HUD art: previously installed add-on", installed("shud030-v1 source=addon", true));
+        write_file(path, "short");
+        ok("HUD art: never mask broken package data with an older install", installed("rejected source=package"));
         write_file(path, data);
+        ok("HUD art: prefer the package when both exist", installed("shud030-v1 source=package", true));
+        write_file(addon, "short");
+        ok("HUD art: an invalid old install cannot break the package", installed("shud030-v1 source=package", true));
+        unlink(addon.c_str());
+        ok("HUD art: repo package works alone", installed("shud030-v1 source=package", true));
         auto art = HudArt::load(path.c_str(), &state);
         ok("HUD art: approved sample", art && state == "shud030-v1");
         if (art) {

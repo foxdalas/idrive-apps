@@ -178,7 +178,8 @@ public:
             // when only the lane row is refreshed. Revisit it on re-entry.
             if (!layer_) {
                 std::string state;
-                art_ = HudArt::load("/var/opt/shud030-art/current/shud030.bin", &state);
+                art_ = HudArt::installed("/var/opt/waze-on-cluster/current/shud030.bin",
+                                         "/var/opt/shud030-art/current/shud030.bin", &state);
                 if (state != art_state_) {
                     art_state_ = state;
                     log_info("hud030: art=%s", state.c_str());

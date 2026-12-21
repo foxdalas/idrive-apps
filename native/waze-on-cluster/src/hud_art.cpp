@@ -45,6 +45,21 @@ bool read_art(int fd, std::vector<uint8_t> *out)
 
 }  // namespace
 
+std::unique_ptr<HudArt> HudArt::installed(const char *package, const char *addon, std::string *status)
+{
+    auto art = load(package, status);
+    // Only ENOENT selects the older, separately installed component.
+    // A bad or unreadable package always falls back to native drawing.
+    if (*status != "builtin") {
+        *status += " source=package";
+        return art;
+    }
+    art = load(addon, status);
+    if (*status != "builtin")
+        *status += " source=addon";
+    return art;
+}
+
 std::unique_ptr<HudArt> HudArt::load(const char *file, std::string *status)
 {
     const int fd = open(file, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);

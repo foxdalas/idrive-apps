@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+On CarPlay 030.016.002, an experimental HUD option shows the next turn
+and recommended lanes when the HUD map is off. It is off by default
+and requires a renderer that yields to BMW guidance and pop-ups.
+
 ## 0.18.14
 
 Bring the shared firmware checks and diagnostic app ID handling from

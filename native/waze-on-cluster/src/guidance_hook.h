@@ -147,6 +147,7 @@ public:
      * active. -1: none (any other provider, or not known), the card falls
      * back to the navigation's route box. */
     int pick(int provider) const;
+    int carplay_step() const { return update_.list.empty() ? -1 : int(update_.list.front()); }
     int carplay_state() const { return (update_.fields & 1) ? update_.state : -1; }
     // A row belongs only to the currently active CarPlay instruction.
     void set_lanes(const std::vector<Lane> &row, int64_t now, uint64_t id = 0,

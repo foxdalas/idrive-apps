@@ -370,6 +370,22 @@ struct TargetSpec {
     /* Its layers write from the HUD's share of the upload budget, and its
      * own failures do not move the upload cap (compositor.h). */
     bool share = false;
+
+    // Opt in by including BMW's HUD roadbook alongside both popup slots.
+    // Never advertise this policy on an automatically switching HUD.
+    bool guarded_hud() const
+    {
+        if (name != "hud" || slot != 0x323 || alt_slot || width != 800 || height != 480 ||
+            take_over_stock || yield_ms < 1500)
+            return false;
+        bool roadbook = false, calls = false, lists = false;
+        for (auto id : yield_slots) {
+            roadbook |= id == 0x300;
+            calls |= id == 0x321;
+            lists |= id == 0x322;
+        }
+        return roadbook && calls && lists;
+    }
 };
 
 /* Who the display reports in a slot. */
@@ -832,6 +848,7 @@ private:
         int64_t box_ms = -1;
         /* A pop-up in one of its yield slots was last seen shown then. */
         int64_t popup_ms = -1;
+        bool hud_settle = false;
         /* Accepted and not mapped since then (Accepted, not mapped); -1:
          * mapped, or not accepted yet. */
         int64_t unmapped_ms = -1;
@@ -1043,6 +1060,7 @@ private:
     bool settling_ = false;   /* settling(), as of the last tick() */
     int preparing_ = -1;      /* the target acquire() or load() publishes now */
     int64_t reconnect_ms_ = kNoMapping;   /* the last on_renderer_stuck */
+    std::set<uint64_t> hud_roadbooks_;  // foreground callbacks can precede the slot table
     int64_t slot_poll_ms_ = 0, guide_poll_ms_ = 0;
     std::map<uint64_t, int64_t> released_;   /* scene id -> its release not yet followed by a request */
     std::map<uint64_t, Subscribers> subs_;   /* by published scene id */

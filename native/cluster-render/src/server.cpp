@@ -1338,6 +1338,9 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
     }
     if (op == "hello") {
         std::string targets;
+        bool guarded_hud = false;
+        for (const TargetSpec &t : slots_->targets())
+            guarded_hud |= t.guarded_hud();
         for (const TargetSpec &t : slots_->targets())
             if (t.follows.empty() || trip_guide(t, backend_, c.app))
                 targets += (targets.empty() ? "" : ",") + t.name + ":" + std::to_string(t.width) + "x" +
@@ -1347,6 +1350,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
                                  {"backend", cr::json_quote(backend_)},
                                  {"targets", cr::json_quote(targets)},
                                  {"lane_card", targets.find("guide_auto:") != std::string::npos ? "1" : "0"},
+                                 {"guarded_hud", guarded_hud ? "1" : "0"},
                                  {"trip_large", targets.find("guide_auto:") != std::string::npos ? "1" : "0"},
                                  {"repeat", "1"},
                                  {"always_packed", "1"},

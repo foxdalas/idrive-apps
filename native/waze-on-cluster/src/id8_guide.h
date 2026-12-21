@@ -40,13 +40,35 @@ inline unsigned guide_pixels(const Maneuver &m, std::vector<uint8_t> *pixels)
     return height;
 }
 
-class Id8Guide {
+inline bool hud_guide_target(const std::string &backend, const std::string &targets, bool guarded)
+{
+    return guarded && backend == "id7" && ("," + targets + ",").find(",hud:800x480,") != std::string::npos;
+}
+
+// Do not upload a HUD image for changes in ETA or the following turn.
+inline bool same_hud_panel(const Maneuver &a, const Maneuver &b)
+{
+    return a.kind == b.kind && a.distance == b.distance && a.road == b.road &&
+           a.exit_deg == b.exit_deg && a.exit_number == b.exit_number && a.clockwise == b.clockwise &&
+           a.other_angles == b.other_angles;
+}
+
+// These options affect CarPlay instructions only. Lane arrows are
+// recommendations, independent of any camera-derived road geometry.
+struct HudGuideOptions {
+    bool road = true;
+    bool lanes = true;
+    bool motion = true;
+};
+
+class ProjectionGuide {
 public:
-    void update(const std::string &socket, int64_t now, bool live, int provider, const Maneuver &m)
+    explicit ProjectionGuide(bool hud, HudGuideOptions options = {}) : hud_(hud), options_(options) {}
+
+    void update(const std::string &socket, int64_t now, bool live, int provider, const Maneuver &m, int step = -1)
     {
         if (!guide_visible(live, provider, m)) {
-            client_.reset();
-            layer_ = 0;
+            close();
             refused_ = false;
             return;
         }
@@ -55,19 +77,34 @@ public:
         if (!client_) {
             client_.reset(new cr::Client("waze-on-cluster", socket));
             client_->on_error = [this](const std::string &, uint32_t, const std::string &reason) {
-                log_warn("guide: renderer declined panel: %s", reason.c_str());
+                log_warn("guide: renderer declined image: %s", reason.c_str());
                 refused_ = true;
             };
-            client_->on_layer = [](uint32_t, const std::string &state, const std::string &reason) {
-                log_info("guide: panel %s %s", state.c_str(), reason.c_str());
+            client_->on_layer = [this](uint32_t, const std::string &state, const std::string &reason) {
+                log_info("guide: %s %s %s", hud_ ? "hud" : "panel", state.c_str(), reason.c_str());
             };
         }
         client_->poll(now);
-        if (!client_->connected())
+        if (!client_->connected()) {
+            // A fresh renderer must confirm its guard before layer replay.
+            if (hud_ && layer_)
+                close();
             return;
-        if (refused_ || !guide_target(client_->backend, client_->targets)) {
+        }
+        const bool compatible = hud_ ? hud_guide_target(client_->backend, client_->targets, client_->guards_hud())
+                                     : guide_target(client_->backend, client_->targets);
+        if (refused_ || !compatible) {
+            if (hud_ && !compatible)
+                log_info("guide: HUD unavailable or missing stock guidance guard");
             client_.reset();
             refused_ = true;
+            return;
+        }
+        if (hud_) {
+            if (!update_hud(m, step)) {
+                close();
+                refused_ = true;
+            }
             return;
         }
         if (layer_ && shown_ == m)
@@ -98,6 +135,103 @@ public:
     }
 
 private:
+    void close()
+    {
+        client_.reset();
+        layer_ = lanes_ = move_ = scale_ = 0;
+        step_ = -1;
+    }
+
+    // Split in the transparent gap between the manoeuvre and the lanes.
+    // The projected panel moves about its top left, the lane row stays put.
+    static constexpr unsigned kSplit = 96;
+    uint32_t hud_image(bool row)
+    {
+        cr::LayerOptions lo;
+        lo.target = "hud";
+        lo.w = kHudGuideW;
+        lo.h = row ? kHudGuideH - kSplit : kSplit;
+        lo.x = kHudGuideX;
+        lo.y = (480 - 240) / 2 + kHudGuideY + (row ? kSplit : 0);
+        lo.guide_hold = false;
+        if (!row) {
+            lo.pivot = true;
+            lo.px = 487 - kHudGuideX;
+            lo.py = 115 - kHudGuideY;
+        }
+        cr::ImageOptions io;
+        io.w = lo.w;
+        io.h = lo.h;
+        io.fps = 5;
+        return client_->image(lo, io);
+    }
+
+    void enter_panel()
+    {
+        // Replacing a running curve starts from its last value. Start a
+        // fresh pair for a new step. Leave opacity to stock yield/fade.
+        if (move_)
+            client_->stop(layer_, move_);
+        if (scale_)
+            client_->stop(layer_, scale_);
+        cr::AnimationOptions a;
+        a.property = "translate";
+        a.keys = "0:-21,-43,0 500:0,0,0";
+        move_ = client_->animate(layer_, a);
+        a.property = "scale";
+        a.keys = "0:0.75,0.75,1 500:1,1,1";
+        scale_ = client_->animate(layer_, a);
+    }
+
+    bool update_hud(const Maneuver &source, int step)
+    {
+        Maneuver filtered;
+        if (!options_.road || !options_.lanes) {
+            filtered = source;
+            if (!options_.road)
+                filtered.road.clear();
+            if (!options_.lanes)
+                filtered.lanes.clear();
+        }
+        const Maneuver &m = options_.road && options_.lanes ? source : filtered;
+        const bool panel = !layer_ || !same_hud_panel(shown_, m);
+        const bool lanes = !layer_ || m.lanes != shown_.lanes;
+        const bool enter = !layer_ || (step >= 0 && step != step_);
+        if (panel || lanes) {
+            std::vector<uint8_t> pixels;
+            render_hud_guide(m, &pixels);
+            if (pixels.size() != kHudGuideW * kHudGuideH * 4)
+                return false;
+            const size_t split = kHudGuideW * kSplit * 4;
+            if (!layer_)
+                layer_ = hud_image(false);
+            if (!layer_ || (panel && !client_->pixels(layer_, {}, pixels.data(), split)))
+                return false;
+            if (lanes) {
+                const bool row = m.has_lanes() && std::any_of(m.lanes.begin(), m.lanes.end(),
+                    [](const Lane &lane) { return lane.highlighted; });
+                if (row) {
+                    if (!lanes_)
+                        lanes_ = hud_image(true);
+                    if (!lanes_ || !client_->pixels(lanes_, {}, pixels.data() + split, pixels.size() - split))
+                        return false;
+                } else if (lanes_) {
+                    client_->drop(lanes_);
+                    lanes_ = 0;
+                }
+            }
+            shown_ = m;
+        }
+        if (enter && options_.motion)
+            enter_panel();
+        step_ = step;
+        return true;
+    }
+
+    uint32_t lanes_ = 0, move_ = 0, scale_ = 0;
+    int step_ = -1;
+    const bool hud_;
+    const HudGuideOptions options_;
     std::unique_ptr<cr::Client> client_;
     Maneuver shown_;
     uint32_t layer_ = 0;

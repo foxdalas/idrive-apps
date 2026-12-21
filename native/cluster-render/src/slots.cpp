@@ -213,13 +213,17 @@ bool SlotManager::popup_blocks(int i, int64_t now_ms)
 {
     Target &t = t_[i];
     const TargetSpec &spec = specs_[i];
-    if (!t.yield) {
+    const bool guarded = spec.guarded_hud();
+    if (!guarded && !t.yield) {
         if (t.popup_ms >= 0)
             log_info("target %s: a layer keeps it shown (yield 0); asking again", spec.name.c_str());
         t.popup_ms = -1;
         return false;
     }
-    bool shown = false;
+    // A cached free table can precede the stock roadbook at route start.
+    // Wait a full quiet interval from the first clear tick, even after a
+    // gap in ticks or a reconnect, and never time out a foreground event.
+    bool shown = guarded && !hud_roadbooks_.empty();
     /* Stock content parked behind ours in our own slot (the HMI mapped its
      * content after ours: Google Maps' turn cards on the HUD) - a target
      * that doesn't contend gives way to it, or the HMI moves that content
@@ -231,11 +235,21 @@ bool SlotManager::popup_blocks(int i, int64_t now_ms)
                 shown = shown || (r.content != 0 && r.content != spec.scene_id && r.map_status == 3);
     }
     for (uint64_t slot : spec.yield_slots) {
+        // On the opt-in HUD only a positive "available" report is clear.
+        // Unknown, disabled or occupied also block a request before the
+        // content row arrives, including guidance and phone-call scenes.
+        if (guarded && slot_status(slot) != 1)
+            shown = true;
         auto rows = slots_.find(slot);
         if (rows == slots_.end())
             continue;
         for (const SlotInfo &r : rows->second)
-            shown = shown || (r.content != 0 && !is_guidance(r.content) && (r.map_status == 1 || r.map_status == 2));
+            shown = shown || (r.content != 0 && (guarded || !is_guidance(r.content)) && (r.map_status == 1 || r.map_status == 2));
+    }
+    if (guarded && (shown || t.hud_settle)) {
+        t.hud_settle = shown;
+        if (!shown)
+            t.popup_ms = now_ms;
     }
     if (shown) {
         if (t.popup_ms < 0)
@@ -267,6 +281,8 @@ bool SlotManager::yields(int i, int64_t now_ms)
 
 void SlotManager::want(int i, bool wanted, bool contend, bool guide_hold, bool yield, bool preload, bool remember)
 {
+    if (wanted && !t_[i].wanted && specs_[i].guarded_hud())
+        t_[i].hud_settle = true;
     t_[i].wanted = wanted && !t_[i].refused;
     t_[i].contend = t_[i].wanted && contend;
     if (t_[i].remember != remember) {
@@ -803,10 +819,19 @@ void SlotManager::on_other_fetch_failed(uint64_t content, int64_t now_ms)
 }
 
 // The content event can lead the slot table by hundreds of milliseconds.
-// It has no slot or class. Only request a fresh table. follow() still
+// For the cluster, only request a fresh table. follow() still
 // decides from its rows, including warnings and the selected guide slot.
 void SlotManager::on_other_foreground(uint64_t content, int64_t now_ms)
 {
+    // A BMW HUD roadbook may arrive before the corresponding slot row.
+    // Keep the hold until unmap, including when no client is attached yet.
+    if (content == 0x01000210 || content == 0x01000211) {
+        hud_roadbooks_.insert(content);
+        for (size_t i = 0; i < specs_.size(); ++i)
+            if (specs_[i].guarded_hud())
+                t_[i].hud_settle = true;
+        return;
+    }
     if (content != 0x01000310 || now_ms < guide_poll_ms_ || !port_->available())
         return;
     for (size_t i = 0; i < specs_.size(); ++i) {
@@ -825,6 +850,7 @@ void SlotManager::on_other_foreground(uint64_t content, int64_t now_ms)
 
 void SlotManager::on_other_unmapped(uint64_t content, int64_t now_ms)
 {
+    hud_roadbooks_.erase(content);
     auto f = failed_fetch_.find(content);
     if (f == failed_fetch_.end())
         return;
@@ -1275,6 +1301,9 @@ void SlotManager::on_availability(bool up, int64_t now_ms)
     if (!slots_.empty())
         status_gen_++;
     slots_.clear();
+    hud_roadbooks_.clear();
+    for (size_t i = 0; i < specs_.size(); ++i)
+        t_[i].hud_settle = specs_[i].guarded_hud();
     away_.clear();
     disabled_.clear();
     for (Target &t : t_)
@@ -1966,6 +1995,8 @@ void SlotManager::tick(int64_t now_ms)
          * once and not asked for until it has gone. */
         if (!spec.yield_slots.empty()) {
             if (t.wanted && popup_blocks(i, now_ms)) {
+                if (spec.guarded_hud())
+                    poll_slots = true;
                 if (s == TargetState::Acquiring || s == TargetState::Parked || s == TargetState::Shown ||
                     s == TargetState::Lingering || t.kept || (t.loaded && !t.load_done)) {
                     loss_hint_ = "yielded to a pop-up";

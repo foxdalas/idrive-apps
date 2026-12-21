@@ -1285,7 +1285,8 @@ struct OldRenderer {
     int lfd = -1, cfd = -1;
     std::string in;
     std::vector<std::string> ops;
-    bool packed = false, fresh = false;
+    bool packed = false, fresh = false, guarded = false;
+    unsigned payloads = 0;
     std::string targets = "map:1088x480,panel:1920x720";   /* its hello's */
     std::string backend = "id7";
 
@@ -1334,14 +1335,18 @@ struct OldRenderer {
             if (!cr::next_message(in.data() + off, in.size() - off, &used, &type, &body, &len, &bad))
                 break;
             off += used;
-            if (type != cr::kJson)
+            if (type != cr::kJson) {
+                ++payloads;
                 continue;
+            }
             ops.emplace_back(body, len);
             cr::Json j;
             if (cr::parse_json(ops.back(), &j) && j["op"] == "hello") {
                 std::vector<std::pair<std::string, std::string>> kv = {
                     {"ev", cr::json_quote("hello")}, {"proto", "1"}, {"backend", cr::json_quote(backend)},
                     {"targets", cr::json_quote(targets)}, {"repeat", "1"}};
+                if (guarded)
+                    kv.push_back({"guarded_hud", "1"});
                 if (packed)
                     kv.push_back({"always_packed", "1"});
                 if (fresh)
@@ -2323,11 +2328,98 @@ static void turn_card()
        !card_layer(&r) && !r.feed->card_drawn() && r.st().state == "showing");
 }
 
+static void projected_hud()
+{
+    OldRenderer r;
+    r.targets = "map:1088x480,hud:800x480";
+    ok("HUD needs guarded ID7, exact size", hud_guide_target("id7", r.targets, true) &&
+       !hud_guide_target("id8", r.targets, true) && !hud_guide_target("id7", "hud:480x240", true) &&
+       !hud_guide_target("id7", r.targets, false));
+    ProjectionGuide guide(true);
+    int64_t now = 0;
+    Maneuver m;
+    m.kind = Maneuver::Right;
+    m.distance = "200 m";
+    int step = 0;
+    auto count = [&](const std::string &op) {
+        unsigned n = 0;
+        for (const auto &msg : r.ops) {
+            cr::Json fields;
+            if (cr::parse_json(msg, &fields) && fields["op"] == op)
+                ++n;
+        }
+        return n;
+    };
+    auto pump = [&](bool live) {
+        for (int i = 0; i < 40; ++i) {
+            guide.update(r.path, now += 100, live, 1, m, step);
+            r.poll();
+        }
+    };
+    pump(true);
+    ok("old server never gets a HUD layer", r.layer_op().empty() && !r.payloads);
+    pump(false);
+    r.hang_up();
+    r.guarded = true;
+    pump(true);
+    cr::Json j;
+    ok("030 guide preserves the right side of the 800x240 viewport", cr::parse_json(r.layer_op(), &j) && j["target"] == "hud" &&
+       j["kind"] == "image" && j["x"] == "470" && j["y"] == "220" && r.payloads == 1);
+    ok("panel animation uses the G65 pivot", j["h"] == "96" && std::stof(j["px"]) == 17 &&
+       std::stof(j["py"]) == 15 && count("animate") == 2);
+    m.distance = "100 m";
+    pump(true);
+    ok("a new distance sends one update", r.payloads == 2);
+    m.arrival = "16:17";
+    pump(true);
+    ok("trip changes do not use HUD upload budget", r.payloads == 2);
+    ok("distance changes keep the same panel motion", count("animate") == 2);
+    m.lanes = {{Lane::Straight, false}, {Lane::Right, true}};
+    pump(true);
+    ok("the independent lane layer stays below the panel", cr::parse_json(r.layer_op(), &j) &&
+       j["y"] == "316" && j["h"] == "44" && r.payloads == 3 && count("animate") == 2);
+    ++step;
+    pump(true);
+    ok("a new CarPlay index with identical artwork restarts motion only", count("animate") == 4 &&
+       count("stop") == 2 && r.payloads == 3);
+    m.lanes.clear();
+    pump(true);
+    ok("withdrawn lanes leave no stale image", count("drop") == 1 && r.payloads == 3);
+    r.hang_up();
+    r.guarded = false;
+    pump(true);
+    ok("no layer replay after renderer downgrade", r.layer_op().empty() && r.payloads == 3);
+
+    r.hang_up();
+    r.guarded = true;
+    ProjectionGuide compact(true, {false, false, false});
+    const auto animations = count("animate");
+    m.road = "First Street";
+    m.lanes = {{Lane::Straight, false}, {Lane::Right, true}};
+    auto compact_pump = [&]() {
+        for (int i = 0; i < 40; ++i) {
+            compact.update(r.path, now += 100, true, 1, m, step);
+            r.poll();
+        }
+    };
+    compact_pump();
+    ok("compact HUD uploads only the panel", r.payloads == 4 && count("animate") == animations);
+    m.road = "Second Street";
+    m.lanes.clear();
+    ++step;
+    compact_pump();
+    ok("hidden changes and step do not restart compact HUD", r.payloads == 4 && count("animate") == animations);
+    m.distance = "50 m";
+    compact_pump();
+    ok("compact HUD still updates distance", r.payloads == 5 && m.road == "Second Street");
+}
+
 int main()
 {
     layout_frames();
     signal(SIGPIPE, SIG_IGN);
     setvbuf(stdout, nullptr, _IONBF, 0);
+    projected_hud();
     hosting();
     layers_hosting();
     hosted_wake();

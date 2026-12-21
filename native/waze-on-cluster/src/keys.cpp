@@ -46,6 +46,10 @@ void define_keys(cld::Config *cfg)
     cfg->define("features_file", "/var/opt/waze-on-cluster/features.conf");
     cfg->define("cluster", "1");
     cfg->define("hud", "0");
+    cfg->define("hud_guide_030", "0");
+    cfg->define("hud_road_030", "1");
+    cfg->define("hud_lanes_030", "1");
+    cfg->define("hud_motion_030", "1");
     cfg->define("hud_fps", "10");
     cfg->define("hud_width_pct", "0");
     cfg->define("hud_offset_x", "0");

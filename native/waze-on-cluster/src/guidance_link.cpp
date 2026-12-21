@@ -917,6 +917,8 @@ bool GuidanceLink::take(Maneuver *m)
         } else if (!waiting) {
             shown = card_.shown(now_ms);
         }
+        carplay_step_ = source == PhoneGuidance::CarPlay && !phone_.list(PhoneGuidance::CarPlay).empty()
+                            ? phone_.carplay_step() : -1;
         on_hook_.store(source >= 0);
         // The destination still belongs to the same provider during
         // a short transition. Never retain the previous instruction.

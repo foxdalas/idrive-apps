@@ -118,6 +118,13 @@ struct Maneuver {
 bool maneuver_kind(const std::string &name, Maneuver::Kind *out);
 bool maneuver_from_command(const std::map<std::string, std::string> &msg, Maneuver *out);
 
+// Transparent native-size image for the 030 HUD. No map, trip or plate.
+// Crop the transparent 800x240 sHUD viewport to its guidance area.
+// Centre the viewport vertically on the 800x480 target without resampling.
+const unsigned kHudGuideX = 470, kHudGuideY = 100;
+const unsigned kHudGuideW = 320, kHudGuideH = 140;
+void render_hud_guide(const Maneuver &m, std::vector<uint8_t> *rgba);
+
 const unsigned kClockW = 450, kClockH = 42;
 void render_trip_bar(const Maneuver &m, std::vector<uint8_t> *rgba, bool large = false);
 

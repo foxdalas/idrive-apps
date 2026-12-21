@@ -120,6 +120,8 @@ public:
     /* Whether the card's manoeuvre is the phone's own (a hook's), not the
      * route box's. Any thread. */
     bool on_hook() const { return on_hook_.load(); }
+    // Snapshot taken on the main loop in take(), with the current instruction.
+    int carplay_step() const { return carplay_step_; }
     /* On the main loop, each pass: subscribes once due; true and the card's
      * manoeuvre when it changed since the last call. */
     bool take(Maneuver *m);
@@ -241,6 +243,7 @@ private:
     std::set<uint32_t> hook_uids_;   /* the senders taken */
     std::vector<uint8_t> hook_buf_;
     int64_t alive_checked_ = 0;
+    int carplay_step_ = -1;
     int hook_source_ = -3;   /* -2 waiting for CarPlay, -1 the route box */
     std::atomic<bool> on_hook_{false};
 };

@@ -347,6 +347,54 @@ static void scripts_test()
 
 int main()
 {
+    {
+        Maneuver m;
+        std::vector<uint8_t> pixels(32, 255);
+        render_hud_guide(m, &pixels);
+        ok("HUD clears when the route ends", pixels.empty());
+        m.kind = Maneuver::Right;
+        m.distance = "150 m";
+        m.road = "Park Avenue";
+        const Lane straight{Lane::Straight, false};
+        m.lanes = {straight, straight, {Lane::Right, true}};
+        render_hud_guide(m, &pixels);
+        auto peak = [&](int x, int w) {
+            unsigned top = 0;
+            for (int y = 98; y < 130; ++y)
+                for (int dx = 0; dx < w; ++dx) {
+                    const auto *p = &pixels[(y * kHudGuideW + x + dx) * 4];
+                    top = std::max(top, unsigned(p[0]) * p[3]);
+                }
+            return top;
+        };
+        ok("HUD three lanes use a 36px pitch with only the right arrow bright",
+           pixels.size() == kHudGuideW * kHudGuideH * 4 && !pixels[3] &&
+           peak(97, 32) && peak(133, 32) < 40000 && peak(169, 32) > 60000 && !peak(201, 40));
+        for (size_t count = 2; count <= 6; ++count) {
+            Maneuver row = m;
+            row.lanes.assign(count, straight);
+            row.lanes.back() = {Lane::Right, true};
+            render_hud_guide(row, &pixels);
+            const int start = count == 6 ? 58 : count == 5 ? 79 : 97;
+            ok("HUD lane count selects the sHUD offset", !peak(0, start) && peak(start, 32) &&
+               peak(start + 36 * (count - 1), 32) > 60000);
+        }
+        render_hud_guide(m, &pixels);
+        auto before = pixels;
+        m.next_lanes = {{Lane::Left, true}, straight};
+        m.arrival = "14:00";
+        render_hud_guide(m, &pixels);
+        ok("no next-turn arrows or trip on the HUD", pixels == before);
+        m.lanes.clear();
+        render_hud_guide(m, &pixels);
+        m.lanes = {straight, straight};
+        render_hud_guide(m, &before);
+        ok("no recommendation leaves the lane row out", pixels == before);
+        m.lanes = {straight, {Lane::Straight, true}};
+        render_hud_guide(m, &pixels);
+        ok("lane changes keep the panel stationary", std::equal(before.begin(), before.begin() + 98 * kHudGuideW * 4,
+                                                               pixels.begin()));
+    }
     Maneuver::Kind k = Maneuver::None;
     ok("kinds by name", maneuver_kind("left", &k) && k == Maneuver::Left && maneuver_kind("uturn", &k) &&
                             k == Maneuver::UTurn && maneuver_kind("none", &k) && k == Maneuver::None &&

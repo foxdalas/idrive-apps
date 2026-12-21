@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+The optional 030 HUD mode waits for BMW guidance and pop-ups to clear
+before it displays CarPlay directions. Existing HUD settings stay unchanged.
+
 ## 0.10.5
 
 On 030, yield the ordinary BMW lane row to a visible CarPlay lane card.

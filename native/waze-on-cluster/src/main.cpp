@@ -493,7 +493,8 @@ int serve(Config cfg)
         {"cluster", 0, 1},          {"hud", 0, 1},                   {"hud_fps", 1, 30},
         {"hud_width_pct", 0, 100},  {"hud_offset_x", -800, 800},     {"hud_offset_y", -800, 800},
         {"hud_scale_down", 0, 1},   {"hud_round_corners", 0, 1},     {"hud_black_background", 0, 1},
-        {"hud_keep_shown", 0, 1}, {"hud_sources_030", 0, 1},
+        {"hud_keep_shown", 0, 1}, {"hud_guide_030", 0, 1}, {"hud_sources_030", 0, 1},
+        {"hud_road_030", 0, 1}, {"hud_lanes_030", 0, 1}, {"hud_motion_030", 0, 1},
         {"freeze_ms", 0, 600000},   {"freeze_min_fps", 1, 60},       {"alt_screen_port", 0, 65535},
         {"idle_ms", 1000, 600000},  {"blank_ms", 1000, 600000},
         {"alt_screen_uid", 0, 4294967294L}, {"gpu_copy", 0, 1},   {"hosted_vpp_scale", 0, 1},
@@ -624,7 +625,9 @@ int serve(Config cfg)
     const AltScreen alt((uint16_t)cfg.num("alt_screen_port"), (uint32_t)cfg.num("alt_screen_uid"));
     StreamLiveness liveness(vc.stall_ms);
     NativeSession native;
-    Id8Guide panel;
+    const bool hud_guide = eta030 && cfg.num("hud_guide_030") == 1;
+    ProjectionGuide panel(hud_guide, {cfg.num("hud_road_030") == 1, cfg.num("hud_lanes_030") == 1,
+                                     cfg.num("hud_motion_030") == 1});
     Maneuver instruction;
     Layouts layouts(vc.tex_width, vc.tex_height, vc.carplay_group, vc.src_crop, id8);
     KeyframeAsk keyframe_ask;
@@ -752,8 +755,11 @@ int serve(Config cfg)
                                     seq_w == 1920 && (seq_h == 900 || seq_h == 720)
                               : liveness.live(alt_state, producer.last_frame_ms(), now);
         const VideoProducer::StreamState st = producer.update_live(live, now);
-        if (id8)
-            panel.update(fc.socket, now, live && !st.frozen && guided, provider, instruction);
+        if (id8 || hud_guide) {
+            const bool available = !hud_guide || (guidance.on_hook() && !guidance.bmw_route() && !feed.hud_feed());
+            panel.update(fc.socket, now, live && !st.frozen && guided && available, provider, instruction,
+                         guidance.carplay_step());
+        }
         producer.set_pictures(feed.wants_frames());
         feed.set_stream(live, st.frozen, st.picture);
         feed.set_picture_coming(producer.picture_pending());

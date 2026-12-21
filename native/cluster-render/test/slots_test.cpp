@@ -5346,6 +5346,65 @@ int main()
     preload_stalls_no_reconnect();
     hud_auto();
     {
+        FakePort port;
+        FakeScenes scenes;
+        SlotManager m{&port, &scenes};
+        TargetSpec hud;
+        hud.name = "hud"; hud.slot = kHudSlot; hud.scene_id = kPanelScene;
+        hud.width = 800; hud.height = 480;
+        hud.yield_slots = {0x321, 0x322};
+        ok("ordinary HUD keeps the stock yield policy", !hud.guarded_hud());
+        hud.yield_slots.push_back(0x300);
+        ok("explicit roadbook and both popup slots enable the guard", hud.guarded_hud());
+        m.add(hud);
+        int64_t now = 100000;
+        auto run = [&](int ms) { for (int d = 0; d < ms; d += 10) m.tick(now += 10); };
+        auto row = [&](uint64_t slot, unsigned state, uint64_t id, unsigned map) {
+            SlotInfo s; s.slot = slot; s.status = state; s.content = id; s.map_status = map;
+            m.on_slots({s}, now);
+        };
+        calls.clear();
+        m.want(0, true, false, false, false);
+        row(0x321, 1, 0, 0);
+        row(0x322, 1, 0, 0);
+        run(2000);
+        ok("HUD polls for missing roadbook rows", joined().find("slots?") != std::string::npos);
+        ok("HUD waits for the roadbook report even with yield off", joined().find("request hud") == std::string::npos);
+        row(0x300, 1, 0, 0);
+        m.want(0, false, false, false, false);
+        run(2000);
+        m.want(0, true, false, false, false);
+        run(750);  // 030 roadbook appeared 747 ms after guidingProvider 1
+        ok("no startup flash with a cached free table", joined().find("request hud") == std::string::npos);
+        row(0x300, 2, 0x01000210, 1);
+        run(2000);
+        ok("no request over BMW guidance", joined().find("request hud") == std::string::npos);
+        row(0x300, 1, 0, 0);
+        run(1400);
+        ok("HUD waits out the cooldown", joined().find("request hud") == std::string::npos);
+        run(350);
+        ok("HUD available after the roadbook closes", joined().find("request hud") != std::string::npos);
+        m.on_shown(kPanelScene, now);
+        run(20);
+        calls.clear();
+        m.on_other_foreground(0x01000211, now);
+        run(20);
+        ok("HUD releases before BMW phone guidance row", joined().find("release hud") != std::string::npos);
+        calls.clear();
+        run(2300);
+        ok("free table cannot override foreground callback", joined().find("request hud") == std::string::npos);
+        row(0x300, 2, 0x01000211, 1);
+        m.on_other_unmapped(0x01000211, now);
+        run(2000);
+        ok("HUD waits for the busy row after unmap", joined().find("request hud") == std::string::npos);
+        row(0x300, 1, 0, 0);
+        now += 3000;
+        run(200);
+        ok("quiet time starts on first clear tick", joined().find("request hud") == std::string::npos);
+        run(1500);
+        ok("HUD returns after both sources clear", joined().find("request hud") != std::string::npos);
+    }
+    {
         /* The HUD's media pop-up (0x322): the HUD map gives way while it shows */
         TargetSpec hud2;
         FakePort port2;

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <type_traits>
 
 #include "card_font.h"
 
@@ -440,7 +441,127 @@ void draw_line(Canvas *c, const std::vector<CardRun> &runs, int x, int y, uint8_
     }
 }
 
+#ifdef WOC_PRIVATE_HUD_SYMBOLS
+#include "hud_symbols.h"
+
+template <typename Kind>
+bool hud_symbol(Canvas *canvas, Kind kind, int x, int y, bool muted = false)
+{
+    const uint8_t *alpha = hud_mask(kind);
+    if (!alpha)
+        return false;
+    const int size = (std::is_same<Kind, Lane::Direction>::value || std::is_same<Kind, unsigned>::value) ? 32 : 52;
+    for (int dy = 0; dy < size; ++dy)
+        for (int dx = 0; dx < size; ++dx)
+            canvas->blend(x + dx, y + dy, 255, 255, 255,
+                          (muted ? 0.38f : 1.f) * alpha[dy * size + dx] / 255.f);
+    return true;
+}
+#else
+template <typename Kind>
+bool hud_symbol(Canvas *, Kind, int, int, bool = false) { return false; }
+#endif
+
+bool hud_maneuver(Canvas *c, const Maneuver &m, int x, int y)
+{
+    if (m.kind == Maneuver::Arrive || m.kind == Maneuver::ArriveLeft || m.kind == Maneuver::ArriveRight)
+        return hud_symbol(c, 720, x, y);
+    if (m.kind == Maneuver::Roundabout) {
+        // Only use a fixed arrow for an exact exit bearing. Never round
+        // another exit to one of the eight stock directions.
+        const int angle = (m.exit_deg % 360 + 360) % 360;
+        return hud_symbol(c, (m.clockwise ? 360 : 0) + angle, x, y);
+    }
+    return m.other_angles.empty() && hud_symbol(c, m.kind, x, y);
+}
+
+bool hud_lane(Canvas *c, const Lane &lane, int x, int y)
+{
+    if (lane.alternatives.empty())
+        return hud_symbol(c, lane.direction, x, y, !lane.highlighted);
+    // BMW's compound arrows share a stem. Draw the recommended branch
+    // last so the muted branches cannot dim that stem.
+    auto includes = [&](Lane::Direction d) {
+        return lane.direction == d ||
+               std::find(lane.alternatives.begin(), lane.alternatives.end(), d) != lane.alternatives.end();
+    };
+    const bool straight = includes(Lane::Straight), left = includes(Lane::Left), right = includes(Lane::Right);
+    if (size_t(straight + left + right) != lane.alternatives.size() + 1)
+        return false;
+    auto part = [&](Lane::Direction d) -> unsigned {
+        if (lane.alternatives.size() == 2)
+            return d == Lane::Straight ? 805 : d == Lane::Left ? 806 : 807;
+        if (d == Lane::Straight)
+            return 800;
+        return (straight ? 801 : 803) + (d == Lane::Right);
+    };
+    for (auto d : lane.alternatives)
+        if (!hud_symbol(c, part(d), x, y, true))
+            return false;
+    return hud_symbol(c, part(lane.direction), x, y, !lane.highlighted);
+}
+
 }  // namespace
+
+void render_hud_guide(const Maneuver &m, std::vector<uint8_t> *rgba)
+{
+    rgba->clear();
+    if (m.kind == Maneuver::None || m.kind == Maneuver::Other)
+        return;
+
+    rgba->assign(kHudGuideW * kHudGuideH * 4, 0);
+    Canvas c{rgba, kHudGuideH, kHudGuideW};
+    const bool lanes = m.has_lanes() && std::any_of(m.lanes.begin(), m.lanes.end(),
+                                                   [](const Lane &l) { return l.highlighted; });
+    // G65 projected mode sends a single step and a merged row. Keep the
+    // main panel fixed as lane information comes and goes.
+    const int x = 487 - kHudGuideX, y = 115 - kHudGuideY;
+    if (!hud_maneuver(&c, m, x + 7, y + 7)) {
+        draw_icon(&c, m, x + 7, y + 7, 52);
+        if (numbered_exit(m))
+            exit_label(&c, m.exit_number, x + 33, y + 34);
+    }
+
+    const int tx = x + 65, width = 221;
+    const int baseline = y + (m.distance.empty() || m.road.empty() ? 42 : 27);
+    auto text = [&](const std::string &value, int line, int left, int available, const CardFont &font) {
+        int w = 0;
+        const auto runs = card_line(font, value, available, &w);
+        draw_line(&c, runs, left, line, 255, 255, 255);
+        return w;
+    };
+#ifdef WOC_PRIVATE_HUD_SYMBOLS
+    // Numerals UI has no lowercase units. Use the text face for the unit,
+    // a localised instruction, or an unusually long distance.
+    const size_t split = m.distance.find(' ');
+    const std::string number = m.distance.substr(0, split);
+    const bool numeric = !number.empty() && number.size() <= 7 &&
+                         number.find_first_not_of("0123456789.,") == std::string::npos;
+    const CardFont &road = kHudRoadFont;
+    if (numeric) {
+        const int start = text(number, baseline, tx, width, kHudNumberFont) + 6;
+        if (split != std::string::npos && start < width)
+            text(m.distance.substr(split + 1), baseline, tx + start, width - start, road);
+    } else {
+        text(m.distance, baseline, tx, width, road);
+    }
+#else
+    const CardFont &road = card_font_road();
+    text(m.distance, baseline, tx, width, card_font_distance());
+#endif
+    text(m.road, m.distance.empty() ? baseline : y + 55, tx, width, road);
+
+    if (!lanes)
+        return;
+    const int offset = m.lanes.size() == 6 ? 15 : m.lanes.size() == 5 ? 36 : 54;
+    int lx = 513 - kHudGuideX + offset;
+    const int ly = 198 - kHudGuideY;
+    for (const Lane &lane : m.lanes) {
+        if (!hud_lane(&c, lane, lx, ly))
+            draw_lane(&c, lane, lx, ly, 32, true);
+        lx += 36;
+    }
+}
 
 bool maneuver_kind(const std::string &name, Maneuver::Kind *out)
 {

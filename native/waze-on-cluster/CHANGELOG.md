@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.18.14
+
+Bring the shared firmware checks and diagnostic app ID handling from
+the main 0.18.6 release to the preview. Keep the 030 HUD diagnostics
+and the existing card layout.
+
 ## 0.18.13
 
 The 030 diagnostic preview counts route events across all views and checks
@@ -51,7 +57,7 @@ only when the cluster reports it available. Check the media widget and
 save logs. If the strip cannot be shown it returns to the map. Select
 Below the arrow or Off to stop using this slot. No change to iDrive 8 layout.
 
-## 0.18.6
+## Preview 0.18.6
 
 On iDrive 7 with CarPlay 030_016_002 and an active CarPlay route, the
 top turn card offers trip information in the gap near the cluster clock.
@@ -102,6 +108,12 @@ row below. The card stays within 450 pixels as text grows; below the
 position arrow it remains one compact line. Keep the image layer when text
 wraps or trip times change, save size after adjustment settles, and let real
 directions take priority over automatic size examples.
+
+## 0.18.6
+
+Maps on cluster reads the diagnostic app IDs without starting up the
+capture service’s code. CarPlay and Android Auto share the same checks
+for firmware build IDs.
 
 ## 0.18.5
 

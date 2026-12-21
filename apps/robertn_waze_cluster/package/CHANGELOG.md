@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.10.12
+
+Bring the shared firmware checks and diagnostic app ID handling from
+the main 0.18.6 release to the preview. Keep the 030 HUD diagnostics
+and the existing card layout.
+
 ## 0.10.11
 
 The 030 diagnostic preview counts route events across all views and checks

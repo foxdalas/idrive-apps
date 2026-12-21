@@ -631,7 +631,10 @@ function kombiNet() {
     var nd = path.join(dir, 'net-snap');
     fs.mkdirSync(nd);
     cp.execFileSync(process.execPath, [path.join(CUR, 'logs_extra.js'), 'snapshot', nd], { env: Object.assign({}, XENV, NET) });
-    assert(!fs.existsSync(path.join(nd, 'kombi-net.txt')) && !fs.existsSync(args), 'the snapshot ran the network tools');
+    assert(!fs.existsSync(path.join(nd, 'kombi-net.txt')), 'the snapshot ran the network tools');
+    assert.strictEqual(fs.readFileSync(args, 'utf8').trim(),
+        'journalctl -b -q --no-pager -o cat -u runvariantp.service -n 512');
+    fs.unlinkSync(args);
     var k = kombi(Object.assign({}, XENV, NET));
     var called = fs.readFileSync(args, 'utf8').split('\n').filter(Boolean);
     assert.deepStrictEqual(called, ['stroke statusall',

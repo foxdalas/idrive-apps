@@ -91,6 +91,8 @@ public:
     {
         if (!fetched.erase(t.scene_id))
             return false;
+        // A guide may have been fetched before its slot was known.
+        slot_of[t.scene_id] = t.slot;
         remaps++;
         pending[t.scene_id] = now + grant_ms;
         return true;

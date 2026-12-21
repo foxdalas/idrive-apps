@@ -5,7 +5,7 @@
     "type": "OnlineApp",
     "name": "robertn_waze_cluster",
     "vendor": "Robert Nisipeanu",
-    "version": "0.10.14",
+    "version": "0.10.15",
     "defaultLanguage": "en_GB",
     "uiDescriptions": [
       {

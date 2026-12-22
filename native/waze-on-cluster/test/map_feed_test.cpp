@@ -2198,12 +2198,31 @@ static void trip_slot_030()
                     return true;
         return false;
     };
+    const auto clock_matches = [&]() {
+        std::vector<uint8_t> expected;
+        render_trip_bar(m, &expected, true);
+        auto *graph = r.gpu.graph("guide_auto");
+        if (graph && count(2, 638) == 1)
+            for (const auto &kv : graph->shown.buffers)
+                if (kv.second.px == expected)
+                    return true;
+        return false;
+    };
     const auto first_strip = strip_id(crs::LayerState::Shown);
     ok("030: top map pixels contain the turn only", map_matches(false));
+    ok("030: full trip text is drawn in the clock area", clock_matches());
+    m.road = "Park Avenue";
+    m.lanes = {{Lane::Left, true}, {Lane::Straight, false}, {Lane::Straight, false}};
+    m.arrival = "15:27";
+    r.feed->set_card(m, false);
+    r.pump(500, &f);
+    ok("030: lane recommendations and a new ETA update different surfaces",
+       map_matches(false) && clock_matches() && strip_id(crs::LayerState::Shown) == first_strip);
+    m.lanes.clear();
     r.feed->set_card(m, true);
     r.pump(500, &f);
     ok("030: compact map pixels exclude all trip fields and the clock remains",
-       map_matches(true) && first_strip && strip_id(crs::LayerState::Shown) == first_strip);
+       map_matches(true) && clock_matches() && first_strip && strip_id(crs::LayerState::Shown) == first_strip);
     r.feed->set_card(m, false);
     r.pump(500, &f);
     r.svc->slots().on_turn_visibility(0x01000311, 1);

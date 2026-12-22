@@ -129,7 +129,7 @@
       "key": "motion",
       "type": "bool",
       "default": true,
-      "label": "Animate turns and lanes"
+      "label": "Animate guidance and traffic"
     },
     {
       "key": "autoStart",

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Resume High3 HUD navigation after a BMW pop-up when both the map change
+and the slot table confirm the compact roadbook is parked again.
+Report the active pop-up or list while waiting. Accept bounded timing
+and target change counts from G65 HUD for troubleshooting.
+
 ## 0.11.0
 
 An app that hosts the map can name the place for its turn card there, and the

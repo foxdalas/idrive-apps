@@ -1429,6 +1429,21 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
                             " bar=" + std::to_string(static_cast<int>(lo)) + ".." +
                             std::to_string(static_cast<int>(hi)) + "/" + trend + " position=" + pos;
                 }
+                // Optional cumulative counts only. Never log object IDs,
+                // coordinates, sampled timestamps or arbitrary IPC text.
+                if (c.hud_split && road != "off" && j.count("gaps")) {
+                    std::string counts;
+                    for (const char *name : {"gaps", "jumps", "late", "switches", "losses",
+                                             "withdrawals", "cautions", "rejected"}) {
+                        double n = 0;
+                        if (!num(j, name, 0, 65535, &n, &error) || n != static_cast<int>(n)) {
+                            counts.clear();
+                            break;
+                        }
+                        counts += std::string(" ") + name + "=" + std::to_string(static_cast<int>(n));
+                    }
+                    lanes += counts;
+                }
                 const std::string inputs = road + "/" + camera + lanes;
                 if (inputs != c.hud_inputs) {
                     c.hud_inputs = inputs;

@@ -3,8 +3,9 @@ G65 HUD
 The app integrates and modifies HUD Widgets from bimmer-lab/apps at
 bfecc14c23053159a461fe39f8977fa9686d66bf. See LICENSES/bimmer-lab.txt
 and LICENSES/kit.txt. The new G65 integration is GPL-3.0-or-later.
-The navigation graphics and raster glyphs in hud/shud030.bin, the G65
-display masks in the desktop reference and the original artwork used for the
+The navigation graphics and raster glyphs in hud/shud030.bin, the vehicle
+geometry used for the rear views in hud/vehicles.bin, the G65 display
+masks in the desktop reference and the original artwork used for the
 launcher icon are BMW resources, outside the software licences. The source
 package uses the head unit's own SDK at install time.
 

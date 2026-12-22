@@ -358,20 +358,10 @@ function describe(m) {
 }
 
 /*
- * Giving way, and why it's rare and lasts for the route (2026-11-09 lifecycle review, cluster-render's README):
- * when Redline drops its layers the HUD slot stays mapped, empty and transparent for hud_linger_ms (3 s, after a
- * 250 ms fade): nothing shows, neither the tach nor BMW's card. Then BMW's card (parked behind Redline) is shown,
- * and Redline asking again is parked behind it until BMW unmaps it, at the route's end. So:
- *   - Redline gives way only after GIVE_WAY_MS with no readable turn on a route for certain, counted from the
- *     latest of the route's start, the last readable turn and the directions coming back on: short gaps (a slow or
- *     failed call, a reply without a turn, the shared native queue busy) show the tach without an arrow, never a
- *     stale one, and never blank the HUD.
- *   - Never for a guide whose turns it has read this drive (2026-11-10: a U-turn in a cul-de-sac, Apple Maps
- *     working out the new route for over 15 s, Redline gave way and BMW's card stuck on "Calculating Route" for the
- *     rest of the trip). Its turns will come again: the tach without an arrow until they do.
- *   - Once it has given way it stays out for the route (no flapping, no blank gaps): until the route ends, or no
- *     reply at all has come for BACK_MS (CarPlay unplugged with its "guiding" flag left on). Coming back while
- *     BMW's card is up only parks Redline behind it.
+ * A confirmed BMW route may start before its first readable turn. Yield
+ * while it remains unreadable, even if the event list keeps answering.
+ * A usable step resumes eligibility on this route. The renderer still
+ * waits for the cluster to release its own pop-up before showing ours.
  */
 const GIVE_WAY_MS = 15000;
 const BACK_MS = 60000;
@@ -388,9 +378,9 @@ function Tracker() {
     const lanes = new Lanes030();
     // the last readable turn (giving way counts from it), the last reply of any kind, the current turn's identity
     let lastTurnAt = -Infinity, lastDataAt = -Infinity, turnKey = '';
-    // given way for this route; when the directions were last asked for (coming back on after a pause restarts the count)
+    // A pause in HUD requests resets the grace period.
     let gaveWay = false, lastViewAt = -Infinity, resumedAt = -Infinity;
-    // the guides whose turns Redline has read this drive (CAR_PLAY, ANDROID_AUTO, BMW): never given way to again
+    // Sources that have delivered at least one manoeuvre this drive.
     const readable = {};
     // a phone left named as the provider after its route was cancelled, on a car that sends the phones' "guiding"
     // flags (sureSeen) with that flag off: it's BMW's own route now, not the phone's (2026-11-10 review: BMW's nav
@@ -518,7 +508,7 @@ function Tracker() {
         },
         /**
          * What the HUD does: { show: object | null, giveWay }. mode: 'off' | 'route' | 'near'.
-         * giveWay: Redline out of the way for BMW's card (see above).
+         * giveWay: waiting for the first usable BMW instruction.
          */
         view(mode, now) {
             // asked again after a pause (the HUD or its directions were off, Comfort hid it): the count starts again
@@ -527,16 +517,15 @@ function Tracker() {
             if (mode === 'off') return { show: null, giveWay: false };
             if (!routing()) { gaveWay = false; return { show: null, giveWay: false }; }
             if (phonesMismatch(route)) return { show: null, giveWay: false, mismatch: true };
+            const m = self.current(now);
+            if (gaveWay && m && !m.unreliable && m.kind !== 'follow') gaveWay = false;
             if (gaveWay) {
-                // out for the route; back when nothing has answered for BACK_MS (a flag left on by a phone that's gone)
+                // A flag left on by a disconnected source must also expire.
                 if (now - Math.max(lastDataAt, route.sureSince, resumedAt) < BACK_MS) return { show: null, giveWay: true };
                 gaveWay = false; resumedAt = now;
             }
-            const m = self.current(now);
             if (!m) {
-                // never for a phone's route (CarPlay, Android Auto): BMW's card for it is drawn from the same turns
-                // Redline reads, so with none readable there's no card either, and stepping aside left the HUD empty
-                // (2026-11-10, issue #91: Waze guiding, Cluster functions' map held off too). The tach stays, no arrow.
+                // A projected route and the native card use the same phone steps.
                 const g = guide();
                 if (g !== 'CAR_PLAY' && g !== 'ANDROID_AUTO' && routeSure(route) && !readable[g] && now - Math.max(route.sureSince, lastTurnAt, resumedAt) >= GIVE_WAY_MS) gaveWay = true;
                 return { show: null, giveWay: gaveWay };

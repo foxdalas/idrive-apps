@@ -10,7 +10,7 @@ const { Canvas } = require('./kit/canvas');
 const { bytes } = require('./art030');
 const TURN = { x: 360, y: 96, w: 320, h: 96, px: 17, py: 15, hud_instruction: 1 };
 const ROW = { x: 464, y: 174, w: 210, h: 24, hud_instruction: 1 };
-const SOLO = { x: 232, y: 100, w: 224, h: 80, fps: 10 };
+const SOLO = { x: 232, y: 100, w: 224, h: 80, fps: 20 };
 const COMPANION = Object.assign({}, SOLO, { x: 124, hud_instruction: 1 });
 const amber = '#ffcb65';
 
@@ -35,42 +35,57 @@ function camera(cv, art, item, w, h) {
     }
 }
 
-// Neutral rear silhouettes. The red/green indications of the BMW assistance
-// system are not repurposed as vehicle highlights.
-function vehicle(cv, cx, bottom, width, height, kind) {
-    const x = cx - width / 2, top = bottom - height;
-    const points = (list) => list.map(([u, v]) => [x + width * u, top + height * v]);
-    const box = kind === 'large', inset = box ? 0.06 : kind === 'van' ? 0.1 : 0.17;
-    for (const dx of [0.05, 0.76]) cv.roundRect(x + dx * width, top + height * 0.68, width * 0.19, height * 0.32, 1.4, '#607f9e');
-    cv.convex(points([[0, .51], [inset, .06], [.35, 0], [.65, 0], [1 - inset, .06], [1, .51],
-        [.96, .88], [.04, .88]]), '#d8edff');
-    cv.convex(points([[.04, .54], [inset + .045, .12], [1 - inset - .045, .12], [.96, .54]]), box ? '#8bb2d3' : '#355879');
-    cv.convex(points([[.04, .51], [.96, .51], [.91, .84], [.09, .84]]), '#739cc4');
-    if (box) cv.line(cx, top + .1 * height, cx, top + .79 * height, 1.2, '#37587c');
-    for (const dx of [.025, .695])
-        cv.roundRect(x + width * dx, top + height * .53, width * .28, Math.max(1.7, height * .106), .8, '#f3fbff');
-    cv.fillRect(x + width * .23, bottom - height * .24, width * .54, Math.max(1, height * .06), '#c1e0f9');
+// Area-filter the baked mesh at fractional coordinates. Accumulate colour
+// with its coverage so transparent texels never add a black border.
+function vehicle(cv, cx, car, model) {
+    if (!model || !car.alpha) return;
+    const left = cx - car.width / 2, top = car.y - car.height;
+    const sx = model.w / car.width, sy = model.h / car.height, d = model.d;
+    const c = [0, 0, 0, 255];
+    for (let y = Math.floor(top); y < car.y; ++y) {
+        const y0 = Math.max(0, (y - top) * sy), y1 = Math.min(model.h, (y + 1 - top) * sy);
+        for (let x = Math.floor(left); x < left + car.width; ++x) {
+            const x0 = Math.max(0, (x - left) * sx), x1 = Math.min(model.w, (x + 1 - left) * sx);
+            let r = 0, g = 0, b = 0, a = 0;
+            for (let v = Math.floor(y0); v < y1; ++v) {
+                const h = Math.min(y1, v + 1) - Math.max(y0, v);
+                for (let u = Math.floor(x0); u < x1; ++u) {
+                    const i = (v * model.w + u) * 4;
+                    const k = d[i + 3] * h * (Math.min(x1, u + 1) - Math.max(x0, u));
+                    r += d[i] * k; g += d[i + 1] * k; b += d[i + 2] * k; a += k;
+                }
+            }
+            if (!a) continue;
+            c[0] = r / a; c[1] = g / a; c[2] = b / a;
+            cv._blend(x, y, c, car.alpha * a / (255 * sx * sy));
+        }
+    }
 }
 
+const snap = (x) => Math.round(x * 8) / 8;
+const opacity = (v) => v == null ? 1 : Math.round(v * 32) / 32;
+// Height/width of the four rear views in vehicles.bin. Fit the full
+// object, including tyres, without covering the ego cursor.
+const ratios = { car: 66 / 80, van: 83 / 80, large: 110 / 80, bus: 111 / 80 };
 function perspective(road, w, h) {
     const cx = w / 2, bottom = h - 4, top = 5;
-    const half = Math.min(cx - 5, (h - 8) * Math.max(.60, Math.min(.86, road.width * .195)));
-    const halfFar = half * .22;
+    const half = snap(Math.min(cx - 5, (h - 8) * Math.max(.60, Math.min(.86, road.width * .195))));
+    const halfFar = snap(half * .22);
     const cars = [];
     let last = bottom - 25;
     for (const car of road.cars) {
         const depth = 1 / (1 + car.x / 34);
-        const y = Math.round(top + 10 + depth * (bottom - top - 36));
+        const y = snap(top + 10 + depth * (bottom - top - 36));
         const laneWidth = 2 * (halfFar + (half - halfFar) * (y - top) / (bottom - top));
-        const scale = car.kind === 'large' ? 1 : car.kind === 'van' ? .8 : .66;
-        const width = Math.min(Math.round(Math.min(1, car.width / road.width) * laneWidth),
-            Math.round(.48 * h), Math.floor((y - 2) / scale));
-        const height = Math.round(width * scale);
-        if (width < 16 || y > last || y - height < 1) continue;
-        cars.push({ y, width, height, kind: car.kind });
+        const ratio = ratios[car.kind];
+        if (!ratio) continue;
+        const width = snap(Math.min(car.width / road.width * laneWidth, .48 * h, (y - 2) / ratio));
+        const height = snap(width * ratio);
+        if (width < 8 || y > last || y - height < 1) continue;
+        cars.push({ y, width, height, kind: car.kind, alpha: opacity(car.alpha) });
         last = y - height - 4;
     }
-    return { cx, top, bottom, half: Math.round(half), halfFar: Math.round(halfFar), cars };
+    return { cx, top, bottom, half, halfFar, cars, alpha: opacity(road.alpha) };
 }
 
 function drawRoad(cv, art, r, offset) {
@@ -78,7 +93,7 @@ function drawRoad(cv, art, r, offset) {
     const { top, bottom, half, halfFar } = r;
     for (let y = top; y <= bottom; y++) {
         const t = (y - top) / (bottom - top), edge = halfFar + (half - halfFar) * t;
-        const a = Math.min(1, 8 * t, 6 * (1 - t));
+        const a = r.alpha * Math.min(1, 8 * t, 6 * (1 - t));
         cv.fillRect(cx - edge, y, edge * 2, 1, [54, 133, 225, Math.round(52 * a)]);
         for (const sign of [-1, 1]) {
             const x = cx + sign * edge;
@@ -87,7 +102,7 @@ function drawRoad(cv, art, r, offset) {
             cv.fillRect(x - thick, y, thick * 2, 1, [145, 207, 255, Math.round(240 * a)]);
         }
     }
-    for (const car of r.cars) vehicle(cv, cx, car.y, car.width, car.height, car.kind);
+    for (const car of r.cars) vehicle(cv, cx, car, art.vehicles[car.kind]);
     // Original SHUD030 ego cursor without the static horizon.
     for (let y = 2; y <= 30; y++) {
         const pos = 8 + (y * 800 + 366) * 4;
@@ -95,17 +110,19 @@ function drawRoad(cv, art, r, offset) {
     }
 }
 
-function layout(road, panel) {
+function layout(road, panel, roadEnabled) {
     // Keep the ego cursor fixed when a camera notice appears or clears.
     const inset = 112;
-    return { panel, inset, road: road && perspective(road, SOLO.w - inset, SOLO.h) };
+    // Reserve the right cell while the live lane is acquiring or
+    // temporarily absent. This also pins the camera through a dropout.
+    return { panel, inset, cameraX: road || roadEnabled ? 0 : inset, road: road && perspective(road, SOLO.w - inset, SOLO.h) };
 }
 function context(art, plan) {
     const cv = new Canvas(SOLO.w, SOLO.h);
     if (plan.panel) {
-        const part = new Canvas(plan.road ? plan.inset : SOLO.w - plan.inset, SOLO.h);
+        const part = new Canvas(plan.inset, SOLO.h);
         camera(part, art, plan.panel, part.w, part.h);
-        cv.blit(part, plan.road ? 0 : plan.inset, 0);
+        cv.blit(part, plan.cameraX, 0);
     }
     if (plan.road) drawRoad(cv, art, plan.road, plan.inset);
     return bytes(cv);

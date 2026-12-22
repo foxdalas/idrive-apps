@@ -24,7 +24,7 @@ module.exports = (sdk) => require('./kit/mgu')(sdk).run({
     },
     start(ctx) {
         let hud = ctx.background;
-        require('./hud_log').install(ctx);
+        const logReady = require('./hud_log').install(ctx);
         const screen = ctx.ui.comp('MAIN');
         let visible = false, writing = false, latest = '', rendered = null;
         // Status is informational only. A slow HMI must never build up
@@ -63,5 +63,6 @@ module.exports = (sdk) => require('./kit/mgu')(sdk).run({
             visible = !!(ev && ev.visible);
             if (visible) ctx.refresh();
         });
+        return logReady;
     }
 });

@@ -236,12 +236,14 @@ async function arbitration(h, ctx, host, states, other) {
 }
 
 async function context030(h, ctx, host) {
+    const events = [];
+    ctx.log.event = (event) => events.push(event);
     const { camera, reply, scene } = require('./events030');
     const { emit, settings } = ctx;
     assert(h.client.context030);
     assert(!settings.get('roadView'));
     assert(!ctx.handlers.cyclicSceneUpdate);
-    let response = reply(camera('speedCamera', '350', 4)), cameras = 0, turns = 0;
+    let response = reply(camera('speedCamera', '350', 4)), cameras = 0, turns = 0, haveStep = false;
     ctx.signals.call = (proxy, method, params, timeout) => {
         assert.strictEqual(method, 'queryContent');
         const types = params.viewConfigs[0].viewport.includedTypes;
@@ -251,7 +253,7 @@ async function context030(h, ctx, host) {
             return response ? Promise.resolve(response) : Promise.reject(new Error('test failure'));
         }
         turns++;
-        return Promise.resolve(reply(F.turn()));
+        return Promise.resolve(haveStep ? reply(F.turn()) : reply());
     };
     ctx.clear();
     emit('speedLimitWarningsEnabled', false);
@@ -273,25 +275,35 @@ async function context030(h, ctx, host) {
     await until(() => h.pictures.size === 0, 'event gone');
     settings.set('roadView', true);
     await until(() => ctx.handlers.cyclicSceneUpdate, 'road subscription');
+    // The provider clock advances during a transport stall as well.
+    const start = Date.now();
     let stamp = 0;
-    const push = () => { stamp += 50; emit('cyclicSceneUpdate', { scene: scene(stamp) }); };
+    const push = () => { stamp = Date.now() - start; emit('cyclicSceneUpdate', { scene: scene(stamp) }); };
     let interval = setInterval(push, 50);
     try {
         await until(() => h.drawn() && h.programme.road, 'ego lane and vehicle', 4800);
         await until(() => host.log().includes('road=vehicles camera=empty'), 'privacy-safe road log');
+        assert(/road=vehicles camera=empty.* gaps=\d+ jumps=\d+ late=\d+ switches=\d+ losses=\d+ withdrawals=\d+ cautions=\d+ rejected=\d+/.test(host.log()));
+        assert(!/objectId|positionX|sourceTimeStamp/.test(host.log()));
         assert(!host.log().includes('First Street'));
         clearInterval(interval);
         emit('cyclicSceneUpdate', { scene: Object.assign(scene(stamp), { displayState: 2 }) });
         await until(() => !h.pictures.size, 'reduced display removes traffic', 450);
+        assert(events.includes('road.reduced'));
         settings.set('roadView', false);
         assert(ctx.handlers.cyclicSceneUpdate[0].closed);
         settings.set('roadView', true);
         await until(() => ctx.handlers.cyclicSceneUpdate.length === 2, 'road reconnected');
         response = reply(camera('speedCamera', '300', 4));
         emit('guidanceState', 'ACTIVE');
+        interval = setInterval(push, 50);
+        await until(() => turns && h.programme.panel && h.programme.road, 'independent sources during a route with no step', 3500);
+        assert.strictEqual(h.programme.state, 'context');
+        assert(!h.pictures.has('turn') && !h.pictures.has('row'));
+        assert(!h.client.layers.get(h.pictures.get('context').ref).opts.hud_instruction);
+        haveStep = true;
         emit('conclusiveDart', { maneuver: F.turn() });
         emit('currentLaneGuiding', F.LANES, '.Guidance');
-        interval = setInterval(push, 50);
         await until(() => h.drawn() && h.programme.panel && h.programme.road && h.pictures.has('turn') && h.row,
             'turn + lanes + camera + traffic', 5000);
         const turn = h.pictures.get('turn').ref;
@@ -308,6 +320,7 @@ async function context030(h, ctx, host) {
         await until(() => h.pictures.has('row') && !h.pictures.has('context'), 'stale traffic restores lane row', 600);
         assert.strictEqual(h.pictures.get('turn').ref, turn);
         assert.strictEqual(h.sources.traffic.status, 'stale');
+        assert(events.includes('road.stale'));
         response = null;
         settings.set('bmwCameras', true);
         const count = turns;

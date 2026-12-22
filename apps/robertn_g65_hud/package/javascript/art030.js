@@ -10,6 +10,7 @@ const palette = require('./hud/palette.json');
 // SHUD030 v1, shared with the 030 preview. Keep the donor masks at their
 // native pixel pitch. Nothing here depends on a running Maps process.
 const DIGEST = '7e0da661cf1823eba9266cd7c62b47fd9d067e1ef7337e570427d466feba8ec7';
+const VEHICLES = '63d9b0add993864cadf82384cc7abc73c56d9bc5584fdc514571846c46fdecef';
 const TURNS = 8 + 800 * 72 * 4;
 const LANES = TURNS + 30 * 52 * 52;
 const ROAD = LANES + 13 * 32 * 32;
@@ -46,12 +47,26 @@ function maskIndex(m) {
 }
 
 class Art030 {
-    constructor(file) {
+    constructor(file, vehicleFile) {
         this.buf = fs.readFileSync(file || path.join(__dirname, 'hud/shud030.bin'));
         if (this.buf.length !== 394479 || crypto.createHash('sha256').update(this.buf).digest('hex') !== DIGEST)
             throw new Error('Invalid HUD artwork');
         this.road = font(this.buf, ROAD, 501);
         this.numbers = font(this.buf, NUMBERS, 14);
+        // A missing optional atlas must not disable turns, lanes, the log
+        // page or independently sourced BMW camera notices.
+        this.vehicles = null;
+        let models;
+        try { models = fs.readFileSync(vehicleFile || path.join(__dirname, 'hud/vehicles.bin')); }
+        catch (e) { return; }
+        if (crypto.createHash('sha256').update(models).digest('hex') !== VEHICLES) return;
+        this.vehicles = Object.create(null);
+        let pos = 8;
+        for (const kind of ['car', 'van', 'large', 'bus']) {
+            const w = models[pos++], h = models[pos++], end = pos + w * h * 4;
+            this.vehicles[kind] = { w, h, d: models.slice(pos, end) };
+            pos = end;
+        }
     }
 
     // Exit and stop numbers use the same donor glyphs as the street name.

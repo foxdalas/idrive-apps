@@ -11,7 +11,7 @@ const Nav = require('./nav');
 
 const MARKER = { x: 0, y: 104, w: 800, h: 72 };
 const STATES = {
-    off: 'Off', connecting: 'Waiting for Cluster renderer', unsupported: 'Needs 030 High3 and Cluster renderer 0.10.15',
+    off: 'Off', connecting: 'Waiting for Cluster renderer', unsupported: 'Needs 030 High3 and Cluster renderer 0.11.1',
     'waiting-hud': 'Waiting for HUD selection', 'hud-off': 'BMW HUD is off', 'hud-mode': 'BMW HUD mode in use',
     'waiting-alerts': 'Waiting for warning status', warning: 'BMW warning active', 'no-fix': 'Waiting for a position fix',
     'no-turn': 'Waiting for guidance', 'no-marker': 'Ready for guidance',
@@ -28,15 +28,17 @@ function decision(hud) {
     if (hud.claimBy) return { state: 'busy' };
     const nav = hud.directions;
     const mode = hud.setting('navDirections');
-    const road = hud.setting('roadView') && hud.sources.traffic.view() || null;
+    const road = hud.setting('roadView') && hud.sources.traffic.view(hud.setting('motion')) || null;
     const panel = nav.camera();
     if (mode !== 'off' && nav.routing()) {
         const v = nav.view(mode);
         if (v.show && !v.show.unreliable && v.show.kind !== 'follow')
             return { state: 'turn', turn: v.show, road, panel };
-        // Never substitute a vehicle, a position triangle or a lane strip
-        // for an instruction that is missing or belongs to another route.
-        if (v.giveWay || v.mismatch || mode === 'route') return { state: 'no-turn' };
+        if (v.giveWay || v.mismatch) return { state: 'no-turn' };
+        // A route may be active before a phone supplies any step. A
+        // separately confirmed camera or lane remains ordinary context.
+        // It has no instruction flag and cannot displace BMW guidance.
+        if (mode === 'route' && !road && !panel) return { state: 'no-turn' };
     }
     if (road || panel) return { state: 'context', road, panel };
     if (nav.routing() || !hud.setting('positionMarker')) return { state: 'no-marker' };
@@ -48,6 +50,7 @@ class Projection {
         this.ctx = ctx;
         this.log = ctx.log;
         this.art = new Art030();
+        if (!this.art.vehicles) this.log.warn('Road view disabled: vehicle artwork unavailable');
         this.programme = { state: 'connecting' };
         this.pictures = new Map();
         this.listeners = [];
@@ -62,6 +65,7 @@ class Projection {
             const event = wait ? 'wait.' + wait : 'slot.' + state;
             if (this.lastTarget !== event) this._event(event);
             this.lastTarget = event;
+            this._status();
         });
         client.on('disconnected', () => {
             this._event('renderer.disconnected');
@@ -152,9 +156,16 @@ class Projection {
                 HudClaim.standing(this.ctx.spec.id, this.client.g65 && this.setting('projection'));
                 this.nextClaim = now + 1000;
             }
-            this.sources.roadView(this._contextWanted('roadView'));
+            this.sources.roadView(!!this.art.vehicles && this._contextWanted('roadView'));
             const old = this.programme, p = decision(this);
             this.programme = p;
+            // A disappearing context may also be a mode change, a map
+            // takeover or a warning. Attribute only an observed feed loss.
+            if (old.road && !p.road && this.sources.traffic.active) {
+                const reason = this.sources.traffic.status;
+                if (['stale', 'timing', 'geometry', 'down', 'hidden', 'reduced', 'warning', 'invalid'].includes(reason))
+                    this._event('road.' + reason);
+            }
             if (p.state !== old.state) {
                 this._event('mode.' + p.state);
                 this._clear();
@@ -165,7 +176,7 @@ class Projection {
             if (p.state === 'turn') this._turn(p.turn, now);
             if (p.road || p.panel) {
                 if (!p.road || this.moving) {
-                    const plan = layout(p.road, p.panel);
+                    const plan = layout(p.road, p.panel, this.setting('roadView'));
                     this._picture('context', p.state === 'turn' ? COMPANION : SOLO,
                         JSON.stringify(plan), () => context(this.art, plan));
                 }
@@ -189,8 +200,12 @@ class Projection {
         }
         if (this.moving === moving && this.sentState === state && this.pulsed !== undefined &&
             now - this.pulsed < (moving ? 100 : 500)) return;
-        this.client.heartbeat(quiet, state, moving, this.sources.traffic.status, this.directions.cameraStatus(),
-            this.directions.laneStatus());
+        const traffic = this.sources.traffic;
+        const fields = Object.assign({}, this.directions.laneStatus());
+        if (traffic.active) {
+            for (const name of Object.keys(traffic.counts)) fields[name] = Math.min(65535, traffic.counts[name]);
+        }
+        this.client.heartbeat(quiet, state, moving, traffic.status, this.directions.cameraStatus(), fields);
         this.moving = moving;
         this.sentState = state;
         this.pulsed = now;
@@ -289,6 +304,7 @@ class Projection {
         });
     }
     roadStatus() {
+        if (!this.art.vehicles) return 'Artwork unavailable';
         const status = this.sources.traffic.status;
         return ({ down: 'Unavailable', hidden: 'Hidden by BMW', reduced: 'Reduced by BMW', stale: 'Signal expired',
             geometry: 'No matching lane', timing: 'Checking timing', warning: 'BMW warning', invalid: 'Invalid data',
@@ -301,7 +317,11 @@ class Projection {
     }
     statusText() {
         if (this.failed) return STATES.error;
-        if (this.pictures.size && !this.drawn()) return 'Waiting for the HUD slot';
+        if (this.pictures.size && !this.drawn()) return ({
+            'wait.popup': 'BMW pop-up active', 'wait.list': 'BMW list active',
+            'wait.roadbook': 'Waiting for BMW guidance', 'wait.unknown': 'Checking HUD availability',
+            'wait.occupied': 'HUD in use', 'wait.quiet': 'Resuming guidance'
+        })[this.lastTarget] || 'Waiting for the HUD slot';
         const row = this.pictures.get('row');
         if (this.programme.state === 'turn' && row && row.shown) return 'Turn and lanes';
         return STATES[this.programme.state] || STATES.connecting;

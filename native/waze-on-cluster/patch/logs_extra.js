@@ -506,7 +506,7 @@ function hudEvents() {
         slot: 'idle waiting acquiring parked shown suspended blocked failed loading',
         wait: 'roadbook popup list unknown occupied quiet',
         mode: 'off connecting unsupported waiting-hud hud-off hud-mode waiting-alerts warning no-fix no-turn no-marker vehicle busy error context turn marker',
-        road: 'expired'
+        road: 'expired stale timing geometry down hidden reduced warning invalid'
     };
     ['.1', ''].forEach(function (suffix) {
         var text = regular(file + suffix, 512 * 1024, app.userId);

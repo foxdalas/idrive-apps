@@ -206,6 +206,13 @@ during a change of scene or a warning. `quiet: 0` yields them on switch-off.
 The optional `state` field reports the programme selected by the app. A log
 entry for this field does not imply the slot was granted.
 
+With Road view enabled, `hud_alive` may include cumulative integer counters
+`gaps`, `jumps`, `late`, `switches`, `losses`, `withdrawals`, `cautions` and
+`rejected`. The service records changes at most once per second. Counts
+are bounded to 0 through 65535. A missing or malformed set is ignored.
+Counters do not affect display decisions. The protocol does not need
+a target ID or any coordinates for these diagnostics.
+
 An explicit HUD map or another app takes precedence over the standalone
 app. Only a turn with the exact geometry above can offer to use 0x323
 while the ordinary roadbook is foreground. On reconnect the first complete

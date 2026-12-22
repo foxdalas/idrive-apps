@@ -37,12 +37,27 @@ async function run(root) {
         Object.keys(s.components).forEach((k) => component(s.components[k].name));
     });
     rhmi.getByName = (name) => controls[name];
-    rhmi.flush = () => Promise.resolve();
-    rhmi.openState = (name) => { assert(controls[name]); states.push(name); return Promise.resolve(); };
+    // The raw ID7 openState proxy changes the state ID only. It never
+    // prepares a state's rows or properties on the application's behalf.
+    let prepared = false, logFlushed = false, rejectQr = false, holdQr = false, proceed;
+    controls.HUD_LOG.updateResources = () => Promise.resolve().then(() => { prepared = true; });
+    rhmi.flush = () => {
+        if (prepared && controls.LOG_LINE_0.last) logFlushed = true;
+        return Promise.resolve();
+    };
+    rhmi.openState = (name) => {
+        assert(controls[name]);
+        assert(prepared, 'load HUD_LOG resources before opening the state');
+        assert(logFlushed, 'log rows arrive independently of the QR preview');
+        states.push(name);
+        return Promise.resolve();
+    };
     rhmi.closeState = (name) => { assert.strictEqual(states.pop(), name); return Promise.resolve(); };
     rhmi.mapEntryState = (uuid, state) => { mapped = state.name; return Promise.resolve(); };
     rhmi.getResourceBundle = () => ({
         createResourceHandles(files) {
+            if (rejectQr) return Promise.reject(new Error('preview unavailable'));
+            if (holdQr) return new Promise((resolve) => { proceed = resolve; });
             latest = fs.readFileSync(files[0]);
             assert.strictEqual(latest.toString('hex', 0, 8), '89504e470d0a1a0a');
             pictures++;
@@ -66,7 +81,11 @@ async function run(root) {
         getEntryPoints() { return [ep]; }
         start() { return Promise.resolve(); }
         registerActive() { return Promise.resolve(); }
-        initialized() { initialized = true; return Promise.resolve(); }
+        initialized() {
+            assert(prepared, 'the log state must be loaded at initialization');
+            initialized = true;
+            return Promise.resolve();
+        }
     }
     const sdkLog = { debug() {}, info() {}, warn(...args) {
         const msg = args.join(' ');
@@ -125,6 +144,7 @@ async function run(root) {
     assert.strictEqual(controls.SET_PROJECTION.listenerCount('action'), 1);
     controls.MAIN.emit('visible', { visible: false });
     controls.OPEN_LOG.emit('action', {});
+    controls.OPEN_LOG.emit('action', {});
     await until(() => pictures === 1 && controls.LOG_PREVIEW.last, 'local log QR');
     assert.strictEqual(states[0], 'HUD_LOG');
     assert(/mode off/.test(controls.LOG_LINE_0.last[2]));
@@ -135,6 +155,34 @@ async function run(root) {
     assert.strictEqual(retired, 1, 'release the old preview');
     assert(/renderer disconnected/.test(controls.LOG_LINE_0.last[2]));
     assert.strictEqual(states.length, 1, 'refresh keeps the page');
+    rejectQr = true;
+    ctx.log.event('wait.popup');
+    controls.HUD_LOG.emit('visible', { visible: true });
+    await until(() => /QR unavailable/.test(controls.LOG_PREVIEW.last[2]), 'QR fallback');
+    assert(/wait popup/.test(controls.LOG_LINE_0.last[2]), 'fresh text survives QR rejection');
+    assert.strictEqual(states.length, 1);
+    rejectQr = false;
+    prepared = logFlushed = false;
+    controls.LOG_LINE_0.last = null;
+    ctx.log.event('slot.shown');
+    rhmi.emit('restoreHmi');
+    await until(() => prepared && logFlushed && pictures === 3, 'restore visible log page');
+    assert(/slot shown/.test(controls.LOG_LINE_0.last[2]));
+    assert.strictEqual(states.length, 1, 'restore does not push a duplicate page');
+    holdQr = true;
+    controls.LOG_REFRESH.emit('action', {});
+    await until(() => proceed, 'slow preview');
+    controls.HUD_LOG.emit('visible', { visible: false });
+    rhmi.closeState('HUD_LOG');
+    ctx.log.event('turn.shown');
+    controls.OPEN_LOG.emit('action', {});
+    controls.OPEN_LOG.emit('action', {});
+    await wait(10);
+    holdQr = false;
+    proceed();
+    await until(() => pictures === 4 && states.length === 1, 'reopen after a slow preview');
+    assert(/turn shown/.test(controls.LOG_LINE_0.last[2]));
+    controls.HUD_LOG.emit('visible', { visible: false });
     rhmi.closeState('HUD_LOG');
     ctx.background.stop();
     assert.deepStrictEqual(errors, []);

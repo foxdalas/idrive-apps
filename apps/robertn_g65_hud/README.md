@@ -8,7 +8,7 @@ display service and have separate settings.
 ## Install from the preview source
 
 In mgu Store, refresh `foxdalas/idrive-apps` on `card-preview`. Update
-**Cluster renderer 0.10.15** and **G65 HUD 0.1.4**. The app includes the art.
+**Cluster renderer 0.11.1** and **G65 HUD 0.1.5**. The app includes the art.
 
 1. With the car parked, enable the normal BMW HUD mode. Open **G65 HUD**.
 2. Select **Show G65 HUD** and **Turn guidance → Entire route**. Enable
@@ -22,8 +22,11 @@ In mgu Store, refresh `foxdalas/idrive-apps` on `card-preview`. Update
    controls automatic startup. When disabled, opening the page starts it.
 
 For the instrument cluster card and ETA, separately install **Maps on
-cluster 0.11.10** and **waze-on-cluster 0.19.11**. Choose **Show on →
-Cluster**. A HUD video selected explicitly in Maps has priority over the
+cluster 0.11.11** and **waze-on-cluster 0.20.1**. Choose **Show on →
+Cluster**. On 030, ETA and remaining trip time and distance stay in the
+clock area. A busy clock area delays these values. The map only shows
+the manoeuvre, distance to it, street and lanes.
+A HUD video selected explicitly in Maps has priority over the
 G65 HUD popup. The old Maps guidance module is off by default, including
 when its saved turn preferences used to be enabled.
 
@@ -35,12 +38,22 @@ first. Scan the QR code to copy those lines as plain text, or photograph
 the page. No network, external service, or second app is required. The
 code contains timestamps, the build version and fixed display events.
 It cannot encode an address, coordinates, SDK messages or a phone ID.
+The text is sent before the QR. A failed image leaves the rows available.
 
 If Maps is installed, open its **Logs** page after the test and choose
 **Save logs**. The snapshot can include up to 700 recent display events
 in `g65-hud.log` if the app log is present and readable. The snapshot is
 taken when the logging service starts. The archive also includes independent
 renderer logs captured at save time. Check both timestamps.
+
+The renderer can log eight road counters while Road view is on. They are
+cumulative for this run and capped at 65535. `gaps` counts breaks in
+fresh data, `jumps` counts clock resets, `late` counts delayed packets,
+`switches` counts target replacements and `losses` counts target drops
+between usable frames. A switch may include a class or lane change.
+`withdrawals`, `cautions` and `rejected` count changes to hidden or
+reduced display, warning, and invalid or mismatched geometry respectively.
+These counts do not measure optically visible changes or distinct cars.
 
 | Event | Interpretation |
 | --- | --- |
@@ -49,6 +62,9 @@ renderer logs captured at save time. Check both timestamps.
 | `wait popup` | The BMW popup has priority |
 | `turn shown`, `lanes shown` | The renderer reported this specific layer shown |
 | `road expired` | Moving road data stopped refreshing, so only the context expired |
+| `road stale`, `road timing` | The observation expired or the source clock changed |
+| `road reduced`, `road hidden` | BMW requested reduced display or withdrawal |
+| `road warning` | A highlighted warning, lane warning or takeover request stopped the schematic |
 | `renderer disconnected` | All app layers need a new connection and fresh decision |
 
 KOMBI owns the base HUD. The app can request the ordinary popup slot
@@ -56,6 +72,13 @@ KOMBI owns the base HUD. The app can request the ordinary popup slot
 BMW's scene. A reported grant of `0x01000400` in `0x323` cannot establish
 what was legible on the windshield. Full example scenes are available in
 the desktop gallery only and have no display connection.
+
+When a list or pop-up temporarily takes the slot, the renderer waits
+for it to clear. The compact navigation content can stay mapped behind
+the normal roadbook. To resume in this case the renderer requires both
+a parked content notification and a matching foreground/background
+pair in the slot table. A list or pop-up status alone carries no message,
+icon or severity to redraw. The cluster retains priority.
 
 ## What matches the G65 sHUD
 
@@ -71,7 +94,9 @@ artwork. Unsupported glyphs can cause a label to be omitted.
 | Replacement | Old cue fades, moves 28 px right and 57 px down, scales to 133 percent in 500 ms as the new cue arrives | Retire the previous instruction immediately. Animate only the new one |
 | Lane arrows | Below the street, 32 px masks, 1000 ms fade in | 24 px masks on the right, same entrance time. Invalid or withdrawn data clears immediately |
 | Phone label | First step, current road above 3 km, maneuver cue up to 3 km | Uses the displayed distance, which may be rounded. Uses current road when cue text is missing |
-| Road and camera | Full appearance and transitions unverified | App-specific schematic and amber symbol |
+| Road | Default segment entrance of 1000 ms | Same entrance duration. Schematic ego lane only |
+| Lead vehicle | G65 sHUD Driving meshes and default 500 ms appearance | Four pre-rendered rear views with adapted scale and lighting |
+| Camera | Full appearance and transitions unverified | Amber symbol, fixed position while Road view is on |
 
 The entrance starts on a reported grant. A turn at or below 300 metres
 that has already waited at least 500 ms appears at full opacity.
@@ -96,12 +121,25 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   reliable event within 1 km can appear. A section in progress is marked
   without an estimated remaining distance. Information expires at 1750 ms.
   The car logs examined so far contain no verified example of this event.
+  Until a route provides a first readable turn, independently confirmed
+  camera or road content can use the normal context slot. That content
+  has no navigation priority. A provider conflict or explicit yield
+  still suppresses it.
 - `traffic030.js` uses two advancing `SichtAbsicht` frames, a confirmed
   ego lane and plausible vehicle dimensions. It uses positive longitudinal
   positions up to 160 m for perspective. The sign and scale still need
   confirmation on the vehicle. It omits adjacent lanes, hides reduced or
-  warning frames and drops stale data after 300 ms. The illustrative
-  road has no registration to road geometry or the driver's line of sight.
+  warning frames and drops stale data after 300 ms. The schematic
+  has no registration to road geometry or the driver's line of sight.
+  A single in-lane vehicle needs two samples with the same ID and class.
+  A unique FOLLOWING target takes precedence. **Animate guidance and traffic**
+  uses a 100 ms interpolation window between real observations. Removal
+  is immediate on withdrawal, even during an entrance. The app cannot
+  reconstruct the road curve or motion of neighbouring traffic from
+  these signals. The 20 fps submission limit is not a measured frame rate.
+  The optional vehicle atlas can be rebuilt with
+  `node tools/bake-vehicles.js <asset-root> <output-file>` using a local
+  copy of the donor data. Its absence disables only the road view.
 - `projection.js` sends a turn with optional lanes and context, a separate
   context picture without a turn or an optional marker. When traffic
   heartbeats stop for 500 ms, the renderer removes only the moving context.
@@ -121,6 +159,7 @@ a test display port and synthetic vehicle events.
 make -C ../../native/cluster-render build/host/host_service
 node test/logic.js
 node test/events030.js
+node test/traffic.js
 node test/transitions.js
 node test/comparison.js
 node test/fit030.js

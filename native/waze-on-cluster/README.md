@@ -57,12 +57,13 @@ lane shapes retain their existing drawing where needed.
 
 ### 030 trip strip experiment
 
-On iDrive 7 with CarPlay 030_016_002, the top card can draw trip details
-near the clock on the existing automatic turn-box hold. Enable Hide BMW's
+On iDrive 7 with CarPlay 030_016_002, both card positions keep trip
+details near the clock on the existing automatic turn-box hold. Enable Hide BMW's
 turn box and use the matching preview renderer. The strip never requests
 the panel or the current-road slot. A higher-priority stock event hides
 the strip until the hold resumes. ETA updates continue in the meantime.
-If the hold itself is unavailable the strip falls back to the map.
+If the hold is unavailable, the trip strip waits. Neither card position
+shows the estimate on the map, even temporarily.
 Other CarPlay builds and iDrive 8 keep their usual layout.
 
 While the top card shows validated lane guidance, the preview renderer

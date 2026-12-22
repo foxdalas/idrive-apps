@@ -1,7 +1,7 @@
 {
   "build": "node tools/build.js",
   "requires": {
-    "cluster-render": "0.10.15"
+    "cluster-render": "next"
   },
   "uninstallable": true,
   "mguHmi": [

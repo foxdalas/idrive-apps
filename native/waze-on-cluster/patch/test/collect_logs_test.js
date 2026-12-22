@@ -216,7 +216,8 @@ var hudAt = '2026-12-22T16:04:12.250Z HUD 0.1.4 ';
 mk(hudApp, JSON.stringify({userId: hudUid}));
 mk(hudFile + '.1', hudAt + 'wait.roadbook\n');
 mk(hudFile, hudAt + 'turn.shown\n' + hudAt + 'mode.secretstreet\n' + hudAt + 'turn.shown extra\n' +
-    '2026-12-22T16:04:13.000Z SDK_WARN ' + SECRETS.join(' ') + '\n' + hudAt + 'road.expired\n');
+    '2026-12-22T16:04:13.000Z SDK_WARN ' + SECRETS.join(' ') + '\n' + hudAt + 'road.expired\n' +
+    hudAt + 'road.reduced\n' + hudAt + 'road.private\n' + hudAt + 'road.stale\n');
 mk('usr/bin/carplay.woc-patch.json', '{"patched":true,"proven":true,"trial":false,"ino":5,"size":3484912,"mtime":1794170822000}\n');
 mk('usr/bin/aapd.woc-patch.json', '{"patched":false,"proven":true,"ino":6,"size":7367952,"mtime":1794170823000}\n');
 /* boot recovery's state with its log, and the services' last shutdown marks */
@@ -311,7 +312,8 @@ assert.strictEqual(get('patch-record-aapd.json'), fs.readFileSync(path.join(U, '
 assert.strictEqual(get('aa-boot-recovery.json'), fs.readFileSync(path.join(U, 'var/opt/waze-on-cluster/aa-boot-recovery.json'), 'utf8'));
 assert.strictEqual(get('hud-coding.txt'), 'kombi_hud with_hud\nhud_res high_3\n');
 if (hudUid > 0) {
-    assert.strictEqual(get('g65-hud.log'), hudAt + 'wait.roadbook\n' + hudAt + 'turn.shown\n' + hudAt + 'road.expired\n');
+    assert.strictEqual(get('g65-hud.log'), hudAt + 'wait.roadbook\n' + hudAt + 'turn.shown\n' + hudAt + 'road.expired\n' +
+        hudAt + 'road.reduced\n' + hudAt + 'road.stale\n');
     console.log('ok   only timestamped HUD display events from this app, including the previous rotation');
 }
 fs.unlinkSync(path.join(U, hudFile + '.1'));

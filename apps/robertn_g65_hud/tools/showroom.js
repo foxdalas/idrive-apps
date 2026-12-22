@@ -29,7 +29,7 @@ function compose(art, model, get) {
     const copy = (r, pixels) => cv.blit({ w: r.w, h: r.h, d: pixels }, r.x, r.y - 42);
     const row = turn && get('lanes') && laneStrip(art, model.lanes);
     if (turn) copy(TURN, art.turn(turn, get('street')));
-    if (road || panel) copy(turn ? COMPANION : SOLO, context(art, layout(road, panel)));
+    if (road || panel) copy(turn ? COMPANION : SOLO, context(art, layout(road, panel, get('roadView'))));
     if (row) copy(ROW, row);
     return Buffer.from(cv.d);
 }

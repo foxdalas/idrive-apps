@@ -10,7 +10,7 @@ const ALLOWED = {
     slot: 'idle waiting acquiring parked shown suspended blocked failed loading',
     wait: 'roadbook popup list unknown occupied quiet',
     mode: 'off connecting unsupported waiting-hud hud-off hud-mode waiting-alerts warning no-fix no-turn no-marker vehicle busy error context turn marker',
-    road: 'expired',
+    road: 'expired stale timing geometry down hidden reduced warning invalid',
     layer: 'waiting shown suspended stalled hidden error removed'
 };
 function valid(event) {
@@ -65,27 +65,59 @@ function graphic(text) {
 
 function install(ctx) {
     const { ui, log } = ctx;
-    const rhmi = ui.rhmi, preview = ui.comp('LOG_PREVIEW');
-    let active = null, folder, count = 0, pending = false;
+    const rhmi = ui.rhmi, page = ui.comp('HUD_LOG'), preview = ui.comp('LOG_PREVIEW');
+    let active = null, folder, count = 0, pending = false, visible = false;
+    let resources = null, restored = false, reopen = false, opening = false;
+    // A lost RHMI reply must not disable every subsequent tap on HUD log.
+    async function reply(op, promise) {
+        let timer;
+        try {
+            return await Promise.race([promise, new Promise((resolve, reject) => {
+                timer = setTimeout(() => reject(new Error(op + ' timed out')), 4000);
+            })]);
+        } finally { clearTimeout(timer); }
+    }
     async function release(file) {
         if (!file) return;
-        try { await rhmi.getResourceBundle().destroyResourceHandles([file]); } catch (e) { log.warn('HUD log handle: ' + e); }
+        try { await reply('release', rhmi.getResourceBundle().destroyResourceHandles([file])); }
+        catch (e) { log.warn('HUD log handle: ' + e); }
         try { fs.unlinkSync(file); } catch (e) { /* already removed */ }
     }
-    async function render() {
+    function prepare() {
+        // The raw RHMI application opens an ID. The menu's resource pass
+        // covers MAIN only. Preload this state too before app.initialized().
+        if (!resources) resources = Promise.resolve().then(() => reply('resources', page.updateResources()))
+            .then(() => true).catch((e) => {
+                resources = null;
+                log.warn('HUD log resources: ' + e);
+                return false;
+            });
+        return resources;
+    }
+    async function render(open) {
+        if (!await prepare()) return;
         const current = snapshot(readEvents(path.join(ctx.dataDir, ctx.spec.id + '.log')));
-        await Promise.all(Array.from({ length: 8 }, (_, i) => ui.text('LOG_LINE_' + i, current.rows[i] || '')));
-        const caption = (s) => preview.setValue(0, 'Description', s, 'Text');
-        // Blank the previous image before attempting to register another.
-        if (active) {
-            await preview.setValue(0, 'Illustration', 'hud-log-empty.png', 'ResourceId');
-            await rhmi.flush();
-            await release(active);
-            active = null;
+        const caption = (s) => reply('caption', preview.setValue(0, 'Description', s, 'Text'));
+        const image = (s) => reply('image', preview.setValue(0, 'Illustration', s, 'ResourceId'));
+        const old = active;
+        // Clear an old QR in the same batch as the new rows. Publish
+        // the text first, even if the image provider is unavailable.
+        if (old && preview) {
+            try { await image('hud-log-empty.png'); }
+            catch (e) { log.warn('HUD log image reset: ' + e); }
         }
-        if (!current.text) return caption('No events recorded');
+        await Promise.all(Array.from({ length: 8 }, (_, i) => ui.text('LOG_LINE_' + i, current.rows[i] || '')));
+        await reply('rows', rhmi.flush());
+        if (open) await reply('open', rhmi.openState('HUD_LOG'));
+        if (!preview) return;
+        active = null;
+        await release(old);
         let file;
         try {
+            if (!current.text) {
+                await caption('No events recorded');
+                return reply('empty page', rhmi.flush());
+            }
             if (!folder) {
                 folder = fs.mkdtempSync(path.join(process.env.SCREEN_DIR || '/dev/shm', 'g65-log-'));
                 fs.chmodSync(folder, 0o755);
@@ -93,28 +125,52 @@ function install(ctx) {
             file = path.join(folder, 'hud-' + (++count) + '.png');
             fs.writeFileSync(file, graphic(current.text), { flag: 'wx' });
             fs.chmodSync(file, 0o644);
-            await rhmi.getResourceBundle().createResourceHandles([file]);
-            await preview.setValue(0, 'Illustration', file, 'ResourceId');
+            await reply('register', rhmi.getResourceBundle().createResourceHandles([file]));
+            await image(file);
             await caption('Scan while parked to copy these events. Times in UTC, newest first.');
-            await rhmi.flush();
+            await reply('preview', rhmi.flush());
             active = file;
         } catch (e) {
             await release(file);
             log.warn('HUD log image: ' + e);
             await caption('QR unavailable. Photograph the events on the left. Times in UTC.');
+            await reply('fallback', rhmi.flush());
         }
     }
     function refresh(open) {
-        if (pending) return;
+        if (pending) {
+            // Going back and reopening while the previous QR is still
+            // being registered must not swallow a tap or stack pages.
+            if (open && !opening && !visible) reopen = true;
+            return;
+        }
         pending = true;
-        return Promise.resolve().then(() => open && rhmi.openState('HUD_LOG'))
-            .then(render).catch((e) => log.warn('HUD log page: ' + e)).then(() => { pending = false; });
+        opening = open;
+        return render(open).catch((e) => log.warn('HUD log page: ' + e)).then(() => {
+            pending = opening = false;
+            const showAgain = reopen && !visible, repaint = restored && visible;
+            reopen = restored = false;
+            if (showAgain || repaint) return refresh(showAgain);
+        });
     }
     ui.onClick('OPEN_LOG', () => refresh(true));
     ui.onClick('LOG_REFRESH', () => refresh(false));
+    if (page) page.on('visible', (ev) => {
+        visible = !!ev && (ev.visible === true || ev.visible === 1 || ev.visible === 'true');
+        if (visible) reopen = false;
+        else opening = false;
+        if (visible && !pending) refresh(false);
+    });
+    rhmi.on('restoreHmi', () => {
+        resources = null;
+        if (pending) restored = true;
+        else if (visible) refresh(false);
+        else prepare();
+    });
     process.once('exit', () => {
         if (active) try { fs.unlinkSync(active); } catch (e) {}
         if (folder) try { fs.rmdirSync(folder); } catch (e) {}
     });
+    return prepare();
 }
 module.exports = { valid, readEvents, snapshot, graphic, install };

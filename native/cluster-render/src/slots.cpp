@@ -194,17 +194,14 @@ static const char kPopupReason[] = "a stock pop-up shows in its place";
 const char *SlotManager::hud_wait(int i) const
 {
     const auto &s = t_[i].status;
-    if (t_[i].hud_offer && !t_[i].hud_confirmed)
-        return "roadbook";
-    if (s.state != TargetState::Waiting || s.reason != kPopupReason || !specs_[i].guarded_hud())
+    const bool offering = t_[i].hud_offer && !t_[i].hud_confirmed;
+    if (!specs_[i].guarded_hud() || (!offering && (s.state != TargetState::Waiting || s.reason != kPopupReason)))
         return "";
     if (hud_warning())
         return "popup";
-    if (t_[i].hud_unconfirmed)
-        return "unknown";
-    if (!hud_roadbooks_.empty())
-        return "roadbook";
-    bool unknown = false;
+    // The phone's roadbook is often foreground at the same time as
+    // a list or pop-up. Report the latter until it actually goes away.
+    bool unknown = false, roadbook = false, list = false;
     for (uint64_t slot : specs_[i].yield_slots) {
         const int status = slot_status(slot);
         bool busy = status == 2;
@@ -212,10 +209,24 @@ const char *SlotManager::hud_wait(int i) const
         if (rows != slots_.end())
             for (const SlotInfo &row : rows->second)
                 busy |= row.content && (row.map_status == 1 || row.map_status == 2);
-        if (busy)
-            return slot == 0x300 ? "roadbook" : slot == 0x322 ? "list" : "popup";
+        if (busy) {
+            if (slot == 0x300)
+                roadbook = true;
+            else if (slot == 0x322)
+                list = true;
+            else
+                return "popup";
+        }
         unknown |= status != 1;
     }
+    if (list)
+        return "list";
+    if (offering)
+        return "roadbook";
+    if (t_[i].hud_unconfirmed)
+        return "unknown";
+    if (roadbook || !hud_roadbooks_.empty())
+        return "roadbook";
     if (unknown)
         return "unknown";
     return t_[i].hud_settle ? "occupied" : "quiet";
@@ -353,6 +364,20 @@ bool SlotManager::hud_normal(int i) const
 bool SlotManager::hud_handoff(int i, int64_t now_ms)
 {
     auto &t = t_[i];
+    // After a 321 popup the compact roadbook can go straight from foreground
+    // to invisible (1 -> 3), without an unmap. Do not retain it as a second
+    // foreground owner for the rest of the route. Require the visibility
+    // event AND the exact ordinary 210/211 pair, in either order. Nothing
+    // here clears a refused grant or overrides the other popup checks.
+    if (!t.requested && !t.hud_offer && hud_phone_parked_ && hud_roadbooks_.count(0x01000210)) {
+        const auto rows = slots_.find(0x300);
+        if (rows != slots_.end() && hud_roadbook_pair(rows->second)) {
+            hud_roadbooks_.erase(0x01000211);
+            hud_phone_parked_ = false;
+            t.hud_settle = true;
+            log_info("target hud: 030 compact roadbook parked, ordinary guidance confirmed in 300");
+        }
+    }
     if (!t.hud_offer)
         return !t.requested && hud_normal(i);
     if (!t.requested || t.hud_offer != t.hud_owner || t.hud_declined || hud_roadbooks_.count(0x01000211))
@@ -517,6 +542,8 @@ bool SlotManager::fall_back(int i, const std::string &why, int64_t now_ms)
 // observation on any transition, including a warning or background.
 void SlotManager::on_turn_visibility(uint64_t content, uint32_t status)
 {
+    if (content == 0x01000211)
+        hud_phone_parked_ = status == 3 && hud_roadbooks_.count(content);
     if (content == 0x01000210)
         hud_first_roadbook_ = false;
     if (content == 0x01000210 && status == 3) {
@@ -1194,6 +1221,8 @@ void SlotManager::on_other_foreground(uint64_t content, int64_t now_ms)
     // Keep the hold until unmap, including when no client is attached yet.
     if (content == 0x01000210 || content == 0x01000211) {
         hud_first_roadbook_ = false;
+        if (content == 0x01000211)
+            hud_phone_parked_ = false;
         hud_roadbooks_.insert(content);
         for (size_t i = 0; i < specs_.size(); ++i)
             if (specs_[i].guarded_hud()) {
@@ -1223,6 +1252,8 @@ void SlotManager::on_other_foreground(uint64_t content, int64_t now_ms)
 
 void SlotManager::on_other_unmapped(uint64_t content, int64_t now_ms)
 {
+    if (content == 0x01000211)
+        hud_phone_parked_ = false;
     if (content == 0x01000210)
         hud_first_roadbook_ = false;
     hud_roadbooks_.erase(content);
@@ -1695,6 +1726,7 @@ void SlotManager::on_availability(bool up, int64_t now_ms)
         status_gen_++;
     slots_.clear();
     hud_roadbooks_.clear();
+    hud_phone_parked_ = false;
     hud_first_roadbook_ = up;
     visible_turns_.clear();
     turn_front_ms_ = -1;

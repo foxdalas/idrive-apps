@@ -15,6 +15,47 @@ function header(type, bytes) {
     return m;
 }
 
+// Keep a complete pending texture, but transmit only the rectangle which
+// changed since the last write. A car moving a few pixels must not stall
+// the socket or delay guidance/heartbeats by sending 70 KB per pose.
+function frame(ref, l) {
+    const w = l.opts.w, h = l.opts.h, px = l.image, prev = l.sent;
+    let left = w, right = 0, top = h, bottom = 0;
+    if (prev) {
+        for (let y = 0; y < h; ++y) {
+            const start = y * w * 4, end = start + w * 4;
+            if (px.compare(prev, start, end, start, end) === 0) continue;
+            let x = 0, last = w;
+            while (x < left && px.readUInt32LE(start + 4 * x) === prev.readUInt32LE(start + 4 * x)) ++x;
+            while (last > right && px.readUInt32LE(start + 4 * last - 4) === prev.readUInt32LE(start + 4 * last - 4)) --last;
+            left = x;
+            right = last;
+            top = Math.min(top, y);
+            bottom = y + 1;
+        }
+        if (top === h) return null;
+    }
+    const stride = 4 * (right - left);
+    if (!prev || stride * (bottom - top) + 8 >= px.length) {
+        const m = header(0x46, 14 + px.length);
+        m.writeUInt32LE(ref, 5);
+        px.copy(m, 19);
+        return m;
+    }
+    const m = header(0x46, 22 + stride * (bottom - top));
+    m.writeUInt32LE(ref, 5);
+    m.writeUInt16LE(1, 17);
+    m.writeUInt16LE(left, 19);
+    m.writeUInt16LE(top, 21);
+    m.writeUInt16LE(right - left, 23);
+    m.writeUInt16LE(bottom - top, 25);
+    for (let y = top; y < bottom; ++y) {
+        const i = (y * w + left) * 4;
+        px.copy(m, 27 + (y - top) * stride, i, i + stride);
+    }
+    return m;
+}
+
 class ClusterRender extends EventEmitter {
     constructor(app, path) {
         super();
@@ -126,10 +167,10 @@ class ClusterRender extends EventEmitter {
         for (const [ref, l] of this.layers) {
             if (!this.g65 || this.blocked) return;
             if (!l.pending) continue;
-            const m = header(0x46, 14 + l.image.length);
-            m.writeUInt32LE(ref, 5); // frame id 0, zero rectangles = full image
-            l.image.copy(m, 19);
+            const m = frame(ref, l);
             l.pending = false;
+            if (!m) continue;
+            l.sent = l.image;
             if (!this.sock.write(m)) this.blocked = true;
         }
     }

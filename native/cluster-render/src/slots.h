@@ -1087,6 +1087,7 @@ private:
     // A renderer joining a route in progress gets a table, but the
     // display does not repeat the preceding roadbook map callback.
     bool hud_first_roadbook_ = true;
+    bool hud_phone_parked_ = false;  // 211 went invisible; still need the paired 300 table
     std::set<uint64_t> hud_roadbooks_;  // foreground callbacks can precede the slot table
     int64_t turn_front_ms_ = -1;
     int64_t slot_poll_ms_ = 0, guide_poll_ms_ = 0;

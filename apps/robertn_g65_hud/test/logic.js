@@ -120,6 +120,24 @@ function guidance() {
     assert(step(8, 85213, 85210).stale);
 }
 
+function lateBMW() {
+    const t = nav.Tracker();
+    t.field('guidance', 'guidanceState', 'ACTIVE', 1);
+    for (let now = 1; now <= 15001; now += 1000) {
+        const v = t.view('route', now);
+        assert(!v.show);
+        assert.strictEqual(v.giveWay, now === 15001);
+    }
+    // Empty replies keep arriving even when no manoeuvre is readable.
+    t.events({ viewContent: [{ eventsInView: [] }] }, 15700, 15600);
+    assert(t.view('route', 15700).giveWay);
+    t.field('guidance', 'conclusiveDart', { maneuver: turn('LEFT') }, 16000);
+    const v = t.view('route', 16001);
+    assert(!v.giveWay && v.show && v.show.dir === 'LEFT', 'late BMW step resumes the current route');
+    t.field('guidance', 'guidanceState', 'OFF', 16002);
+    assert(!t.view('route', 16003).show);
+}
+
 function projectedLanes(provider, phone) {
     const t = nav.Tracker();
     const row = (dir, progress) => ({ rows: [{ bargraphProgress: progress,
@@ -176,6 +194,7 @@ function projectedLanes(provider, phone) {
 const ctx = context();
 sensors(ctx).then(() => {
     guidance();
+    lateBMW();
     projectedLanes(1, 'carplay');
     projectedLanes(2, 'androidauto');
     assert.deepStrictEqual(ctx.errors, []);

@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+Load the HUD log page before opening it. Send the eight recent events
+first, keep them visible if the QR preview fails and refresh after an
+HMI reconnect. Show when a BMW pop-up or list is active.
+
+Resume guidance when a BMW route delivers its first readable turn late.
+Keep confirmed road or camera information available while the first
+turn is missing, without requesting navigation priority for it.
+With the matching renderer, recover after the compact roadbook moves
+back into the background.
+
+In experimental Road view, follow one confirmed vehicle in the current
+lane. Smooth fresh samples with animation enabled, use four rear views
+from the G65 windshield assets and clear withdrawn or stale detections.
+Keep camera alerts in place while the lane signal changes.
+
 ## 0.1.4
 
 Use one native settings page for turns, street names, lanes, BMW camera

@@ -5687,6 +5687,97 @@ static void hud_roadbook_030()
     }
 }
 
+// High3 drive, 19:14:46 to 19:22:05 UTC. The compact layout was moved
+// behind the ordinary roadbook without ever receiving an unmap first.
+static void hud_after_popup_030()
+{
+    const uint64_t road = 0x01000210, phone = 0x01000211, popup = 0x01000600;
+    for (bool table_first : {false, true}) {
+        FakePort port;
+        FakeScenes scenes;
+        SlotManager m{&port, &scenes};
+        TargetSpec hud;
+        hud.name = "hud"; hud.slot = 0x323; hud.scene_id = kPanelScene;
+        hud.width = 800; hud.height = 480;
+        hud.yield_slots = {0x300, 0x321, 0x322};
+        m.add(hud);
+        int64_t now = 100000;
+        const auto run = [&](int ms) { for (int d = 0; d < ms; d += 10) m.tick(now += 10); };
+        const auto normal = [&]() {
+            m.on_slots({{0x300, 2, phone, 1024, 3}, {0x300, 2, road, 0, 1},
+                        {0x301, 1}, {0x302, 1}, {0x321, 1}, {0x322, 1}, {0x323, 1}}, now);
+        };
+        calls.clear();
+        m.want(0, true, false, false, true);
+        m.hud_instruction(0, 47);
+        m.on_other_foreground(road, now);
+        normal();
+        run(1700);
+        const auto grant = [&]() {
+            m.on_shown(kPanelScene, now);
+            m.on_other_unmapped(road, now);
+            m.on_slots({{0x300, 0, phone, 1024, 0}, {0x300, 0, road}, {0x301, 0}, {0x302, 0},
+                        {0x323, 2, kPanelScene, 0, 1}}, now);
+            run(100);
+        };
+        ok("HUD popup replay: first instruction offered", m.requested(0));
+        grant();
+        ok("HUD popup replay: first instruction visible",
+           m.requested(0) && !m.hud_hidden(0) && m.status(0).state == TargetState::Shown);
+        // The popup disables 323 before its own foreground row arrives.
+        m.on_slots({{0x323, 0, kPanelScene, 0, 1}, {0x321, 1, popup},
+                    {0x300, 1, phone, 1024, 0}, {0x300, 1, road}}, now);
+        run(80);
+        ok("HUD popup replay: yield immediately", !m.requested(0));
+        m.on_turn_visibility(road, 3);
+        m.on_turn_visibility(phone, 1);
+        m.on_other_foreground(phone, now);
+        m.on_slots({{0x300, 2, phone, 1024, 1}, {0x300, 2, road, 0, 3},
+                    {0x321, 2, popup, 0, 1}, {0x323, 1, kPanelScene}}, now);
+        joined();
+        run(9000);
+        m.hud_instruction(0, 0);
+        m.want(0, false, false);
+        run(1500);
+        m.hud_instruction(0, 48);
+        m.want(0, true, false, false, true);
+        run(14000);
+        ok("HUD popup replay: never request during 321", !m.requested(0) && !has(joined(), "request hud"));
+        ok("HUD popup replay: report 321 before the phone roadbook", std::string(m.hud_wait(0)) == "popup");
+        m.on_slots({{0x321, 1, popup}, {0x302, 1}, {0x301, 1}}, now);
+        if (table_first) {
+            m.on_other_foreground(road, now);
+            normal();
+        } else {
+            m.on_turn_visibility(phone, 3);
+            m.on_slots({{0x300, 1, phone, 1024, 3}, {0x300, 1, road, 0, 3}}, now);
+        }
+        run(3000);
+        ok("HUD popup replay: one observation cannot retire a foreground phone",
+           !m.requested(0) && !has(joined(), "request hud"));
+        if (table_first)
+            m.on_turn_visibility(phone, 3);
+        else {
+            m.on_other_foreground(road, now);
+            normal();
+        }
+        run(1500);
+        ok("HUD popup replay: full quiet period after the last confirmation", !m.requested(0));
+        run(100);
+        const auto actions = joined();
+        ok("HUD popup replay: reoffer through normal arbitration after 211 goes 1 to 3",
+           m.requested(0) && m.hud_hidden(0) && has(actions, "request hud") &&
+           !has(actions, "take-over") && !has(actions, "unmap"));
+        grant();
+        run(6000);
+        ok("HUD popup replay: back on 323 with no re-request loop",
+           m.requested(0) && !m.hud_hidden(0) && !has(joined(), "request hud"));
+        m.on_other_foreground(phone, now);
+        run(10);
+        ok("HUD popup replay: the next foreground phone still revokes", !m.requested(0));
+    }
+}
+
 static void hud_high3_interlock()
 {
     const uint64_t road = 0x01000210, phone = 0x01000211;
@@ -5873,6 +5964,7 @@ int main()
     hud_auto();
     hud_high3_interlock();
     hud_roadbook_030();
+    hud_after_popup_030();
     {
         FakePort port;
         FakeScenes scenes;

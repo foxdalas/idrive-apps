@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.6
+
 Show independent lane edges, seven vehicle classes and confirmed ACC
 following with the selected gap. Distinguish lane search from an active
 BMW change. After two verified opposite changes, show lateral positions

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.2
+
 Accept rate-limited road replay records and geometry diagnostics when
 recording is enabled in G65 HUD. Discard malformed records separately
 from the HUD heartbeat.

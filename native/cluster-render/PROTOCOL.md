@@ -38,6 +38,7 @@ lacks.
 | op | Fields |
 |---|---|
 | `hello` | `app` (a name for the logs), `proto` 1 |
+| `hud_alive` | For the standalone HUD app when its hello reply includes `g65_hud: 1`. See [High3 HUD](#high3-hud). |
 | `layer` | `ref`, `target`, `kind` (`video`, `image`, `effect`, `mesh`, `text`), the layer fields, and the kind's fields |
 | `asset` | `ref`, `target`, `format` (`rgba8` default, `r8`, `etc2rgba`, `etc2rgb`: below), `w`, `h` (1-2048, within one frame message), `sampling` (`nearest` default, `bilinear`; with mipmaps `nearest_mips`, `bilinear_mips`, `trilinear`, and `min_linear_mag_nearest`, `min_nearest_mag_linear`: [below](#mipmaps-and-samplers)), `wrap` (`clamp` default, `repeat`, `mirror`), `wrap_u`, `wrap_v` (each axis in place of `wrap`), `anisotropy` (1 default, to 16), `cube` (1: a [cube map](#cube-maps)) |
 | `set` | `ref` and any layer field; for a mesh layer also its camera and projection fields (not `projection` itself) |
@@ -112,7 +113,7 @@ Layer fields for `layer` and `set` (all optional):
 | `preload` | 0 | 1, visible or not: while any layer on the target has it, the display keeps the target's scene loaded without showing it (`loading`, then `loaded`), so a layer that wants the target later is shown with no load (README.md "Arbitration"). No effect where the display cannot keep a scene loaded unshown (iDrive 8): there the target never reports `loading` or `loaded` |
 | `contend` | 0 | 1 retries the slot after the stock HMI takes it (2, 5, 10, 20, then every 30 s), and on a target that takes over from the stock HMI (`map`), takes it from the stock content; 0 waits until it is free |
 | `lane_card` | 0 | 030 preview only, advertised in hello. Maps on cluster marks a map image with visible lane recommendations. Only a drawn, uploaded card can request the normal lane hold. |
-| `hud_instruction` | 0 | 030 preview only. At creation, Maps on cluster can mark an unscaled HUD turn image at (432,220) 320×96 and an optional lane image at (460,316) 320×44. Both must belong to one client. |
+| `hud_instruction` | 0 | 030 preview only. Maps on cluster or G65 HUD can mark an unscaled turn image at (360,96) 320×96 and its optional lane image at (82,126) 320×44 at creation. Both must belong to one client. |
 | `guide_hold` | 1 | on a target guide holds follow (`map`, iDrive 7): 0 keeps them released while this layer wants the target, so the stock HMI's turn box shows (README.md "Arbitration") |
 | `yield` | 1 | on a target with yield slots (`hud`; `map`, iDrive 7): 0 keeps the target shown over the stock HMI's pop-ups, and under its assisted driving view, while this layer wants it (README.md "Arbitration") |
 | `remember` | 0 | an iDrive 8 dynamic widget remembers its selection in each layout while any visible layer with this option is ready or prewarmed. Static-focus widgets ignore it. |
@@ -188,6 +189,24 @@ its pixels, writes them whole into each new scene of its target and in place
 as they change, before the layers, within the shared upload budget. A layer
 that samples an asset is stalled until the asset has pixels, and waits while
 the asset's buffer does not hold them whole.
+
+### High3 HUD
+
+The `robertn_g65_hud` client checks the hello reply for `backend: "id7"`,
+`guarded_hud: 2`, `g65_hud: 1` and an 800×480 HUD. It renews the connection
+with `hud_alive` every 500 ms, including when there are no layers. The
+service drops all its layers and releases its claim after 2500 ms without a
+renewal. `quiet: 1` keeps the optional Maps position and turn images out
+during a change of scene or a warning. `quiet: 0` yields them on switch-off.
+The optional `state` field reports the programme selected by the app. A log
+entry for this field does not imply the slot was granted.
+
+An explicit HUD map or another app takes precedence over the standalone
+app. Only a turn with the exact geometry above can offer to use 0x323
+while the ordinary roadbook is foreground. On reconnect the first complete
+0x300 pair may identify an existing route if no callback preceded it. The
+picture remains transparent during the offer until KOMBI confirms the grant
+and parks navigation. The client has no access to the resident HUD scene.
 
 ### Shared frames
 

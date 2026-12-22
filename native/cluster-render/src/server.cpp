@@ -1191,6 +1191,8 @@ void Server::op_layer(Client &c, const cr::Json &j, int64_t now_ms)
         error(c, "layer", ref, err);
         return;
     }
+    if (spec.guarded_hud() && c.hud_alive_ms >= 0)
+        lp.hud_source = LayerParams::HudSource::Standalone;
     lp.lane_capable = backend_ == "id7" && c.app == "waze-on-cluster" && spec.name == "map" &&
                       kind == "image" && !lp.canvas;
     if (!spec.follows.empty() && (kind != "image" || !trip_rect(lp))) {
@@ -1239,7 +1241,8 @@ void Server::op_layer(Client &c, const cr::Json &j, int64_t now_ms)
             return;
         }
         if (str(j, "hud_instruction") == "1") {
-            if (backend_ != "id7" || !spec.guarded_hud() || c.app != "waze-on-cluster" ||
+            if (backend_ != "id7" || !spec.guarded_hud() ||
+                (c.app != "waze-on-cluster" && c.hud_alive_ms < 0) ||
                 iw != lp.rect.w || ih != lp.rect.h || lp.canvas ||
                 !hud_instruction_part(lp.rect)) {
                 error(c, "layer", ref, "invalid HUD instruction");
@@ -1247,6 +1250,10 @@ void Server::op_layer(Client &c, const cr::Json &j, int64_t now_ms)
             }
             lp.hud_instruction = true;
         }
+        // Only the optional Maps position marker and turn pair can be replaced.
+        if (spec.guarded_hud() && c.app == "waze-on-cluster" &&
+            (lp.hud_instruction || lp.rect == Rect{0, 104, 800, 72}))
+            lp.hud_source = LayerParams::HudSource::MapsCue;
         id = comp_->add_image(c.id, target, lp, (uint32_t)iw, (uint32_t)ih, (uint32_t)fps,
                               s == "nearest" ? Sampling::Nearest : Sampling::Bilinear, now_ms, &err);
     } else if (kind == "effect") {
@@ -1331,6 +1338,34 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
     const std::string op = str(j, "op");
     if (c.parked)
         return;
+    if (c.hud_alive_ms >= 0 && now_ms - c.hud_alive_ms >= 2500) {
+        c.closing = true;
+        return;
+    }
+    if (op == "hud_alive" && c.hud_alive_ms >= 0) {
+        comp_->hud_quiet(c.id, str(j, "quiet") == "1");
+        c.hud_alive_ms = now_ms;
+        // The renderer log also goes in the Maps support archive. Only log
+        // changes to known state codes. No road names, sensor values or fixes.
+        const std::string state = str(j, "state");
+        if (state != c.hud_state && (c.hud_log_ms < 0 || now_ms - c.hud_log_ms >= 1000)) {
+            for (const char *name : {"off", "waiting-hud", "hud-off", "hud-mode", "waiting-alerts",
+                                     "waiting-brake", "waiting-ems", "warning", "no-fix", "no-turn",
+                                     "no-marker", "park-only", "vehicle", "busy", "turn", "turn-lanes",
+                                     "marker", "calibration", "instruments"}) {
+                if (state != name) continue;
+                c.hud_state = state;
+                c.hud_log_ms = now_ms;
+                log_info("G65 HUD: programme %s (client %llu)", name, (unsigned long long)c.id);
+                break;
+            }
+        }
+        return;
+    }
+    if (op == "hello" && c.hud_alive_ms >= 0) {
+        c.closing = true;
+        return;
+    }
     if (op != "status")
         status_gen_++;
     if (op == "hello")
@@ -1350,6 +1385,8 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
         bool guarded_hud = false;
         for (const TargetSpec &t : slots_->targets())
             guarded_hud |= t.guarded_hud();
+        if (guarded_hud && backend_ == "id7" && c.app == "robertn_g65_hud")
+            c.hud_alive_ms = now_ms;
         for (const TargetSpec &t : slots_->targets())
             if (t.follows.empty() || trip_guide(t, backend_, c.app))
                 targets += (targets.empty() ? "" : ",") + t.name + ":" + std::to_string(t.width) + "x" +
@@ -1360,6 +1397,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
                                  {"targets", cr::json_quote(targets)},
                                  {"lane_card", targets.find("guide_auto:") != std::string::npos ? "1" : "0"},
                                  {"guarded_hud", guarded_hud ? "2" : "0"},
+                                 {"g65_hud", c.hud_alive_ms >= 0 ? "1" : "0"},
                                  {"trip_large", targets.find("guide_auto:") != std::string::npos ? "1" : "0"},
                                  {"repeat", "1"},
                                  {"always_packed", "1"},
@@ -2454,6 +2492,12 @@ void Server::report(int64_t now_ms)
     for (Client &c : clients_) {
         if (c.closing || c.app.empty() || c.parked)
             continue;
+        if (c.hud_alive_ms >= 0 && now_ms - c.hud_alive_ms >= 2500) {
+            // A stalled JS event loop still owns an open socket. Drop all its layers.
+            log_warn("G65 HUD heartbeat expired, releasing client %llu", (unsigned long long)c.id);
+            c.closing = true;
+            continue;
+        }
         const Compositor::FpsRequest *by = nullptr;
         const uint32_t cap = comp_->fps_cap(c.id, &by);
         if (cap != c.fps_cap_sent) {

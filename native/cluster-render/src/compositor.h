@@ -500,6 +500,9 @@ public:
     void changed(Layer *l);
     void remove(uint64_t owner, uint32_t id);
     void remove_owner(uint64_t owner);
+    // Standalone HUD may have no layers during a warning. Keep optional
+    // Maps cues off until the app yields, disconnects, or times out.
+    void hud_quiet(uint64_t owner, bool quiet);
     /* owner has anything on target: a layer (also one a host of target
      * placed elsewhere, LayerParams::hosted), a scene, a canvas, an asset, a
      * value, a cut-out, or a host of it or into it. */
@@ -1058,6 +1061,7 @@ private:
     uint32_t last_lane_card_ = 0;
     bool stock_turn_ = false;
     int64_t turn_resume_ms_ = -1;
+    std::set<uint64_t> hud_quiet_;
     bool arrangement_dirty_ = true;
     /* Shader pacing (set_shader_pace_ms): by effect, its shaders' hash. */
     int shader_pace_ms_ = 0, shader_burst_ = 1;

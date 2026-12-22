@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.10.13
+
+Let the standalone G65 HUD app on 030 High3 take the place of the optional
+Maps marker and turn layers. Other HUD apps and an explicitly selected HUD
+map keep priority. Expire the standalone layers on loss of its heartbeat.
+Recognise an active route in the initial High3 slot table after a restart.
+Wait for confirmation from the cluster before displaying the turn.
+
 ## 0.10.12
 
 Advertise layout 2 for the guarded 030 HUD and check the same two

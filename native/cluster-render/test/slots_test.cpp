@@ -5573,7 +5573,7 @@ static void hud_auto()
 static void hud_roadbook_030()
 {
     const uint64_t road = 0x01000210, phone = 0x01000211;
-    for (int scenario = 0; scenario < 13; ++scenario) {
+    for (int scenario = 0; scenario < 17; ++scenario) {
         FakePort port;
         FakeScenes scenes;
         SlotManager m{&port, &scenes};
@@ -5585,11 +5585,16 @@ static void hud_roadbook_030()
         int64_t now = 100000;
         const auto run = [&](int ms) { for (int d = 0; d < ms; d += 10) m.tick(now += 10); };
         auto normal = [&]() {
-            m.on_other_foreground(road, now);
+            if (scenario < 13) m.on_other_foreground(road, now);
             m.on_slots({{0x300, 2, phone, 1024, 3}, {0x300, 2, road, 0, 1},
                         {0x301, 1}, {0x302, 1}, {0x321, 1}, {0x322, 1}, {0x323, 1}}, now);
         };
         calls.clear();
+        // Restart in the middle of a route: only the initial table was
+        // delivered. A release or a previous table must rule out a stale seed.
+        if (scenario == 14) m.on_other_unmapped(road, now);
+        if (scenario == 15) m.on_slots({{0x300, 1}}, now);
+        if (scenario == 16) m.on_turn_visibility(road, 3);
         normal();
         m.want(0, true, false, false, true);
         if (scenario != 0)
@@ -5600,7 +5605,7 @@ static void hud_roadbook_030()
         if (scenario == 4) m.on_slots({{0x101, 2, 0x01000312, 1024, 1}}, now);
         if (scenario == 5) m.on_turn_visibility(0x01000314, 1);
         if (scenario == 6) m.on_slots({{0x321, 2, 0x01000021, 0, 1}}, now);
-        if (scenario < 7) {
+        if (scenario < 7 || scenario >= 14) {
             run(3000);
             ok("HUD: ordinary client, call, foreign content and warnings cannot request over guidance",
                !m.requested(0) && joined().find("request hud") == std::string::npos);
@@ -5649,7 +5654,7 @@ static void hud_roadbook_030()
         if (scenario == 9) m.on_other_foreground(phone, now);
         if (scenario == 10) m.on_turn_visibility(0x01000312, 1);
         if (scenario == 11) m.hud_instruction(0, 48);
-        if (scenario == 12) m.on_other_foreground(road, now);
+        if (scenario == 12 || scenario == 13) m.on_other_foreground(road, now);
         run(10);
         ok("HUD: phone, lower warning, client change or roadbook return revokes immediately",
            !m.requested(0) && joined().find("release hud") != std::string::npos);

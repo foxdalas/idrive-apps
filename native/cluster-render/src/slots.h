@@ -1080,6 +1080,9 @@ private:
     int preparing_ = -1;      /* the target acquire() or load() publishes now */
     int64_t reconnect_ms_ = kNoMapping;   /* the last on_renderer_stuck */
     std::set<uint64_t> visible_turns_;
+    // A renderer joining a route in progress gets a table, but the
+    // display does not repeat the preceding roadbook map callback.
+    bool hud_first_roadbook_ = true;
     std::set<uint64_t> hud_roadbooks_;  // foreground callbacks can precede the slot table
     int64_t turn_front_ms_ = -1;
     int64_t slot_poll_ms_ = 0, guide_poll_ms_ = 0;

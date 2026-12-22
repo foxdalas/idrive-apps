@@ -311,6 +311,18 @@ bool SlotManager::hud_hidden(int i) const
     return t.hud_owner && (!hud_roadbooks_.empty() || hud_warning() || slot_status(0x300) == 2);
 }
 
+static bool hud_roadbook_pair(const std::vector<SlotInfo> &rows)
+{
+    if (rows.size() != 2)
+        return false;
+    bool road = false, phone = false;
+    for (const auto &r : rows) {
+        road |= r.status == 2 && r.content == 0x01000210 && !r.klass && r.map_status == 1;
+        phone |= r.status == 2 && r.content == 0x01000211 && r.klass == 1024 && r.map_status == 3;
+    }
+    return road && phone;
+}
+
 // Exact High3 layout seen on 030. The only foreground content eligible
 // for normal BRM arbitration is the full roadbook with the phone layout
 // parked. No request in 300, no unmap of stock content, no contention.
@@ -322,14 +334,7 @@ bool SlotManager::hud_normal(int i) const
         !hud_roadbooks_.count(0x01000210))
         return false;
     const auto rows = slots_.find(0x300);
-    if (rows == slots_.end() || rows->second.size() != 2)
-        return false;
-    bool road = false, phone = false;
-    for (const auto &r : rows->second) {
-        road |= r.status == 2 && r.content == 0x01000210 && !r.klass && r.map_status == 1;
-        phone |= r.status == 2 && r.content == 0x01000211 && r.klass == 1024 && r.map_status == 3;
-    }
-    if (!road || !phone)
+    if (rows == slots_.end() || !hud_roadbook_pair(rows->second))
         return false;
     for (uint64_t slot : {0x301, 0x302, 0x323}) {
         const auto f = slots_.find(slot);
@@ -511,6 +516,8 @@ bool SlotManager::fall_back(int i, const std::string &why, int64_t now_ms)
 // observation on any transition, including a warning or background.
 void SlotManager::on_turn_visibility(uint64_t content, uint32_t status)
 {
+    if (content == 0x01000210)
+        hud_first_roadbook_ = false;
     if (content == 0x01000210 && status == 3) {
         for (const auto &t : t_)
             if (t.hud_offer && !t.hud_confirmed)
@@ -1161,6 +1168,7 @@ void SlotManager::on_other_foreground(uint64_t content, int64_t now_ms)
     // A BMW HUD roadbook may arrive before the corresponding slot row.
     // Keep the hold until unmap, including when no client is attached yet.
     if (content == 0x01000210 || content == 0x01000211) {
+        hud_first_roadbook_ = false;
         hud_roadbooks_.insert(content);
         for (size_t i = 0; i < specs_.size(); ++i)
             if (specs_[i].guarded_hud()) {
@@ -1190,6 +1198,8 @@ void SlotManager::on_other_foreground(uint64_t content, int64_t now_ms)
 
 void SlotManager::on_other_unmapped(uint64_t content, int64_t now_ms)
 {
+    if (content == 0x01000210)
+        hud_first_roadbook_ = false;
     hud_roadbooks_.erase(content);
     auto f = failed_fetch_.find(content);
     if (f == failed_fetch_.end())
@@ -1660,6 +1670,7 @@ void SlotManager::on_availability(bool up, int64_t now_ms)
         status_gen_++;
     slots_.clear();
     hud_roadbooks_.clear();
+    hud_first_roadbook_ = up;
     visible_turns_.clear();
     turn_front_ms_ = -1;
     for (size_t i = 0; i < specs_.size(); ++i) {
@@ -2134,6 +2145,19 @@ void SlotManager::on_slots(const std::vector<SlotInfo> &slots, int64_t now_ms)
     std::map<uint64_t, std::vector<SlotInfo>> rows;
     for (const SlotInfo &s : slots)
         rows[s.slot].push_back(s);
+    // 030 restart with guidance already on: the first complete 300
+    // snapshot is the only evidence of the preceding foreground event.
+    // Never reconstruct it from a later (possibly stale) row. This only
+    // enables a normal offer. A parked callback and a fresh 323 grant
+    // are still required before any of the turn pixels can be shown.
+    const auto first = rows.find(0x300);
+    if (hud_first_roadbook_ && first != rows.end()) {
+        hud_first_roadbook_ = false;
+        if (hud_roadbooks_.empty() && hud_roadbook_pair(first->second)) {
+            hud_roadbooks_.insert(0x01000210);
+            log_info("target hud: initial 300 table contains active 030 roadbook");
+        }
+    }
     // After confirmation the table owns visibility. A later replacement
     // of this slot can then clear the guard even if a callback is lost.
     for (const SlotInfo &s : slots)

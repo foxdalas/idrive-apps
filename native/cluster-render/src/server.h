@@ -89,6 +89,9 @@ private:
         int fd = -1;
         uint64_t id = 0;
         std::string app;
+        int64_t hud_alive_ms = -1;  // bounded lifetime for G65 layers, including static images
+        std::string hud_state;
+        int64_t hud_log_ms = -1;
         RecvBuffer in;
         std::string out;
         size_t out_off = 0;

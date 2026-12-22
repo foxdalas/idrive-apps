@@ -2155,8 +2155,15 @@ bool Compositor::apply_cuts(Target &t)
     return t.graph->cutout(cut_fx_, rects);
 }
 
+void Compositor::hud_quiet(uint64_t owner, bool quiet)
+{
+    if (quiet ? hud_quiet_.insert(owner).second : hud_quiet_.erase(owner) != 0)
+        mark_arrangement_dirty();
+}
+
 void Compositor::remove_owner(uint64_t owner)
 {
+    hud_quiet_.erase(owner);
     mark_arrangement_dirty();
     for (Target &t : targets_) {
         const size_t n = t.cuts.size();
@@ -2247,7 +2254,7 @@ bool Compositor::uses(uint64_t owner, int target) const
     return false;
 }
 
-// Set only for a WOC image by the server. Recheck mutable properties
+// Set only for an accepted 030 turn image by the server. Recheck mutable properties
 // after edits. HUD maps, markers, scene files and mixed clients always
 // keep the ordinary wait-for-clear policy.
 static int hud_part(const LayerParams &p)
@@ -2347,7 +2354,8 @@ void Compositor::arrange(int64_t now_ms)
         items.clear();
         const bool guarded = slots_->targets()[ti].guarded_hud();
         bool eligible = guarded && !content((int)ti);
-        uint64_t hud_owner = 0;
+        uint64_t hud_owner = 0, standalone = 0;
+        bool other_hud = false;
         int parts = 0;
         for (auto &kv : layers_) {
             Entry &e = kv.second;
@@ -2391,16 +2399,36 @@ void Compositor::arrange(int64_t now_ms)
             it.yield = p.yield;
             it.remember = p.remember;
             it.shown = s.shown;
-            if (eligible) {
-                eligible = s.hud_part && !(parts & s.hud_part) && l.layer_kind() == LayerKind::Image &&
-                           (!parts || e.owner == hud_owner) && it.visible && (s.hud_part == 2 || it.ready);
-                parts |= s.hud_part;
-                hud_owner = e.owner;
+            if (guarded && it.visible && it.ready) {
+                if (p.hud_source == LayerParams::HudSource::Other)
+                    other_hud = true;
+                if (p.hud_source == LayerParams::HudSource::Standalone)
+                    standalone = std::max(standalone, e.owner);
             }
             items.push_back(it);
         }
-        if (guarded)
+        if (guarded) {
+            // One projection at a time. Never combine a Maps arrow with the new
+            // app's lanes. Other apps and map video keep their existing priority.
+            // Suppressed layers remain connected and resume on drop or timeout.
+            for (auto &it : items) {
+                const Entry &e = layers_.at(it.id);
+                const auto source = e.layer->params.hud_source;
+                if ((source == LayerParams::HudSource::Standalone && (other_hud || e.owner != standalone)) ||
+                    (source == LayerParams::HudSource::MapsCue && (standalone || !hud_quiet_.empty()))) {
+                    it.visible = false;
+                    it.prewarm = it.preload = false;
+                    continue;
+                }
+                if (!eligible) continue;
+                const int part = e.arr_snap.hud_part;
+                eligible = part && !(parts & part) && e.layer->layer_kind() == LayerKind::Image &&
+                           (!parts || e.owner == hud_owner) && it.visible && (part == 2 || it.ready);
+                parts |= part;
+                hud_owner = e.owner;
+            }
             slots_->hud_instruction((int)ti, eligible && (parts & 1) ? hud_owner : 0);
+        }
         t.hud_hidden = slots_->hud_hidden((int)ti);
         if (slots_->targets()[ti].trip_preview) {
             bool present = false;

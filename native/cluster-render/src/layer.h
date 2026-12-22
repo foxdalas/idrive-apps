@@ -62,6 +62,9 @@ struct LayerParams {
     bool visible = true, exclusive = false, prewarm = false, contend = false;
     bool preload = false;     /* its target's scene kept fetched, not mapped, while nothing shows it (slots.h) */
     bool lane_capable = false, lane_card = false;
+    // Set only at creation, never by 'set'. A full HUD map keeps priority.
+    enum class HudSource { Other, MapsCue, Standalone };
+    HudSource hud_source = HudSource::Other;
     bool hud_instruction = false;  // set only on creation, by the server
     bool guide_hold = true;   /* false: no guide hold for its target while it wants it (slots.h) */
     bool yield = true;        /* false: its target gives way to no stock pop-up while it wants it (slots.h) */

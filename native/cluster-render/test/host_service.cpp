@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <sstream>
 #include <string>
 
@@ -42,6 +43,13 @@ int main(int argc, char **argv)
     m.take_over_stock = true;
     p.name = "panel"; p.slot = 0x203; p.scene_id = 0x010004f8; p.width = 1920; p.height = 720; p.linger_ms = 3000;
     h.name = "hud"; h.slot = 0x323; h.scene_id = 0x01000400; h.width = 800; h.height = 480; h.linger_ms = 3000;
+    // Exercise the real 030 capability and arbitration on the host socket.
+    const char *high = std::getenv("CR_TEST_HIGH3");
+    const bool high3 = high && std::string(high) == "1";
+    if (high3) {
+        h.yield_slots = {0x300, 0x321, 0x322};
+        h.yield_ms = 1500;
+    }
     p.scene_files = argc == 3;
     sc.targets = {m, p, h};
     if (argc == 3) {
@@ -49,13 +57,21 @@ int main(int argc, char **argv)
         sc.scene_files.owner = getuid();
     }
     sc.socket_path = argv[1];
-    sc.backend = "host";
+    sc.backend = high3 ? "id7" : "host";
     Service svc(&gpu, &port, sc);
     port.m = &svc.slots();
     std::string err;
     if (!svc.start(&err)) {
         std::fprintf(stderr, "host_service: %s\n", err.c_str());
         return 1;
+    }
+    if (high3) {
+        port.tick(cld::now_ms());
+        for (auto slot : {0x300, 0x301, 0x302, 0x321, 0x322, 0x323}) {
+            TargetSpec free;
+            free.slot = slot;
+            port.free_slot(free);
+        }
     }
     std::printf("ready\n");
     std::fflush(stdout);
@@ -83,6 +99,10 @@ int main(int argc, char **argv)
                     port.steal(svc.slots().targets()[t]);
                 else if (cmd == "free" && t >= 0)
                     port.free_slot(svc.slots().targets()[t]);
+                else if (high3 && cmd == "alert")
+                    port.stock_map(0x321, 0x01000600);
+                else if (high3 && cmd == "clear")
+                    port.stock_unmap(0x321, 0x01000600);
                 else if (cmd == "down" || cmd == "up")
                     port.set_up(cmd == "up");
                 else if (cmd == "budget")

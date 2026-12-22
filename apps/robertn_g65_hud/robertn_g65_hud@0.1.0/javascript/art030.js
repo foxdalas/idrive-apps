@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { Canvas, rgba } = require('./kit/canvas');
+const arrows = require('./hud_nav');
+const palette = require('./hud/palette.json');
+
+// SHUD030 v1, shared with the 030 preview. Keep the donor masks at their
+// native pixel pitch. Nothing here depends on a running Maps process.
+const DIGEST = '7e0da661cf1823eba9266cd7c62b47fd9d067e1ef7337e570427d466feba8ec7';
+const TURNS = 8 + 800 * 72 * 4;
+const LANES = TURNS + 30 * 52 * 52;
+const ROAD = LANES + 13 * 32 * 32;
+const NUMBERS = ROAD + 501 * 12 + 61702;
+const WHITE = [255, 255, 255, 255], DIM = [255, 255, 255, 97];
+const TURN = { STRAIGHT_ON: 0, SLIGHT_LEFT: 1, LEFT: 2, HARD_LEFT: 3, SLIGHT_RIGHT: 4, RIGHT: 5,
+    HARD_RIGHT: 6, UTURN_LEFT: 7, UTURN_RIGHT: 8 };
+const LANE = { STRAIGHT_ON: 0, LEFT: 1, SLIGHT_LEFT: 2, RIGHT: 3, SLIGHT_RIGHT: 4 };
+const bytes = (cv) => Buffer.from(cv.d.buffer, cv.d.byteOffset, cv.d.byteLength);
+
+function font(buf, start, count) {
+    const glyphs = new Map(), bits = start + count * 12;
+    for (let i = 0; i < count; ++i) {
+        const p = start + i * 12;
+        glyphs.set(String.fromCharCode(buf.readUInt16LE(p)), {
+            step: buf.readInt16LE(p + 2) / 16, x: buf.readInt8(p + 4), y: buf.readInt8(p + 5),
+            w: buf[p + 6], h: buf[p + 7], pos: bits + buf.readUInt32LE(p + 8)
+        });
+    }
+    return glyphs;
+}
+
+function maskIndex(m) {
+    if (m.kind === 'destination' && m.flag !== false) return 29;
+    if (m.kind === 'roundabout' && !m.exit && Number.isFinite(m.exitAngle) && m.exitAngle % 45 === 0)
+        return 13 + (m.side === 'left' ? 8 : 0) + (((m.exitAngle % 360) + 360) % 360) / 45;
+    if (m.kind === 'turn' && !m.geom && Number.isInteger(TURN[m.dir])) return TURN[m.dir];
+    if (m.kind === 'keep' || m.kind === 'lanechange') return m.dir === 'LEFT' ? 9 : m.dir === 'RIGHT' ? 10 : -1;
+    if (m.kind === 'branch' && !m.geom) {
+        if (m.dir === 'HIGHWAY_OUT_LEFT') return 11;
+        if (m.dir === 'HIGHWAY_OUT_RIGHT') return 12;
+    }
+    return -1;
+}
+
+class Art030 {
+    constructor(file) {
+        this.buf = fs.readFileSync(file || path.join(__dirname, 'hud/shud030.bin'));
+        if (this.buf.length !== 394479 || crypto.createHash('sha256').update(this.buf).digest('hex') !== DIGEST)
+            throw new Error('Invalid HUD artwork');
+        this.road = font(this.buf, ROAD, 501);
+        this.numbers = font(this.buf, NUMBERS, 14);
+    }
+
+    // The font stores a pair of 4-bit coverages per byte, high nibble first.
+    line(cv, text, x, baseline, width, face, color) {
+        face = face || this.road;
+        const clean = String(text || '').replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 256);
+        let chars = Array.from(clean);
+        if (!chars.length || width <= 0) return 0;
+        if (!chars.every((c) => face.has(c))) {
+            // Recover an accented base letter when possible. Unsupported
+            // scripts are omitted instead of projecting a string of '?'.
+            chars = Array.from(clean.normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+            if (!chars.every((c) => face.has(c))) return 0;
+        }
+        let total = chars.reduce((n, c) => n + face.get(c).step, 0);
+        if (total > width) {
+            const dots = face.has('…') ? ['…'] : ['.', '.', '.'];
+            const extra = dots.reduce((n, c) => n + face.get(c).step, 0);
+            while (chars.length && total + extra > width) total -= face.get(chars.pop()).step;
+            if (!chars.length) return 0;
+            chars = chars.concat(dots);
+        }
+        let pen = x;
+        for (const c of chars) {
+            const g = face.get(c), left = Math.round(pen) + g.x;
+            for (let i = 0; i < g.w * g.h; ++i) {
+                const b = this.buf[g.pos + (i >> 1)], a = i % 2 ? b & 15 : b >> 4;
+                if (a) cv._blend(left + i % g.w, baseline + Math.floor(i / g.w), color || WHITE, a / 15);
+            }
+            pen += g.step;
+        }
+        return Math.round(pen - x);
+    }
+
+    mask(cv, offset, size, x, y, color) {
+        for (let i = 0; i < size * size; ++i) {
+            const a = this.buf[offset + i];
+            if (a) cv._blend(x + i % size, y + Math.floor(i / size), color, a / 255);
+        }
+    }
+
+    turn(m, street) {
+        const cv = new Canvas(320, 96), index = maskIndex(m);
+        if (index >= 0) this.mask(cv, TURNS + 52 * 52 * index, 52, 24, 22, WHITE);
+        else arrows.drawArrow(cv, m, 50, 48, 0.63, WHITE, DIM);
+        const number = m.dist != null && m.unit ? String(m.dist) : '';
+        const road = street !== false && m.road || '';
+        const base = number && road ? 42 : 57;
+        // Reserve the right edge only when the list proves a close second
+        // turn. Never guess its distance or reuse the first row's lanes.
+        const next = m.then && !m.then.unreliable && m.then.kind !== 'follow' ? m.then : null;
+        const width = next ? 164 : 221;
+        if (number) {
+            const face = /^[0-9.,]{1,7}$/.test(number) ? this.numbers : this.road;
+            const w = this.line(cv, number, 82, base, width - 36, face);
+            if (w) this.line(cv, m.unit, 88 + w, base, width - w - 6);
+        }
+        if (road) this.line(cv, road, 82, number ? 70 : base, width);
+        if (next) {
+            cv.fillRect(252, 27, 1, 42, [156, 190, 235, 112]);
+            arrows.drawArrow(cv, next, 279, 48, 0.44, [202, 221, 247, 235], DIM);
+        }
+        return bytes(cv);
+    }
+
+    lanes(row) {
+        if (!row || !row.lanes || !row.lanes.some((l) => l.hi && l.follow !== 'NONE')) return null;
+        const cv = new Canvas(320, 44), window = arrows.laneWindow(row), list = window.lanes;
+        const step = list.length >= 7 ? 32 : 36;
+        const first = Math.round(160 - (list.length - 1) * step / 2);
+        list.forEach((lane, i) => {
+            const cx = first + i * step;
+            const selected = (lane.follows || [lane.follow]).filter((d) => d && d !== 'NONE');
+            const all = Array.from(new Set((lane.others || []).concat(selected)));
+            const plain = all.every((d) => ['LEFT', 'RIGHT', 'STRAIGHT_ON'].indexOf(d) >= 0);
+            if (lane.info === 'ELLIPSIS' || !all.length || (all.length > 1 && !plain) || !Number.isInteger(LANE[all[0]])) {
+                arrows.drawLaneArrows(cv, lane, cx, 19, 0.97, lane.hi ? WHITE : DIM, DIM);
+                return;
+            }
+            const straight = all.indexOf('STRAIGHT_ON') >= 0;
+            for (const d of all) {
+                let idx = LANE[d];
+                if (all.length === 2) idx = d === 'STRAIGHT_ON' ? 5 : (straight ? 6 : 8) + (d === 'RIGHT' ? 1 : 0);
+                if (all.length === 3) idx = d === 'STRAIGHT_ON' ? 10 : d === 'LEFT' ? 11 : 12;
+                this.mask(cv, LANES + idx * 1024, 32, cx - 16, 3,
+                    lane.hi && selected.indexOf(d) >= 0 ? WHITE : DIM);
+            }
+        });
+        if (window.cutL || window.cutR) {
+            for (const x of [first - 28, 320 - first + 28]) {
+                if (x < 160 ? window.cutL : window.cutR) [-5, 0, 5].forEach((dx) => cv.circle(x + dx, 20, 1.4, DIM));
+            }
+        }
+        return bytes(cv);
+    }
+
+    marker(theme) {
+        const cv = new Canvas(800, 72);
+        cv.d.set(this.buf.slice(8, TURNS));
+        const color = palette[theme] ? rgba(palette[theme]) : null;
+        for (let i = 0; i < cv.d.length; i += 4) {
+            if (!cv.d[i + 3]) continue;
+            const x = (i >> 2) % 800, edge = Math.min(x, 799 - x);
+            cv.d[i + 3] = Math.round(cv.d[i + 3] * Math.max(0, Math.min(1, (edge - 128) / 96)));
+            if (color && theme !== 'personal01' && cv.d[i + 2] > cv.d[i] + 24) {
+                // Keep the white cursor highlights and the bitmap's coverage.
+                const t = Math.min(1, (cv.d[i + 2] - cv.d[i]) / 100);
+                for (let j = 0; j < 3; j++) cv.d[i + j] = Math.round(cv.d[i + j] * (1 - t) + color[j] * t);
+            }
+        }
+        return bytes(cv);
+    }
+}
+module.exports = { Art030, maskIndex, bytes, palette };

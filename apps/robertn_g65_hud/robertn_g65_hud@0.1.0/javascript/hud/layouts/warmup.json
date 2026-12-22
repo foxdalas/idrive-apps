@@ -1,0 +1,192 @@
+{
+  "schemaVersion": 2,
+  "name": "Warm-up",
+  "widgets": [
+    {
+      "id": "oil_label",
+      "type": "text",
+      "z": 10,
+      "x": 133,
+      "y": 105,
+      "w": 90,
+      "h": 17,
+      "text": "OIL",
+      "font": "small",
+      "color": "dim",
+      "align": "left",
+      "spacing": 1.5,
+      "class": "overlay"
+    },
+    {
+      "id": "oil_bar",
+      "type": "meter",
+      "x": 228,
+      "y": 107,
+      "w": 183,
+      "h": 14,
+      "signal": "oil",
+      "min": 20,
+      "max": 130,
+      "segments": 26,
+      "gap": 3,
+      "colors": [
+        [
+          110,
+          175,
+          255,
+          255
+        ],
+        "fg",
+        "hot"
+      ],
+      "at": [
+        0.5454545454545454,
+        0.9545454545454546
+      ],
+      "class": "overlay",
+      "z": 10
+    },
+    {
+      "id": "oil",
+      "type": "text",
+      "z": 10,
+      "x": 425,
+      "y": 100,
+      "w": 85,
+      "h": 27,
+      "text": "{{oil}}°",
+      "font": "mid",
+      "color": "fg",
+      "align": "right",
+      "class": "overlay",
+      "spacing": 0
+    },
+    {
+      "id": "coolant_label",
+      "type": "text",
+      "z": 10,
+      "x": 133,
+      "y": 150,
+      "w": 90,
+      "h": 17,
+      "text": "COOLANT",
+      "font": "small",
+      "color": "dim",
+      "align": "left",
+      "spacing": 1.5,
+      "class": "overlay"
+    },
+    {
+      "id": "coolant_bar",
+      "type": "meter",
+      "x": 228,
+      "y": 151,
+      "w": 183,
+      "h": 14,
+      "signal": "coolant",
+      "min": 20,
+      "max": 120,
+      "segments": 26,
+      "gap": 3,
+      "colors": [
+        [
+          110,
+          175,
+          255,
+          255
+        ],
+        "fg",
+        "hot"
+      ],
+      "at": [
+        0.55,
+        0.9
+      ],
+      "class": "overlay",
+      "z": 10
+    },
+    {
+      "id": "coolant",
+      "type": "text",
+      "z": 10,
+      "x": 425,
+      "y": 144,
+      "w": 85,
+      "h": 27,
+      "text": "{{coolant}}°",
+      "font": "mid",
+      "color": "fg",
+      "align": "right",
+      "class": "overlay",
+      "spacing": 0
+    },
+    {
+      "id": "intake_label",
+      "type": "text",
+      "z": 10,
+      "x": 133,
+      "y": 195,
+      "w": 90,
+      "h": 17,
+      "text": "INTAKE",
+      "font": "small",
+      "color": "dim",
+      "align": "left",
+      "spacing": 1.5,
+      "class": "overlay"
+    },
+    {
+      "id": "intake_bar",
+      "type": "meter",
+      "x": 228,
+      "y": 196,
+      "w": 183,
+      "h": 14,
+      "signal": "intake",
+      "min": -20,
+      "max": 80,
+      "segments": 26,
+      "gap": 3,
+      "colors": [
+        "fg",
+        "fg",
+        "hot"
+      ],
+      "at": [
+        1,
+        0.8
+      ],
+      "class": "overlay",
+      "z": 10
+    },
+    {
+      "id": "intake",
+      "type": "text",
+      "z": 10,
+      "x": 425,
+      "y": 189,
+      "w": 85,
+      "h": 27,
+      "text": "{{intake}}°",
+      "font": "mid",
+      "color": "fg",
+      "align": "right",
+      "class": "overlay",
+      "spacing": 0
+    },
+    {
+      "id": "warm",
+      "type": "text",
+      "z": 10,
+      "x": 520,
+      "y": 144,
+      "w": 148,
+      "h": 27,
+      "text": "{{warm}}",
+      "font": "mid",
+      "color": "fg",
+      "align": "right",
+      "class": "overlay"
+    }
+  ]
+}

@@ -1,0 +1,118 @@
+{
+  "schemaVersion": 2,
+  "name": "Daily",
+  "slots": [
+    {
+      "id": "1",
+      "where": "right, top",
+      "default": "time"
+    },
+    {
+      "id": "2",
+      "where": "right, bottom",
+      "default": "oil"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "gear",
+      "type": "text",
+      "z": 10,
+      "x": 147,
+      "y": 135,
+      "w": 100,
+      "h": 33,
+      "text": "{{gear}}",
+      "font": "big",
+      "color": "fg",
+      "align": "left",
+      "glow": true,
+      "class": "overlay"
+    },
+    {
+      "id": "m_stripe",
+      "type": "stripe",
+      "x": 147,
+      "y": 180,
+      "w": 66,
+      "h": 4,
+      "themes": [
+        "m"
+      ],
+      "class": "content",
+      "z": 5
+    },
+    {
+      "id": "clock",
+      "type": "text",
+      "z": 10,
+      "x": 312,
+      "y": 144,
+      "w": 120,
+      "h": 27,
+      "text": "{{slot:1}}{{slotSuffix:1}}",
+      "font": "mid",
+      "color": "fg",
+      "align": "right",
+      "toggle": "showClock",
+      "slot": "1",
+      "fit": [
+        "label"
+      ],
+      "class": "overlay"
+    },
+    {
+      "id": "ampm",
+      "type": "text",
+      "z": 10,
+      "x": 438,
+      "y": 149,
+      "w": 48,
+      "h": 20,
+      "text": "{{slotUnit:1}}",
+      "font": "label",
+      "color": "dim",
+      "align": "left",
+      "spacing": 0,
+      "toggle": "showClock",
+      "class": "overlay"
+    },
+    {
+      "id": "oil_label",
+      "type": "text",
+      "z": 10,
+      "x": 527,
+      "y": 129,
+      "w": 130,
+      "h": 17,
+      "text": "{{slotHeadU:2}}",
+      "font": "small",
+      "color": "dim",
+      "align": "right",
+      "spacing": 1.5,
+      "toggle": "showOil",
+      "class": "content",
+      "showWhen": "abnormal"
+    },
+    {
+      "id": "oil",
+      "type": "text",
+      "z": 10,
+      "x": 552,
+      "y": 157,
+      "w": 105,
+      "h": 27,
+      "text": "{{slot:2}}{{slotSuffix:2}}",
+      "font": "mid",
+      "color": "fg",
+      "align": "right",
+      "toggle": "showOil",
+      "slot": "2",
+      "fit": [
+        "label"
+      ],
+      "class": "overlay",
+      "showWhen": "abnormal"
+    }
+  ]
+}

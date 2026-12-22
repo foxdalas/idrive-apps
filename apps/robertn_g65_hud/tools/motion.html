@@ -86,7 +86,7 @@ function render(t){
  if(dual){
   row(0,'G65','Реконструкция',()=>drawDonor(frame));
   ctx.fillStyle='#2d4054';ctx.fillRect(24,204,608,1);
-  row(205,'030','Сборка 0.1.2',drawUnit);
+  row(205,'030','Сборка {{HUD_VERSION}}',drawUnit);
  }else if(reference)drawDonor(frame);
  else{layer(info);drawUnit()}
  $('seek').value=position;$('time').value=seconds(position)+' / '+seconds(duration)+' с';

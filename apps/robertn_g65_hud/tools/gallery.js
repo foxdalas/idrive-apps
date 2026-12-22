@@ -164,6 +164,8 @@ for (const [key, title] of Object.entries(screens)) {
         'Интерактивная страница при доступном сервисе сенсорного ввода. Примеры остаются на центральном экране.' });
 }
 require('./motion')(folder, art);
-const html = fs.readFileSync(tool('gallery.html'), 'utf8').replace('/*CATALOG*/[]', JSON.stringify(catalog));
+const html = fs.readFileSync(tool('gallery.html'), 'utf8')
+    .replace(/{{HUD_VERSION}}/g, require('../mgu-app.json').version)
+    .replace('/*CATALOG*/[]', JSON.stringify(catalog));
 fs.writeFileSync(path.join(folder, 'index.html'), html);
 console.log(catalog.length + ' examples in ' + folder);

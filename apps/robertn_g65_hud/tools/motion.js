@@ -79,6 +79,7 @@ module.exports = function motionGallery(folder, art) {
     const separated = geometry.map((g, n) =>
         rowSample(n * 10, sequence[4][0], frames[n][5], g.laneAlpha));
     const html = fs.readFileSync(path.join(__dirname, 'motion.html'), 'utf8')
+        .replace(/{{HUD_VERSION}}/g, require('../mgu-app.json').version)
         .replace('/*MOVIE*/{}', JSON.stringify({ duration, sequence, frames, sprites, reference, geometry, separated }));
     fs.writeFileSync(path.join(folder, 'motion.html'), html);
 };

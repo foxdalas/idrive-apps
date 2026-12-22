@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+On the touch screen, show instrument position and size relative to the
+centred layout. Use the same drawn chevron as other selectors in Readouts.
+Keep kW and Nm capitalisation. The windshield renderer is unchanged.
+
 ## 0.1.2
 
 Use the G65 turn entrance and road labels, fit the lane arrows below

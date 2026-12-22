@@ -25,7 +25,7 @@ idle marker. No coordinates are stored.
 ## Install from the preview source
 
 In mgu Store, refresh `foxdalas/idrive-apps` on `card-preview`. Install
-**G65 HUD 0.1.2** with **Cluster renderer 0.10.14**. For the upper lane
+**G65 HUD 0.1.3** with **Cluster renderer 0.10.14**. For the upper lane
 card also update **Maps on cluster 0.11.9** and **waze-on-cluster 0.19.10**.
 The app includes the art. No second source or file transfer is needed.
 

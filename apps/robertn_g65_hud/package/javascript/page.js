@@ -154,7 +154,7 @@ class Page {
         if (id === 'readouts') { const l = this.editLayout(); return l ? this.layoutName(l) + ' · ' + this.hud.slotsOf(l).length + ' slots' : 'none here'; }
         if (id === 'position') {
             const p = this.instrumentPosition();
-            return (p.x || p.y ? 'moved' : 'centred') + ' · ' + Math.round(p.scale * 100) + ' %';
+            return (p.dx || p.dy ? 'Moved' : 'Centred') + ' · ' + this.get('hudScale') + ' %';
         }
         if (id === 'alerts') { const n = WARN_KEYS.filter((k) => this.get(k) > 0).length; return n ? n + ' warning' + (n > 1 ? 's' : '') + ' on' : 'warnings off'; }
         if (id === 'gmeter') return this.optLabel('gRange', this.get('gRange')) + ' · trail ' + this.optLabel('gTrail', this.get('gTrail')).toLowerCase();
@@ -246,7 +246,10 @@ class Page {
     sensorText(sn) {
         if (!sn) return '--';
         const u = this.hud.sensorUnit(sn), v = this.hud.sensorValue(sn);
-        return v + (sn.suffix && u.charAt(0) === '°' ? u : u ? ' ' + u.toLowerCase().replace(/^°/, '°') : '');
+        if (!u) return v;
+        if (sn.suffix && u.charAt(0) === '°') return v + u;
+        const unit = { KW: 'kW', NM: 'Nm', AM: 'AM', PM: 'PM' }[u] || u.toLowerCase();
+        return v + ' ' + unit;
     }
 
     /** Numbered slots of a layout with what each shows (live) on the left; the sensors to pick from on the right. */
@@ -256,11 +259,12 @@ class Page {
         const slots = this.hud.slotsOf(lay);
         if (!slots.some((x) => x.id === this.slot)) this.slot = slots[0].id;
         label(cv, CX, 70, 'Readout slots');
-        option(cv, CX, 82, 360, 38, this.layoutName(lay) + '     ›', false, () => {
+        option(cv, CX, 82, 360, 38, this.layoutName(lay), false, () => {
             this.picker = { title: 'Edit readouts', key: 'slots', options: this.slotLayouts().map((n) => [n, this.layoutName(n)]),
                 value: lay, select: (v) => { this.slotLayout = v; this.slot = null; } };
             this.kick();
         }, 'slots:choose');
+        chevron(cv, CX + 360 - 24, 82 + 19, C.dim);
         const rw = cv.textWidth('Reset slots', 16, { font: 'bold', literal: true }) + 30;
         chip(cv, CX + 700 - rw, 82, 'Reset slots', false, () => { slots.forEach((x) => this.hud.setSlot(lay, x.id, null)); this.kick(); }, 'slots:reset');
         // the slots

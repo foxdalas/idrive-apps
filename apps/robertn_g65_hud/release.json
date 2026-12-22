@@ -1,0 +1,10 @@
+{
+  "build": "node tools/build.js",
+  "requires": {
+    "cluster-render": "0.10.13"
+  },
+  "uninstallable": true,
+  "mguHmi": [
+    "ID7"
+  ]
+}

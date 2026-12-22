@@ -1,0 +1,207 @@
+{
+  "schemaVersion": 2,
+  "name": "Retro",
+  "theme": "retro",
+  "widgets": [
+    {
+      "id": "revs",
+      "type": "shiftbar",
+      "x": 140,
+      "y": 100,
+      "w": 520,
+      "h": 16,
+      "segments": 28,
+      "class": "overlay",
+      "z": 10
+    },
+    {
+      "id": "gear_head",
+      "type": "text",
+      "z": 10,
+      "x": 141,
+      "y": 118,
+      "w": 110,
+      "h": 17,
+      "text": "GEAR",
+      "font": "small",
+      "color": "green",
+      "align": "center",
+      "spacing": 2,
+      "class": "overlay"
+    },
+    {
+      "id": "gear",
+      "type": "text",
+      "z": 10,
+      "x": 141,
+      "y": 139,
+      "w": 110,
+      "h": 81,
+      "text": "{{gearnum}}",
+      "font": "d7_hero",
+      "color": "fg",
+      "align": "center",
+      "hotWhen": "now",
+      "class": "overlay"
+    },
+    {
+      "id": "boost_head",
+      "type": "text",
+      "z": 10,
+      "x": 279,
+      "y": 129,
+      "w": 106,
+      "h": 17,
+      "text": "BOOST {{u:boost}}",
+      "font": "small",
+      "color": "green",
+      "align": "left",
+      "spacing": 1,
+      "class": "overlay"
+    },
+    {
+      "id": "boost",
+      "type": "text",
+      "z": 10,
+      "x": 280,
+      "y": 155,
+      "w": 103,
+      "h": 31,
+      "text": "{{boost}}",
+      "font": "d7_mid",
+      "color": "fg",
+      "align": "right",
+      "class": "overlay"
+    },
+    {
+      "id": "boost_bar",
+      "type": "meter",
+      "x": 280,
+      "y": 197,
+      "w": 105,
+      "h": 12,
+      "signal": "boost",
+      "min": 0,
+      "max": 1.6,
+      "segments": 15,
+      "gap": 3,
+      "colors": [
+        "green",
+        "fg",
+        "hot"
+      ],
+      "at": [
+        0.5,
+        0.9
+      ],
+      "class": "overlay",
+      "z": 10
+    },
+    {
+      "id": "oil_head",
+      "type": "text",
+      "z": 10,
+      "x": 409,
+      "y": 129,
+      "w": 106,
+      "h": 17,
+      "text": "OIL {{u:temp}}",
+      "font": "small",
+      "color": "green",
+      "align": "left",
+      "spacing": 1,
+      "class": "overlay"
+    },
+    {
+      "id": "oil",
+      "type": "text",
+      "z": 10,
+      "x": 409,
+      "y": 155,
+      "w": 103,
+      "h": 31,
+      "text": "{{oil}}",
+      "font": "d7_mid",
+      "color": "fg",
+      "align": "right",
+      "class": "overlay"
+    },
+    {
+      "id": "oil_bar",
+      "type": "meter",
+      "x": 409,
+      "y": 197,
+      "w": 105,
+      "h": 12,
+      "signal": "oil",
+      "min": 20,
+      "max": 150,
+      "segments": 15,
+      "gap": 3,
+      "colors": [
+        "green",
+        "fg",
+        "hot"
+      ],
+      "at": [
+        0.8461538461538461,
+        0.9615384615384616
+      ],
+      "class": "overlay",
+      "z": 10
+    },
+    {
+      "id": "coolant_head",
+      "type": "text",
+      "z": 10,
+      "x": 530,
+      "y": 129,
+      "w": 140,
+      "h": 17,
+      "text": "WATER {{u:temp}}",
+      "font": "small",
+      "color": "green",
+      "align": "left",
+      "spacing": 1,
+      "class": "overlay"
+    },
+    {
+      "id": "coolant",
+      "type": "text",
+      "z": 10,
+      "x": 530,
+      "y": 155,
+      "w": 135,
+      "h": 31,
+      "text": "{{coolant}}",
+      "font": "d7_mid",
+      "color": "fg",
+      "align": "right",
+      "class": "overlay"
+    },
+    {
+      "id": "coolant_bar",
+      "type": "meter",
+      "x": 530,
+      "y": 197,
+      "w": 135,
+      "h": 12,
+      "signal": "coolant",
+      "min": 20,
+      "max": 130,
+      "segments": 15,
+      "gap": 3,
+      "colors": [
+        "green",
+        "fg",
+        "hot"
+      ],
+      "at": [
+        0.8636363636363636,
+        0.9545454545454546
+      ],
+      "class": "overlay",
+      "z": 10
+    }
+  ]
+}

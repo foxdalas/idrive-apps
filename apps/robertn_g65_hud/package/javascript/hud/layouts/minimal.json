@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 2,
+  "name": "Minimal",
+  "slots": [
+    {
+      "id": "1",
+      "where": "right, bottom",
+      "default": "oil"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "revs",
+      "type": "shiftbar",
+      "x": 248,
+      "y": 119,
+      "w": 304,
+      "h": 10,
+      "segments": 30,
+      "class": "overlay",
+      "z": 10
+    },
+    {
+      "id": "gear",
+      "type": "text",
+      "z": 10,
+      "x": 248,
+      "y": 155,
+      "w": 70,
+      "h": 33,
+      "text": "{{gear}}",
+      "font": "big",
+      "color": "fg",
+      "align": "left",
+      "hotWhen": "now",
+      "glow": true,
+      "class": "overlay",
+      "spacing": 0
+    },
+    {
+      "id": "slot_head",
+      "type": "text",
+      "z": 10,
+      "x": 392,
+      "y": 144,
+      "w": 160,
+      "h": 17,
+      "text": "{{slotHeadU:1}}",
+      "font": "small",
+      "color": "dim",
+      "align": "right",
+      "spacing": 1.5,
+      "class": "overlay",
+      "showWhen": "abnormal"
+    },
+    {
+      "id": "slot",
+      "type": "text",
+      "z": 10,
+      "x": 392,
+      "y": 168,
+      "w": 160,
+      "h": 27,
+      "text": "{{slot:1}}{{slotSuffix:1}}",
+      "font": "mid",
+      "color": "fg",
+      "align": "right",
+      "slot": "1",
+      "fit": [
+        "label"
+      ],
+      "class": "overlay",
+      "showWhen": "abnormal"
+    }
+  ]
+}

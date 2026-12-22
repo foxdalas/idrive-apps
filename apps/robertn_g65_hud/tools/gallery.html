@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' file:">
+<title>G65 HUD · iDrive 7 · 030</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#080b10;color:#f1f5fb;--low:#9eafbf;--line:#24303d;--ice:#94d3ff}
+body{margin:0}main{max-width:1460px;margin:auto;padding:26px 4.5% 38px}
+header,.brand,nav,.top,.caption,.arrows,.info,.bottom{display:flex;align-items:center}
+header,.top,.caption,.info,.bottom{justify-content:space-between;gap:14px}
+header{margin-bottom:26px}.brand{gap:14px}.brand svg{width:45px}h1{font-size:25px;line-height:1.15;letter-spacing:-.7px;margin:0;font-weight:650}
+p{margin:0}small,.small{font-size:13px;color:var(--low);font-weight:500;letter-spacing:.012em}
+button,a{color:inherit;cursor:pointer;font:inherit;-webkit-tap-highlight-color:transparent}
+button{border:none;background:none;padding:0;text-align:left;border-radius:6px;transition:background .15s,color .15s}
+button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--ice);outline-offset:3px}
+a{color:var(--ice);text-decoration:none}a:hover{text-decoration:underline}
+.meta{text-align:right}.meta span{color:#d8e8f7}
+nav{border-bottom:1px solid var(--line);gap:clamp(20px,4vw,48px)}
+nav button{padding:10px 0 16px;color:var(--low);font-size:17px;font-weight:560;letter-spacing:-.2px;box-shadow:none;border-radius:0;position:relative}
+nav button.active{color:#fff}nav button.active:after{content:"";background:#7ac4ff;position:absolute;inset:auto 0 -1px;height:2px}
+nav button:hover{color:white}nav span{font-size:12px;color:var(--low);padding-left:6px;font-weight:400;font-variant-numeric:tabular-nums}
+.info{padding:25px 0 20px;align-items:flex-start}.info p{font-size:16px;color:#c0cfde;max-width:970px}.info strong{color:#fff;font-weight:600}
+#tag{white-space:nowrap;font-size:12px;line-height:22px;letter-spacing:.08em;text-transform:uppercase;font-weight:600;color:var(--ice)}
+body[data-view=bench] #tag{color:#ffcb86}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) clamp(268px,25%,338px);gap:28px;align-items:start}
+.show{min-width:0}.stage{position:relative;display:grid;place-items:center;overflow:hidden;border-radius:12px;aspect-ratio:1.96;background:radial-gradient(ellipse at 50% 20%,#132337,#080e17 64%,#05090f);box-shadow:inset 0 0 0 1px #ffffff12}
+.stage:before{content:"";position:absolute;inset:15px;opacity:.5;pointer-events:none;background:linear-gradient(to right,#6593b2 1px,transparent 1px) left top/20px 11px no-repeat,linear-gradient(#6593b2 1px,transparent 1px) left top/11px 20px no-repeat,linear-gradient(to left,#6593b2 1px,transparent 1px) right bottom/20px 11px no-repeat,linear-gradient(to top,#6593b2 1px,transparent 1px) right bottom/11px 20px no-repeat}
+.stage img{display:block;width:94%;max-height:100%;object-fit:contain;position:relative;align-self:center}
+body[data-view=live] .stage{aspect-ratio:5/3}body[data-view=live] .stage img,body[data-view=ui] .stage img{width:100%}
+body[data-view=ui] .stage{aspect-ratio:2.5;background:#0e151f}
+body[data-view=instruments] .stage img{width:80%;max-width:760px}
+body[data-view=instruments] .stage{background:#080e17}
+.coords{position:absolute;inset:auto 30px 21px;color:#879ab0;font-size:12px;display:flex;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums}
+#empty{position:absolute;color:var(--low);font-size:17px}
+.caption{margin-top:19px;align-items:flex-start}.caption h2{margin:0;font-size:24px;line-height:1.35;letter-spacing:-.5px;font-weight:600}
+#note{margin-top:8px;color:#a6b8cb;font-size:15px;max-width:740px}.arrows{gap:9px;white-space:nowrap}
+.arrows button{width:38px;height:38px;display:grid;place-items:center;background:#131c28;border:1px solid var(--line)}
+.arrows button:hover{background:#21344b}.arrows svg{width:19px}
+#progress{font-variant-numeric:tabular-nums;margin-right:5px;font-size:14px;color:#b5c9d9}
+aside{min-width:0}.top{padding:0 6px 12px}.top .small{text-transform:uppercase;letter-spacing:.1em;font-size:12px}
+#raw{font-size:13px}#filters{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:12px}#filters:empty{display:none}
+#filters button{font-size:13px;background:#111b26;color:#b8c5d6;padding:6px 10px}
+#filters .active{color:#e6f4ff;background:#183754}
+#options{display:grid;gap:2px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#2d3e50 transparent;max-height:clamp(352px,40vw,555px);padding:3px 6px 5px 3px}
+#options button{display:flex;align-items:center;gap:14px;padding:11px 14px;min-height:45px;line-height:1.3;color:#b5c4d2}
+#options button:hover,#filters button:hover{background:#142233;color:#fff}
+#options .active{background:linear-gradient(95deg,#163452,#102237);color:#e4f6ff;box-shadow:inset 2px 0 0 #7ac4ff}
+#options button span{font-size:12px;font-variant-numeric:tabular-nums;color:#8596aa}
+#options .active span{color:#83ccff}
+.swatch{width:13px;height:13px;border-radius:50%;box-shadow:0 0 0 1px #ffffff28}
+.bottom{border-top:1px solid var(--line);margin-top:30px;padding:20px 0;align-items:baseline;color:#94a8bd;font-size:14px;gap:28px}
+.bottom p{max-width:850px}details{width:100%;display:block}summary{cursor:pointer;color:#d4e5f3;font-weight:550}
+details ol{margin:14px 0 4px;padding-left:22px;max-width:940px}li{margin:9px 0}b{color:#d4e5f3}
+@media(min-width:881px){body[data-view=live] #options{max-height:clamp(396px,44vw,605px)}}
+@media(max-width:880px){main{padding:20px 4%}.layout{grid-template-columns:1fr;gap:22px}.info{display:block;padding:18px 0}.info p{font-size:15px}#tag{display:block;margin-bottom:5px}#options{grid-template-columns:repeat(2,minmax(0,1fr));max-height:340px}nav{gap:20px}nav button{font-size:15px}.bottom{display:block}.bottom p{margin-top:18px}#note{font-size:14px}}
+@media(max-width:550px){.brand svg{width:30px}.brand{gap:8px}h1{font-size:22px}header{margin-bottom:13px}.meta{font-size:11px}.meta span{display:block}nav{display:grid;grid-template-columns:1fr 1fr;gap:2px 16px}nav button{padding:8px 0 10px;font-size:15px}.info{padding:15px 0}.coords{font-size:10px;inset:auto 18px 11px}.stage:before{inset:8px}.stage img{width:100%}.caption{margin-top:14px}.arrows{gap:6px}.arrows button{width:34px;height:34px}.caption h2{font-size:20px}#progress{display:none}#options button{font-size:14px;padding:9px 8px;gap:8px}#options{gap:4px}body[data-view=ui] .stage{aspect-ratio:1.9}#origin{max-width:60%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<main>
+<header>
+<div class="brand"><svg viewBox="0 0 48 36" fill="none" aria-hidden="true"><path d="M2 28 6 10Q7 6 11 5Q24 3 37 5Q41 6 42 10L46 28Q46 30 43 30H5Q2 30 2 28Z" stroke="#adcbdf" stroke-width="1.6"/><path d="M24 10 13 22 24 19 35 22Z" fill="#93caff"/><path d="M24 10 24 19 13 22Z" fill="white"/><path d="M8 25H40" stroke="#549ff2" stroke-width="1.8"/></svg>
+<h1>G65 HUD</h1></div>
+<div class="meta small"><span>iDrive 7 &nbsp;·&nbsp; High3</span> &nbsp; 030.016.002</div>
+</header>
+<nav aria-label="Разделы"></nav>
+<div class="info"><span id="tag"></span><p id="lead"></p></div>
+<div class="layout">
+<section class="show">
+<div class="stage"><img id="image" alt=""><div id="empty" hidden>Слой снят</div>
+<div class="coords"><span id="origin"></span><span id="size"></span></div></div>
+<div class="caption"><div aria-live="polite"><h2 id="title"></h2><p id="note"></p></div>
+<div class="arrows"><span id="progress"></span>
+<button id="prev" aria-label="Предыдущий кадр"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m15 5-7 7 7 7"/></svg></button>
+<button id="next" aria-label="Следующий кадр"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m9 5 7 7-7 7"/></svg></button></div></div>
+</section>
+<aside><div class="top"><span class="small">Выбрать кадр</span><a id="raw" target="_blank" rel="noopener">Открыть PNG ↗</a></div>
+<div id="filters" aria-label="Категории стенда"></div>
+<div id="options" aria-label="Кадры"></div></aside>
+</div>
+<div class="bottom">
+<details><summary>Как проверить в iDrive</summary>
+<ol>
+<li>В mgu Store обнови источник <b>foxdalas/idrive-apps</b>, ветка <b>card-preview</b>. Выбери <b>G65 HUD 0.1.0</b> и <b>Cluster renderer 0.10.13</b>. Для карточки над картой обнови и Maps on cluster до <b>0.11.9</b>.</li>
+<li>На стоянке включи штатный HUD в обычном режиме. Если Maps выводит на HUD саму карту, выбери <b>Show on → Cluster</b>. Карта с явным выбором HUD занимает слот.</li>
+<li>Открой <b>G65 HUD</b>. Справа проверь состояния сигналов, сверху статус программы. <b>Preview</b> меняет только центральный экран. <b>Layouts</b> выбирает раскладку, <b>Readouts</b> назначает показания, <b>Settings</b> открывает параметры.</li>
+<li>При свежей позиции без ведения проверь маркер. Затем запусти маршрут. Если приборка оставила штатное ведение на стекле, в меню появится ожидание слота.</li>
+<li>Для возврата отключи <b>Enable HUD app</b>. Чтобы убрать также старые подсказки Maps, отключи его опции G65. Сохрани журнал через <b>Save logs</b> в Maps on cluster.</li>
+</ol>
+</details><p>Кадры собраны кодом приложения на тестовых значениях. Видимость и яркость на стекле требуют проверки в автомобиле.</p>
+</div>
+</main>
+<script>
+const data=/*CATALOG*/[];
+const tabs={
+ live:['Проекция 030','Слои приложения','На стекле 030 приложение показывает поворот с полосами или маркер позиции. Скорость, ограничения и штатные предупреждения остаются у KOMBI.','Координаты слота 0x323'],
+ bench:['Полный HUD G65','Только стенд','Полная композиция на копии сцены. Доступ к базовой сцене 200 в автомобиле не подтверждён.','Композиция G65'],
+ instruments:['Приборы','Раскладки 030','Эти раскладки занимают верхнее поле. В обычном режиме навигация временно сменяет показания перед манёвром.','Верхняя область'],
+ ui:['Меню iDrive','Центральный экран','Первые два кадра показывают страницу для штатного контроллера. Остальные — интерфейс с дополнительным сервисом ввода.','Экран приложения']
+};
+const labels={speed:'Скорость',navigation:'Манёвры',assist:'Ассистенты',alert:'Оповещения',theme:'Цвета',invalid:'Сбои'};
+const byId=id=>document.getElementById(id);
+let group,category,items,index;
+const pad=i=>String(i).padStart(2,'0');
+function button(name,fn,selected){
+ const b=document.createElement('button');b.textContent=name;b.onclick=fn;
+ b.classList.toggle('active',selected);b.setAttribute('aria-pressed',String(selected));return b
+}
+const historyByTab={};
+function move(n){pick(items[(n+items.length)%items.length])}
+function pick(item){
+ const family=item.family||'';
+ const prev=document.activeElement, menu=prev.closest('nav,#filters,#options'),focused=prev.dataset.id;
+ if(group!==item.group||family!==category){
+  group=item.group;category=family;
+  document.body.dataset.view=group;
+  byId('tag').textContent=tabs[group][1];byId('lead').textContent=tabs[group][2];
+  const nav=document.querySelector('nav');nav.replaceChildren();
+  for(const [id,t] of Object.entries(tabs)){
+   const all=data.filter(x=>x.group===id);
+   const b=button(t[0],()=>pick(historyByTab[id]||all[0]),id===group);
+   b.dataset.id=id;const count=document.createElement('span');count.textContent=all.length;b.append(count);nav.append(b);
+  }
+  const filters=byId('filters');filters.replaceChildren();
+  if(group==='bench')for(const [id,title] of Object.entries(labels)){
+   const b=button(title,()=>pick(data.find(x=>x.family===id)),category===id);
+   b.dataset.id=id;filters.append(b);
+  }
+  items=data.filter(x=>x.group===group&&(!family||x.family===family));
+  const options=byId('options');options.replaceChildren();
+  items.forEach((v,i)=>{
+   const b=button('',()=>pick(v),false);b.dataset.id=v.key;
+   const n=document.createElement('span');n.textContent=pad(i+1);b.append(n);
+   if(v.color){const sw=document.createElement('i');sw.className='swatch';sw.style.background=v.color;b.append(sw)}
+   b.append(document.createTextNode(v.title));options.append(b);
+  });
+  options.scrollTop=0;
+  if(menu&&focused){const keep=Array.from(menu.children).find(b=>b.dataset.id===focused);if(keep)keep.focus({preventScroll:true})}
+ }
+ historyByTab[group]=item; index=items.indexOf(item);
+ const options=byId('options');
+ Array.from(options.children).forEach((b,i)=>{
+  b.classList.toggle('active',index===i);b.setAttribute('aria-pressed',String(index===i));
+ });
+ const b=options.children[index],r=b.getBoundingClientRect(),box=options.getBoundingClientRect();
+ if(r.bottom>box.bottom)options.scrollTop+=r.bottom-box.bottom+4;
+ if(r.top<box.top)options.scrollTop-=box.top-r.top+4;
+ byId('title').textContent=item.title;byId('note').textContent=item.note;
+ byId('image').src=byId('raw').href=item.file;
+ byId('image').alt=item.empty?'Нет кадра приложения':item.title;
+ byId('empty').hidden=!item.empty;byId('origin').textContent=item.detail||tabs[group][3];
+ byId('size').textContent=item.w+' × '+item.h;byId('progress').textContent=(index+1)+' / '+items.length;
+ history.replaceState(null,'','#'+group+'/'+item.key);
+}
+function init(){
+ const [g,k]=location.hash.slice(1).split('/');
+ pick(data.find(x=>x.group===g&&x.key===k)||data.find(x=>x.group===g)||data[0]);
+}
+byId('prev').onclick=()=>move(index-1);byId('next').onclick=()=>move(index+1);
+addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;
+ if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();move(index+(e.key==='ArrowRight'?1:-1))}
+});
+addEventListener('hashchange',init);
+init();
+</script>
+</html>

@@ -10,7 +10,7 @@ const palette = require('./hud/palette.json');
 // SHUD030 v1, shared with the 030 preview. Keep the donor masks at their
 // native pixel pitch. Nothing here depends on a running Maps process.
 const DIGEST = '7e0da661cf1823eba9266cd7c62b47fd9d067e1ef7337e570427d466feba8ec7';
-const VEHICLES = '63d9b0add993864cadf82384cc7abc73c56d9bc5584fdc514571846c46fdecef';
+const VEHICLES = '16324ebd8a62881f9a5c7dce43607c0364a85a733d85aef1c6e576dc6512ca35';
 const TURNS = 8 + 800 * 72 * 4;
 const LANES = TURNS + 30 * 52 * 52;
 const ROAD = LANES + 13 * 32 * 32;
@@ -62,7 +62,7 @@ class Art030 {
         if (crypto.createHash('sha256').update(models).digest('hex') !== VEHICLES) return;
         this.vehicles = Object.create(null);
         let pos = 8;
-        for (const kind of ['car', 'van', 'large', 'bus']) {
+        for (const kind of ['car', 'van', 'large', 'bus', 'motorbike', 'cycle', 'trailer']) {
             const w = models[pos++], h = models[pos++], end = pos + w * h * 4;
             this.vehicles[kind] = { w, h, d: models.slice(pos, end) };
             pos = end;

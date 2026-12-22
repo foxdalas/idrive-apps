@@ -55,7 +55,8 @@ function bake(parts, pitch) {
     const low = (k) => Math.min(...verts.map((v) => v[k]));
     const high = (k) => Math.max(...verts.map((v) => v[k]));
     const x0 = low(0), y0 = low(1), span = high(0) - x0;
-    const W = 80, H = Math.ceil(W * (high(1) - y0) / span);
+    const ratio = (high(1) - y0) / span;
+    const W = Math.min(80, Math.floor(240 / ratio)), H = Math.ceil(W * ratio);
     const SS = 5, w = W * SS, h = H * SS;
     const depth = new Float32Array(w * h).fill(-Infinity);
     const rgb = new Uint8ClampedArray(w * h * 3);
@@ -107,5 +108,6 @@ const output = Buffer.concat([Buffer.from('SHUDCAR1'),
     bake([['Sedan'], ...tires(.34, 1.48, .64)], .12),
     bake([['Van'], ...tires(.37, 1.54, .71)], .09),
     bake([['Truck_rear_L'], ['Truck_rear_M'], ['Truck_rear_L', -1], ...tires(.48, .33, .61)], .075),
-    bake([['Bus'], ...tires(.45, 3.65, .76)], .055)]);
+    bake([['Bus'], ...tires(.45, 3.65, .76)], .055),
+    bake([['Motorbike']], .1), bake([['Biker']], .1), bake([['Trailer']], .1)]);
 fs.writeFileSync(process.argv[3] || path.join(__dirname, '../package/javascript/hud/vehicles.bin'), output);

@@ -40,13 +40,17 @@
                 <property id="2" value="1"/>
                 <property id="3" value="2"/>
             </component>
-            <component id="12" type="button" widget="LT_Button_1Row">
+            <component id="12" type="checkBox" widget="LT_CheckBox_1Row">
+                <property id="2" value="1"/>
+                <property id="3" value="2"/>
+            </component>
+            <component id="13" type="button" widget="LT_Button_1Row">
                 <property id="2" value="1"/>
                 <property id="3" value="2"/>
             </component>
         </layoutGroup>
         <layoutGroup id="15" name="Titlebar">
-            <component id="13" type="title"/>
+            <component id="85" type="title"/>
         </layoutGroup>
     </container>
     <container id="16" type="state" widget="LT_State_Regular_ContentHidden">

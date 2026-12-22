@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+Show independent lane edges, seven vehicle classes and confirmed ACC
+following with the selected gap. Distinguish lane search from an active
+BMW change. After two verified opposite changes, show lateral positions
+and up to two adjacent vehicles. Improve transitions between turns.
+Add an optional local road recording for offline replay.
+
 ## 0.1.5
 
 Load the HUD log page before opening it. Send the eight recent events

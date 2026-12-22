@@ -95,6 +95,8 @@ private:
         std::string hud_state;
         std::string hud_inputs;
         int64_t hud_input_ms = -1;
+        int64_t hud_trace_ms = -1;
+        int64_t hud_curve_ms = -1;
         int64_t hud_log_ms = -1;
         RecvBuffer in;
         std::string out;

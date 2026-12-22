@@ -13,7 +13,13 @@ function pose(ms) {
     return { x: START.x - START.x * t, y: START.y - START.y * t,
         scale: START.scale + (1 - START.scale) * t, alpha: t };
 }
-function tracks() {
+// A replacement uses the same slot. Never carry the previous arrow
+// forward while the new direction is already in force.
+function tracks(replace) {
+    if (replace) return [
+        { property:'translate', keys:[[0,-12,-7,0],[180,-4,-2,0],[ENTER,0,0,0]] },
+        { property:'scale', keys:[[0,.86,.86,1],[180,.96,.96,1],[ENTER,1,1,1]] }
+    ];
     return [
         { property: 'translate', keys: [[0, START.x, START.y, 0], [ENTER, 0, 0, 0]] },
         { property: 'scale', keys: [[0, START.scale, START.scale, 1], [ENTER, 1, 1, 1]] }

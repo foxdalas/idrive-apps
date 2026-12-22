@@ -5,6 +5,7 @@
 const fields = require('./hud/fields030.json');
 const { mono } = require('./nav');
 const VehicleState = require('./vehicle_state');
+const { Geometry } = require('./geometry030');
 const { Traffic030 } = require('./traffic030');
 
 function value(frame, name) {
@@ -77,6 +78,13 @@ class Sources030 {
         const age = this.now() - this.fixed;
         return this.fixed !== null && age >= 0 && age < 2500;
     }
+    recordGeometry(enabled) {
+        if (enabled && !this.geometry) this.geometry = new Geometry(this);
+        if (!enabled && this.geometry) {
+            this.geometry.close();
+            this.geometry = null;
+        }
+    }
     roadView(enabled) {
         const t = this.traffic;
         if (enabled === t.active) return;
@@ -119,6 +127,7 @@ class Sources030 {
         };
     }
     stop() {
+        this.recordGeometry(false);
         this.stopped = true;
         this.vehicle.stop();
         this.subs.splice(0).forEach((s) => s.shutdown());

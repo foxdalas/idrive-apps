@@ -8,7 +8,7 @@ display service and have separate settings.
 ## Install from the preview source
 
 In mgu Store, refresh `foxdalas/idrive-apps` on `card-preview`. Update
-**Cluster renderer 0.11.1** and **G65 HUD 0.1.5**. The app includes the art.
+**Cluster renderer 0.11.2** and **G65 HUD 0.1.6**. The app includes the art.
 
 1. With the car parked, enable the normal BMW HUD mode. Open **G65 HUD**.
 2. Select **Show G65 HUD** and **Turn guidance → Entire route**. Enable
@@ -29,6 +29,54 @@ the manoeuvre, distance to it, street and lanes.
 A HUD video selected explicitly in Maps has priority over the
 G65 HUD popup. The old Maps guidance module is off by default, including
 when its saved turn preferences used to be enabled.
+
+## Experimental traffic and local recording
+
+**Road view (experimental)** uses observations from SichtAbsicht. Blue edges
+represent available lane markings. A dim edge is a reduced marking. A
+short dashed hint denotes a BMW lane search. A moving ribbon requires two
+consecutive frames of an active BMW change. It is an assistance state,
+never a route prediction or clearance to change lanes. Brackets require
+both ACC following and the same highlighted vehicle twice. The small bars
+represent selected gap steps, not measured metres.
+
+The view starts with the ego lane. Lateral placement requires two completed
+opposite BMW changes with matching lane IDs on both sides of each transfer.
+Without that evidence it stays centred. Once established, it can show one
+confirmed object in each immediately adjoining lane. Missing or ambiguous
+objects are omitted. A warning, stale stream or conflicting calibration
+clears the alignment. Nothing is retained across starts. Do not manoeuvre
+to provoke a display. The geometry is experimental and unverified in a car.
+
+For a diagnostic run, enable **Record road data in logs** while parked.
+This separate setting starts off and persists until switched off. It only
+records with Road view active. Turn it off after a run. Recent frames
+rotate with the renderer logs. Use **Maps → Logs → Save logs** soon after
+stopping. Maps is optional for display. Only share the archive privately.
+It can include vehicle diagnostics outside this app. Recording increases
+log volume and shortens the time retained.
+
+From this directory, replay a local log with a current desktop Node:
+
+```sh
+node tools/replay-road.js cluster-render.log
+node tools/replay-road.js cluster-render.log new-output-dir
+```
+
+The second command produces transparent PNGs plus timeline.json. The
+first reports the retained observation count, breaks and geometry source
+statistics. Combine rotated logs oldest first if needed. The replay uses
+quantized inputs and one frame per observation, not an optical recording.
+It does not infer a trajectory across missing batches. No replay or
+synthetic scene input is installed in the app.
+
+Three read-only geometry observers run only during recording. In order
+they measure RoadOutputAssistedDrivingView.roadSegmentUpdate (first ego
+centreline vertex), DAADataServer.RoadModel (first ego clothoid) and
+LaneBoundaries.LaneBoundaries (a valid front boundary). The diagnostics
+distinguish no notification, unavailable, stale, rejected qualifier,
+unknown shape and a numeric sample. The units, timing and association with
+the navigation lane are unverified. These values never steer the picture.
 
 ## Read the HUD log
 
@@ -91,11 +139,11 @@ artwork. Unsupported glyphs can cause a label to be omitted.
 | Element | G65 reference | High3 adaptation |
 | --- | --- | --- |
 | New turn | 500 ms, fade in, 75 to 100 percent, 21 px right and 43 px down | Same timing and horizontal motion. Vertical travel is 10 px to fit the grid |
-| Replacement | Old cue fades, moves 28 px right and 57 px down, scales to 133 percent in 500 ms as the new cue arrives | Retire the previous instruction immediately. Animate only the new one |
+| Replacement | Old cue fades, moves 28 px right and 57 px down, scales to 133 percent in 500 ms as the new cue arrives | Retire the previous instruction immediately. Start the new one at 86% scale with a shorter translation and a visible opacity floor |
 | Lane arrows | Below the street, 32 px masks, 1000 ms fade in | 24 px masks on the right, same entrance time. Invalid or withdrawn data clears immediately |
 | Phone label | First step, current road above 3 km, maneuver cue up to 3 km | Uses the displayed distance, which may be rounded. Uses current road when cue text is missing |
-| Road | Default segment entrance of 1000 ms | Same entrance duration. Schematic ego lane only |
-| Lead vehicle | G65 sHUD Driving meshes and default 500 ms appearance | Four pre-rendered rear views with adapted scale and lighting |
+| Road | Default segment entrance of 1000 ms | Same entrance duration. Schematic, up to three lanes |
+| Lead vehicle | G65 sHUD Driving meshes and default 500 ms appearance | Seven pre-rendered rear views with adapted scale and lighting |
 | Camera | Full appearance and transitions unverified | Amber symbol, fixed position while Road view is on |
 
 The entrance starts on a reported grant. A turn at or below 300 metres
@@ -128,15 +176,14 @@ app and renderer on a bench. Optical timing on the glass is unverified.
 - `traffic030.js` uses two advancing `SichtAbsicht` frames, a confirmed
   ego lane and plausible vehicle dimensions. It uses positive longitudinal
   positions up to 160 m for perspective. The sign and scale still need
-  confirmation on the vehicle. It omits adjacent lanes, hides reduced or
-  warning frames and drops stale data after 300 ms. The schematic
-  has no registration to road geometry or the driver's line of sight.
-  A single in-lane vehicle needs two samples with the same ID and class.
-  A unique FOLLOWING target takes precedence. **Animate guidance and traffic**
-  uses a 100 ms interpolation window between real observations. Removal
-  is immediate on withdrawal, even during an entrance. The app cannot
-  reconstruct the road curve or motion of neighbouring traffic from
-  these signals. The 20 fps submission limit is not a measured frame rate.
+  confirmation on the vehicle. Reduced or warning frames clear the view.
+  Observations expire after 300 ms.
+  Each vehicle needs two samples with the same ID and class. A unique
+  FOLLOWING vehicle takes precedence. Animation uses a 100 ms delay and
+  bounded interpolation between observations. Relative speed shapes the
+  curve only when consistent with measured displacement. Missing samples
+  are never extrapolated. The view is not optically registered to the road.
+  The 20 fps submission limit is not a measured frame rate.
   The optional vehicle atlas can be rebuilt with
   `node tools/bake-vehicles.js <asset-root> <output-file>` using a local
   copy of the donor data. Its absence disables only the road view.
@@ -160,6 +207,7 @@ make -C ../../native/cluster-render build/host/host_service
 node test/logic.js
 node test/events030.js
 node test/traffic.js
+node test/assisted.js
 node test/transitions.js
 node test/comparison.js
 node test/fit030.js

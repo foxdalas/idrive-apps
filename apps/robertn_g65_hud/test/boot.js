@@ -132,9 +132,12 @@ async function run(root) {
     await wait(60);
     assert.strictEqual(ctx.settings.get('navDirections'), 'near');
     const saved = JSON.parse(fs.readFileSync(path.join(data, 'settings.json')));
+    assert.strictEqual(saved.recordRoad,false);
+    controls.SET_RECORDROAD.emit('action', {});
+    await until(() => ctx.settings.get('recordRoad') === true, 'opt-in recording');
     assert.strictEqual(saved.projection, false);
     assert.strictEqual(saved.navDirections, 'near');
-    assert.strictEqual(Object.keys(saved).length, 9);
+    assert.strictEqual(Object.keys(saved).length, 10);
     controls.MAIN.emit('visible', { visible: false });
     controls.SET_PROJECTION.last = controls.SET_NAVDIRECTIONS.last = null;
     controls.MAIN.emit('visible', { visible: true });

@@ -116,7 +116,10 @@ async function turns(h, ctx, host, states) {
     await until(() => h.pictures.size === 1, 'lane withdrawal');
     emit('conclusiveDart', { maneuver: item('LEFT', '80', 'Second Street') });
     await until(() => picture().nextAnim > animation, 'next step motion');
-    assert(picture().opts.opacity > 0 && picture().opts.opacity < 1);
+    assert(picture().opts.opacity >= .80 && picture().opts.opacity < 1);
+    assert.deepStrictEqual(Array.from(picture().anims.values(), (a) => a.keys), [
+        '0:-12,-7,0 180:-4,-2,0 500:0,0,0','0:0.86,0.86,1 180:0.96,0.96,1 500:1,1,1'
+    ]);
     ctx.settings.set('motion', false);
     assert.strictEqual(picture().opts.opacity, 1);
     assert.strictEqual(picture().anims.size, 0);
@@ -286,6 +289,15 @@ async function context030(h, ctx, host) {
         assert(/road=vehicles camera=empty.* gaps=\d+ jumps=\d+ late=\d+ switches=\d+ losses=\d+ withdrawals=\d+ cautions=\d+ rejected=\d+/.test(host.log()));
         assert(!/objectId|positionX|sourceTimeStamp/.test(host.log()));
         assert(!host.log().includes('First Street'));
+        assert(!host.log().includes('G65 road16'));
+        assert(!ctx.handlers.roadSegmentUpdate);
+        settings.set('recordRoad',true);
+        await until(() => ctx.handlers.roadSegmentUpdate,'geometry diagnostics');
+        await until(() => host.log().includes('G65 road16 '),'numeric replay stream');
+        await until(() => host.log().includes('G65 curve16 -5,-5,-5'),'optional geometry sources absent');
+        settings.set('recordRoad',false);
+        assert(ctx.handlers.roadSegmentUpdate[0].closed);
+        assert(!h.sources.traffic.trace);
         clearInterval(interval);
         emit('cyclicSceneUpdate', { scene: Object.assign(scene(stamp), { displayState: 2 }) });
         await until(() => !h.pictures.size, 'reduced display removes traffic', 450);

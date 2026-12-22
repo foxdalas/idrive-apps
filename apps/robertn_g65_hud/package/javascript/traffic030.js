@@ -3,6 +3,7 @@
 // SichtAbsicht 030.016.002. This is a lane-relative schematic, not an AR
 // projection. No guessed adjoining lanes, road curvature, radar alerts,
 // velocity extrapolation or tracks that persist after a detection is gone.
+const { states, longitudinal, relativeSpeed, Axis } = require('./assistance030');
 const FRESH_MS = 300;
 // sHUD Driving's nominal interpolation window and default UiConfig
 // entrance durations. Never fade a withdrawn detection out on the glass.
@@ -13,7 +14,9 @@ const vehicle = ['MOTORBIKE', 'MOPED', 'CYCLIST', 'CAR_WITHOUT_TRAILER', 'CAR_WI
     'TRUCK', 'TRUCK_WITH_TRAILER', 'BUS'];
 function typeOf(v) {
     const n = typeof v === 'string' ? vehicle.indexOf(v) : v;
-    if (!Number.isInteger(n) || n < 3 || n > 8) return null;
+    if (!Number.isInteger(n) || n < 0 || n > 8) return null;
+    if (n < 3) return n === 2 ? 'cycle' : 'motorbike';
+    if (n === 4 || n === 7) return 'trailer';
     return n === 8 ? 'bus' : n >= 6 ? 'large' : n === 5 ? 'van' : 'car';
 }
 function assistanceWarning(ego) {
@@ -41,26 +44,42 @@ function sceneFrame(s) {
     if (matches.length !== 1 || lane.available !== true || !range(lane.width, 2, 6) ||
         !range(lane.centerY, -50, 50) || !Number.isFinite(ego.positionY) ||
         Math.abs(ego.positionY - lane.centerY) > lane.width / 2) return { status: 'geometry' };
-    const cars = [], known = new Set();
+    const state = states(ego);
+    if ((ego.lsaState && (state.left < 0 || state.right < 0 || state.change < 0)) ||
+        (ego.accState && (state.acc < 0 || state.follow < 0))) return {status:'invalid'};
+    const sides = lanes.filter((l) => l && l.available === true && id(l.laneId) && l.laneId !== lane.laneId &&
+        range(l.width, 2, 6) && range(l.centerY, -50, 50) &&
+        Math.abs(Math.abs(l.centerY-lane.centerY) - (l.width+lane.width)/2) < .45)
+        .map((l) => ({ id:l.laneId, center:l.centerY-lane.centerY, width:l.width }));
+    if (sides.some((a) => lanes.filter((b) => b && b.laneId === a.id).length !== 1 ||
+        sides.some((b) => b !== a && a.center*b.center > 0))) sides.length = 0;
+    const cars = [], neighbors = [], known = new Set();
     for (const o of objects) {
         if (!o || !id(o.objectId) || known.has(o.objectId) || !id(o.laneId) ||
             !Number.isFinite(o.positionX) || !Number.isFinite(o.positionY) ||
             [0, 1, 'NONE', 'FOLLOWING'].indexOf(o.highlighting) < 0) return { status: 'invalid' };
         known.add(o.objectId);
         const kind = typeOf(o.classification);
-        // Keep only vehicles in the confirmed ego lane. The lateral sign is
-        // not calibrated on this unit, so never guess whether a lane is left
-        // or right. Use the longitudinal coordinate solely for perspective.
-        if (!kind || o.laneId !== lane.laneId || o.positionX <= 0 || o.positionX > 160 ||
-            Math.abs(o.positionY - lane.centerY) > lane.width / 2 ||
-            !range(o.width, 1, 3.5) || !range(o.length, 2, 30) || !range(o.height, 0.8, 5)) continue;
-        cars.push({ id: o.objectId, kind, x: o.positionX, width: o.width,
-            following: o.highlighting === 1 || o.highlighting === 'FOLLOWING' });
+        const small = kind === 'cycle' || kind === 'motorbike';
+        const side = sides.find((l) => l.id === o.laneId);
+        if (!kind || (!side && o.laneId !== lane.laneId) || o.positionX <= 0 || o.positionX > 160 ||
+            Math.abs(o.positionY-lane.centerY-(side ? side.center : 0)) > (side || lane).width/2 ||
+            !range(o.width, small ? .2 : 1, small ? 1.4 : 3.5) || !range(o.length, small ? .7 : 2, small ? 3.3 : 30) ||
+            !range(o.height, .8, 5)) continue;
+        (side ? neighbors : cars).push({ id:o.objectId, kind, lane:o.laneId, x:o.positionX,
+            lateral:o.positionY-ego.positionY, v:relativeSpeed(o, ego), width:o.width,
+            following:o.highlighting === 1 || o.highlighting === 'FOLLOWING' });
+    }
+    neighbors.sort((a,b) => a.x-b.x || a.id-b.id);
+    if (cars.concat(neighbors).filter((o)=>o.following).length>1) {
+        cars.length=0;
+        neighbors.length=0;
     }
     cars.sort((a, b) => Number(b.following) - Number(a.following) || a.x - b.x || a.id - b.id);
     return { stamp: t.seconds * 1000 + t.nanoSeconds / 1e6,
         status: cars.length ? 'vehicles' : objects.length ? 'objects' : 'lanes',
-        road: { lane: lane.laneId, width: lane.width, cars: cars.slice(0, 2) } };
+        road: { lane: lane.laneId, width: lane.width, cars: cars.slice(0, 2), sides, neighbors,
+                offset: lane.centerY-ego.positionY, state } };
 }
 
 function same(a, b) {
@@ -75,7 +94,6 @@ function target(frame, previous) {
     // every sort. Never carry an ID missing from the current frame.
     if (cars.length === 2) {
         const second = cars[1];
-        if (first.following && second.following) return null;
         if (same(previous, second) && !first.following && second.x - first.x <= second.width / 2)
             return second;
     }
@@ -88,12 +106,15 @@ class Traffic030 {
     constructor(clock) {
         this.now = clock;
         this.active = false;
+        this.axis = new Axis();
         this.counts = { gaps: 0, jumps: 0, late: 0, switches: 0, losses: 0,
             withdrawals: 0, cautions: 0, rejected: 0 };
         this.clear('off');
     }
     clear(status) {
+        if (this.trace && status === 'down') this.trace.add({status},this.now());
         this.status = status;
+        this.axis.reset();
         this.samples = [];
         this.road = this.arrived = this.until = null;
         // A timeout or withdrawal invalidates the picture, not the clock.
@@ -108,7 +129,9 @@ class Traffic030 {
     }
     push(v) {
         if (!this.active) return;
+        const now = this.now();
         const frame = sceneFrame(v && v.scene !== undefined ? v.scene : v);
+        if (this.trace) this.trace.add(frame, now);
         if (!frame.road) {
             if (frame.status !== this.status) {
                 if (frame.status === 'warning') this.counts.cautions++;
@@ -117,7 +140,7 @@ class Traffic030 {
             }
             return this.clear(frame.status);
         }
-        const now = this.now(), stamp = frame.stamp;
+        const stamp = frame.stamp;
         if (stamp === this.stamp) return;   // never renew a duplicate
 
         // Two independent monotonic clocks. A delayed packet followed by a
@@ -157,14 +180,37 @@ class Traffic030 {
             if (this.status !== 'timing') this.status = 'wait';
         }
         if (!tracked) this.carSince = stamp;
-        const sample = { stamp, lane, width: frame.road.width, car };
+        const r = frame.road, state = r.state;
+        this.axis.observe(r);
+        const adjacent = [];
+        for (const l of r.sides) {
+            const candidate = r.neighbors.find((o) => o.lane === l.id && !o.following);
+            if (!candidate) continue;
+            const old = continuous && previous.adjacent.find((o) => same(candidate,o) && l.id === o.lane);
+            candidate.since = old ? old.since : stamp;
+            adjacent.push(candidate);
+        }
+        const sample = { stamp, lane, width:r.width, car, adjacent, state, offset:r.offset, sides:r.sides };
+        sample.changeSince = continuous && previous.state.change === state.change ? previous.changeSince : stamp;
         this.samples.push(sample);
         while (this.samples.length > 12 ||
                (this.samples.length > 2 && this.samples[1].stamp < stamp - DELAY))
             this.samples.shift();
         if (!continuous) return;
         this.status = tracked ? 'vehicles' : frame.status === 'vehicles' ? 'objects' : frame.status;
-        this.road = { width: sample.width, cars: tracked ? [car] : [] };
+        const sign = this.axis.sign;
+        const cars = tracked ? [car] : [];
+        const sides = sign ? sample.sides.filter((l) => previous.sides.some((a) =>
+            a.id === l.id && Math.abs(l.center-a.center) < .5)) : [];
+        if (sign) for (const o of adjacent) {
+            if (o.since !== stamp && sides.some((l) => l.id === o.lane)) cars.push(o);
+        }
+        const acc = !!(tracked && car.following && previous.car.following && state.acc === 1 &&
+            state.follow === 1 && previous.state.acc === 1 && previous.state.follow === 1);
+        this.road = { width:sample.width, cars, sign, sides, offset:sign*r.offset,
+            left:state.left, right:state.right, acc, gap:acc && state.gap > 0 ? state.gap : 0,
+            change:state.change > 0 && previous.state.change === state.change ? state.change : 0,
+            phase:1 };
     }
     view(animate) {
         const now = this.now();
@@ -181,15 +227,22 @@ class Traffic030 {
         while (i + 2 < samples.length && samples[i + 1].stamp <= at) ++i;
         const a = samples[i], b = samples[i + 1];
         const t = Math.max(0, Math.min(1, (at - a.stamp) / (b.stamp - a.stamp)));
-        const cars = [], car = this.road.cars[0];
-        if (car) {
-            const blend = a.stamp >= this.carSince && same(a.car, car) && same(b.car, car);
-            const start = blend ? null : samples.find((s) => s.stamp >= this.carSince && same(s.car, car)).car;
-            cars.push({ kind: car.kind, x: blend ? mix(a.car.x, b.car.x, t) : start.x,
-                width: blend ? mix(a.car.width, b.car.width, t) : start.width,
-                alpha: fade(now - this.origin - this.carSince, VEHICLE_IN) });
-        }
-        return { width: mix(a.width, b.width, t), cars, alpha: fade(now - this.origin - this.since, ROAD_IN) };
+        const cars = this.road.cars.map((car) => {
+            const since = car.since == null ? this.carSince : car.since;
+            const get = (s) => car.since == null ? s.car : s.adjacent.find((o) => o.lane === car.lane && same(o,car));
+            const x = get(a), y = get(b);
+            const blend = a.stamp >= since && same(x, car) && same(y, car);
+            const start = blend ? x : get(samples.find((s) => s.stamp >= since && same(get(s),car)));
+            return Object.assign({}, car, {
+                x: blend ? longitudinal(x,y,t,b.stamp-a.stamp) : start.x,
+                lateral: blend ? mix(x.lateral,y.lateral,t) : start.lateral,
+                width: blend ? mix(x.width,y.width,t) : start.width,
+                alpha: fade(now-this.origin-since, VEHICLE_IN) });
+        });
+        return Object.assign({}, this.road, { width:mix(a.width,b.width,t), cars,
+            offset:this.road.sign*mix(a.offset,b.offset,t),
+            phase:fade(now-this.origin-samples[samples.length-1].changeSince, 500),
+            alpha:fade(now-this.origin-this.since, ROAD_IN) });
     }
 }
 module.exports = { Traffic030, sceneFrame, FRESH_MS };

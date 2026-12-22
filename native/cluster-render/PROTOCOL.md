@@ -213,6 +213,26 @@ are bounded to 0 through 65535. A missing or malformed set is ignored.
 Counters do not affect display decisions. The protocol does not need
 a target ID or any coordinates for these diagnostics.
 
+With **Record road data in logs** enabled, the standalone application can
+also include a `road16` batch on a 100 ms heartbeat. Each batch contains up
+to four semicolon-delimited numeric rows, capped at 850 bytes. Each row
+holds a sequence, relative receipt and source times in ms, and a reason.
+Live rows add a lane alias, width, centre offset, left and right marking
+states, change, ACC, following and gap step, two adjacent triples (alias,
+centre offset, width), count, then up to four observations (object alias,
+lane alias, model, forward and lateral position, width, relative velocity
+or -10001 for missing, following). Distances are scaled by 100. No absolute
+clock from the vehicle, source identifiers, route labels or GNSS fixes
+are sent. The log adds its own ordinary timestamp. The service rate limits
+batches, checks length, integer syntax and field ranges. Loss is allowed.
+No telemetry affects the lease. See the app's trace030.js and replay-road.js.
+
+The optional `curve16` triple describes the assisted driving, road model
+and lane boundary feeds, at most about once a second. Each field is a
+curvature sample multiplied by 100000 and biased by 100000, or -5 for
+missing, -4 unavailable, -3 qualifier, -2 bad shape, -1 stale. The fields
+are diagnostics only. A number alone does not establish units or validity.
+
 An explicit HUD map or another app takes precedence over the standalone
 app. Only a turn with the exact geometry above can offer to use 0x323
 while the ordinary roadbook is foreground. On reconnect the first complete

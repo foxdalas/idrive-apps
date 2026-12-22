@@ -1374,6 +1374,66 @@ void Server::op_layer(Client &c, const cr::Json &j, int64_t now_ms)
              id, spec.name.c_str(), klass_name(lp.klass), lp.z);
 }
 
+// Fixed numeric schema shared with trace030.js. Reject the entire batch
+// on a malformed row. Never copy free text from a client into the log.
+static bool road_batch(const std::string &text)
+{
+    if (text.empty() || text.size() > 850)
+        return false;
+    size_t i = 0;
+    for (unsigned row = 0; row < 4; ++row) {
+        int f[52];
+        unsigned n = 0;
+        for (;;) {
+            if (n == 52 || i == text.size())
+                return false;
+            const bool negative = text[i] == '-';
+            if (negative)
+                ++i;
+            const size_t start = i;
+            int value = 0;
+            while (i < text.size() && text[i] >= '0' && text[i] <= '9') {
+                value = value * 10 + text[i++] - '0';
+                if (value > 3600000 || (i - start > 1 && text[start] == '0'))
+                    return false;
+            }
+            if (i == start || (negative && value == 0))
+                return false;
+            f[n++] = negative ? -value : value;
+            if (i == text.size() || text[i] != ',')
+                break;
+            ++i;
+        }
+        if (n < 4 || f[0] < 0 || f[0] > 999999 || f[1] < 0 || f[3] < 0 || f[3] > 9)
+            return false;
+        if (f[3] != 0) {
+            if (n != 4 || f[2] != 0)
+                return false;
+        } else {
+            if (n < 20 || f[19] < 0 || f[19] > 4 || n != 20u + unsigned(f[19])*8 ||
+                f[4] < 1 || f[4] > 4010 || f[5] < 200 || f[5] > 600 || std::abs(f[6]) > 300)
+                return false;
+            for (unsigned k = 7; k <= 12; ++k)
+                if (f[k] < -1 || f[k] > 4)
+                    return false;
+            for (unsigned k : {13u,16u})
+                if (f[k] < 0 || f[k] > 4010 || std::abs(f[k+1]) > 650 || f[k+2] < 0 || f[k+2] > 600)
+                    return false;
+            for (unsigned k = 20; k < n; k += 8)
+                if (f[k] < 1 || f[k] > 4010 || f[k+1] < 1 || f[k+1] > 4010 || f[k+2] < 0 ||
+                    f[k+2] > 6 || f[k+3] < 0 || f[k+3] > 16000 || std::abs(f[k+4]) > 1250 ||
+                    f[k+5] < 20 || f[k+5] > 350 || f[k+6] < -10001 || f[k+6] > 10000 ||
+                    f[k+7] < 0 || f[k+7] > 1)
+                    return false;
+        }
+        if (i == text.size())
+            return true;
+        if (text[i++] != ';')
+            return false;
+    }
+    return false;
+}
+
 void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
 {
     cr::Json j;
@@ -1388,8 +1448,26 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
         comp_->hud_quiet(c.id, str(j, "quiet") == "1");
         c.hud_alive_ms = now_ms;
         c.hud_moving = str(j, "traffic") == "1";
-        // The renderer log also goes in the Maps support archive. Only log
-        // changes to known state codes. No road names, sensor values or fixes.
+        // Separate, opt-in anonymous road replay. A rejected or delayed
+        // batch must never affect the heartbeat or block ordinary cues.
+        if (c.hud_split && j.count("road16") && (c.hud_trace_ms < 0 || now_ms - c.hud_trace_ms >= 75)) {
+            const std::string batch = str(j, "road16");
+            if (road_batch(batch)) {
+                log_info("G65 road16 %s", batch.c_str());
+                c.hud_trace_ms = now_ms;
+            }
+        }
+        if (c.hud_split && j.count("curve16") && (c.hud_curve_ms < 0 || now_ms - c.hud_curve_ms >= 900)) {
+            const std::string curve = str(j, "curve16");
+            int a, b, d;
+            if (curve.size() <= 20 && std::sscanf(curve.c_str(), "%7d,%7d,%7d", &a, &b, &d) == 3 &&
+                std::min({a, b, d}) >= -5 && std::max({a, b, d}) <= 200000 &&
+                curve == std::to_string(a) + "," + std::to_string(b) + "," + std::to_string(d)) {
+                log_info("G65 curve16 %d,%d,%d", a, b, d);
+                c.hud_curve_ms = now_ms;
+            }
+        }
+        // Regular diagnostics contain only known state codes and counts.
         const std::string state = str(j, "state");
         if (state != c.hud_state && (c.hud_log_ms < 0 || now_ms - c.hud_log_ms >= 1000)) {
             for (const char *name : {"off", "waiting-hud", "hud-off", "hud-mode", "waiting-alerts",

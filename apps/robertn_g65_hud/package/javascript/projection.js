@@ -5,13 +5,14 @@ const { Sources030 } = require('./sources030');
 const { Art030 } = require('./art030');
 const { HudClaim } = require('./kit/hud_claim');
 const { navKey } = require('./hud_nav');
+const { Trace } = require('./trace030');
 const { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip } = require('./context030');
 const motion = require('./motion030');
 const Nav = require('./nav');
 
 const MARKER = { x: 0, y: 104, w: 800, h: 72 };
 const STATES = {
-    off: 'Off', connecting: 'Waiting for Cluster renderer', unsupported: 'Needs 030 High3 and Cluster renderer 0.11.1',
+    off: 'Off', connecting: 'Waiting for Cluster renderer', unsupported: 'Needs 030 High3 and Cluster renderer 0.11.2',
     'waiting-hud': 'Waiting for HUD selection', 'hud-off': 'BMW HUD is off', 'hud-mode': 'BMW HUD mode in use',
     'waiting-alerts': 'Waiting for warning status', warning: 'BMW warning active', 'no-fix': 'Waiting for a position fix',
     'no-turn': 'Waiting for guidance', 'no-marker': 'Ready for guidance',
@@ -157,6 +158,10 @@ class Projection {
                 this.nextClaim = now + 1000;
             }
             this.sources.roadView(!!this.art.vehicles && this._contextWanted('roadView'));
+            const traffic = this.sources.traffic;
+            if (!traffic.active || !this.setting('recordRoad')) traffic.trace = null;
+            else if (!traffic.trace) traffic.trace = new Trace();
+            this.sources.recordGeometry(!!traffic.trace);
             const old = this.programme, p = decision(this);
             this.programme = p;
             // A disappearing context may also be a mode change, a map
@@ -199,11 +204,16 @@ class Projection {
             else if (this.sources.emergency === 0) state = 'waiting-brake';
         }
         if (this.moving === moving && this.sentState === state && this.pulsed !== undefined &&
-            now - this.pulsed < (moving ? 100 : 500)) return;
+            now - this.pulsed < (moving || this.sources.traffic.trace ? 100 : 500)) return;
         const traffic = this.sources.traffic;
         const fields = Object.assign({}, this.directions.laneStatus());
         if (traffic.active) {
             for (const name of Object.keys(traffic.counts)) fields[name] = Math.min(65535, traffic.counts[name]);
+        }
+        if (traffic.trace && traffic.trace.lines.length) fields.road16 = traffic.trace.take();
+        if (traffic.trace && this.sources.geometry && (!this.nextGeometry || now >= this.nextGeometry)) {
+            fields.curve16 = this.sources.geometry.snapshot();
+            this.nextGeometry = now+1000;
         }
         this.client.heartbeat(quiet, state, moving, traffic.status, this.directions.cameraStatus(), fields);
         this.moving = moving;
@@ -219,13 +229,15 @@ class Projection {
         const pic = this._picture('turn', TURN, key, () => this.art.turn(m, street));
         pic.near = near;
         if (pic.step !== step) {
+            pic.replace = pic.shown && pic.step !== undefined;
             pic.step = step;
             pic.queued = now;
             pic.pending = this.setting('motion');
         }
         this._motion(pic, now);
         const laneKey = this.setting('lanes') && m.lanes ? JSON.stringify(m.lanes) : '';
-        if (this.laneKey !== laneKey) {
+        const revised = this.laneKey !== laneKey;
+        if (revised) {
             this.row = laneKey ? laneStrip(this.art, m.lanes) : null;
             this.laneKey = laneKey;
         }
@@ -233,7 +245,7 @@ class Projection {
         const first = !this.pictures.has('row');
         const strip = this._picture('row', ROW, laneKey, () => this.row);
         strip.near = near;
-        if (first) { strip.pending = this.setting('motion'); strip.queued = now; }
+        if (first || revised) { strip.replace = !first; strip.pending = this.setting('motion'); strip.queued = now; }
         this._motion(strip, now);
     }
     _stopMotion(pic) {
@@ -255,12 +267,16 @@ class Projection {
             pic.at = now;
             if (primary) {
                 this.client.stopAnimations(pic.ref);
-                for (const track of motion.tracks()) this.client.animate(pic.ref, track);
+                for (const track of motion.tracks(pic.replace)) this.client.animate(pic.ref, track);
             }
         }
         if (pic.at == null) return;
         const duration = primary ? motion.ENTER : motion.LANES_IN;
-        this.client.opacity(pic.ref, motion.opacity(now - pic.at, duration));
+        const alpha = motion.opacity(now-pic.at,duration);
+        // Keep a replacement legible on its first frame, particularly
+        // close to a turn. Fade the new pixels only.
+        const floor = pic.near ? .80 : .55;
+        this.client.opacity(pic.ref, pic.replace ? floor+(1-floor)*alpha : alpha);
         if (now - pic.at >= duration) pic.at = null;
     }
     _picture(name, rect, key, render) {

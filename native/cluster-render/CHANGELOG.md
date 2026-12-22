@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Accept rate-limited road replay records and geometry diagnostics when
+recording is enabled in G65 HUD. Discard malformed records separately
+from the HUD heartbeat.
+
 ## 0.11.1
 
 Resume High3 HUD navigation after a BMW pop-up when both the map change

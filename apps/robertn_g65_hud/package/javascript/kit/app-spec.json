@@ -136,6 +136,12 @@
       "type": "bool",
       "default": true,
       "label": "Start with the car"
+    },
+    {
+      "key": "recordRoad",
+      "type": "bool",
+      "default": false,
+      "label": "Record road data in logs"
     }
   ],
   "stateIds": {

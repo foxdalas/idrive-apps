@@ -32,7 +32,7 @@ async function run() {
     assert.strictEqual(s.get('theme'), undefined);
     assert.strictEqual(s.get('engineData'), undefined);
     s.set('projection', true);
-    assert.strictEqual(Object.keys(JSON.parse(fs.readFileSync(file))).length, 9);
+    assert.strictEqual(Object.keys(JSON.parse(fs.readFileSync(file))).length, 10);
     assert(new Settings(SPEC.settings).get('projection'), 'driver can enable again');
     assert.strictEqual(await main(sdk), undefined);
     assert.strictEqual(initialized, 0);

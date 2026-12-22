@@ -64,49 +64,116 @@ function vehicle(cv, cx, car, model) {
 
 const snap = (x) => Math.round(x * 8) / 8;
 const opacity = (v) => v == null ? 1 : Math.round(v * 32) / 32;
-// Height/width of the four rear views in vehicles.bin. Fit the full
+// Height/width of the rear views in vehicles.bin. Fit the full
 // object, including tyres, without covering the ego cursor.
-const ratios = { car: 66 / 80, van: 83 / 80, large: 110 / 80, bus: 111 / 80 };
+const ratios = { car: 66 / 80, van: 83 / 80, large: 110 / 80, bus: 111 / 80, trailer: 37 / 80, motorbike: 153 / 80, cycle: 240 / 78 };
 function perspective(road, w, h) {
     const cx = w / 2, bottom = h - 4, top = 5;
-    const half = snap(Math.min(cx - 5, (h - 8) * Math.max(.60, Math.min(.86, road.width * .195))));
-    const halfFar = snap(half * .22);
+    // Never move the ego cursor when a camera opens. Reserve the same
+    // field for both modes, also when a neighbouring track disappears.
+    const wide = !!road.sign;
+    const half = snap(wide ? Math.max(15, Math.min(20, road.width*5.2)) :
+        Math.min(cx - 5, (h - 8) * Math.max(.60, Math.min(.86, road.width * .195))));
+    const halfFar = snap(half * (wide ? .38 : .22));
     const cars = [];
-    let last = bottom - 25;
     for (const car of road.cars) {
         const depth = 1 / (1 + car.x / 34);
-        const y = snap(top + 10 + depth * (bottom - top - 36));
+        const y = snap(top + 10 + depth * (bottom - top - (wide ? 30 : 36)));
         const laneWidth = 2 * (halfFar + (half - halfFar) * (y - top) / (bottom - top));
         const ratio = ratios[car.kind];
         if (!ratio) continue;
-        const width = snap(Math.min(car.width / road.width * laneWidth, .48 * h, (y - 2) / ratio));
+        const x = wide ? snap(road.sign*car.lateral*laneWidth/road.width) : 0;
+        const width = snap(Math.min(Math.max(ratio > 1.8 ? 8 : 0, car.width/road.width*laneWidth),
+            .48*h, (y-2)/ratio));
         const height = snap(width * ratio);
-        if (width < 8 || y > last || y - height < 1) continue;
-        cars.push({ y, width, height, kind: car.kind, alpha: opacity(car.alpha) });
-        last = y - height - 4;
+        if (width < (ratio > 1.8 ? 4 : 7) || y-height < 1 || Math.abs(x)+width/2 > cx-3 ||
+            cars.some((c) => Math.abs(x-c.x) < (c.width+width)/2+3 && y>c.y-c.height-3 && c.y>y-height-3)) continue;
+        cars.push({ x, y, width, height, kind:car.kind, alpha:opacity(car.alpha), target:!!(road.acc && car.following) });
     }
-    return { cx, top, bottom, half, halfFar, cars, alpha: opacity(road.alpha) };
+    const change = road.change || 0;
+    return { cx, top, bottom, half, halfFar, cars, alpha:opacity(road.alpha), wide,
+        shift:wide ? snap(road.offset*2/road.width) : 0,
+        left:road.left, right:road.right, gap:road.gap || 0, change,
+        phase:change ? opacity(road.phase) : 0,
+        sides:wide ? road.sides.map((s) => snap(road.sign*(s.center+Math.sign(s.center)*s.width/2)*2/road.width)) : [] };
+}
+
+function changeCue(cv, r, cx) {
+    // The short ribbon reports a BMW manoeuvre. Search never draws a
+    // trajectory or implies that the adjacent lane is free.
+    const sign = r.change % 2 ? -1 : 1, start = r.wide ? 62 : 54;
+    const ink = [150,255,61,Math.round(235*r.alpha)];
+    if (r.change > 2) {
+        const x = cx+sign*40;
+        for (const y of [26,35,44]) cv.line(x,y,x+sign*2,y+5,2,[110,206,255,Math.round(210*r.alpha)]);
+        return;
+    }
+    const reach = r.wide ? 32 : 35;
+    let end = r.wide ? 39 : 27;
+    for (const car of r.cars) {
+        const clearance = Math.abs(car.x-sign*reach) - car.width/2;
+        if (clearance < 8) end = Math.max(end,car.y+9);
+    }
+    // A close vehicle must never cover the tip or be covered by it.
+    if (start-end < 13) {
+        const x = cx+sign*47;
+        cv.polyline([[x-sign*5,52],[x,57],[x-sign*5,62]],2.5,ink);
+        return;
+    }
+    const n = Math.round(16*r.phase);
+    if (!n) return;
+    const points = [];
+    for (let i=0; i<=n; ++i) {
+        const t=i/16;
+        points.push([cx+sign*reach*t*t*(3-2*t),start-t*(start-end)]);
+    }
+    cv.polyline(points,3.8,ink);
+    const x=points[n][0], y=points[n][1];
+    if (n >= 12) cv.triangle([[x-6,y+2],[x,y-6],[x+6,y+2]],ink);
 }
 
 function drawRoad(cv, art, r, offset) {
     const cx = r.cx + offset;
     const { top, bottom, half, halfFar } = r;
     for (let y = top; y <= bottom; y++) {
-        const t = (y - top) / (bottom - top), edge = halfFar + (half - halfFar) * t;
-        const a = r.alpha * Math.min(1, 8 * t, 6 * (1 - t));
-        cv.fillRect(cx - edge, y, edge * 2, 1, [54, 133, 225, Math.round(52 * a)]);
-        for (const sign of [-1, 1]) {
-            const x = cx + sign * edge;
-            cv.fillRect(x - 3, y, 6, 1, [44, 156, 255, Math.round(80 * a)]);
-            const thick = .85 + 1.15 * t;
-            cv.fillRect(x - thick, y, thick * 2, 1, [145, 207, 255, Math.round(240 * a)]);
+        const t = (y-top)/(bottom-top), edge = halfFar+(half-halfFar)*t;
+        const a = r.alpha*Math.min(1,8*t,6*(1-t)), center = cx+r.shift*edge;
+        cv.fillRect(center-edge,y,edge*2,1,[54,133,225,Math.round(52*a)]);
+        for (const side of r.sides)
+            cv.fillRect(center+edge*side-1,y,2,1,[84,160,230,Math.round(120*a)]);
+        for (const sign of [-1,1]) {
+            const state = sign < 0 ? r.left : r.right;
+            if (state === 0) continue;
+            const x = center+sign*edge, k = state === 2 ? a*.38 : a;
+            cv.fillRect(x-3,y,6,1,[44,156,255,Math.round(80*k)]);
+            const thick = .85+1.15*t;
+            cv.fillRect(x-thick,y,thick*2,1,[145,207,255,Math.round(240*k)]);
         }
     }
-    for (const car of r.cars) vehicle(cv, cx, car, art.vehicles[car.kind]);
-    // Original SHUD030 ego cursor without the static horizon.
-    for (let y = 2; y <= 30; y++) {
-        const pos = 8 + (y * 800 + 366) * 4;
-        cv.blit({ w: 68, h: 1, d: art.buf.slice(pos, pos + 68 * 4) }, cx - 34, bottom + y - 30);
+    if (r.change) changeCue(cv,r,cx);
+    for (const car of r.cars) {
+        const x = cx+car.x;
+        vehicle(cv,x,car,art.vehicles[car.kind]);
+        if (!car.target) continue;
+        const ink=[150,255,60,Math.round(car.alpha*255)], y=car.y+1;
+        for (const sign of [-1,1]) {
+            const end=x+sign*(car.width/2+1);
+            cv.polyline([[end,y-4],[end,y],[end-sign*4,y]],1.8,ink);
+        }
+        // Selected ACC gap in steps, never an inferred metric distance.
+        for (let i=0; !r.change && i<r.gap; ++i)
+            cv.fillRect(x+4*(i-(r.gap-1)/2)-1.5,y+2,3,2,ink);
+    }
+    if (r.wide) {
+        const cursor={w:68,h:30,d:Buffer.alloc(68*30*4)};
+        for (let y=0;y<30;++y) {
+            const pos=8+((y+1)*800+366)*4;
+            art.buf.copy(cursor.d,y*272,pos,pos+272);
+        }
+        vehicle(cv,cx,{width:34,height:15,y:bottom,alpha:1},cursor);
+    } else for (let y=2;y<=30;y++) {
+        const pos=8+(y*800+366)*4;
+        cv.blit({w:68,h:1,d:art.buf.slice(pos,pos+68*4)},cx-34,bottom+y-30);
     }
 }
 
@@ -124,7 +191,11 @@ function context(art, plan) {
         camera(part, art, plan.panel, part.w, part.h);
         cv.blit(part, plan.cameraX, 0);
     }
-    if (plan.road) drawRoad(cv, art, plan.road, plan.inset);
+    if (plan.road) {
+        const field = new Canvas(SOLO.w-plan.inset, SOLO.h);
+        drawRoad(field,art,plan.road,0);
+        cv.blit(field,plan.inset,0);
+    }
     return bytes(cv);
 }
 // The 320 x 44 donor lane buffer is a white coverage mask. Crop empty

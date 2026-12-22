@@ -175,6 +175,24 @@
       "attributes": {
         "rawPositionData": "rs"
       }
+    },
+    "de.bmw.dass.pad.communication.RoadOutputAssistedDrivingView": {
+      "instances": "1",
+      "broadcasts": [
+        "roadSegmentUpdate"
+      ]
+    },
+    "de.bmw.environmentalmodel.DAADataServer": {
+      "instances": "1",
+      "broadcasts": [
+        "RoadModel"
+      ]
+    },
+    "de.bmw.environmentalmodel.LaneBoundaries": {
+      "instances": "1",
+      "broadcasts": [
+        "LaneBoundaries"
+      ]
     }
   },
   "services": {

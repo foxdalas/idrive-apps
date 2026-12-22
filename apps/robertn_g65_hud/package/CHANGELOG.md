@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.2
+
 Use the G65 turn entrance and road labels, fit the lane arrows below
 the street, and correct the text baseline. Show only supported readouts
 in the layouts and centre previews. The idle marker now starts off.

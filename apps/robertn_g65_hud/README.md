@@ -48,8 +48,9 @@ The app includes the art. No second source or file transfer is needed.
 5. To withdraw the app, switch off **Enable HUD app**. This returns the
    optional windshield cues to Maps if they were enabled there. Its own
    G65 switches are independent. If installed, Maps **Save logs** includes
-   the renderer log. The app logs only a state code to the renderer at
-   most once per second, independently of slot status.
+   the renderer log. The renderer logs changes of programme and source
+   state at most once per second per category, independently of slot
+   status. These codes omit positions, distances and street names.
 
 ## What matches the G65 sHUD
 
@@ -62,6 +63,7 @@ artwork. Unsupported glyphs can cause a label to be omitted.
 | Element | G65 reference | High3 adaptation |
 | --- | --- | --- |
 | New turn | 500 ms, fade in, 75 to 100 percent, 21 px right and 43 px down | Same timing and horizontal motion. Vertical travel is 10 px to fit the grid |
+| Replacement | Old cue fades, moves 28 px right and 57 px down, scales to 133 percent in 500 ms as the new cue arrives | Retire the previous instruction immediately. Animate only the new one |
 | Lane arrows | Below the street, 32 px masks, 1000 ms fade in | 24 px masks on the right, same entrance time. Invalid or withdrawn data clears immediately |
 | Phone label | First step, current road above 3 km, maneuver cue up to 3 km | Uses the displayed distance, which may be rounded. Uses current road when cue text is missing |
 | Road and camera | Full appearance and transitions unverified | App-specific schematic and amber symbol |
@@ -117,6 +119,7 @@ make -C ../../native/cluster-render build/host/host_service
 node test/logic.js
 node test/events030.js
 node test/transitions.js
+node test/comparison.js
 node test/fit030.js
 node test/boot.js
 node test/controller.js
@@ -129,7 +132,11 @@ node tools/gallery.js /tmp/g65-hud-preview
 
 Open `index.html` in the output directory for the gallery. `motion.html`
 compares the adapted placement with reconstructed reference geometry
-using the same example inputs. It does not contain a recording of a G65.
+using the same example inputs. Select the comparison mode to see both
+at the same instant. Open `motion.html#transition` or `motion.html#together`
+for the midpoint of a turn change with separate or simultaneous lane
+updates. Those event schedules are examples. They do not establish the
+timing of BMW's lane messages on a particular route.
 
 The 63 pixel references compare the JS viewport with the bench C++
 compositor when both receive the same navigation buffers. This is not a

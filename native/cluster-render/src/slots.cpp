@@ -197,7 +197,7 @@ const char *SlotManager::hud_wait(int i) const
     const bool offering = t_[i].hud_offer && !t_[i].hud_confirmed;
     if (!specs_[i].guarded_hud() || (!offering && (s.state != TargetState::Waiting || s.reason != kPopupReason)))
         return "";
-    if (hud_warning())
+    if (hud_warning(i))
         return "popup";
     // The phone's roadbook is often foreground at the same time as
     // a list or pop-up. Report the latter until it actually goes away.
@@ -255,12 +255,12 @@ static bool is_guidance(uint64_t content)
 // releases our own scene, re-enables 300 and repeats every quiet interval.
 // Recognise only that feedback, never use it to start a request or to
 // override a roadbook callback, parked guidance, a list or a phone call.
-bool SlotManager::hud_owns_navigation(int i, int64_t now_ms, bool handoff) const
+bool SlotManager::hud_owns_navigation(int i, int64_t now_ms, bool handoff, bool recheck) const
 {
     const auto &spec = specs_[i];
     const auto &t = t_[i];
     if (!spec.guarded_hud() || spec.scene_id != 0x01000400 || !t.requested ||
-        t.status.state != TargetState::Shown || !hud_roadbooks_.empty())
+        t.status.state != TargetState::Shown || (!recheck && !hud_roadbooks_.empty()))
         return false;
     for (uint64_t id : {0x300, 0x301, 0x302}) {
         const auto d = disabled_.find(id);
@@ -283,22 +283,39 @@ bool SlotManager::hud_owns_navigation(int i, int64_t now_ms, bool handoff) const
     for (const auto &r : own->second) {
         if (r.status == 2 && r.content == spec.scene_id && r.map_status == 1)
             confirmed = true;
-        else if (r.status != 1 || r.map_status || (r.content && r.content != spec.scene_id))
+        else if (!hud_parked_card(i, r) && (r.status != 1 || r.map_status || (r.content && r.content != spec.scene_id)))
             return false;
     }
     return confirmed || (!handoff && now_ms >= t.shown_ms && now_ms - t.shown_ms < 250);
 }
 
-bool SlotManager::hud_warning() const
+// Keep a verified turn when a stock turn card is already parked behind
+// it. Never request an occupied slot or ignore a foreground/unknown row.
+bool SlotManager::hud_parked_card(int i, const SlotInfo &r) const
 {
-    if (visible_turns_.count(kGuideWarning) || visible_turns_.count(0x01000312))
+    const auto &t = t_[i];
+    return r.slot == 0x323 && r.status == 2 && r.content == 0x01000361 && !r.klass && r.map_status == 3 &&
+           t.hud_owner && t.requested && t.status.state == TargetState::Shown &&
+           specs_[i].guarded_hud() && specs_[i].scene_id == 0x01000400 && named(i);
+}
+
+bool SlotManager::hud_warning(int i) const
+{
+    // 312 is a reduced lane strip on the instrument cluster. It remains
+    // a veto for a new grant. On an independently confirmed HUD keep
+    // guidance unless an actual warning or HUD conflict is reported.
+    const auto &t = t_[i];
+    const bool keep = t.hud_owner && !t.hud_unconfirmed && (!t.hud_offer || t.hud_confirmed) &&
+                      hud_owns_navigation(i, t.shown_ms, true);
+    if (visible_turns_.count(kGuideWarning) || (!keep && visible_turns_.count(0x01000312)))
         return true;
     for (uint64_t id : {0x101, 0x103, 0x105}) {
         const auto rows = slots_.find(id);
         if (rows == slots_.end())
             continue;
         for (const auto &r : rows->second)
-            if (r.content == (id == 0x101 ? 0x01000312 : kGuideWarning) &&
+            if (!(keep && id == 0x101 && r.klass == 1024) &&
+                r.content == (id == 0x101 ? 0x01000312 : kGuideWarning) &&
                 (r.map_status == 1 || r.map_status == 2))
                 return true;
     }
@@ -319,7 +336,7 @@ bool SlotManager::hud_hidden(int i) const
     const auto &t = t_[i];
     if (t.hud_offer && (!t.hud_confirmed || t.hud_offer != t.hud_owner || t.hud_declined))
         return true;
-    return t.hud_owner && (!hud_roadbooks_.empty() || hud_warning() || slot_status(0x300) == 2);
+    return t.hud_recheck_ms >= 0 || (t.hud_owner && (!hud_roadbooks_.empty() || hud_warning(i) || slot_status(0x300) == 2));
 }
 
 static bool hud_roadbook_pair(const std::vector<SlotInfo> &rows)
@@ -382,6 +399,20 @@ bool SlotManager::hud_handoff(int i, int64_t now_ms)
         return !t.requested && hud_normal(i);
     if (!t.requested || t.hud_offer != t.hud_owner || t.hud_declined || hud_roadbooks_.count(0x01000211))
         return false;
+    // A repeat 210 foreground callback can precede its parked callback.
+    // Hide pixels immediately, but retain an existing grant for up to
+    // 250 ms while the display still reports the entire bank disabled.
+    // Never refresh this deadline from another foreground callback.
+    if (t.hud_recheck_ms >= 0) {
+        if (now_ms - t.hud_recheck_ms >= 250 || !hud_owns_navigation(i, now_ms, true, true)) {
+            t.hud_declined = true;
+            return false;
+        }
+        if (!hud_roadbooks_.empty())
+            return true;
+        t.hud_recheck_ms = -1;
+        log_info("target hud: 030 roadbook parked again, retained 323");
+    }
     if (hud_owns_navigation(i, now_ms, true)) {
         if (!t.hud_confirmed)
             log_info("target hud: 030 turn confirmed, KOMBI granted 323 and parked navigation");
@@ -440,7 +471,7 @@ bool SlotManager::popup_blocks(int i, int64_t now_ms)
         log_info("target hud: own 323 row missing after refresh, waiting for a new request");
     }
     const bool offer = guarded && hud_handoff(i, now_ms);
-    bool shown = guarded && (hud_warning() || t.hud_unconfirmed || (!offer && (!hud_roadbooks_.empty() || t.hud_offer)));
+    bool shown = guarded && (hud_warning(i) || t.hud_unconfirmed || (!offer && (!hud_roadbooks_.empty() || t.hud_offer)));
     /* Stock content parked behind ours in our own slot (the HMI mapped its
      * content after ours: Google Maps' turn cards on the HUD) - a target
      * that doesn't contend gives way to it, or the HMI moves that content
@@ -449,7 +480,8 @@ bool SlotManager::popup_blocks(int i, int64_t now_ms)
         auto rows = slots_.find(spec.slot);
         if (rows != slots_.end())
             for (const SlotInfo &r : rows->second)
-                shown = shown || (r.content != 0 && r.content != spec.scene_id && r.map_status == 3);
+                shown = shown || (r.content != 0 && r.content != spec.scene_id && r.map_status == 3 &&
+                                  !hud_parked_card(i, r));
     }
     for (uint64_t slot : spec.yield_slots) {
         if (slot == 0x300 && offer)
@@ -548,7 +580,7 @@ void SlotManager::on_turn_visibility(uint64_t content, uint32_t status)
         hud_first_roadbook_ = false;
     if (content == 0x01000210 && status == 3) {
         for (const auto &t : t_)
-            if (t.hud_offer && !t.hud_confirmed)
+            if (t.hud_offer && (!t.hud_confirmed || t.hud_recheck_ms >= 0))
                 hud_roadbooks_.erase(content);
     }
     if (content != 0x01000310 && content != kGuideWarning &&
@@ -1182,6 +1214,7 @@ void SlotManager::set(int i, TargetState s, Holder h, const std::string &reason,
 void SlotManager::take_down(int i, int64_t now_ms)
 {
     Target &t = t_[i];
+    t.hud_recheck_ms = -1;
     if (t.hud_offer) {
         if (!t.hud_confirmed) {
             log_info("target hud: 030 turn not granted, keeping BMW roadbook");
@@ -1226,9 +1259,15 @@ void SlotManager::on_other_foreground(uint64_t content, int64_t now_ms)
         hud_roadbooks_.insert(content);
         for (size_t i = 0; i < specs_.size(); ++i)
             if (specs_[i].guarded_hud()) {
-                t_[i].hud_settle = true;
-                if (t_[i].hud_offer)
-                    t_[i].hud_declined = true;
+                auto &t = t_[i];
+                if (t.hud_offer && t.hud_confirmed && content == 0x01000210) {
+                    if (t.hud_recheck_ms < 0)
+                        t.hud_recheck_ms = now_ms;
+                } else {
+                    t.hud_settle = true;
+                    if (t.hud_offer)
+                        t.hud_declined = true;
+                }
             }
         return;
     }
@@ -1732,6 +1771,7 @@ void SlotManager::on_availability(bool up, int64_t now_ms)
     turn_front_ms_ = -1;
     for (size_t i = 0; i < specs_.size(); ++i) {
         t_[i].hud_settle = specs_[i].guarded_hud();
+        t_[i].hud_recheck_ms = -1;
         t_[i].hud_offer = 0;
         t_[i].hud_fetch_retries = 0;
         t_[i].hud_confirmed = t_[i].hud_declined = t_[i].hud_unconfirmed = false;
@@ -2472,7 +2512,7 @@ void SlotManager::tick(int64_t now_ms)
             if (t.scene && !t.requested && !t.loaded && !t.kept && settled(i, now_ms))
                 drop_scene(i);
             if (!t.wanted && t.requested && !t.preload &&
-                (t.hud_offer || hud_warning() || !hud_roadbooks_.empty())) {
+                (t.hud_offer || hud_warning(i) || !hud_roadbooks_.empty())) {
                 release(i, now_ms);
                 continue;
             }

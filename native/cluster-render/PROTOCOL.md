@@ -242,6 +242,14 @@ and parks navigation. Failure to load before that first grant allows
 up to three retries under the same conditions. The client has no access
 to the resident HUD scene.
 
+With a confirmed High3 turn, a reduced cluster lane strip (0x01000312)
+alone does not release 0x323. A parked turn card (0x01000361, class 0,
+map 3) may stay behind the granted turn. A repeated 0x01000210 event
+hides the turn immediately. While the navigation bank remains disabled
+and 0x323 remains confirmed, the renderer waits up to 250 ms for parking
+or unmapping before releasing. Duplicate events cannot extend that time.
+Warnings, calls, lists and unknown occupants still interrupt guidance.
+
 On 030 only Maps receives `target` events for the `guide_auto` hold.
 A normal foreground lane row (0x311) delays the ETA image while the
 renderer parks it. A priority instruction suspends the ETA and prevents

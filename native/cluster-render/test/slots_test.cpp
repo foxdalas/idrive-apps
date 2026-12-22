@@ -5678,11 +5678,40 @@ static void hud_roadbook_030()
         ok("HUD: KOMBI grants our HUD only with both slot and visibility evidence",
            m.requested(0) && !m.hud_hidden(0) && m.status(0).state == TargetState::Shown);
         if (scenario == 9) m.on_other_foreground(phone, now);
-        if (scenario == 10) m.on_turn_visibility(0x01000312, 1);
-        if (scenario == 11) m.hud_instruction(0, 48);
+        if (scenario == 10) {
+            m.on_turn_visibility(0x01000312, 1);
+            run(50);
+            ok("HUD: reduced cluster lanes alone do not release our verified turn", m.requested(0) && !m.hud_hidden(0));
+            m.on_slots({{0x101, 2, 0x01000312, 1024, 1}}, now);
+            run(2000);
+            ok("HUD: kept over a cluster-only lane layout change", m.requested(0) && !m.hud_hidden(0));
+            m.on_turn_visibility(0x01000314, 1);
+        }
+        if (scenario == 11) {
+            m.on_slots({{0x323, 2, kPanelScene, 0, 1}, {0x323, 2, 0x01000361, 0, 3}}, now);
+            run(1700);
+            ok("HUD: keep 323 when only the stock turn card is parked", m.requested(0) && !m.hud_hidden(0));
+            m.hud_instruction(0, 48);
+        }
         if (scenario == 12 || scenario == 13 || scenario == 17) m.on_other_foreground(road, now);
+        if (scenario == 12 || scenario == 13 || scenario == 17) {
+            run(100);
+            ok("HUD: transient roadbook hides pixels without surrendering 323", m.requested(0) && m.hud_hidden(0));
+            if (scenario == 12) {
+                m.on_turn_visibility(road, 3);
+                run(1500);
+                ok("HUD: a parked repeat resumes without release or request", m.requested(0) && !m.hud_hidden(0) &&
+                   !has(joined(), "release hud"));
+                m.on_slots({{0x323, 2, kPanelScene, 0, 1}, {0x323, 2, 0x01000362, 0, 3}}, now);
+            } else if (scenario == 13) {
+                m.on_other_foreground(road, now);
+                run(150);
+            } else {
+                m.on_slots({{0x300, 2, phone, 1024, 3}, {0x300, 2, road, 0, 1}}, now);
+            }
+        }
         run(10);
-        ok("HUD: phone, lower warning, client change or roadbook return revokes immediately",
+        ok("HUD: release on conflict, warning, owner change, timeout or active roadbook",
            !m.requested(0) && joined().find("release hud") != std::string::npos);
     }
 }

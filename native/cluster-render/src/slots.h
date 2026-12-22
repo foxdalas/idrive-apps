@@ -862,6 +862,7 @@ private:
         int64_t popup_ms = -1;
         bool hud_settle = false;
         uint64_t hud_owner = 0, hud_offer = 0;
+        int64_t hud_recheck_ms = -1;
         // The High3 graph is republished after a release. Count early
         // transport failures across those publications, per roadbook.
         int hud_fetch_retries = 0;
@@ -1003,9 +1004,10 @@ private:
     /* A pop-up shows in one of the target's yield slots, or went less than
      * its yield_ms ago; never while a wanting layer has yield false, and
      * route guidance never counts (is_guidance). */
-    bool hud_owns_navigation(int i, int64_t now_ms, bool handoff = false) const;
+    bool hud_owns_navigation(int i, int64_t now_ms, bool handoff = false, bool recheck = false) const;
     bool hud_normal(int i) const;
-    bool hud_warning() const;
+    bool hud_warning(int i) const;
+    bool hud_parked_card(int i, const SlotInfo &row) const;
     bool hud_handoff(int i, int64_t now_ms);
     bool popup_blocks(int i, int64_t now_ms);
     /* A shown scene the display removed: evidence for the governor, a

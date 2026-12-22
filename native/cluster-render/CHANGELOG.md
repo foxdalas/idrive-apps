@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+On High3, keep a confirmed HUD turn when the cluster changes only its
+lane layout or a stock turn card is parked behind it. Hide the turn
+while checking a repeated navigation event for up to 250 ms. Warnings,
+foreground stock guidance and other pop-ups still take priority.
+
 ## 0.11.2
 
 Accept rate-limited road replay records and geometry diagnostics when

@@ -6,11 +6,11 @@
 const MOVE = 'Move the map 10 pixels per press. Centre resets both directions.';
 const TURN_CARD = {
     image: 'card-top',
-    text: 'See the next turn, distance and arrival time on the map during navigation.',
+    text: 'See the next turn and the distance to it on the map.',
     choices: [
         { label: 'Off', image: 'card-off', text: "Hide the app's turn card. Directions drawn by your phone can still appear." },
         { label: 'Below the arrow', image: 'card-bottom', text: 'Place directions on one line below your position, leaving the route ahead clear.' },
-        { label: 'At the top', image: 'card-top', text: 'Place directions at the top. The street wraps beside the arrow, with trip times below.' }
+        { label: 'At the top', image: 'card-top', text: 'Show directions at the top with the street name beside the arrow.' }
     ]
 };
 const PROJECTION = { image: 'hud', text: 'For G65 turns, set Show on to Cluster only.' };

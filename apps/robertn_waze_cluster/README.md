@@ -99,8 +99,9 @@ See the [iDrive 7 screenshots and controller recording](https://github.com/rober
   brought a map layout of its own; reconnect your phone to use it.
 - **Hide BMW's turn box:** ticked (the default), BMW's turn-by-turn box on
   the cluster is hidden while the map shows.
-- **Turn card** puts the next manoeuvre, arrival time and time left **At
-  the top** (the CarPlay default) or **Below the arrow**. The arrival time
+- **Turn card** puts the next manoeuvre **At the top** (the CarPlay
+  default) or **Below the arrow**. On 030, trip estimates use the
+  separate clock strip. When it is busy they wait there. Arrival time
   follows iDrive's 12-hour or 24-hour clock. Choose **Off** to hide this
   card. Android Auto draws its own, so ours shows over it only once you
   choose a place.
@@ -115,8 +116,7 @@ See the [iDrive 7 screenshots and controller recording](https://github.com/rober
   shutdown). Moving the slider resizes active directions in place. Without
   directions, it shows a full example for 10 seconds after the last change;
   a real maneuver immediately replaces that automatic example. At the top,
-  the road wraps into up to two lines
-  beside the arrow, with arrival and time left in a separate row below.
+  the road wraps into up to two lines beside the arrow.
   The width stops growing at 450 pixels. Below the arrow the card stays
   on one line; larger text can cover part of the phone's street name.
   This setting does not resize directions drawn by the phone.

@@ -511,7 +511,7 @@ async function main() {
             for (let i = 0; i < 15; i++) size.turn(-1);
             await until('card reduced', () => render.turnCardSize === 75);
             await until('each slider change previews the card', () => (render.maneuvers || []).length === 25);
-            assert(render.maneuvers.every((m) => m.kind === 'left' && m.if_idle === 1 && m.arrival === '14:32' && m.remaining === '12 min'));
+            assert(render.maneuvers.every((m) => m.kind === 'left' && m.if_idle === 1 && !('arrival' in m) && !('remaining' in m)));
             render.maneuvers = [];
             render.turnCardSize = null;
             render._broadcast(render._status());
@@ -537,7 +537,7 @@ async function main() {
             await until('the example sent', () => (render.maneuvers || []).length === 1);
             // The example's 10-second clear would otherwise reach an unrelated settings test.
             clearTimeout(OnlineApp.instance._control._turnCardExample);
-            assert.deepStrictEqual(render.maneuvers[0], { cmd: 'maneuver', kind: 'left', distance: '200 m', road: 'Example Avenue / Sample Road', arrival: '14:32', remaining: '12 min' }, 'the example manoeuvre');
+            assert.deepStrictEqual(render.maneuvers[0], { cmd: 'maneuver', kind: 'left', distance: '200 m', road: 'Example Avenue / Sample Road' }, 'the example manoeuvre');
             await sleep(450);
             card.pick(2);
             await until('at the top again', () => render.turnCard === 'top' && card.shown() === 'Turn card: At the top' && show.enabled === true);

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+On 030 keep trip estimates in the clock area even with the compact
+card. Wait for the clock if it is busy and allow a fresh attempt on
+the next route. Fit both manoeuvres and their lanes to a host's
+available height without counting transparent padding.
+
 ## 0.20.0
 
 The turn card also shows on a map inside another app's cluster design,

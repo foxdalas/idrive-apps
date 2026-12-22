@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.19.11
+
 On 030 keep CarPlay trip information that arrives before the first
 turn. Allow the lower display time to load, and move ETA back from the
 map promptly on a late grant. Keep normal lane recommendations in the

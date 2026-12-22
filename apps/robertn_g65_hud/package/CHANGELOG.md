@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.4
+
 Use one native settings page for turns, street names, lanes, BMW camera
 alerts, optional road view and position, motion and startup. Preserve
 disabled settings on upgrade. Remove instrument layouts, engine readouts,

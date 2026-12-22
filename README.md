@@ -6,11 +6,11 @@ Check the settings and display with the vehicle parked.
 
 | What to install | Components from this branch |
 | --- | --- |
-| Windshield directions | G65 HUD 0.1.5 and Cluster renderer 0.11.1 |
-| Cluster card and ETA | Maps on cluster (card preview) 0.11.11, waze-on-cluster 0.20.1 and Cluster renderer 0.11.1 |
+| Windshield directions | G65 HUD 0.1.6 and Cluster renderer 0.11.2 |
+| Cluster card and ETA | Maps on cluster (card preview) 0.11.11, waze-on-cluster 0.20.1 and Cluster renderer 0.11.2 |
 | Both | All four components with one shared renderer |
 
-## G65 HUD 0.1.5
+## G65 HUD 0.1.6
 
 For iDrive 7 with High3 and firmware 030.016.002. Art and glyphs are
 included. No separate graphics pack is required. Maps is optional.
@@ -22,8 +22,10 @@ included. No separate graphics pack is required. Maps is optional.
    lane arrows, lane schematic and lead vehicle, and motion between
    confirmed positions. A late turn close to the car appears immediately.
 3. **BMW camera alerts** requires a confirmed event and an enabled signal.
-   **Road view (experimental)** starts off. It shows a schematic lane and
-   at most one observed vehicle in it. The physical scale is unconfirmed.
+   **Road view (experimental)** starts off. It indicates BMW lane searches,
+   changes and confirmed ACC following. Adjacent traffic requires two
+   matching opposite changes. Lateral calibration is experimental.
+   Do not initiate manoeuvres for this check.
    Missing graphics cannot rule out a vehicle or camera.
 4. After a normal BMW pop-up, the renderer can now resume navigation
    when the cluster reports the compact card parked and the ordinary
@@ -43,6 +45,18 @@ If the clock row is unavailable, the trip summary waits. Choose **At
 the top** and **Hide BMW's turn box** for the custom guidance card.
 Priority BMW messages can still interrupt the display.
 
+## Road replay (optional)
+
+When parked, enable **Record road data in logs** alongside Road view.
+Only the two new components, G65 HUD 0.1.6 and Cluster renderer 0.11.2,
+are needed for recording. Switch recording off after the trip.
+The setting persists. The rotating renderer log can include relative
+positions, relative speed, selected ACC gap, anonymous track numbers,
+marking states and limited curvature diagnostics. Maps can export
+these records using Save logs. Save soon after stopping and keep
+the archive private. There is no live road curvature display.
+See the [offline replay tool](https://github.com/foxdalas/idrive-apps/tree/card-preview-source/apps/robertn_g65_hud#experimental-traffic-and-local-recording).
+
 ## Logs
 
 - **G65 HUD → HUD log → Refresh snapshot** shows up to eight recent
@@ -60,4 +74,4 @@ Priority BMW messages can still interrupt the display.
 
 ## Corresponding source
 
-Built from [the combined preview source](https://github.com/foxdalas/idrive-apps/tree/4f4c1a1c947d8a93c3a9450466bd3052d62c6f2b) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud robertn_waze_cluster waze-on-cluster cluster-render` with the project build dependencies. This branch unpacks the four artifacts and points the native component manifest at the prebuilt files for the Store's repo tree format. See LICENSE and bundled third-party notices.
+Built from [the combined preview source](https://github.com/foxdalas/idrive-apps/tree/4097f8611d622014c0922ed7630a34fb5fcc0600) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud robertn_waze_cluster waze-on-cluster cluster-render` with the project build dependencies. This branch unpacks the four artifacts and points the native component manifest at the prebuilt files for the Store's repo tree format. See LICENSE and bundled third-party notices.

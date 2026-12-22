@@ -1,0 +1,75 @@
+# Changelog
+
+## Unreleased
+
+## 0.1.6
+
+Show independent lane edges, seven vehicle classes and confirmed ACC
+following with the selected gap. Distinguish lane search from an active
+BMW change. After two verified opposite changes, show lateral positions
+and up to two adjacent vehicles. Improve transitions between turns.
+Add an optional local road recording for offline replay.
+
+## 0.1.5
+
+Load the HUD log page before opening it. Send the eight recent events
+first, keep them visible if the QR preview fails and refresh after an
+HMI reconnect. Show when a BMW pop-up or list is active.
+
+Resume guidance when a BMW route delivers its first readable turn late.
+Keep confirmed road or camera information available while the first
+turn is missing, without requesting navigation priority for it.
+With the matching renderer, recover after the compact roadbook moves
+back into the background.
+
+In experimental Road view, follow one confirmed vehicle in the current
+lane. Smooth fresh samples with animation enabled, use four rear views
+from the G65 windshield assets and clear withdrawn or stale detections.
+Keep camera alerts in place while the lane signal changes.
+
+## 0.1.4
+
+Use one native settings page for turns, street names, lanes, BMW camera
+alerts, optional road view and position, motion and startup. Preserve
+disabled settings on upgrade. Remove instrument layouts, engine readouts,
+themes, calibration and sample scenes from the installed app.
+
+Open HUD log to see recent display events or copy them with a phone
+using an offline QR code, even when Maps is absent.
+
+Keep the turn and lanes through short traffic update gaps. Start the
+entrance when the renderer reports a grant. Show a delayed close turn
+immediately. Retire withdrawn lane data and ignore late duplicate sources.
+Use the included HUD digits for roundabout exits and numbered stops.
+
+## 0.1.3
+
+On the touch screen, show instrument position and size relative to the
+centred layout. Use the same drawn chevron as other selectors in Readouts.
+Keep kW and Nm capitalisation. The windshield renderer is unchanged.
+
+## 0.1.2
+
+Use the G65 turn entrance and road labels, fit the lane arrows below
+the street, and correct the text baseline. Show only supported readouts
+in the layouts and centre previews. The idle marker now starts off.
+
+Request BMW speed and section camera events separately from guidance.
+An optional test view shows a schematic of the current lane and detected
+vehicles when suitable position data is available. Both require Cluster
+renderer 0.10.14. Speed, signs and alerts remain with the instrument cluster.
+
+## 0.1.1
+
+The instruments can receive the gearbox programme, engine power and
+torque, tyre pressures and tyre temperatures on equipped cars. The app
+clears these readings when their provider disconnects and waits for
+confirmed pressure and temperature units before displaying tyre data.
+
+## 0.1.0
+
+A separate windshield app for the 030 High3 HUD. Choose G65 guidance or
+a dashboard, follow the drive mode, and adjust street names, lanes and
+the position marker. The app uses the head unit's vehicle and navigation
+services and does not require Maps on cluster. The instrument cluster
+continues to draw the base HUD and all factory warnings.

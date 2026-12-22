@@ -1,0 +1,145 @@
+{
+  "id": "robertn_g65_hud",
+  "title": "G65 HUD",
+  "screens": [
+    {
+      "name": "MAIN",
+      "kind": "menu",
+      "title": "G65 HUD",
+      "settings": true,
+      "items": [
+        [
+          "text",
+          "STATUS",
+          "Waiting for Cluster renderer"
+        ]
+      ]
+    },
+    {
+      "name": "HUD_LOG",
+      "kind": "list",
+      "title": "HUD log",
+      "items": [
+        [
+          "button",
+          "LOG_REFRESH",
+          "Refresh snapshot"
+        ],
+        [
+          "text",
+          "LOG_LINE_0",
+          ""
+        ],
+        [
+          "text",
+          "LOG_LINE_1",
+          ""
+        ],
+        [
+          "text",
+          "LOG_LINE_2",
+          ""
+        ],
+        [
+          "text",
+          "LOG_LINE_3",
+          ""
+        ],
+        [
+          "text",
+          "LOG_LINE_4",
+          ""
+        ],
+        [
+          "text",
+          "LOG_LINE_5",
+          ""
+        ],
+        [
+          "text",
+          "LOG_LINE_6",
+          ""
+        ],
+        [
+          "text",
+          "LOG_LINE_7",
+          ""
+        ]
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "key": "projection",
+      "type": "bool",
+      "default": true,
+      "label": "Show G65 HUD"
+    },
+    {
+      "key": "navDirections",
+      "type": "choice",
+      "default": "route",
+      "options": [
+        [
+          "route",
+          "Entire route"
+        ],
+        [
+          "near",
+          "Near turns"
+        ],
+        [
+          "off",
+          "Off"
+        ]
+      ],
+      "label": "Turn guidance"
+    },
+    {
+      "key": "street",
+      "type": "bool",
+      "default": true,
+      "label": "Street names"
+    },
+    {
+      "key": "lanes",
+      "type": "bool",
+      "default": true,
+      "label": "Lane guidance"
+    },
+    {
+      "key": "bmwCameras",
+      "type": "bool",
+      "default": true,
+      "label": "BMW camera alerts"
+    },
+    {
+      "key": "roadView",
+      "type": "bool",
+      "default": false,
+      "label": "Road view (experimental)"
+    },
+    {
+      "key": "positionMarker",
+      "type": "bool",
+      "default": false,
+      "label": "Position marker without a route"
+    },
+    {
+      "key": "motion",
+      "type": "bool",
+      "default": true,
+      "label": "Animate turns and lanes"
+    },
+    {
+      "key": "autoStart",
+      "type": "bool",
+      "default": true,
+      "label": "Start with the car"
+    }
+  ],
+  "stateIds": {
+    "MAIN": 1,
+    "HUD_LOG": 16
+  }
+}

@@ -1,0 +1,507 @@
+{
+  "schemaVersion": "1.3.0",
+  "containers": {
+    "1": {
+      "type": "state",
+      "name": "MAIN",
+      "components": {
+        "2": {
+          "type": "label",
+          "name": "STATUS",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 0,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "SID_ROBERTN_G65_HUD_STATUS",
+                "type": "StringId"
+              }
+            }
+          ]
+        },
+        "3": {
+          "type": "checkBox",
+          "name": "SET_PROJECTION",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 2,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "SID_ROBERTN_G65_HUD_SET_PROJECTION",
+                "type": "StringId"
+              }
+            }
+          ]
+        },
+        "4": {
+          "type": "dropDownMenu",
+          "name": "SET_NAVDIRECTIONS",
+          "rows": [
+            {
+              "ItemText": {
+                "value": "Entire route",
+                "type": "Text"
+              }
+            },
+            {
+              "ItemText": {
+                "value": "Near turns",
+                "type": "Text"
+              }
+            },
+            {
+              "ItemText": {
+                "value": "Off",
+                "type": "Text"
+              }
+            }
+          ],
+          "cells": {
+            "HeaderText": {
+              "value": "Turn guidance",
+              "type": "Text"
+            },
+            "SelectedItem": {
+              "value": 0,
+              "type": "UInt"
+            }
+          }
+        },
+        "5": {
+          "type": "checkBox",
+          "name": "SET_STREET",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 2,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "SID_ROBERTN_G65_HUD_SET_STREET",
+                "type": "StringId"
+              }
+            }
+          ]
+        },
+        "6": {
+          "type": "checkBox",
+          "name": "SET_LANES",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 2,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "SID_ROBERTN_G65_HUD_SET_LANES",
+                "type": "StringId"
+              }
+            }
+          ]
+        },
+        "7": {
+          "type": "checkBox",
+          "name": "SET_BMWCAMERAS",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 2,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "SID_ROBERTN_G65_HUD_SET_BMWCAMERAS",
+                "type": "StringId"
+              }
+            }
+          ]
+        },
+        "8": {
+          "type": "checkBox",
+          "name": "SET_ROADVIEW",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 2,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "SID_ROBERTN_G65_HUD_SET_ROADVIEW",
+                "type": "StringId"
+              }
+            }
+          ]
+        },
+        "9": {
+          "type": "checkBox",
+          "name": "SET_POSITIONMARKER",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 2,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "SID_ROBERTN_G65_HUD_SET_POSITIONMARKER",
+                "type": "StringId"
+              }
+            }
+          ]
+        },
+        "10": {
+          "type": "checkBox",
+          "name": "SET_MOTION",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 2,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "SID_ROBERTN_G65_HUD_SET_MOTION",
+                "type": "StringId"
+              }
+            }
+          ]
+        },
+        "11": {
+          "type": "checkBox",
+          "name": "SET_AUTOSTART",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 2,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "SID_ROBERTN_G65_HUD_SET_AUTOSTART",
+                "type": "StringId"
+              }
+            }
+          ]
+        },
+        "12": {
+          "type": "button",
+          "name": "OPEN_LOG",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 2,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "SID_ROBERTN_G65_HUD_HUD_LOG",
+                "type": "StringId"
+              }
+            }
+          ]
+        },
+        "13": {
+          "type": "title",
+          "name": "MAIN_TITLE",
+          "rows": [
+            {
+              "Text": {
+                "value": "SID_ROBERTN_G65_HUD_MAIN_TITLE",
+                "type": "StringId"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "16": {
+      "type": "state",
+      "name": "HUD_LOG",
+      "components": {
+        "17": {
+          "type": "button",
+          "name": "LOG_REFRESH",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 2,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "SID_ROBERTN_G65_HUD_LOG_REFRESH",
+                "type": "StringId"
+              }
+            }
+          ]
+        },
+        "18": {
+          "type": "label",
+          "name": "LOG_LINE_0",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 0,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "",
+                "type": "Text"
+              }
+            }
+          ]
+        },
+        "19": {
+          "type": "label",
+          "name": "LOG_LINE_1",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 0,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "",
+                "type": "Text"
+              }
+            }
+          ]
+        },
+        "20": {
+          "type": "label",
+          "name": "LOG_LINE_2",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 0,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "",
+                "type": "Text"
+              }
+            }
+          ]
+        },
+        "21": {
+          "type": "label",
+          "name": "LOG_LINE_3",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 0,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "",
+                "type": "Text"
+              }
+            }
+          ]
+        },
+        "22": {
+          "type": "label",
+          "name": "LOG_LINE_4",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 0,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "",
+                "type": "Text"
+              }
+            }
+          ]
+        },
+        "23": {
+          "type": "label",
+          "name": "LOG_LINE_5",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 0,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "",
+                "type": "Text"
+              }
+            }
+          ]
+        },
+        "24": {
+          "type": "label",
+          "name": "LOG_LINE_6",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 0,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "",
+                "type": "Text"
+              }
+            }
+          ]
+        },
+        "25": {
+          "type": "label",
+          "name": "LOG_LINE_7",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 0,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "",
+                "type": "Text"
+              }
+            }
+          ]
+        },
+        "26": {
+          "type": "title",
+          "name": "HUD_LOG_TITLE",
+          "rows": [
+            {
+              "Text": {
+                "value": "SID_ROBERTN_G65_HUD_HUD_LOG_TITLE",
+                "type": "StringId"
+              }
+            }
+          ]
+        },
+        "83": {
+          "type": "preview",
+          "name": "LOG_PREVIEW"
+        }
+      },
+      "properties": {
+        "ParentState": {
+          "value": 1,
+          "type": "UInt"
+        },
+        "Preview": {
+          "value": 83,
+          "type": "UInt"
+        }
+      }
+    }
+  }
+}

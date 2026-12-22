@@ -28,6 +28,8 @@
 # the Internet uplink's lines about taking the car's Wi-Fi, the aapd
 # patch's status (aapd_patch.js status: its build, edits and backups, and
 # the cluster coding), and what logs_extra.js reads:
+# g65-hud.log (only recognised timestamped HUD events if the standalone
+# app is installed and its log can be read when the Logs page opens),
 # the patch records, the aapd boot recovery's state, the restart records the
 # boot step kept, the deploy tool's versions and state, and the cluster the
 # car is coded with, BMW's restart records, recmgr's crash table and the

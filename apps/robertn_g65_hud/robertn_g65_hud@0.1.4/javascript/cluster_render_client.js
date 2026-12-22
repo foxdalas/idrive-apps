@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: MPL-2.0
+// Based on the cluster-render JS client, Copyright (C) 2026 Robert Nisipeanu.
+'use strict';
+// Image-only subset of the cluster-render client. No replay. The first
+// frame after every reconnect requires a new hello and a policy decision.
+const net = require('net');
+const EventEmitter = require('events');
+const DEFAULT_PATH = '/dev/shm/cluster-render/render.sock';
+const BACKOFF = [250, 500, 1000, 2000];
+
+function header(type, bytes) {
+    const m = Buffer.alloc(5 + bytes);
+    m.writeUInt32LE(bytes + 1, 0);
+    m[4] = type;
+    return m;
+}
+
+class ClusterRender extends EventEmitter {
+    constructor(app, path) {
+        super();
+        this.app = app;
+        this.path = path || DEFAULT_PATH;
+        this.layers = new Map();
+        this.nextRef = 1;
+        this.backoff = 0;
+        this.closed = true;
+        this._reset();
+    }
+    _reset() {
+        this.ready = this.g65 = this.context030 = this.blocked = false;
+        this.layers.clear();
+        this.inbuf = Buffer.alloc(0);
+    }
+    connect() {
+        this.closed = false;
+        this._open();
+    }
+    close() {
+        this.closed = true;
+        clearTimeout(this.timer);
+        if (this.sock) this.sock.destroy();
+        this.sock = null;
+        this._reset();
+    }
+    _open() {
+        if (this.closed || this.sock) return;
+        const sock = this.sock = net.connect(this.path);
+        sock.on('connect', () => {
+            if (this.sock === sock) this._send({ op: 'hello', app: this.app, proto: 1, g65_split: 1 });
+        });
+        sock.on('data', (d) => { if (this.sock === sock) this._data(d); });
+        sock.on('drain', () => { if (this.sock === sock) { this.blocked = false; this._pump(); } });
+        sock.on('error', () => {}); // 'close' handles the retry
+        sock.on('close', () => {
+            if (this.sock !== sock) return;
+            const connected = this.ready;
+            this.sock = null;
+            this._reset();
+            if (connected) this.emit('disconnected');
+            if (this.closed) return;
+            const delay = BACKOFF[Math.min(this.backoff++, BACKOFF.length - 1)];
+            this.timer = setTimeout(() => this._open(), delay);
+        });
+    }
+    _data(chunk) {
+        this.inbuf = this.inbuf.length ? Buffer.concat([this.inbuf, chunk]) : chunk;
+        while (this.sock && this.inbuf.length >= 5) {
+            const len = this.inbuf.readUInt32LE(0);
+            if (len < 1 || len > 1024 * 1024) return this.sock.destroy();
+            if (this.inbuf.length < len + 4) return;
+            const frame = this.inbuf.slice(4, len + 4);
+            this.inbuf = this.inbuf.slice(len + 4);
+            if (frame[0] !== 0x4a) continue;
+            let ev;
+            try { ev = JSON.parse(frame.toString('utf8', 1)); } catch (e) { return this.sock.destroy(); }
+            if (ev && ev.ev === 'hello' && !this.ready) {
+                this.g65 = ev.g65_hud === 1 && ev.g65_context === 1 && ev.g65_split === 1 &&
+                    ev.guarded_hud === 2 && ev.backend === 'id7' && String(ev.targets || '').split(',').indexOf('hud:800x480') >= 0;
+                this.context030 = this.g65;
+                this.ready = true;
+                this.backoff = 0;
+                this.emit('ready');
+            } else if (ev && ev.ev === 'target') {
+                this.emit('target', ev.target, ev.state, ev.hud_wait);
+            } else if (ev && this.layers.has(ev.ref)) {
+                if (ev.ev === 'layer') this.emit('layer', ev.ref, ev.state, ev.reason);
+                else if (ev.ev === 'error') this.emit('refused', ev.op, ev.ref, ev.reason);
+                else if (ev.ev === 'hud_context_expired') {
+                    this.layers.delete(ev.ref);
+                    this.emit('expired', ev.ref);
+                }
+            }
+        }
+    }
+    _send(obj) {
+        if (!this.sock || this.sock.destroyed) return;
+        const b = Buffer.from(JSON.stringify(obj));
+        const m = header(0x4a, b.length);
+        b.copy(m, 5);
+        if (!this.sock.write(m)) this.blocked = true;
+    }
+    heartbeat(quiet, state, traffic, road, camera, lanes) {
+        if (!this.g65 || this.blocked) return;
+        this._send(Object.assign({ op: 'hud_alive', quiet: quiet ? 1 : 0, state, traffic: traffic ? 1 : 0, road, camera }, lanes));
+    }
+    image(o) {
+        if (!this.g65 || o.target !== 'hud' || !Number.isInteger(o.w) || !Number.isInteger(o.h) ||
+            o.w < 1 || o.w > 800 || o.h < 1 || o.h > 480) return 0;
+        const ref = this.nextRef++;
+        const opts = Object.assign({}, o, { iw: o.w, ih: o.h, yield: 1, guide_hold: 0, contend: 0, exclusive: 0 });
+        this.layers.set(ref, { opts, anims: new Map(), nextAnim: 1 });
+        this._send(Object.assign({ op: 'layer', kind: 'image', ref }, opts));
+        return ref;
+    }
+    pixels(ref, px) {
+        const l = this.layers.get(ref);
+        if (!l || !Buffer.isBuffer(px) || px.length !== l.opts.w * l.opts.h * 4) return false;
+        l.image = px;
+        l.pending = true;
+        this._pump();
+        return true;
+    }
+    _pump() {
+        // Only the latest complete texture is useful. Drop or expiry
+        // removes any pending frame before a future drain can send it.
+        for (const [ref, l] of this.layers) {
+            if (!this.g65 || this.blocked) return;
+            if (!l.pending) continue;
+            const m = header(0x46, 14 + l.image.length);
+            m.writeUInt32LE(ref, 5); // frame id 0, zero rectangles = full image
+            l.image.copy(m, 19);
+            l.pending = false;
+            if (!this.sock.write(m)) this.blocked = true;
+        }
+    }
+    opacity(ref, opacity) {
+        const l = this.layers.get(ref);
+        if (!l || opacity === l.opts.opacity) return;
+        l.opts.opacity = opacity;
+        this._send({ op: 'set', ref, opacity });
+    }
+    animate(ref, track) {
+        const l = this.layers.get(ref);
+        if (!l) return;
+        const keys = track.keys.map((k) => k[0] + ':' + k.slice(1).join(',')).join(' ');
+        const anim = l.nextAnim++;
+        const msg = { op: 'animate', ref, anim, property: track.property, keys, loop: 0, interp: 'linear' };
+        l.anims.set(anim, msg);
+        this._send(msg);
+    }
+    stopAnimations(ref) {
+        const l = this.layers.get(ref);
+        if (!l) return;
+        l.anims.forEach((v, anim) => this._send({ op: 'stop', ref, anim }));
+        l.anims.clear();
+    }
+    drop(ref) {
+        if (this.layers.delete(ref)) this._send({ op: 'drop', ref });
+    }
+}
+module.exports = { ClusterRender, DEFAULT_PATH };

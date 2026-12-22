@@ -1,41 +1,58 @@
 # G65 HUD and Maps on cluster preview
 
-Refresh **foxdalas/idrive-apps** on **card-preview** in mgu Store. Keep mgu-deploy from the built-in source. These builds were tested offline. Check them while parked.
+In mgu Store, refresh **foxdalas/idrive-apps** on **card-preview**. Use
+the built-in source for mgu-deploy. This ID7 preview was tested offline.
+Check the settings and display with the vehicle parked.
 
-## G65 HUD 0.1.3
+| What to install | Components from this branch |
+| --- | --- |
+| Windshield directions | G65 HUD 0.1.4 and Cluster renderer 0.10.15 |
+| Cluster card and ETA | Maps on cluster (card preview) 0.11.10, waze-on-cluster 0.19.11 and Cluster renderer 0.10.15 |
+| Both | All four components with one shared renderer |
 
-This standalone app targets iDrive 7, 030.016.002 and a High3 head-up display. Install **Cluster renderer 0.10.14** and **G65 HUD 0.1.3** from this source. The graphics are included. Maps on cluster is optional.
+## G65 HUD 0.1.4
 
-1. Choose the standard BMW HUD mode. If Maps is present, set **Show on** to **Cluster**. A HUD map has priority over the app.
-2. Open **G65 HUD** and choose **Guidance** under **Layouts** for the windshield cues. **Preview** cycles five examples on the centre display only. Instrument layouts have their own readouts. On the touch screen the position and size now refer to the centred layout. Alignment requires fresh Park and zero speed readings.
-3. Check the warning signal status and start a route. The turn fades in over half a second and lane arrows appear below the street. The High3 adaptation shortens vertical travel and reduces the lane masks. The separate idle marker now starts off.
-4. **BMW camera alerts** starts on. It requires a confirmed BMW event and an enabled warning signal. **Road view (test)** starts off. Enable it in **Settings** while parked to try the same-lane schematic. Neither camera delivery nor the geometry of the detected vehicles has been verified in this car. The pictures are supplementary. Missing pictures say nothing about the road or camera coverage.
-5. The app withdraws its layers on a detected brake or emergency warning or missing status. BMW decides when to grant slot 0x323. Speed, signs, assistance and alerts remain in the factory base HUD. The preview has been tested offline. Stable display on the windshield still needs confirmation.
-6. To withdraw the app, switch off **Enable HUD app** in **Settings**. The optional G65 switches in Maps can take effect again. Disable them too if you want to show only the BMW HUD. Use **Save logs** in Maps to collect the renderer log after a check.
+For iDrive 7 with High3 and firmware 030.016.002. Art and glyphs are
+included. No separate graphics pack is required. Maps is optional.
 
-See the [app guide](https://github.com/foxdalas/idrive-apps/tree/944ae19568e9fde615b3b4234e2c52022b392df6/apps/robertn_g65_hud) for details. The instruments adapt [HUD Widgets](https://github.com/bimmer-lab/apps/tree/main/apps/idrive_hud_widgets) under the MIT licence.
+1. Choose the normal BMW HUD mode. In **G65 HUD** select **Show G65 HUD**,
+   **Turn guidance → Entire route**, **Street names** and **Lane guidance**.
+   A previously disabled layout can leave the master switch off.
+2. **Animate turns and lanes** starts motion when the renderer reports
+   the layer shown. A delayed close instruction appears immediately.
+   A brief pause in moving traffic data clears the road independently.
+3. **BMW camera alerts** requires a confirmed event and an enabled signal.
+   **Road view (experimental)** starts off. It uses a same-lane schematic
+   with unconfirmed physical scale. An empty display cannot rule out a
+   camera or a vehicle.
+4. Detected warnings and missing warning status withdraw all optional
+   layers. BMW owns speed, signs, alerts and the base HUD. The app can
+   retry initial loading failures. KOMBI still decides whether to grant
+   the popup slot. Clear **Show G65 HUD** to stop the optional cues.
 
-## Maps on cluster 0.11.9
+## Maps on cluster 0.11.10
 
-For the upper turn card and ETA install **Maps on cluster (card preview) 0.11.9** with **waze-on-cluster 0.19.10** and the same **Cluster renderer 0.10.14**. This update handles a route already active at renderer startup, current roundabout lanes and eight-byte warning events on 030. Check the indicated directions against the navigation provider.
+Maps works without G65 HUD. Its legacy embedded HUD directions are
+off by default. Choose **Show on → Cluster** if using the standalone
+app. Selecting a HUD video explicitly gives the map priority.
 
-With the standalone app off, the Maps position marker and turn panel use the upper band of the High3 desktop reference. Lanes appear on the left and the turn on the right. Sport display options, M View, off-road, the map and detected warnings take priority. Actual optical limits and vehicle-specific messages still need a parked check.
+On 030 set the turn card to **At the top** and **Hide BMW's turn box**
+to on. Check ETA at route start, after changing the destination and
+between turns with different lane recommendations. A CarPlay estimate
+can now precede the first turn. A late display grant can return the
+clock to the lower row without waiting for the old retry timer. While
+the ETA occupies that row, normal lane arrows belong on the top card.
+Priority BMW messages can still interrupt the display.
 
-## Parked checks for Maps with the standalone HUD app switched off
+## Logs
 
-1. Set **Show on** to **Cluster**, the turn card to **At the top** and **Hide BMW's turn box** to on. Check ETA and the turn card together. On supported CarPlay routes, look for the lane arrows under the street name. Compare the highlighted lanes with the phone. The top card supports up to seven lanes, including shared lanes with a slight exit. With ETA showing, the renderer can fetch the lane scene before a junction. The normal BMW strip beside ETA should yield once the card shows recommendations. The first frame still depends on the display. Missing, ambiguous or conflicting rows and the reduced Check Control layout still use BMW's display.
-2. Stop guidance, start a new route a few seconds later and change the destination. Check for flashes of the ordinary BMW turn box. Opening a BMW panel should leave the message readable.
-3. For the next two Maps-only checks, disable the separate G65 HUD app. With the BMW HUD on in its normal mode, select **G65 position marker** under **Head-up display** between routes. It starts off. A recent GPS fix is required. Look for a steady blue-white pointer and faint blue line even without phone video. The pointer has a fixed position and carries no heading information. Open and close a media list and check the HUD status row.
-4. Enable **G65 turns**, **Street name**, **Lane recommendations** and **Turn animation**. The first switch remembers the other three choices. Start a phone route, then try a separate BMW route with the phone disconnected. The marker should close. A supported phone instruction needs its live map. A BMW instruction must come from the HUD roadbook. When BMW is already showing navigation, the overlay stays transparent until the display grants the handoff. If the car keeps the roadbook, its own instructions should remain. A HUD map takes priority over both overlays.
-5. Stop guidance and use **Save logs**. The archive records lane decoding, the selected lane count, HUD source, overlay state and reasons for waiting. Check optical placement on the windscreen separately. If a cue blinks, overlaps or disagrees with BMW, switch that cue off and save logs.
-
-KOMBI retains speed, speed limits, warnings and driver assistance. Brake warning and emergency stop display requests suspend the overlay independently. Check Control messages still use the original BMW artwork. Turn the marker and G65 turns off separately to remove both experimental HUD overlays.
-
-## Bundled 030 HUD graphics
-
-This preview installs the marker, navigation symbols, lane arrows and bitmap text with the background tool. You only need the **card-preview** source. Existing settings are kept. A separately installed G65 HUD graphics pack can stay in place. The bundled copy takes precedence.
-
-After updating, open a fresh marker or turn layer. **Save logs** records `hud030: art=shud030-v1 source=package` after the bundled file has passed validation. If a separate pack was already active the artwork will look the same. The cluster continues to draw speed, signs and warnings. The graphics file contains no firmware or instrument cluster scenes.
+- **G65 HUD → HUD log → Refresh snapshot** shows up to eight recent
+  events, newest first. Scan the offline QR code while parked to copy
+  the events as text. It contains no route labels or coordinates.
+- If Maps is installed, open **Logs** after the issue and select **Save
+  logs**. The archive includes the renderer logs. If available, the
+  startup snapshot of the logging service also includes up to 700
+  filtered events from the HUD app in `g65-hud.log`.
 
 ## Other configurations
 
@@ -44,4 +61,4 @@ After updating, open a fresh marker or turn layer. **Save logs** records `hud030
 
 ## Corresponding source
 
-Built from [the combined preview source](https://github.com/foxdalas/idrive-apps/tree/944ae19568e9fde615b3b4234e2c52022b392df6) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud robertn_waze_cluster waze-on-cluster cluster-render` with the project build dependencies. This branch unpacks the four artifacts and points the native component manifest at the prebuilt files for the Store's repo tree format. See LICENSE and bundled third-party notices.
+Built from [the combined preview source](https://github.com/foxdalas/idrive-apps/tree/e2b44f1fc80008c26329079d00ceb3441db7b3c3) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud robertn_waze_cluster waze-on-cluster cluster-render` with the project build dependencies. This branch unpacks the four artifacts and points the native component manifest at the prebuilt files for the Store's repo tree format. See LICENSE and bundled third-party notices.

@@ -1,6 +1,6 @@
 {
   "name": "robertn_g65_hud",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Turn guidance, lanes and BMW camera alerts on the 030 High3 windshield display. Requires Cluster renderer.",
   "main": "javascript/start.js",
   "private": false,

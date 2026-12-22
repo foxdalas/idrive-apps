@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.20.1
+
 On 030 keep trip estimates in the clock area even with the compact
 card. Wait for the clock if it is busy and allow a fresh attempt on
 the next route. Fit both manoeuvres and their lanes to a host's

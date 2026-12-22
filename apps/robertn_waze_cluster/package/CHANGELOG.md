@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.11
+
 Keep the 030 arrival time and trip totals in the separate clock area.
 Show only directions in the map example. Support a turn card on a map
 displayed inside another app that provides a place for it.

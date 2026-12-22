@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.1
+
 Resume High3 HUD navigation after a BMW pop-up when both the map change
 and the slot table confirm the compact roadbook is parked again.
 Report the active pop-up or list while waiting. Accept bounded timing

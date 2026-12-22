@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.5
+
 Load the HUD log page before opening it. Send the eight recent events
 first, keep them visible if the QR preview fails and refresh after an
 HMI reconnect. Show when a BMW pop-up or list is active.

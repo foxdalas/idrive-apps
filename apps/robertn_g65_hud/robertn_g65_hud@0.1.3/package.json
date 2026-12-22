@@ -1,6 +1,6 @@
 {
   "name": "robertn_g65_hud",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Windshield guidance and driving instruments for the iDrive 7 High3 HUD on 030. Works without a phone. Requires the matching Cluster renderer.",
   "main": "javascript/start.js",
   "private": false,

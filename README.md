@@ -2,18 +2,18 @@
 
 Refresh **foxdalas/idrive-apps** on **card-preview** in mgu Store. Keep mgu-deploy from the built-in source. These builds were tested offline. Check them while parked.
 
-## G65 HUD 0.1.2
+## G65 HUD 0.1.3
 
-This standalone app targets iDrive 7, 030.016.002 and a High3 head-up display. Install **Cluster renderer 0.10.14** and **G65 HUD 0.1.2** from this source. The graphics are included. Maps on cluster is optional.
+This standalone app targets iDrive 7, 030.016.002 and a High3 head-up display. Install **Cluster renderer 0.10.14** and **G65 HUD 0.1.3** from this source. The graphics are included. Maps on cluster is optional.
 
 1. Choose the standard BMW HUD mode. If Maps is present, set **Show on** to **Cluster**. A HUD map has priority over the app.
-2. Open **G65 HUD** and choose **Guidance** under **Layouts** for the windshield cues. **Preview** cycles five examples on the centre display only. Instrument layouts have their own readouts. Alignment requires fresh Park and zero speed readings.
+2. Open **G65 HUD** and choose **Guidance** under **Layouts** for the windshield cues. **Preview** cycles five examples on the centre display only. Instrument layouts have their own readouts. On the touch screen the position and size now refer to the centred layout. Alignment requires fresh Park and zero speed readings.
 3. Check the warning signal status and start a route. The turn fades in over half a second and lane arrows appear below the street. The High3 adaptation shortens vertical travel and reduces the lane masks. The separate idle marker now starts off.
 4. **BMW camera alerts** starts on. It requires a confirmed BMW event and an enabled warning signal. **Road view (test)** starts off. Enable it in **Settings** while parked to try the same-lane schematic. Neither camera delivery nor the geometry of the detected vehicles has been verified in this car. The pictures are supplementary. Missing pictures say nothing about the road or camera coverage.
 5. The app withdraws its layers on a detected brake or emergency warning or missing status. BMW decides when to grant slot 0x323. Speed, signs, assistance and alerts remain in the factory base HUD. The preview has been tested offline. Stable display on the windshield still needs confirmation.
 6. To withdraw the app, switch off **Enable HUD app** in **Settings**. The optional G65 switches in Maps can take effect again. Disable them too if you want to show only the BMW HUD. Use **Save logs** in Maps to collect the renderer log after a check.
 
-See the [app guide](https://github.com/foxdalas/idrive-apps/tree/1cde865a4cdfc26467b35bff273e8b55ab65f76f/apps/robertn_g65_hud) for details. The instruments adapt [HUD Widgets](https://github.com/bimmer-lab/apps/tree/main/apps/idrive_hud_widgets) under the MIT licence.
+See the [app guide](https://github.com/foxdalas/idrive-apps/tree/944ae19568e9fde615b3b4234e2c52022b392df6/apps/robertn_g65_hud) for details. The instruments adapt [HUD Widgets](https://github.com/bimmer-lab/apps/tree/main/apps/idrive_hud_widgets) under the MIT licence.
 
 ## Maps on cluster 0.11.9
 
@@ -44,4 +44,4 @@ After updating, open a fresh marker or turn layer. **Save logs** records `hud030
 
 ## Corresponding source
 
-Built from [the combined preview source](https://github.com/foxdalas/idrive-apps/tree/1cde865a4cdfc26467b35bff273e8b55ab65f76f) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud robertn_waze_cluster waze-on-cluster cluster-render` with the project build dependencies. This branch unpacks the four artifacts and points the native component manifest at the prebuilt files for the Store's repo tree format. See LICENSE and bundled third-party notices.
+Built from [the combined preview source](https://github.com/foxdalas/idrive-apps/tree/944ae19568e9fde615b3b4234e2c52022b392df6) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud robertn_waze_cluster waze-on-cluster cluster-render` with the project build dependencies. This branch unpacks the four artifacts and points the native component manifest at the prebuilt files for the Store's repo tree format. See LICENSE and bundled third-party notices.

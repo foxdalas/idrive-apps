@@ -2,16 +2,16 @@
 
 Refresh **foxdalas/idrive-apps** on **card-preview** in mgu Store. Keep mgu-deploy from the built-in source. These builds were tested offline. Check them while parked.
 
-## G65 HUD 0.1.0
+## G65 HUD 0.1.1
 
-This standalone app targets iDrive 7, 030.016.002 and a High3 head-up display. Install **Cluster renderer 0.10.13** and **G65 HUD 0.1.0** from this source. The graphics are included. Maps on cluster is optional.
+This standalone app targets iDrive 7, 030.016.002 and a High3 head-up display. Install **Cluster renderer 0.10.13** and **G65 HUD 0.1.1** from this source. The graphics are included. Maps on cluster is optional.
 
 1. Choose the standard BMW HUD mode. If Maps is present, set **Show on** to **Cluster**. A HUD map has priority over the app.
-2. Open **G65 HUD**. **Preview** cycles through five examples on the centre display only. Select the G65 layout for navigation or choose one of twelve instrument layouts. Alignment requires fresh Park and zero speed readings.
+2. Open **G65 HUD**. **Preview** cycles through five examples on the centre display only. Select the G65 layout for navigation or choose one of twelve instrument layouts. On equipped cars the instruments can receive the gearbox programme, engine power and torque, tyre pressures and tyre temperatures. Alignment requires fresh Park and zero speed readings.
 3. Check the signal status. When both warning channels report clear, look for a marker with a fresh position fix. Start a route and check the first turn and lane directions. The app clears its layer on an alert or missing status. It requests a popup in slot 0x323. BMW decides when to grant it. Speed, signs, assistance and alerts remain in the factory base HUD. The preview of the full scene is for comparison only.
 4. To withdraw the app, switch off **Enable HUD app** in **Settings**. The optional G65 switches in Maps can take effect again. Disable them too if you want to show only the BMW HUD. Use **Save logs** in Maps to collect the renderer log after a check.
 
-See the [app guide](https://github.com/foxdalas/idrive-apps/tree/582fffe1b9824f37e50c0f47d3331b1976dc19be/apps/robertn_g65_hud) for details. The instruments adapt [HUD Widgets](https://github.com/bimmer-lab/apps/tree/main/apps/idrive_hud_widgets) under the MIT licence.
+See the [app guide](https://github.com/foxdalas/idrive-apps/tree/20d0dab9eeb6cc810cbbae2c565c5936a50a2b5e/apps/robertn_g65_hud) for details. The instruments adapt [HUD Widgets](https://github.com/bimmer-lab/apps/tree/main/apps/idrive_hud_widgets) under the MIT licence.
 
 ## Maps on cluster 0.11.9
 
@@ -42,4 +42,4 @@ After updating, open a fresh marker or turn layer. **Save logs** records `hud030
 
 ## Corresponding source
 
-Built from [the combined preview source](https://github.com/foxdalas/idrive-apps/tree/582fffe1b9824f37e50c0f47d3331b1976dc19be) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud robertn_waze_cluster waze-on-cluster cluster-render` with the project build dependencies. This branch unpacks the four artifacts and points the native component manifest at the prebuilt files for the Store's repo tree format. See LICENSE and bundled third-party notices.
+Built from [the combined preview source](https://github.com/foxdalas/idrive-apps/tree/20d0dab9eeb6cc810cbbae2c565c5936a50a2b5e) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud robertn_waze_cluster waze-on-cluster cluster-render` with the project build dependencies. This branch unpacks the four artifacts and points the native component manifest at the prebuilt files for the Store's repo tree format. See LICENSE and bundled third-party notices.

@@ -136,6 +136,13 @@
         "statusLateralAccelerationMassCenter": "rs"
       }
     },
+    "de.bmw.infotainment.vehicle.TPMS": {
+      "instances": "1",
+      "attributes": {
+        "statusTyrePressure": "rs",
+        "statusTyreTemperature": "rs"
+      }
+    },
     "de.bmw.infotainment.vehicle.Vehicle2": {
       "instances": "1",
       "attributes": {
@@ -147,13 +154,15 @@
       "attributes": {
         "statusSwitchDriveDynamicSport2": "rs",
         "statusActualValueTorque2": "rs",
+        "statusVehicleDynamicEngine": "rs",
         "statusFESVehicleDynamicSwitchHMI": "rs"
       }
     },
     "de.bmw.infotainment.misc.MDrive": {
       "instances": "1",
       "attributes": {
-        "controlDisplayMSystems": "rs"
+        "controlDisplayMSystems": "rs",
+        "dataDisplayGearbox": "s"
       }
     },
     "de.bmw.infrastructure.VehicleInformation": {

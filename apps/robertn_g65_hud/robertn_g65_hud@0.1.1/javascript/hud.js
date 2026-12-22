@@ -272,6 +272,7 @@ const { paintIcon } = require('./icons');
 const shaders = require('./shaders');
 const calibration = require('./calibration');
 const Car = require('./kit/car');
+const { mono } = require('./nav');
 const Waze = require('./waze');
 const Screen = require('./screen');
 const badges = require('./badges');
@@ -312,6 +313,7 @@ const MODE_KEY = { comfort: 'inComfort', sport: 'inSport', eco: 'inEco' };
 // a plug-in hybrid's eDrive mode (issue #31; the idea from FDX100's KurdBimmer Themes): its own theme when the driver
 // picked one ("In Hybrid" / "In Electric", Cluster Themes), else the drive mode's
 const PHEV_KEY = { hybrid: 'inHybrid', electric: 'inElectric' };
+const TYRE_POLL_MS = 10000;
 const TYRE_CORNERS = ['FL', 'FR', 'RL', 'RR'];
 // the HUD's place (the page's Position tab): settings that move / scale the layers already there, no rebuild
 const PLACE_KEYS = ['hudX', 'hudY', 'hudScale'];
@@ -543,11 +545,11 @@ class HudApp {
         this.driveVariant = null;        // 'plus' (Sport+ / Comfort+ / Eco Pro+), 'individual', 'adaptive' (Comfort), or null
         this.drivePhev = null;           // a plug-in hybrid's 'hybrid' / 'electric' (phevSlotOf), else null
         this.phevSeen = false;           // the car sent a plug-in hybrid mode: the page shows In Hybrid / In Electric
-        this.carUnits = { press: null, temp: null, psiSeen: false };   // the car's display units, for the TPMS values
+        this.carUnits = { press: null, temp: null };   // the car's display units, for the TPMS values
         this.program = null;             // 'S' / 'M' from the MDrive gearbox display, else null (D)
         this.gradeMode = null;           // the same display for the shift grades: D / S / M, null while unknown
         this.fuelL = null; this.rangeKm = null; this.ambient = null;   // KombiIF tank / range, outside temperature
-        this.tyres = { p: {}, t: {} };                                  // TPMS pressure (bar) and temperature (C) per corner FL FR RL RR
+        this.tyres = { p: null, t: null };  // timestamped readings, bar and Celsius
         this.activeName = null;          // the layout shown now ('off' = nothing)
         this.pixelBytes = 0;             // what the layout's image layers and glyph atlases cost of cluster-render's pixel memory
         this.atlases = new Map();        // "<conn>:<font>" -> { ref, c, ci, cols, rows, cellW, cellH, chars, bytes }: R8 assets, kept across rebuilds
@@ -746,19 +748,25 @@ class HudApp {
                     this.rangeKm = isNum(r) && r >= 0 && r < 4095 ? r : null;
                 },
             },
-            // tyre pressure and temperature per corner, in the car's own display units (_tyreBar / _tyreC).
-            // The car never notifies these (BMW's own x_call only ever reads them), so they are polled.
+            // TPMS is polled on cars that do not send change events.
             'de.bmw.infotainment.vehicle.TPMS': {
-                $pollMs: 10000,
-                statusTyrePressure: (v) => TYRE_CORNERS.forEach((k) => { this.tyres.p[k] = this._tyreBar(v && v['actualValuePressureTyre' + k + 'H']); }),
-                statusTyreTemperature: (v) => TYRE_CORNERS.forEach((k) => { this.tyres.t[k] = this._tyreC(v && v['actualValueTemperatureTyre' + k + 'H']); }),
+                $pollMs: TYRE_POLL_MS,
+                $unavailable: () => { this.tyres.p = this.tyres.t = null; },
+                statusTyrePressure: (v) => this._setTyres('p', v),
+                statusTyreTemperature: (v) => this._setTyres('t', v),
             },
             // the car's display units: the TPMS reports pressure as 0.1 x raw in the car's pressure unit and temperature
             // as the car's degrees + 40 (car_vitals, MIT; a car set to psi / F showed 32 psi as 464 psi until this was read)
             'de.bmw.infotainment.vehicle.Vehicle': {
+                $unavailable: () => {
+                    this.carUnits.press = this.carUnits.temp = null;
+                    this.tyres.p = this.tyres.t = null;
+                },
                 statusNewCurrentUnitsStatusExt: (v) => {
                     const press = unitName(PRESS_UNITS, v && v.unitOfMeasurementAirPressure), temp = unitName(TEMP_UNITS, v && v.unitOfMeasurementTemperature);
                     if (press === this.carUnits.press && temp === this.carUnits.temp) return;
+                    if (press !== this.carUnits.press) this.tyres.p = null;
+                    if (temp !== this.carUnits.temp) this.tyres.t = null;
                     this.carUnits.press = press; this.carUnits.temp = temp;
                     this.log.info('car units: pressure ' + (press || '?') + ', temperature ' + (temp || '?'));
                 },
@@ -775,6 +783,7 @@ class HudApp {
                     this.mDrive = true;
                     this._driveMode(m.mode, m.variant, 'M Drive ' + JSON.stringify(v && typeof v === 'object' ? v.controlDisplayEngineMode : v));
                 },
+                $unavailable: () => { this.program = this.gradeMode = null; },
                 dataDisplayGearbox: (v) => {
                     const raw = v && v.displayProgramGearbox;
                     this.program = PROGRAMS[raw] || null;
@@ -790,6 +799,10 @@ class HudApp {
                 },
             },
             'de.bmw.infotainment.drivingexcitement.FES': {
+                $unavailable: () => {
+                    this.boostFes = this.sportPower = this.sportTorque = null;
+                    this.boostFesAt = this.sportAt = 0;
+                },
                 statusSwitchDriveDynamicSport2: (v) => {
                     this._diag('Sport2', v, ['displayBoostPressure', 'displayMaximumValueBoostPressure']);
                     const raw = v && v.displayBoostPressure;
@@ -1497,24 +1510,21 @@ class HudApp {
         return null;
     }
 
-    /** A tyre's pressure ('p', bar) or temperature ('t', C) at corner FL FR RL RR; steady made-up values on the demo drive. */
-    /** A TPMS pressure raw (0.1 x the car's unit, 65532 and up = none) in bar: by the car's unit when known, else by the
-     *  unit whose plausible tyre pressures the value falls in (bar 0.5-6, psi 7-60, kPa 60-600; psi also means F). */
-    _tyreBar(raw) {
-        if (!isNum(raw) || raw < 0 || raw >= 65532) return null;
-        const v = raw / 10, k = PRESS_TO_BAR[this.carUnits.press];
-        if (k) return v * k;
-        if (v >= 0.5 && v <= 6) return v;
-        if (v >= 7 && v < 60) { this.carUnits.psiSeen = true; return v / 14.5038; }
-        if (v >= 60 && v <= 600) return v / 100;
-        return v;
-    }
-
-    /** A TPMS temperature raw (the car's degrees + 40, 65535 = none) in C (the car sends F when set to F). */
-    _tyreC(raw) {
-        if (!isNum(raw) || raw < 0 || raw >= 65535) return null;
-        const v = raw - 40, f = this.carUnits.temp ? this.carUnits.temp === 'F' : this.carUnits.psiSeen;
-        return f ? (v - 32) * 5 / 9 : v;
+    // Never infer units from magnitude. The getter is repeated after the
+    // vehicle reports its actual units. Invalid readings replace older data.
+    _setTyres(kind, frame) {
+        const pressure = kind === 'p';
+        const unit = pressure ? this.carUnits.press : this.carUnits.temp;
+        if (!frame || !unit) { this.tyres[kind] = null; return; }
+        const sample = { at: mono() };
+        const key = pressure ? 'actualValuePressureTyre' : 'actualValueTemperatureTyre';
+        for (const corner of TYRE_CORNERS) {
+            const raw = frame[key + corner + 'H'];
+            if (!Number.isInteger(raw) || raw < 0 || raw >= (pressure ? 65532 : 65535)) continue;
+            if (pressure) sample[corner] = raw / 10 * PRESS_TO_BAR[unit];
+            else sample[corner] = unit === 'F' ? (raw - 40 - 32) * 5 / 9 : raw - 40;
+        }
+        this.tyres[kind] = sample;
     }
 
     /** The shifter programme letter next to the gear: S or M from the M drive display, else from the gearbox status, else D. */
@@ -1524,9 +1534,10 @@ class HudApp {
     }
 
     _tyre(kind, corner) {
-        const v = this.tyres[kind][corner];
-        if (isNum(v)) return v;
-        return null;
+        const v = this.tyres[kind];
+        if (!v || !isNum(v[corner])) return null;
+        const age = mono() - v.at;
+        return age >= 0 && age < 2 * TYRE_POLL_MS + 3000 ? v[corner] : null;
     }
 
     /** Peak hold for a gauge: the highest value of the last `hold` ms (true: 3 s), as 0..1. */

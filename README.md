@@ -6,11 +6,11 @@ Check the settings and display with the vehicle parked.
 
 | What to install | Components from this branch |
 | --- | --- |
-| Windshield directions | G65 HUD 0.1.4 and Cluster renderer 0.10.15 |
-| Cluster card and ETA | Maps on cluster (card preview) 0.11.10, waze-on-cluster 0.19.11 and Cluster renderer 0.10.15 |
+| Windshield directions | G65 HUD 0.1.5 and Cluster renderer 0.11.1 |
+| Cluster card and ETA | Maps on cluster (card preview) 0.11.11, waze-on-cluster 0.20.1 and Cluster renderer 0.11.1 |
 | Both | All four components with one shared renderer |
 
-## G65 HUD 0.1.4
+## G65 HUD 0.1.5
 
 For iDrive 7 with High3 and firmware 030.016.002. Art and glyphs are
 included. No separate graphics pack is required. Maps is optional.
@@ -18,30 +18,29 @@ included. No separate graphics pack is required. Maps is optional.
 1. Choose the normal BMW HUD mode. In **G65 HUD** select **Show G65 HUD**,
    **Turn guidance → Entire route**, **Street names** and **Lane guidance**.
    A previously disabled layout can leave the master switch off.
-2. **Animate turns and lanes** starts motion when the renderer reports
-   the layer shown. A delayed close instruction appears immediately.
-   A brief pause in moving traffic data clears the road independently.
+2. **Animate guidance and traffic** controls the entrances of the turn,
+   lane arrows, lane schematic and lead vehicle, and motion between
+   confirmed positions. A late turn close to the car appears immediately.
 3. **BMW camera alerts** requires a confirmed event and an enabled signal.
-   **Road view (experimental)** starts off. It uses a same-lane schematic
-   with unconfirmed physical scale. An empty display cannot rule out a
-   camera or a vehicle.
-4. Detected warnings and missing warning status withdraw all optional
-   layers. BMW owns speed, signs, alerts and the base HUD. The app can
-   retry initial loading failures. KOMBI still decides whether to grant
-   the popup slot. Clear **Show G65 HUD** to stop the optional cues.
+   **Road view (experimental)** starts off. It shows a schematic lane and
+   at most one observed vehicle in it. The physical scale is unconfirmed.
+   Missing graphics cannot rule out a vehicle or camera.
+4. After a normal BMW pop-up, the renderer can now resume navigation
+   when the cluster reports the compact card parked and the ordinary
+   one back in front. The BMW HUD mode and priority messages still apply.
+   BMW owns the base HUD, speed, signs and alerts. Clear **Show G65 HUD**
+   to stop the optional cues.
 
-## Maps on cluster 0.11.10
+## Maps on cluster 0.11.11
 
 Maps works without G65 HUD. Its legacy embedded HUD directions are
 off by default. Choose **Show on → Cluster** if using the standalone
 app. Selecting a HUD video explicitly gives the map priority.
 
-On 030 set the turn card to **At the top** and **Hide BMW's turn box**
-to on. Check ETA at route start, after changing the destination and
-between turns with different lane recommendations. A CarPlay estimate
-can now precede the first turn. A late display grant can return the
-clock to the lower row without waiting for the old retry timer. While
-the ETA occupies that row, normal lane arrows belong on the top card.
+On 030 the clock row is the only place for ETA, remaining time and
+trip distance. The map shows only the next instruction, road and lanes.
+If the clock row is unavailable, the trip summary waits. Choose **At
+the top** and **Hide BMW's turn box** for the custom guidance card.
 Priority BMW messages can still interrupt the display.
 
 ## Logs
@@ -61,4 +60,4 @@ Priority BMW messages can still interrupt the display.
 
 ## Corresponding source
 
-Built from [the combined preview source](https://github.com/foxdalas/idrive-apps/tree/e2b44f1fc80008c26329079d00ceb3441db7b3c3) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud robertn_waze_cluster waze-on-cluster cluster-render` with the project build dependencies. This branch unpacks the four artifacts and points the native component manifest at the prebuilt files for the Store's repo tree format. See LICENSE and bundled third-party notices.
+Built from [the combined preview source](https://github.com/foxdalas/idrive-apps/tree/4f4c1a1c947d8a93c3a9450466bd3052d62c6f2b) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud robertn_waze_cluster waze-on-cluster cluster-render` with the project build dependencies. This branch unpacks the four artifacts and points the native component manifest at the prebuilt files for the Store's repo tree format. See LICENSE and bundled third-party notices.

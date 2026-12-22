@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "id": "robertn_g65_hud",
-  "version": "0.1.4",
-  "tree": "robertn_g65_hud@0.1.4",
+  "version": "0.1.5",
+  "tree": "robertn_g65_hud@0.1.5",
   "modules": [
     "src/sdk.js"
   ],

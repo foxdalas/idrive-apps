@@ -1111,7 +1111,7 @@ class WazeClusterControl extends EventEmitter {
             return;
         }
         const example = { cmd: 'maneuver', kind: 'left', distance: '200 m',
-            road: t('Example Avenue / Sample Road'), arrival: '14:32', remaining: t('{0} min', 12) };
+            road: t('Example Avenue / Sample Road') };
         if (ifIdle) example.if_idle = 1;
         this.render.send(example);
         clearTimeout(this._turnCardExample);

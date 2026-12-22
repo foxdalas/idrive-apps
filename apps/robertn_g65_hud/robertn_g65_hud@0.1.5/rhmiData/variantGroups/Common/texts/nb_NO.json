@@ -1,0 +1,16 @@
+{
+  "SID_ROBERTN_G65_HUD_TITLE": "G65 HUD",
+  "SID_ROBERTN_G65_HUD_STATUS": "Waiting for Cluster renderer",
+  "SID_ROBERTN_G65_HUD_SET_PROJECTION": "Show G65 HUD",
+  "SID_ROBERTN_G65_HUD_SET_STREET": "Street names",
+  "SID_ROBERTN_G65_HUD_SET_LANES": "Lane guidance",
+  "SID_ROBERTN_G65_HUD_SET_BMWCAMERAS": "BMW camera alerts",
+  "SID_ROBERTN_G65_HUD_SET_ROADVIEW": "Road view (experimental)",
+  "SID_ROBERTN_G65_HUD_SET_POSITIONMARKER": "Position marker without a route",
+  "SID_ROBERTN_G65_HUD_SET_MOTION": "Animate guidance and traffic",
+  "SID_ROBERTN_G65_HUD_SET_AUTOSTART": "Start with the car",
+  "SID_ROBERTN_G65_HUD_MAIN_TITLE": "G65 HUD",
+  "SID_ROBERTN_G65_HUD_LOG_REFRESH": "Refresh snapshot",
+  "SID_ROBERTN_G65_HUD_HUD_LOG_TITLE": "HUD log",
+  "SID_ROBERTN_G65_HUD_HUD_LOG": "HUD log"
+}

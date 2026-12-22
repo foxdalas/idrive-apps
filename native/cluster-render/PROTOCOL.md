@@ -235,7 +235,11 @@ are diagnostics only. A number alone does not establish units or validity.
 
 An explicit HUD map or another app takes precedence over the standalone
 app. Only a turn with the exact geometry above can offer to use 0x323
-while the ordinary roadbook is foreground. On reconnect the first complete
+while the ordinary roadbook is foreground. On High3, a ready standalone
+turn may also request normal arbitration when 0x01000211 (class 1024)
+is in front and 0x01000210 (class 0) is parked in 0x300. The two
+rows must match exactly. A context-only picture, Maps cue or marker
+cannot authorize this compact handoff. On reconnect the first complete
 0x300 pair may identify an existing route if no callback preceded it. The
 picture remains transparent during the offer until KOMBI confirms the grant
 and parks navigation. Failure to load before that first grant allows
@@ -249,6 +253,10 @@ hides the turn immediately. While the navigation bank remains disabled
 and 0x323 remains confirmed, the renderer waits up to 250 ms for parking
 or unmapping before releasing. Duplicate events cannot extend that time.
 Warnings, calls, lists and unknown occupants still interrupt guidance.
+The input log pairs the typed camera state with a window sample.
+The values popup600, list251, other and none describe observed foreground
+slots. A shared popup600 does not identify a camera or a call. A log
+sample alone cannot prove the two events are related.
 
 On 030 only Maps receives `target` events for the `guide_auto` hold.
 A normal foreground lane row (0x311) delays the ETA image while the

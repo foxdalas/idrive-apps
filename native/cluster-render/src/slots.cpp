@@ -322,11 +322,37 @@ bool SlotManager::hud_warning(int i) const
     return false;
 }
 
-void SlotManager::hud_instruction(int i, uint64_t owner)
+// Diagnostic labels only. 600 is a multipurpose container, not proof
+// of a camera. Never use these labels to authorize a handoff.
+const char *SlotManager::hud_window() const
+{
+    const char *label = nullptr;
+    for (uint64_t slot : {0x321, 0x322}) {
+        const auto rows = slots_.find(slot);
+        if (rows == slots_.end())
+            continue;
+        for (const auto &row : rows->second) {
+            if (row.map_status != 1 && row.map_status != 2)
+                continue;
+            if (label || row.status != 2 || row.map_status != 1)
+                return "other";
+            if (slot == 0x321 && row.content == 0x01000600 && !row.klass)
+                label = "popup600";
+            else if (slot == 0x322 && row.content == 0x01000251 && row.klass == 512)
+                label = "list251";
+            else
+                return "other";
+        }
+    }
+    return label ? label : "none";
+}
+
+void SlotManager::hud_instruction(int i, uint64_t owner, bool standalone)
 {
     Target &t = t_[i];
-    if (owner != t.hud_owner) {
+    if (owner != t.hud_owner || (owner && standalone != t.hud_standalone)) {
         t.hud_owner = owner;
+        t.hud_standalone = owner && standalone;
         t.hud_settle = true;
     }
 }
@@ -339,30 +365,33 @@ bool SlotManager::hud_hidden(int i) const
     return t.hud_recheck_ms >= 0 || (t.hud_owner && (!hud_roadbooks_.empty() || hud_warning(i) || slot_status(0x300) == 2));
 }
 
-static bool hud_roadbook_pair(const std::vector<SlotInfo> &rows)
+// One foreground navigation layout and its parked counterpart, in
+// either row order. No other occupants, classes or background states.
+static uint64_t hud_roadbook_pair(const std::vector<SlotInfo> &rows)
 {
     if (rows.size() != 2)
-        return false;
-    bool road = false, phone = false;
-    for (const auto &r : rows) {
-        road |= r.status == 2 && r.content == 0x01000210 && !r.klass && r.map_status == 1;
-        phone |= r.status == 2 && r.content == 0x01000211 && r.klass == 1024 && r.map_status == 3;
-    }
-    return road && phone;
+        return 0;
+    const auto &front = rows[rows[0].map_status == 1 ? 0 : 1];
+    const auto &back = rows[rows[0].map_status == 1 ? 1 : 0];
+    if (front.status != 2 || back.status != 2 || front.map_status != 1 || back.map_status != 3)
+        return 0;
+    const auto &road = front.content == 0x01000210 ? front : back;
+    const auto &phone = front.content == 0x01000210 ? back : front;
+    if (road.content != 0x01000210 || road.klass || phone.content != 0x01000211 || phone.klass != 1024)
+        return 0;
+    return front.content;
 }
 
-// Exact High3 layout seen on 030. The only foreground content eligible
-// for normal BRM arbitration is the full roadbook with the phone layout
-// parked. No request in 300, no unmap of stock content, no contention.
 bool SlotManager::hud_normal(int i) const
 {
     const auto &t = t_[i];
     if (!t.hud_owner || t.hud_declined || t.contend || !t.yield || t.preload ||
-        specs_[i].scene_id != 0x01000400 || hud_roadbooks_.size() != 1 ||
-        !hud_roadbooks_.count(0x01000210))
+        specs_[i].scene_id != 0x01000400 || hud_roadbooks_.size() != 1)
         return false;
     const auto rows = slots_.find(0x300);
-    if (rows == slots_.end() || !hud_roadbook_pair(rows->second))
+    const auto layout = rows == slots_.end() ? 0 : hud_roadbook_pair(rows->second);
+    if (!layout || !hud_roadbooks_.count(layout) || hud_parked_.count(layout) ||
+        (layout == 0x01000211 && !t.hud_standalone))
         return false;
     for (uint64_t slot : {0x301, 0x302, 0x323}) {
         const auto f = slots_.find(slot);
@@ -381,28 +410,25 @@ bool SlotManager::hud_normal(int i) const
 bool SlotManager::hud_handoff(int i, int64_t now_ms)
 {
     auto &t = t_[i];
-    // After a 321 popup the compact roadbook can go straight from foreground
-    // to invisible (1 -> 3), without an unmap. Do not retain it as a second
-    // foreground owner for the rest of the route. Require the visibility
-    // event AND the exact ordinary 210/211 pair, in either order. Nothing
-    // here clears a refused grant or overrides the other popup checks.
-    if (!t.requested && !t.hud_offer && hud_phone_parked_ && hud_roadbooks_.count(0x01000210)) {
+    // Either layout can go directly from foreground to parked. Require
+    // both the callback and matching table, in either order.
+    if (!t.requested && !t.hud_offer && !hud_parked_.empty()) {
         const auto rows = slots_.find(0x300);
-        if (rows != slots_.end() && hud_roadbook_pair(rows->second)) {
-            hud_roadbooks_.erase(0x01000211);
-            hud_phone_parked_ = false;
+        const auto front = rows == slots_.end() ? 0 : hud_roadbook_pair(rows->second);
+        const uint64_t back = front == 0x01000210 ? 0x01000211 : 0x01000210;
+        if (front && hud_roadbooks_.count(front) && !hud_parked_.count(front) && hud_parked_.erase(back)) {
+            hud_roadbooks_.erase(back);
             t.hud_settle = true;
-            log_info("target hud: 030 compact roadbook parked, ordinary guidance confirmed in 300");
         }
     }
     if (!t.hud_offer)
         return !t.requested && hud_normal(i);
-    if (!t.requested || t.hud_offer != t.hud_owner || t.hud_declined || hud_roadbooks_.count(0x01000211))
+    const bool compact = t.hud_offered_layout == 0x01000211;
+    if (!t.requested || t.hud_offer != t.hud_owner || t.hud_declined || (compact && !t.hud_standalone) ||
+        hud_roadbooks_.count(compact ? 0x01000210 : 0x01000211))
         return false;
-    // A repeat 210 foreground callback can precede its parked callback.
-    // Hide pixels immediately, but retain an existing grant for up to
-    // 250 ms while the display still reports the entire bank disabled.
-    // Never refresh this deadline from another foreground callback.
+    // Keep an existing grant briefly with hidden pixels while waiting
+    // for a repeat of the same layout to return to parked.
     if (t.hud_recheck_ms >= 0) {
         if (now_ms - t.hud_recheck_ms >= 250 || !hud_owns_navigation(i, now_ms, true, true)) {
             t.hud_declined = true;
@@ -425,7 +451,7 @@ bool SlotManager::hud_handoff(int i, int64_t now_ms)
         (t.status.state == TargetState::Shown && now_ms - t.shown_ms >= 250))
         return false;
     // During the handoff the rows can change one at a time. Any new
-    // occupant or active phone layout ends the attempt immediately.
+    // occupant or different foreground layout ends the attempt immediately.
     for (uint64_t slot : {0x300, 0x301, 0x302, 0x323}) {
         const auto f = slots_.find(slot);
         if (f == slots_.end() || f->second.empty())
@@ -436,10 +462,10 @@ bool SlotManager::hud_handoff(int i, int64_t now_ms)
             if (slot == 0x323 && r.content == specs_[i].scene_id && r.map_status <= 1)
                 continue;
             if (slot == 0x300 && r.content == 0x01000210 && !r.klass &&
-                (r.map_status == 0 || r.map_status == 1 || r.map_status == 3))
+                (r.map_status == 0 || (!compact && r.map_status == 1) || r.map_status == 3))
                 continue;
             if (slot == 0x300 && r.content == 0x01000211 && r.klass == 1024 &&
-                (r.map_status == 0 || r.map_status == 3))
+                (r.map_status == 0 || (compact && r.map_status == 1) || r.map_status == 3))
                 continue;
             return false;
         }
@@ -574,14 +600,17 @@ bool SlotManager::fall_back(int i, const std::string &why, int64_t now_ms)
 // observation on any transition, including a warning or background.
 void SlotManager::on_turn_visibility(uint64_t content, uint32_t status)
 {
-    if (content == 0x01000211)
-        hud_phone_parked_ = status == 3 && hud_roadbooks_.count(content);
-    if (content == 0x01000210)
+    if (content == 0x01000210 || content == 0x01000211) {
         hud_first_roadbook_ = false;
-    if (content == 0x01000210 && status == 3) {
-        for (const auto &t : t_)
-            if (t.hud_offer && (!t.hud_confirmed || t.hud_recheck_ms >= 0))
-                hud_roadbooks_.erase(content);
+        hud_parked_.erase(content);
+        if (status == 3 && hud_roadbooks_.count(content)) {
+            hud_parked_.insert(content);
+            for (const auto &t : t_)
+                if (t.hud_offer && content == t.hud_offered_layout && (!t.hud_confirmed || t.hud_recheck_ms >= 0)) {
+                    hud_roadbooks_.erase(content);
+                    hud_parked_.erase(content);
+                }
+        }
     }
     if (content != 0x01000310 && content != kGuideWarning &&
         content != 0x01000311 && content != 0x01000312)
@@ -1254,13 +1283,12 @@ void SlotManager::on_other_foreground(uint64_t content, int64_t now_ms)
     // Keep the hold until unmap, including when no client is attached yet.
     if (content == 0x01000210 || content == 0x01000211) {
         hud_first_roadbook_ = false;
-        if (content == 0x01000211)
-            hud_phone_parked_ = false;
+        hud_parked_.erase(content);
         hud_roadbooks_.insert(content);
         for (size_t i = 0; i < specs_.size(); ++i)
             if (specs_[i].guarded_hud()) {
                 auto &t = t_[i];
-                if (t.hud_offer && t.hud_confirmed && content == 0x01000210) {
+                if (t.hud_offer && t.hud_confirmed && content == t.hud_offered_layout) {
                     if (t.hud_recheck_ms < 0)
                         t.hud_recheck_ms = now_ms;
                 } else {
@@ -1291,9 +1319,8 @@ void SlotManager::on_other_foreground(uint64_t content, int64_t now_ms)
 
 void SlotManager::on_other_unmapped(uint64_t content, int64_t now_ms)
 {
-    if (content == 0x01000211)
-        hud_phone_parked_ = false;
-    if (content == 0x01000210)
+    hud_parked_.erase(content);
+    if (content == 0x01000210 || content == 0x01000211)
         hud_first_roadbook_ = false;
     hud_roadbooks_.erase(content);
     auto f = failed_fetch_.find(content);
@@ -1479,7 +1506,9 @@ void SlotManager::acquire(int i, int64_t now_ms)
         t.hud_refreshed = false;
         if (hud_normal(i)) {
             t.hud_offer = t.hud_owner;
-            log_info("target hud: offering 030 turn in 323, waiting for KOMBI arbitration");
+            t.hud_offered_layout = *hud_roadbooks_.begin();
+            log_info("target hud: offering 030 turn in 323, layout=%s, waiting for KOMBI arbitration",
+                     t.hud_offered_layout == 0x01000211 ? "compact" : "ordinary");
         }
     }
     t.requested = true;
@@ -1765,7 +1794,7 @@ void SlotManager::on_availability(bool up, int64_t now_ms)
         status_gen_++;
     slots_.clear();
     hud_roadbooks_.clear();
-    hud_phone_parked_ = false;
+    hud_parked_.clear();
     hud_first_roadbook_ = up;
     visible_turns_.clear();
     turn_front_ms_ = -1;
@@ -2263,8 +2292,9 @@ void SlotManager::on_slots(const std::vector<SlotInfo> &slots, int64_t now_ms)
     const auto first = rows.find(0x300);
     if (hud_first_roadbook_ && first != rows.end()) {
         hud_first_roadbook_ = false;
-        if (hud_roadbooks_.empty() && hud_roadbook_pair(first->second)) {
-            hud_roadbooks_.insert(0x01000210);
+        const auto layout = hud_roadbook_pair(first->second);
+        if (hud_roadbooks_.empty() && layout) {
+            hud_roadbooks_.insert(layout);
             log_info("target hud: initial 300 table contains active 030 roadbook");
         }
     }

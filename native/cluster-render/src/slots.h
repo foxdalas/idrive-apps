@@ -673,7 +673,8 @@ public:
     const char *hud_wait(int target) const;
     // Exactly one ready WOC HUD turn panel, optionally with its own lane row.
     // Never grant a marker, video or another client's layers this transition.
-    void hud_instruction(int i, uint64_t owner);
+    void hud_instruction(int i, uint64_t owner, bool standalone = false);
+    const char *hud_window() const;
     bool hud_hidden(int i) const;
     /* True when the target is requested (Acquiring, Parked, Shown,
      * Lingering): its layers are staged and flushed. */
@@ -861,7 +862,8 @@ private:
         /* A pop-up in one of its yield slots was last seen shown then. */
         int64_t popup_ms = -1;
         bool hud_settle = false;
-        uint64_t hud_owner = 0, hud_offer = 0;
+        uint64_t hud_owner = 0, hud_offer = 0, hud_offered_layout = 0;
+        bool hud_standalone = false;
         int64_t hud_recheck_ms = -1;
         // The High3 graph is republished after a release. Count early
         // transport failures across those publications, per roadbook.
@@ -1089,7 +1091,7 @@ private:
     // A renderer joining a route in progress gets a table, but the
     // display does not repeat the preceding roadbook map callback.
     bool hud_first_roadbook_ = true;
-    bool hud_phone_parked_ = false;  // 211 went invisible; still need the paired 300 table
+    std::set<uint64_t> hud_parked_;  // visibility callback, still need the paired 300 table
     std::set<uint64_t> hud_roadbooks_;  // foreground callbacks can precede the slot table
     int64_t turn_front_ms_ = -1;
     int64_t slot_poll_ms_ = 0, guide_poll_ms_ = 0;

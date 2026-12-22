@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+On High3, let a ready G65 turn resume from compact phone guidance after
+a pop-up. Wait for the cluster to park the old instruction and grant the
+HUD before drawing. Log the active window alongside camera status.
+
 ## 0.11.3
 
 On High3, keep a confirmed HUD turn when the cluster changes only its

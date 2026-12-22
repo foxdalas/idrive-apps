@@ -5716,6 +5716,83 @@ static void hud_roadbook_030()
     }
 }
 
+// 030 after a shared pop-up. The compact navigation layout can be the
+// surviving foreground, or briefly coexist with an older 210 callback.
+static void hud_compact_030()
+{
+    const uint64_t road = 0x01000210, phone = 0x01000211;
+    for (int n = 0; n < 12; ++n) {
+        FakePort port;
+        FakeScenes scenes;
+        SlotManager m{&port, &scenes};
+        TargetSpec hud;
+        hud.name = "hud"; hud.slot = 0x323; hud.scene_id = kPanelScene;
+        hud.width = 800; hud.height = 480;
+        hud.yield_slots = {0x300, 0x321, 0x322};
+        m.add(hud);
+        int64_t now = 100000;
+        const auto run = [&](int ms) { for (int d = 0; d < ms; d += 10) m.tick(now += 10); };
+        calls.clear();
+        m.want(0, true, false, false, true);
+        m.hud_instruction(0, n == 0 ? 0 : 47, n != 1);
+        if (n == 2 || n == 3 || n == 4) m.on_other_foreground(road, now);
+        if (n == 4) m.on_turn_visibility(road, 3);
+        if (n != 5) m.on_other_foreground(phone, now);
+        m.on_slots({{0x300, 2, road, 0, 3}, {0x300, 2, phone, 1024, 1},
+                    {0x301, 1}, {0x302, 1}, {0x321, 1}, {0x322, 1}, {0x323, 1}}, now);
+        if (n == 6) m.on_turn_visibility(phone, 3);
+        if (n == 7) m.on_slots({{0x300, 2, phone, 0, 1}, {0x300, 2, road, 0, 3}}, now);
+        if (n <= 2 || n == 6 || n == 7) {
+            run(3000);
+            ok("compact: no stale, ambiguous, missing turn or Maps-only offer", !m.requested(0) && !has(joined(), "request hud"));
+            continue;
+        }
+        if (n == 3) {
+            run(2500);
+            ok("compact: wait for old foreground to park", !m.requested(0));
+            m.on_turn_visibility(road, 3);
+        }
+        if (n == 8) {
+            m.on_slots({{0x321, 2, 0x01000600, 0, 1}}, now);
+            run(2400);
+            ok("compact: shared popup is never assumed to be a camera", !m.requested(0) &&
+               std::string(m.hud_window()) == "popup600");
+            m.on_slots({{0x321, 1}, {0x322, 2, 0x01000251, 512, 1}}, now);
+            run(2400);
+            ok("compact: media list retains priority", !m.requested(0) && std::string(m.hud_window()) == "list251");
+            m.on_slots({{0x321, 2, 0x01000600, 0, 1}}, now);
+            ok("compact: simultaneous windows ambiguous", std::string(m.hud_window()) == "other");
+            m.on_slots({{0x321, 1}, {0x322, 1}}, now);
+        }
+        run(1500);
+        ok("compact: settle first", !m.requested(0));
+        run(60);
+        const auto actions = joined();
+        ok("compact: ordinary BRM request only", m.requested(0) && m.hud_hidden(0) &&
+           has(actions, "request hud") && !has(actions, "take-over") && !has(actions, "unmap"));
+        m.on_shown(kPanelScene, now);
+        run(50);
+        ok("compact: still transparent after callback", m.hud_hidden(0));
+        if (n == 9) {
+            run(5000);
+            ok("compact: refusal never loops", !m.requested(0) && !has(joined(), "request hud"));
+            continue;
+        }
+        if (n == 10) m.on_other_unmapped(phone, now);
+        else m.on_turn_visibility(phone, 3);
+        m.on_slots({{0x300, 0, phone, 1024, 3}, {0x300, 0, road, 0, 3}, {0x301, 0}, {0x302, 0},
+                    {0x323, 2, kPanelScene, 0, 1}}, now);
+        run(2000);
+        ok("compact: confirmed grant and parked stock", m.requested(0) && !m.hud_hidden(0));
+        if (n == 11) m.on_turn_visibility(0x01000314, 1);
+        else if (n == 10) m.on_other_foreground(road, now);
+        else if (n == 8) m.on_slots({{0x321, 2, 0x01000600, 0, 1}}, now);
+        else m.hud_instruction(0, 0);
+        run(10);
+        ok("compact: immediate release on warning, conflict or withdrawal", !m.requested(0));
+    }
+}
+
 // High3 drive, 19:14:46 to 19:22:05 UTC. The compact layout was moved
 // behind the ordinary roadbook without ever receiving an unmap first.
 static void hud_after_popup_030()
@@ -5994,6 +6071,7 @@ int main()
     hud_high3_interlock();
     hud_roadbook_030();
     hud_after_popup_030();
+    hud_compact_030();
     {
         FakePort port;
         FakeScenes scenes;

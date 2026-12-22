@@ -1522,6 +1522,9 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
                     }
                     lanes += counts;
                 }
+                // Record the simultaneous window and typed camera state.
+                // A shared 600 container does not identify its contents.
+                lanes += std::string(" window=") + slots_->hud_window();
                 const std::string inputs = road + "/" + camera + lanes;
                 if (inputs != c.hud_inputs) {
                     c.hud_inputs = inputs;

@@ -2447,7 +2447,8 @@ void Compositor::arrange(int64_t now_ms)
                 parts |= part;
                 hud_owner = e.owner;
             }
-            slots_->hud_instruction((int)ti, eligible && (parts & 1) ? hud_owner : 0);
+            slots_->hud_instruction((int)ti, eligible && (parts & 1) ? hud_owner : 0,
+                                    standalone && standalone == hud_owner);
         }
         t.hud_hidden = slots_->hud_hidden((int)ti);
         if (slots_->targets()[ti].trip_preview) {

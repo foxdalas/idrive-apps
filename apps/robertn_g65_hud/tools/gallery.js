@@ -11,9 +11,10 @@ const { Art030, palette } = require('../package/javascript/art030');
 const { viewport, EMERGENCY } = require('../package/javascript/glass');
 const { Canvas } = require('../package/javascript/kit/canvas');
 const { PROFILES } = require('../package/javascript/projection');
-const { decodeLanes } = require('../package/javascript/nav');
+const { decodeLanes, Tracker } = require('../package/javascript/nav');
 const { cases } = require('../test/glass');
 const { LANES } = require('../test/fixture');
+const showroom = require('../package/javascript/showroom');
 const out = process.argv[2];
 if (!out) throw new Error('Provide an output directory');
 const folder = path.resolve(out);
@@ -40,14 +41,59 @@ function surface(w, h, pix) {
 const row = (lanes) => decodeLanes({ rows: [{ lanes }] });
 const right = { kind: 'turn', dir: 'RIGHT', dist: '150', unit: 'm', road: 'First Street' };
 const circle = { kind: 'roundabout', side: 'right', exit: 2, exitAngle: 125, dist: '80', unit: 'm', road: 'Park Avenue' };
+const example = (name) => showroom.example(name, false);
+const road = example('Road').road;
+const panel = example('Camera').panel;
+// Exercise the real projected label selection on both sides of the
+// threshold. Only this offline gallery supplies example input values.
+const phone = Tracker();
+phone.field('carplay', 'projectedGuidanceActive', true, 10);
+phone.field('phone', 'currentRoad', { elements: [{ text: 'Ronda Litoral' }] }, 15);
+function labelAt(distance, now, label) {
+    const intersection = { uid: 1, formattedDistance: { distance, unit: 'KM' }, direction: 'RIGHT',
+        description: { elements: [{ text: 'Via Júlia' }] }, distanceToDestination: 7100 };
+    phone.events({ GuidanceEventListError: 0, viewContent: [{ eventsInView: [{ intersection }] }] }, now, now - 5);
+    const turn = phone.view('route', now).show;
+    assert(turn.projected && turn.road === label);
+    return { turn };
+}
+const extra = [
+    ['camera', 'Камера и поворот', example('Camera'),
+        'Камера через 250 м. Повернуть направо нужно раньше, через 150 м. Оба расстояния берутся из разных событий BMW.'],
+    ['section', 'Начало участка', example('Section'),
+        'Скобки вокруг камеры обозначают участок контроля. 300 м до его начала.'],
+    ['inside', 'Внутри участка', { panel: { kind: 'inside' } },
+        'Линия с точками под значком означает, что машина уже на участке. Значение остатка пути не подтверждено.'],
+    ['camera-only', 'Без ведения', { panel }, 'Показывается, только если BMW передаёт событие без активного маршрута.'],
+    ['road', 'Машина впереди', example('Road'),
+        'Схема своей полосы. Белый силуэт означает, что BMW распознала автомобиль в этой полосе. Форма дороги условная.'],
+    ['lane', 'Своя полоса', { road: { width: 3.5, cars: [] } },
+        'Полоса подтверждена. Отсутствие силуэта не означает, что дорога свободна.'],
+    ['road-turn', 'Дорога и полосы', { road, turn: right, lanes: decodeLanes(LANES) },
+        'Под улицей видны рекомендации навигации. Слева синие линии показывают схему своей полосы.'],
+    ['combined', 'Все подсказки', { road, panel, turn: right, lanes: decodeLanes(LANES) },
+        'Камера, распознанная машина, поворот и полосы показаны одновременно. Здесь используются тестовые значения.'],
+    ['far', 'До поворота 3,1 км', labelAt('3,1', 100, 'Ronda Litoral'),
+        'Телефон передал название текущей дороги Ronda Litoral. Пока до поворота больше 3 км, показываем это название.'],
+    ['near', 'До поворота 3 км', labelAt('3', 200, 'Via Júlia'),
+        'Теперь показываем подпись манёвра Via Júlia. Если она пустая, остаётся название текущей дороги. Стрелка остаётся на месте.'],
+    ['city', 'Кириллица', { turn: Object.assign({}, right, { road: 'Невский проспект', dist: '0,5', unit: 'km' }) },
+        'Базовая линия общая у цифр, запятой и единицы измерения. Длинное название сокращается по ширине.'],
+    ['accented', 'Диакритика', example('Roundabout'), 'Круговое движение и название улицы с диакритикой.']
+];
+for (const [k, title, model, note] of extra) {
+    const cv = surface(800, 480);
+    cv.blit(surface(800, 240, showroom.compose(art, model, () => true)), 0, 42);
+    image('live', k, title, cv, note);
+}
 const scenes = {
-    lanes: ['Поворот с полосами', right, decodeLanes(LANES), 'Стрелка, расстояние и улица справа. Слева подсвечены направления, переданные навигацией.'],
+    lanes: ['Поворот с полосами', right, decodeLanes(LANES), 'Стрелка, расстояние и улица справа. Под ними подсвечены направления, переданные навигацией.'],
     ring: ['Въезд на круг', circle, row([{ otherDirections: [2] }, { isHighlighted: true, directionToFollow: 3 }]),
         'На въезде машина отметила крайнюю правую полосу. Стрелки следуют данным о полосах, даже когда форма съезда меняется.'],
     departure: ['Перед съездом', Object.assign({}, circle, { dist: '40' }), row([0, 1].map(() => ({ isHighlighted: true, directionsToFollow: [6] }))),
         'Перед съездом оба направления активны. Эти два набора стрелок воспроизводят смену рекомендаций из журнала 22 декабря.'],
-    next: ['Два манёвра', Object.assign({}, right, { then: { kind: 'turn', dir: 'LEFT', gap: 80 } }), null,
-        'Дополнительная стрелка появляется только при подтверждённом следующем манёвре. Полосы относятся к первому.'],
+    next: ['Два манёвра BMW', Object.assign({}, right, { then: { kind: 'turn', dir: 'LEFT', gap: 80 } }), null,
+        'Дополнительная стрелка доступна при ведении BMW с подтверждённым следующим манёвром. В CarPlay выводится один манёвр.'],
     seven: ['Семь полос', right, row(Array.from({ length: 7 }, (_, i) =>
         i === 6 ? { isHighlighted: true, directionToFollow: 5 } : { otherDirections: [1] })), 'Здесь подсвечена крайняя правая полоса.'],
     exit: ['Съезд направо', { kind: 'branch', dir: 'HIGHWAY_OUT_RIGHT', dist: '600', unit: 'm', road: 'Via Augusta' }],
@@ -55,14 +101,14 @@ const scenes = {
     left: ['Левый поворот', Object.assign({}, right, { dir: 'LEFT', road: 'Lake Street' })],
     uturn: ['Разворот', Object.assign({}, right, { dir: 'UTURN_LEFT', dist: '50' })],
     arrival: ['Финиш', { kind: 'destination', flag: true, dist: '100', unit: 'm', road: 'Destination' }],
-    marker: ['Позиция', null, null, 'Без манёвра виден маркер. Он гаснет при потере позиции или через 2,5 секунды после последнего корректного сообщения GNSS.']
+    marker: ['Маркер позиции', null, null, 'Выключен по умолчанию. Обозначает наличие свежих координат GNSS. Стрелка неподвижна и не указывает направление поездки.']
+
 };
 for (const [k, item] of Object.entries(scenes)) {
     const [title, m, lanes, note] = item;
     const cv = surface(800, 480);
     if (m) {
-        cv.blit(surface(320, 96, art.turn(m)), 360, 96);
-        if (lanes) cv.blit(surface(320, 44, art.lanes(lanes)), 82, 126);
+        cv.blit(surface(800, 240, showroom.compose(art, { turn: m, lanes }, () => true)), 0, 42);
     } else cv.blit(surface(800, 72, art.marker('personal01')), 0, 104);
     image('live', k, title, cv, note || 'Подсказка появляется после того, как KOMBI разрешает занять навигационный слот.');
 }
@@ -107,8 +153,8 @@ const screens = {
     controller: 'Главный экран iDrive', 'controller-daily': 'Выбор приборов', windshield: 'Проекция', look: 'Раскладки',
     more: 'Другие раскладки', mode: 'Режим движения', readouts: 'Показания', slots: 'Назначение полей',
     position: 'Положение', alerts: 'Пороги', gmeter: 'Перегрузка', settings: 'Настройки', palette: 'Цвета',
-    'projection-guidance': 'Пример манёвра', 'projection-speed': 'Пример скорости', 'projection-cruise': 'Пример круиза',
-    'projection-coach': 'Пример подсказки', 'projection-emergency': 'Пример оповещения'
+    'projection-turn': 'Пример манёвра', 'projection-roundabout': 'Круговое движение', 'projection-road': 'Дорога',
+    'projection-camera': 'Камера BMW', 'projection-section': 'Участок контроля'
 };
 for (const [key, title] of Object.entries(screens)) {
     const file = 'UI/' + key + '.png';
@@ -117,6 +163,7 @@ for (const [key, title] of Object.entries(screens)) {
         'На штатном экране iDrive доступны действия Preview, Layouts, Readouts и Settings. Сама панель кнопок отрисовывается системой.' :
         'Интерактивная страница при доступном сервисе сенсорного ввода. Примеры остаются на центральном экране.' });
 }
+require('./motion')(folder, art);
 const html = fs.readFileSync(tool('gallery.html'), 'utf8').replace('/*CATALOG*/[]', JSON.stringify(catalog));
 fs.writeFileSync(path.join(folder, 'index.html'), html);
 console.log(catalog.length + ' examples in ' + folder);

@@ -55,9 +55,9 @@ class Art030 {
     }
 
     // The font stores a pair of 4-bit coverages per byte, high nibble first.
-    line(cv, text, x, baseline, width, face, color) {
+    line(cv, text, x, baseline, width, face, color, exact) {
         face = face || this.road;
-        const clean = String(text || '').replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 256);
+        const clean = String(text || '').normalize('NFC').replace(/[\x00-\x1f\x7f\s\u200b]+/g, ' ').trim().slice(0, 256);
         let chars = Array.from(clean);
         if (!chars.length || width <= 0) return 0;
         if (!chars.every((c) => face.has(c))) {
@@ -68,6 +68,7 @@ class Art030 {
         }
         let total = chars.reduce((n, c) => n + face.get(c).step, 0);
         if (total > width) {
+            if (exact) return 0;
             const dots = face.has('…') ? ['…'] : ['.', '.', '.'];
             const extra = dots.reduce((n, c) => n + face.get(c).step, 0);
             while (chars.length && total + extra > width) total -= face.get(chars.pop()).step;
@@ -79,7 +80,7 @@ class Art030 {
             const g = face.get(c), left = Math.round(pen) + g.x;
             for (let i = 0; i < g.w * g.h; ++i) {
                 const b = this.buf[g.pos + (i >> 1)], a = i % 2 ? b & 15 : b >> 4;
-                if (a) cv._blend(left + i % g.w, baseline + Math.floor(i / g.w), color || WHITE, a / 15);
+                if (a) cv._blend(left + i % g.w, baseline + g.y + Math.floor(i / g.w), color || WHITE, a / 15);
             }
             pen += g.step;
         }
@@ -93,6 +94,21 @@ class Art030 {
         }
     }
 
+    // A unit is inseparable from its value. Never abbreviate either with dots.
+    distance(cv, number, unit, x, base, width, center) {
+        const measure = (face, s) => Array.from(s).reduce((n, c) => n + (face.has(c) ? face.get(c).step : Infinity), 0);
+        const unitW = measure(this.road, unit);
+        for (const face of [this.numbers, this.road]) {
+            const n = Math.round(measure(face, number)), total = n + 6 + Math.ceil(unitW);
+            if (!n || !unitW || total > width) continue;
+            const left = center ? x + Math.round((width - total) / 2) : x;
+            if (!this.line(cv, number, left, base, width - unitW - 5, face, WHITE, true)) continue;
+            this.line(cv, unit, left + n + 6, base, width - n - 6, this.road, WHITE, true);
+            return total;
+        }
+        return 0;
+    }
+
     turn(m, street) {
         const cv = new Canvas(320, 96), index = maskIndex(m);
         if (index >= 0) this.mask(cv, TURNS + 52 * 52 * index, 52, 24, 22, WHITE);
@@ -104,12 +120,8 @@ class Art030 {
         // turn. Never guess its distance or reuse the first row's lanes.
         const next = m.then && !m.then.unreliable && m.then.kind !== 'follow' ? m.then : null;
         const width = next ? 164 : 221;
-        if (number) {
-            const face = /^[0-9.,]{1,7}$/.test(number) ? this.numbers : this.road;
-            const w = this.line(cv, number, 82, base, width - 36, face);
-            if (w) this.line(cv, m.unit, 88 + w, base, width - w - 6);
-        }
-        if (road) this.line(cv, road, 82, number ? 70 : base, width);
+        const distance = number && this.distance(cv, number, m.unit, 82, base, width);
+        if (road) this.line(cv, road, 82, distance ? 70 : 57, width);
         if (next) {
             cv.fillRect(252, 27, 1, 42, [156, 190, 235, 112]);
             arrows.drawArrow(cv, next, 279, 48, 0.44, [202, 221, 247, 235], DIM);
@@ -120,15 +132,17 @@ class Art030 {
     lanes(row) {
         if (!row || !row.lanes || !row.lanes.some((l) => l.hi && l.follow !== 'NONE')) return null;
         const cv = new Canvas(320, 44), window = arrows.laneWindow(row), list = window.lanes;
-        const step = list.length >= 7 ? 32 : 36;
-        const first = Math.round(160 - (list.length - 1) * step / 2);
+        // LaneGuidingView, origin (513,198) with a 32 px mask and 4 px gap.
+        const step = 36;
+        const inset = list.length <= 4 ? 54 : list.length === 5 ? 36 : list.length === 6 ? 15 : 0;
+        const first = 43 + inset + 16;
         list.forEach((lane, i) => {
             const cx = first + i * step;
             const selected = (lane.follows || [lane.follow]).filter((d) => d && d !== 'NONE');
             const all = Array.from(new Set((lane.others || []).concat(selected)));
             const plain = all.every((d) => ['LEFT', 'RIGHT', 'STRAIGHT_ON'].indexOf(d) >= 0);
             if (lane.info === 'ELLIPSIS' || !all.length || (all.length > 1 && !plain) || !Number.isInteger(LANE[all[0]])) {
-                arrows.drawLaneArrows(cv, lane, cx, 19, 0.97, lane.hi ? WHITE : DIM, DIM);
+                arrows.drawLaneArrows(cv, lane, cx, 18, 0.97, lane.hi ? WHITE : DIM, DIM);
                 return;
             }
             const straight = all.indexOf('STRAIGHT_ON') >= 0;
@@ -136,12 +150,12 @@ class Art030 {
                 let idx = LANE[d];
                 if (all.length === 2) idx = d === 'STRAIGHT_ON' ? 5 : (straight ? 6 : 8) + (d === 'RIGHT' ? 1 : 0);
                 if (all.length === 3) idx = d === 'STRAIGHT_ON' ? 10 : d === 'LEFT' ? 11 : 12;
-                this.mask(cv, LANES + idx * 1024, 32, cx - 16, 3,
+                this.mask(cv, LANES + idx * 1024, 32, cx - 16, 2,
                     lane.hi && selected.indexOf(d) >= 0 ? WHITE : DIM);
             }
         });
         if (window.cutL || window.cutR) {
-            for (const x of [first - 28, 320 - first + 28]) {
+            for (const x of [first - 28, first + step * (list.length - 1) + 28]) {
                 if (x < 160 ? window.cutL : window.cutR) [-5, 0, 5].forEach((dx) => cv.circle(x + dx, 20, 1.4, DIM));
             }
         }

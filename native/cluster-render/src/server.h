@@ -90,7 +90,13 @@ private:
         uint64_t id = 0;
         std::string app;
         int64_t hud_alive_ms = -1;  // bounded lifetime for G65 layers, including static images
+        bool hud_moving = false;
+        bool hud_expired(int64_t now_ms) const {
+            return hud_alive_ms >= 0 && now_ms - hud_alive_ms >= (hud_moving ? 500 : 2500);
+        }
         std::string hud_state;
+        std::string hud_inputs;
+        int64_t hud_input_ms = -1;
         int64_t hud_log_ms = -1;
         RecvBuffer in;
         std::string out;

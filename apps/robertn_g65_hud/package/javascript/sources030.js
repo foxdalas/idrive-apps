@@ -4,6 +4,7 @@
 // enum names, others the raw value. A reserved value never means "clear".
 const fields = require('./hud/fields030.json');
 const { mono } = require('./nav');
+const { Traffic030 } = require('./traffic030');
 
 function value(frame, name) {
     const raw = frame && frame[name];
@@ -34,6 +35,7 @@ class Sources030 {
         this.ctx = ctx;
         this.now = clock || mono;
         this.changed = changed;
+        this.traffic = new Traffic030(this.now);
         this.mode = 'waiting-hud';
         this.fixed = null;
         this.brake = this.emergency = null;
@@ -71,23 +73,46 @@ class Sources030 {
         const age = this.now() - this.fixed;
         return this.fixed !== null && age >= 0 && age < 2500;
     }
-    watch(name, instance, handlers, reset) {
+    roadView(enabled) {
+        const t = this.traffic;
+        if (enabled === t.active) return;
+        t.enable(enabled);
+        if (enabled) {
+            this.unwatchRoad = this.watch('navigation.sichtabsicht.SichtAbsicht', 'Main_Instance', {
+                cyclicSceneUpdate: (v) => t.push(v)
+            }, () => t.clear('down'), true);
+        } else if (this.unwatchRoad) {
+            this.unwatchRoad();
+            this.unwatchRoad = null;
+        }
+    }
+    watch(name, instance, handlers, reset, periodic) {
+        let closed = false, subscription;
         const changed = (fn) => (v) => {
-            if (this.stopped) return;
+            if (closed || this.stopped) return;
             fn(v);
-            this.changed();
+            // Cyclic traffic is sampled by the regular HUD tick.
+            if (!periodic) this.changed();
         };
         const hooks = {};
         Object.keys(handlers).forEach((key) => { hooks[key] = changed(handlers[key]); });
         const down = changed(reset);
         const opts = { availability: (up) => { if (!up) down(); } };
         const { signals, log } = this.ctx;
-        const fail = () => { if (!this.stopped) { down(); log.warn('HUD signal unavailable: ' + name); } };
+        const fail = () => { if (!closed && !this.stopped) { down(); log.warn('HUD signal unavailable: ' + name); } };
         Promise.resolve().then(() => signals.watch('de.bmw.infotainment.' + name, instance, hooks, log, opts)).then((sub) => {
-            if (this.stopped) return sub.shutdown();
+            if (closed || this.stopped) return sub.shutdown();
+            subscription = sub;
             this.subs.push(sub);
             if (sub.error) fail();
         }).catch(fail);
+        return () => {
+            closed = true;
+            if (subscription) {
+                this.subs = this.subs.filter((s) => s !== subscription);
+                subscription.shutdown();
+            }
+        };
     }
     stop() {
         this.stopped = true;

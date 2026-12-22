@@ -82,7 +82,7 @@ class NativeMenus {
             Object.assign({ literal: true }, opt));
         const small = { color: '#a3b2c7' }, bold = { font: 'bold' };
         const accent = { font: 'bold', color: '#92cbff' };
-        text('Design preview', 36, 90, 23, bold);
+        text('HUD examples', 36, 90, 23, bold);
         text(page.scene, 828, 90, 21, Object.assign({ align: 'right' }, accent));
         cv.fillRect(32, 112, 800, 1, '#3a506b');
         try {
@@ -91,8 +91,8 @@ class NativeMenus {
         const dots = showroom.SCENES;
         dots.forEach((v, i) => cv.circle(432 + 21 * (i - (dots.length - 1) / 2), 82, 4,
             v === page.scene ? '#95ceff' : '#354863'));
-        text('Centre screen only', 36, 410, 22, accent);
-        text('Choose Preview to browse the five G65 scenes.', 36, 452, 21, small);
+        text('Sample data', 36, 410, 22, accent);
+        text('Choose Preview to see the next example.', 36, 452, 21, small);
         const x = 896;
         text('Windshield', x, 90, 23, bold);
         text(page.layoutName(chosen), 1560, 90, 21, Object.assign({ align: 'right' }, accent));
@@ -106,9 +106,9 @@ class NativeMenus {
             const sourceState = (v) => v == null ? 'Waiting' : v > 0 ? 'Active' : 'Clear';
             const rows = [
                 ['Guidance', page.valueText('navDirections')],
-                ['Position fix', source.positionReady() ? 'Ready' : 'Waiting'],
-                ['Brake warning', sourceState(source.brake)],
-                ['Emergency stop', sourceState(source.emergency)]
+                ['Road view', page.get('roadView') ? hud.roadStatus() : 'Off'],
+                ['BMW cameras', page.get('bmwCameras') ? hud.cameraStatus() : 'Off'],
+                ['Vehicle alerts', sourceState(source.brake) + ' / ' + sourceState(source.emergency)]
             ];
             rows.forEach(([key, value], i) => {
                 text(key, x, 156 + i * 52, 22, small);

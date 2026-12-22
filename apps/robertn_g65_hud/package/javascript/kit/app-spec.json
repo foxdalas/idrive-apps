@@ -38,7 +38,7 @@
         [
           "twocol",
           "PROFILE_G65",
-          "G65"
+          "Guidance"
         ],
         [
           "twocol",
@@ -83,7 +83,7 @@
         [
           "twocol",
           "PROFILE_CRUISE",
-          "Cruise"
+          "Trip"
         ],
         [
           "twocol",
@@ -231,11 +231,6 @@
         ],
         [
           "button",
-          "VALUE_SPEED",
-          "Speed"
-        ],
-        [
-          "button",
           "VALUE_GLAT",
           "Cornering g"
         ],
@@ -326,9 +321,10 @@
     },
     {
       "key": "positionMarker",
-      "label": "Position marker",
+      "label": "Idle position marker",
       "type": "bool",
-      "default": true
+      "default": false,
+      "reset": 1
     },
     {
       "key": "street",
@@ -349,6 +345,18 @@
       "default": true
     },
     {
+      "key": "roadView",
+      "type": "bool",
+      "default": false,
+      "label": "Road view (test)"
+    },
+    {
+      "key": "bmwCameras",
+      "type": "bool",
+      "default": true,
+      "label": "BMW camera alerts"
+    },
+    {
       "key": "hudLayout",
       "label": "Default layout",
       "type": "choice",
@@ -360,7 +368,7 @@
         ],
         [
           "g65",
-          "G65"
+          "Guidance"
         ],
         [
           "daily",
@@ -396,7 +404,7 @@
         ],
         [
           "cruise",
-          "Cruise"
+          "Trip"
         ],
         [
           "retro",
@@ -438,7 +446,7 @@
         ],
         [
           "g65",
-          "G65"
+          "Guidance"
         ],
         [
           "daily",
@@ -474,7 +482,7 @@
         ],
         [
           "cruise",
-          "Cruise"
+          "Trip"
         ],
         [
           "retro",
@@ -502,7 +510,7 @@
         ],
         [
           "g65",
-          "G65"
+          "Guidance"
         ],
         [
           "daily",
@@ -538,7 +546,7 @@
         ],
         [
           "cruise",
-          "Cruise"
+          "Trip"
         ],
         [
           "retro",
@@ -566,7 +574,7 @@
         ],
         [
           "g65",
-          "G65"
+          "Guidance"
         ],
         [
           "daily",
@@ -602,7 +610,7 @@
         ],
         [
           "cruise",
-          "Cruise"
+          "Trip"
         ],
         [
           "retro",
@@ -632,7 +640,7 @@
         ],
         [
           "g65",
-          "G65"
+          "Guidance"
         ],
         [
           "daily",
@@ -668,7 +676,7 @@
         ],
         [
           "cruise",
-          "Cruise"
+          "Trip"
         ],
         [
           "retro",
@@ -700,7 +708,7 @@
         ],
         [
           "g65",
-          "G65"
+          "Guidance"
         ],
         [
           "daily",
@@ -736,7 +744,7 @@
         ],
         [
           "cruise",
-          "Cruise"
+          "Trip"
         ],
         [
           "retro",
@@ -1373,7 +1381,7 @@
     },
     {
       "key": "accent",
-      "label": "Horizon",
+      "label": "Marker colour",
       "type": "choice",
       "default": "personal01",
       "options": [
@@ -1476,12 +1484,6 @@
       "type": "bool",
       "default": false,
       "label": "Read extra engine data"
-    },
-    {
-      "key": "secondarySpeed",
-      "type": "bool",
-      "default": false,
-      "label": "M view in alternate units"
     }
   ],
   "config": {
@@ -1597,6 +1599,6 @@
     "PROFILES": 11,
     "FIELDS": 31,
     "MEASURES": 45,
-    "SETTINGS": 77
+    "SETTINGS": 76
   }
 }

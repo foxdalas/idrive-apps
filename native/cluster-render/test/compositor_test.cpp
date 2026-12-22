@@ -4186,6 +4186,17 @@ static void stock_turn_guard()
 
 int main()
 {
+    ok("030: extended companion belongs only to standalone turns",
+       hud_instruction_part(R(360, 96, 320, 96), true) == 1 &&
+       hud_instruction_part(R(464, 174, 210, 24), true) == 2 &&
+       hud_instruction_part(R(124, 100, 224, 80), true) == 4 &&
+       !hud_instruction_part(R(470, 100, 320, 96)) &&
+       !hud_instruction_part(R(464, 174, 210, 24)) &&
+       !hud_instruction_part(R(124, 100, 224, 80)) &&
+       !hud_instruction_part(R(124, 100, 225, 80), true) &&
+       !hud_instruction_part(R(232, 100, 224, 80), true) &&
+       hud_instruction_part(R(82, 126, 320, 44)) == 2 &&
+       hud_instruction_part(R(360, 96, 320, 96)) == 1);
     stock_turn_guard();
     image_first_upload();
     repeats();

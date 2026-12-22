@@ -18,6 +18,7 @@ function checkSubscriptions(ctx) {
         const allowed = [].concat(grant.instances || []);
         assert(allowed.includes('*') || allowed.includes(instance), iface + ' instance ' + instance);
         for (const name of Object.keys(fields)) {
+            if (grant.broadcasts && grant.broadcasts.includes(name)) continue;
             const attr = grant.attributes && grant.attributes[name];
             assert(attr && attr.includes('s'), 'Missing subscription ' + iface + '.' + name);
             if (opts && opts.pollMs) assert(attr.includes('r'), 'Missing getter ' + iface + '.' + name);
@@ -67,34 +68,60 @@ async function turns(h, ctx, host, states) {
     emit('statusHUDSelection', F.NORMAL);
     assert.strictEqual(h.programme.state, 'waiting-alerts');
     ctx.clear();
+    assert.strictEqual(h.programme.state, 'no-marker');
+    assert.strictEqual(h.client.layers.size, 0);
+    ctx.settings.set('positionMarker', true);
     await until(() => h.drawn(), 'marker visible');
     assert.strictEqual(h.programme.state, 'marker');
     await until(() => host.log().includes('G65 HUD: programme marker '), 'support log transition');
     assert(!host.log().includes('First Street'));
     await until(() => h.client.layers.size === 0, 'position TTL', 3000);
     assert.strictEqual(h.programme.state, 'no-fix');
+    const item = (direction, distance, road) => {
+        const step = F.turn(direction, distance, road);
+        step.intersection.uid = direction === 'LEFT' ? 77 : 76;
+        return step;
+    };
     emit('guidanceState', 'ACTIVE');
-    emit('conclusiveDart', { maneuver: F.turn() });
+    emit('conclusiveDart', { maneuver: item() });
     emit('currentLaneGuiding', F.LANES, '.Guidance');
     await until(() => h.drawn() && h.pictures.size === 2, 'two guidance layers', 5500);
     const primary = h.pictures.get('turn').ref, row = h.pictures.get('row').ref;
     const picture = () => h.client.layers.get(primary);
+    const strip = () => h.client.layers.get(row);
+    assert.deepStrictEqual([picture().opts.x, picture().opts.y, picture().opts.px, picture().opts.py], [360, 96, 17, 15]);
+    assert.deepStrictEqual([strip().opts.x, strip().opts.y], [464, 174]);
+    assert.deepStrictEqual(Array.from(picture().anims.values(), (a) => [a.property, a.keys, a.interp]), [
+        ['translate', '0:-21,-10,0 500:0,0,0', 'linear'], ['scale', '0:0.75,0.75,1 500:1,1,1', 'linear']
+    ]);
+    await until(() => picture().opts.opacity === 1 && strip().opts.opacity === 1, 'fully visible after fade');
     const first = Buffer.from(picture().image);
     const animation = picture().nextAnim;
     states.length = 0;
-    emit('conclusiveDart', { maneuver: F.turn('RIGHT', '125') });
+    emit('conclusiveDart', { maneuver: item('RIGHT', '125') });
     await until(() => !first.equals(picture().image), 'new distance');
     assert.strictEqual(picture().nextAnim, animation);
     assert.strictEqual(h.pictures.get('row').ref, row);
     assert.ok(h.drawn());
+    emit('conclusiveDart', { maneuver: item('RIGHT', '125', 'Rue du Bac') });
+    await until(() => h.programme.turn.road === 'Rue du Bac', 'label refreshed');
+    assert.strictEqual(picture().nextAnim, animation);
+    assert.strictEqual(picture().opts.opacity, 1);
+    assert.strictEqual(h.pictures.get('row').ref, row);
     ctx.settings.set('lanes', false);
     assert.strictEqual(h.pictures.size, 1);
     ctx.settings.set('lanes', true);
     assert.strictEqual(h.pictures.size, 2);
     emit('currentLaneGuiding', { rows: [] }, '.Guidance');
     await until(() => h.pictures.size === 1, 'lane withdrawal');
-    emit('conclusiveDart', { maneuver: F.turn('LEFT', '80', 'Second Street') });
+    emit('conclusiveDart', { maneuver: item('LEFT', '80', 'Second Street') });
     await until(() => picture().nextAnim > animation, 'next step motion');
+    assert(picture().opts.opacity > 0 && picture().opts.opacity < 1);
+    ctx.settings.set('motion', false);
+    assert.strictEqual(picture().opts.opacity, 1);
+    assert.strictEqual(picture().anims.size, 0);
+    ctx.settings.set('motion', true);
+    assert.strictEqual(picture().anims.size, 0);
     await wait(300);
     assert.strictEqual(h.pictures.get('turn').ref, primary);
     assert.deepStrictEqual(states.filter((s) => s !== 'shown'), []);
@@ -205,6 +232,12 @@ async function dashboards(h, ctx) {
         assert.ok(!h.refused && !h.failed && !h.problem, profile + ' rejected');
         const b = h._placedBox(), r = Projection.BAND;
         assert.ok(b.x >= r.x && b.y >= r.y && b.x + b.w <= r.x + r.w && b.y + b.h <= r.y + r.h, profile + ' bounds ' + JSON.stringify(b));
+        const active = Projection.UPPER;
+        for (const [k, d] of [['x', 'w'], ['y', 'h']]) {
+            const start = b[k] + h._offset()[k] + b[d] * (1 - h._scale()) / 2;
+            assert(start >= active[k] - 1e-6 && start + b[d] * h._scale() <= active[k] + active[d] + 1e-6,
+                profile + ' upper region ' + k);
+        }
     }
     await until(() => h.drawn(), 'telemetry shown', 5000);
     emit('statusRequestEMS', { requestDisplayCentralEmergencyStop: 1 });
@@ -216,6 +249,7 @@ async function dashboards(h, ctx) {
     console.log('PASS twelve layouts, one connection, two parked alignment views, power switch');
 }
 async function arbitration(h, ctx, host, states, other) {
+    ctx.settings.set("positionMarker", true);
     ctx.settings.set('projection', false);
     ctx.clear();
     const maps = await other('waze-on-cluster');
@@ -248,6 +282,104 @@ async function arbitration(h, ctx, host, states, other) {
     console.log('PASS Maps handoff, other application, frozen producer and rollback');
 }
 
+async function context030(h, ctx, host) {
+    const { camera, reply, scene } = require('./events030');
+    const { emit, settings } = ctx;
+    assert(h.client.context030);
+    assert(!settings.get('roadView'));
+    assert(!ctx.handlers.cyclicSceneUpdate);
+    let response = reply(camera('speedCamera', '350', 4)), cameras = 0, turns = 0;
+    ctx.signals.call = (proxy, method, params, timeout) => {
+        assert.strictEqual(method, 'queryContent');
+        const types = params.viewConfigs[0].viewport.includedTypes;
+        if (types.indexOf('INCLUDE_SPEED_CAMERA') >= 0) {
+            assert.strictEqual(timeout, 350);
+            cameras++;
+            return response ? Promise.resolve(response) : Promise.reject(new Error('test failure'));
+        }
+        turns++;
+        return Promise.resolve(reply(F.turn()));
+    };
+    ctx.clear();
+    emit('speedLimitWarningsEnabled', false);
+    await wait(1100);
+    assert.strictEqual(cameras, 0);
+    assert.strictEqual(h.pictures.size, 0);
+    emit('speedLimitWarningsEnabled', true);
+    await until(() => h.drawn() && h.programme.panel && h.programme.panel.kind === 'single', 'camera without guidance', 5000);
+    assert.strictEqual(turns, 0);
+    assert.strictEqual(h.programme.state, 'context');
+    const solo = h.client.layers.get(h.pictures.get('context').ref);
+    assert.strictEqual(solo.opts.x, 232);
+    assert(!solo.opts.hud_instruction);
+    response = reply(camera('speedSectionCamera', '250', 'METER'));
+    await until(() => h.programme.panel && h.programme.panel.kind === 'section', 'section begins');
+    response = reply(camera('speedSectionCamera', '0', 0, { isInsideEvent: true }));
+    await until(() => h.programme.panel && h.programme.panel.kind === 'inside', 'inside section');
+    response = reply();
+    await until(() => h.pictures.size === 0, 'event gone');
+    settings.set('roadView', true);
+    await until(() => ctx.handlers.cyclicSceneUpdate, 'road subscription');
+    let stamp = 0;
+    const push = () => { stamp += 50; emit('cyclicSceneUpdate', { scene: scene(stamp) }); };
+    let interval = setInterval(push, 50);
+    try {
+        await until(() => h.drawn() && h.programme.road, 'ego lane and vehicle', 4800);
+        await until(() => host.log().includes('road=vehicles camera=empty'), 'privacy-safe road log');
+        assert(!host.log().includes('First Street'));
+        clearInterval(interval);
+        emit('cyclicSceneUpdate', { scene: Object.assign(scene(stamp), { displayState: 2 }) });
+        await until(() => !h.pictures.size, 'reduced display removes traffic', 450);
+        settings.set('roadView', false);
+        assert(ctx.handlers.cyclicSceneUpdate[0].closed);
+        settings.set('roadView', true);
+        await until(() => ctx.handlers.cyclicSceneUpdate.length === 2, 'road reconnected');
+        response = reply(camera('speedCamera', '300', 4));
+        emit('guidanceState', 'ACTIVE');
+        emit('conclusiveDart', { maneuver: F.turn() });
+        emit('currentLaneGuiding', F.LANES, '.Guidance');
+        interval = setInterval(push, 50);
+        await until(() => h.drawn() && h.programme.panel && h.programme.road && h.pictures.has('turn') && h.row,
+            'turn + lanes + camera + traffic', 5000);
+        const turn = h.pictures.get('turn').ref;
+        assert.strictEqual(h.pictures.size, 3);
+        assert(h.pictures.has('row'));
+        const companion = h.client.layers.get(h.pictures.get('context').ref);
+        assert.strictEqual(companion.opts.x, 124);
+        assert.strictEqual(companion.opts.hud_instruction, 1);
+        assert.strictEqual(h.programme.turn.kind, 'turn');
+        assert(turns > 0);
+        settings.set('bmwCameras', false);
+        await until(() => !h.programme.panel && h.programme.road, 'camera disabled');
+        clearInterval(interval);
+        await until(() => h.pictures.has('row') && !h.pictures.has('context'), 'stale traffic restores lane row', 600);
+        assert.strictEqual(h.pictures.get('turn').ref, turn);
+        assert.strictEqual(h.sources.traffic.status, 'stale');
+        response = null;
+        settings.set('bmwCameras', true);
+        const count = turns;
+        await until(() => h.directions.cameraStatus() === 'error', 'camera query failure');
+        await until(() => turns >= count + 2 && h.pictures.has('turn'), 'turns still updated');
+        assert.strictEqual(h.pictures.get('turn').ref, turn);
+        interval = setInterval(push, 50);
+        await until(() => h.programme.road && h.pictures.has('turn'), 'traffic resumes');
+        emit('requestWarnBrakeCoordinatorDisplay', { requestDisplaySymbol: 2 });
+        assert.strictEqual(h.programme.state, 'warning');
+        assert.strictEqual(h.pictures.size, 0);
+        assert(!h.sources.traffic.view());
+        ctx.clear();
+        emit('guidanceState', 'INACTIVE');
+        await until(() => h.programme.road && h.drawn(), 'fresh traffic after clear', 5200);
+        clearInterval(interval);
+        clearInterval(h.tickTimer);
+        h.client.once('disconnected', () => h.client.close());
+        await until(() => !h.client.ready, 'shorter lease for moving graphics', 1100);
+        assert(host.log().includes('G65 HUD heartbeat expired'));
+        assert.strictEqual(h.client.layers.size, 0);
+    } finally { clearInterval(interval); }
+    console.log('PASS 030 BMW cameras with and without a route, road + lanes, warning withdrawal, short producer expiry');
+}
+
 async function run() {
     await session(false, async (h, ctx) => {
         ctx.clear();
@@ -257,6 +389,7 @@ async function run() {
         assert.strictEqual(h.client.layers.size, 0);
         console.log('PASS unsupported renderer does not receive layers');
     });
+    await session(true, context030);
     await session(true, turns);
     await session(true, dashboards);
     await session(true, arbitration);

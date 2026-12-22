@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>G65 HUD · Манёвр в движении</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#080d13;color:#eef6ff;font:16px/1.5 system-ui,-apple-system,sans-serif}
+main{width:min(94%,1000px);margin:3vh auto}a{color:#92d2ff;text-decoration:none}
+header,.controls,.head{display:flex;align-items:center;justify-content:space-between;gap:14px}
+h1,h2,p{margin:0}header{font-size:14px;color:#a6bbc9}h1{font-size:clamp(23px,3vw,34px);letter-spacing:-.03em}
+.head{margin:22px 0 16px}.head small{color:#9bcfff;font-weight:600;letter-spacing:.07em;text-transform:uppercase}
+canvas{display:block;width:100%;border-radius:14px;box-shadow:0 0 0 1px #ffffff17}
+button,select{font:inherit;color:inherit;cursor:pointer;background:#142133;border:0;border-radius:8px;padding:8px 13px}
+button:hover,select:hover{background:#203956}button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #8ccaff;outline-offset:3px}
+.controls{margin:16px 0}#play{background:#9cd6ff;min-width:120px;color:#0b1c2a;font-weight:620}#seek{min-width:0;flex:1;accent-color:#91ccff;cursor:pointer}
+output{min-width:92px;text-align:right;font-size:14px;color:#c1d9e8;font-variant-numeric:tabular-nums}
+nav{display:flex;flex-flow:row wrap;gap:7px}nav button{font-size:13px;padding:7px 10px;color:#c1d3e2;background:#101b28}nav button[aria-current=true]{background:#244465;color:white}
+.note{margin:22px 0;min-height:84px}h2{font-size:21px;letter-spacing:-.02em}p{color:#bdcfe1;max-width:76ch;margin-top:6px}
+footer{padding:14px 0 24px;border-top:1px solid #223143;color:#91a7bc;font-size:14px}
+@media(max-width:620px){main{width:93%}.head{display:block}.controls{gap:9px;flex-wrap:wrap}#seek{order:-1;flex-basis:100%}output{flex:1}#play{min-width:103px}header,.head small{font-size:12px}.note{min-height:110px}nav button{font-size:12px}.controls{font-size:14px}}
+.switch{display:flex;gap:3px;padding:3px;background:#101b28;border-radius:10px}.switch button{font-size:14px;background:none;color:#b1c6da;padding:6px 11px}.switch button[aria-pressed=true]{background:#244465;color:white}
+@media(max-width:620px){.switch{margin-top:11px;width:max-content}.switch button{font-size:13px}.controls{gap:7px}.controls select{padding-inline:6px}#play{min-width:0;font-size:13px}output{min-width:80px}}
+</style>
+<main>
+<header><a href="index.html#live/combined">← Все макеты</a><span>G65 HUD &nbsp; / &nbsp; iDrive 7 · 030</span></header>
+<div class="head"><h1>Манёвр в движении</h1><div class="switch" aria-label="Сравнить компоновку"><button id="unit" aria-pressed="true">Версия 030</button><button id="donor" aria-pressed="false">Геометрия G65</button></div></div>
+<canvas id="screen" width="800" height="300" aria-label="Схема дороги, манёвр и рекомендуемые полосы"></canvas>
+<div class="controls">
+<button id="play" disabled>Смотреть</button>
+<input id="seek" type="range" min="0" max="8200" value="0" step="10" aria-label="Время в миллисекундах">
+<output id="time">0,00 / 8,20 с</output>
+<select id="rate" aria-label="Скорость воспроизведения"><option value="1">1 ×</option><option value="0.5">0,5 ×</option><option value="0.25">0,25 ×</option></select>
+</div>
+<nav id="chapters" aria-label="Перейти к событию"></nav>
+<section class="note"><h2 id="title"></h2><p id="detail"></p></section>
+<footer>Стендовый маршрут на текстурах приложения. В сравнении G65 показана только навигация по разметке sHUD. На High3 у стрелки короче ход по вертикали, а значки полос уменьшены с 32 до 24 пикселей. Схема дороги и значок камеры разработаны для 030.</footer>
+</main>
+<script>
+const movie=/*MOVIE*/{};
+const $=id=>document.getElementById(id);
+const ctx=$('screen').getContext('2d'), {duration,frames,sequence,sprites}=movie;
+const images=sprites.map(({src})=>{const img=new Image();img.src=src;return img});
+const seconds=t=>(t/1000).toFixed(2).replace('.',',');
+let position=0,running=false,from=0,raf=0,current=-1,reference=false;
+function layer(id,alpha=1,dx=0,dy=0,s=1,box){
+ if(id===null)return;
+ const {x,y,px=0,py=0}=box||sprites[id].box;
+ ctx.save();ctx.globalAlpha=alpha;ctx.translate(x+px+dx,y+py+dy);ctx.scale(s,s);
+ ctx.drawImage(images[id],-px,-py);ctx.restore();
+}
+function render(t){
+ position=Math.min(duration,Math.max(0,t));
+ const [i,dx,dy,s,a,b]=frames[Math.round(position/10)], [,info,turn,lanes,title,note]=sequence[i];
+ const bg=ctx.createRadialGradient(400,60,30,400,60,490);bg.addColorStop(0,'#132337');bg.addColorStop(1,'#05090f');
+ ctx.fillStyle=bg;ctx.fillRect(0,0,800,300);
+ if(reference){
+  // The G65 view illustrates the measured panel transitions alone. Avoid
+  // presenting 030-specific assistance or camera art as OEM G65 content.
+  if(turn!==null)layer(turn,a,dx,-43*(1-s)*4,s,movie.reference.turn);
+  else if(i===6)layer(sequence[5][2],Math.max(0,1-(position-7500)/500),0,0,1,movie.reference.turn);
+  if(lanes!==null)layer(movie.reference.lanes[i<4?0:1],b);
+  else if(i===5)layer(movie.reference.lanes[1],Math.max(0,1-(position-6300)/500));
+ }else{
+  layer(info);layer(turn,a,dx,dy,s);layer(lanes,b);
+ }
+ $('seek').value=position;$('time').value=seconds(position)+' / '+seconds(duration)+' с';
+ if(i!==current){
+  current=i;
+  const hints=['Ожидание манёвра. Схема дороги и значок камеры исключены из сравнения.',
+   'Опорная точка панели перемещается на 21 пиксель вправо и на 43 вниз. Масштаб меняется с 75 до 100%.',
+   note,'В этом режиме остаётся только панель манёвра. Вид предупреждения о камере на sHUD G65 пока не установлен.',
+   note,'Пример обычного исчезновения ряда полос за 500 мс.','Пример штатного плавного исчезновения панели за 500 мс.'];
+  $('title').textContent=reference && (i===0||i===3)?'Геометрия G65':title;
+  $('detail').textContent=reference?hints[i]:note;
+  Array.from($('chapters').children).forEach((el,k)=>el.setAttribute('aria-current',String(k===i)));
+ }
+}
+function pause(){
+ cancelAnimationFrame(raf);running=false;$('play').textContent=position>=duration?'Сначала':position?'Продолжить':'Смотреть';
+}
+function tick(time){
+ const elapsed=Math.max(0,time-from);from=time;render(position+elapsed*Number($('rate').value));
+ if(position>=duration)pause();else raf=requestAnimationFrame(tick);
+}
+function play(){
+ if(running)return pause();
+ if(position>=duration)render(0);
+ running=true;from=performance.now();$('play').textContent='Пауза';raf=requestAnimationFrame(tick);
+}
+for(const [at,,,,name] of sequence){
+ const btn=document.createElement('button');btn.textContent=name;
+ btn.onclick=()=>{render(at);pause()};$('chapters').append(btn);
+}
+function compare(value){
+ reference=value;current=-1;
+ $('unit').setAttribute('aria-pressed',String(!reference));
+ $('donor').setAttribute('aria-pressed',String(reference));
+ render(position);
+}
+$('unit').onclick=()=>compare(false);$('donor').onclick=()=>compare(true);
+$('play').onclick=play;$('seek').oninput=e=>{render(Number(e.target.value));pause()};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
+Promise.all(images.map(img=>img.decode())).then(()=>{
+ render(0);$('play').disabled=false;
+ if(location.hash==='#play'&&!matchMedia('(prefers-reduced-motion: reduce)').matches)play();
+});
+</script>
+</html>

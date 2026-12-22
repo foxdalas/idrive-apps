@@ -1244,7 +1244,7 @@ void Server::op_layer(Client &c, const cr::Json &j, int64_t now_ms)
             if (backend_ != "id7" || !spec.guarded_hud() ||
                 (c.app != "waze-on-cluster" && c.hud_alive_ms < 0) ||
                 iw != lp.rect.w || ih != lp.rect.h || lp.canvas ||
-                !hud_instruction_part(lp.rect)) {
+                !hud_instruction_part(lp.rect, c.hud_alive_ms >= 0)) {
                 error(c, "layer", ref, "invalid HUD instruction");
                 return;
             }
@@ -1338,13 +1338,14 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
     const std::string op = str(j, "op");
     if (c.parked)
         return;
-    if (c.hud_alive_ms >= 0 && now_ms - c.hud_alive_ms >= 2500) {
+    if (c.hud_expired(now_ms)) {
         c.closing = true;
         return;
     }
     if (op == "hud_alive" && c.hud_alive_ms >= 0) {
         comp_->hud_quiet(c.id, str(j, "quiet") == "1");
         c.hud_alive_ms = now_ms;
+        c.hud_moving = str(j, "traffic") == "1";
         // The renderer log also goes in the Maps support archive. Only log
         // changes to known state codes. No road names, sensor values or fixes.
         const std::string state = str(j, "state");
@@ -1352,12 +1353,30 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
             for (const char *name : {"off", "waiting-hud", "hud-off", "hud-mode", "waiting-alerts",
                                      "waiting-brake", "waiting-ems", "warning", "no-fix", "no-turn",
                                      "no-marker", "park-only", "vehicle", "busy", "turn", "turn-lanes",
-                                     "marker", "calibration", "instruments"}) {
+                                     "marker", "calibration", "instruments", "context", "turn-context"}) {
                 if (state != name) continue;
                 c.hud_state = state;
                 c.hud_log_ms = now_ms;
                 log_info("G65 HUD: programme %s (client %llu)", name, (unsigned long long)c.id);
                 break;
+            }
+        }
+        if (c.hud_input_ms < 0 || now_ms - c.hud_input_ms >= 1000) {
+            const std::string road = str(j, "road"), camera = str(j, "camera");
+            const auto known = [](const std::string &key, std::initializer_list<const char *> names) {
+                return std::find(names.begin(), names.end(), key) != names.end();
+            };
+            if (known(road, {"off", "wait", "down", "hidden", "reduced", "invalid", "stale", "warning",
+                             "lanes", "vehicles", "geometry", "objects", "timing"}) &&
+                known(camera, {"off", "wait", "disabled", "empty", "filtered", "error", "stale",
+                               "single", "section", "inside"})) {
+                const std::string inputs = road + "/" + camera;
+                if (inputs != c.hud_inputs) {
+                    c.hud_inputs = inputs;
+                    c.hud_input_ms = now_ms;
+                    log_info("G65 HUD: road=%s camera=%s (client %llu)", road.c_str(), camera.c_str(),
+                             (unsigned long long)c.id);
+                }
             }
         }
         return;
@@ -1398,6 +1417,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
                                  {"lane_card", targets.find("guide_auto:") != std::string::npos ? "1" : "0"},
                                  {"guarded_hud", guarded_hud ? "2" : "0"},
                                  {"g65_hud", c.hud_alive_ms >= 0 ? "1" : "0"},
+                                 {"g65_context", c.hud_alive_ms >= 0 ? "1" : "0"},
                                  {"trip_large", targets.find("guide_auto:") != std::string::npos ? "1" : "0"},
                                  {"repeat", "1"},
                                  {"always_packed", "1"},
@@ -2492,7 +2512,7 @@ void Server::report(int64_t now_ms)
     for (Client &c : clients_) {
         if (c.closing || c.app.empty() || c.parked)
             continue;
-        if (c.hud_alive_ms >= 0 && now_ms - c.hud_alive_ms >= 2500) {
+        if (c.hud_expired(now_ms)) {
             // A stalled JS event loop still owns an open socket. Drop all its layers.
             log_warn("G65 HUD heartbeat expired, releasing client %llu", (unsigned long long)c.id);
             c.closing = true;

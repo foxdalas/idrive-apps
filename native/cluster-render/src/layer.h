@@ -48,11 +48,17 @@ struct Shown {
     bool budget_ready = true;
 };
 
-// High3 preview layout 2. Only the exact 030 instruction and companion
-// row can participate in a handoff. A position cue is never a route.
-inline int hud_instruction_part(const Rect &rect)
+// Only fixed High3 rectangles can take part in an instruction handoff.
+// Maps and the previous standalone release retain the original layout.
+inline int hud_instruction_part(const Rect &rect, bool standalone = false)
 {
-    return rect == Rect{360, 96, 320, 96} ? 1 : rect == Rect{82, 126, 320, 44} ? 2 : 0;
+    if (rect == Rect{360, 96, 320, 96}) return 1;
+    if (rect == Rect{82, 126, 320, 44}) return 2;
+    if (standalone) {
+        if (rect == Rect{464, 174, 210, 24}) return 2;
+        if (rect == Rect{124, 100, 224, 80}) return 4;
+    }
+    return 0;
 }
 
 /* What a client sets on a layer, at any time. */

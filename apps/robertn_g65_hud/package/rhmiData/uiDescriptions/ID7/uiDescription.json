@@ -1081,28 +1081,6 @@
         },
         "57": {
           "type": "button",
-          "name": "VALUE_SPEED",
-          "properties": {
-            "Visible": {
-              "value": 1,
-              "type": "UInt"
-            },
-            "Focusable": {
-              "value": 2,
-              "type": "UInt"
-            }
-          },
-          "rows": [
-            {
-              "Text": {
-                "value": "SID_ROBERTN_G65_HUD_VALUE_SPEED",
-                "type": "StringId"
-              }
-            }
-          ]
-        },
-        "58": {
-          "type": "button",
           "name": "VALUE_GLAT",
           "properties": {
             "Visible": {
@@ -1123,7 +1101,7 @@
             }
           ]
         },
-        "59": {
+        "58": {
           "type": "button",
           "name": "VALUE_GLONG",
           "properties": {
@@ -1145,7 +1123,7 @@
             }
           ]
         },
-        "60": {
+        "59": {
           "type": "button",
           "name": "VALUE_FUEL",
           "properties": {
@@ -1167,7 +1145,7 @@
             }
           ]
         },
-        "61": {
+        "60": {
           "type": "button",
           "name": "VALUE_RANGE",
           "properties": {
@@ -1189,7 +1167,7 @@
             }
           ]
         },
-        "62": {
+        "61": {
           "type": "button",
           "name": "VALUE_HVSOC",
           "properties": {
@@ -1211,7 +1189,7 @@
             }
           ]
         },
-        "63": {
+        "62": {
           "type": "button",
           "name": "VALUE_TYREPFL",
           "properties": {
@@ -1233,7 +1211,7 @@
             }
           ]
         },
-        "64": {
+        "63": {
           "type": "button",
           "name": "VALUE_TYREPFR",
           "properties": {
@@ -1255,7 +1233,7 @@
             }
           ]
         },
-        "65": {
+        "64": {
           "type": "button",
           "name": "VALUE_TYREPRL",
           "properties": {
@@ -1277,7 +1255,7 @@
             }
           ]
         },
-        "66": {
+        "65": {
           "type": "button",
           "name": "VALUE_TYREPRR",
           "properties": {
@@ -1299,7 +1277,7 @@
             }
           ]
         },
-        "67": {
+        "66": {
           "type": "button",
           "name": "VALUE_TYRETFL",
           "properties": {
@@ -1321,7 +1299,7 @@
             }
           ]
         },
-        "68": {
+        "67": {
           "type": "button",
           "name": "VALUE_TYRETFR",
           "properties": {
@@ -1343,7 +1321,7 @@
             }
           ]
         },
-        "69": {
+        "68": {
           "type": "button",
           "name": "VALUE_TYRETRL",
           "properties": {
@@ -1365,7 +1343,7 @@
             }
           ]
         },
-        "70": {
+        "69": {
           "type": "button",
           "name": "VALUE_TYRETRR",
           "properties": {
@@ -1387,7 +1365,7 @@
             }
           ]
         },
-        "71": {
+        "70": {
           "type": "button",
           "name": "VALUE_SHIFTAT",
           "properties": {
@@ -1409,7 +1387,7 @@
             }
           ]
         },
-        "72": {
+        "71": {
           "type": "button",
           "name": "VALUE_LASTSHIFT",
           "properties": {
@@ -1431,7 +1409,7 @@
             }
           ]
         },
-        "73": {
+        "72": {
           "type": "button",
           "name": "VALUE_TIME",
           "properties": {
@@ -1453,7 +1431,7 @@
             }
           ]
         },
-        "74": {
+        "73": {
           "type": "title",
           "name": "MEASURES_TITLE",
           "rows": [
@@ -1473,11 +1451,11 @@
         }
       }
     },
-    "77": {
+    "76": {
       "type": "state",
       "name": "SETTINGS",
       "components": {
-        "78": {
+        "77": {
           "type": "checkBox",
           "name": "SET_PROJECTION",
           "properties": {
@@ -1499,7 +1477,7 @@
             }
           ]
         },
-        "79": {
+        "78": {
           "type": "checkBox",
           "name": "SET_POSITIONMARKER",
           "properties": {
@@ -1521,7 +1499,7 @@
             }
           ]
         },
-        "80": {
+        "79": {
           "type": "checkBox",
           "name": "SET_STREET",
           "properties": {
@@ -1543,7 +1521,7 @@
             }
           ]
         },
-        "81": {
+        "80": {
           "type": "checkBox",
           "name": "SET_LANES",
           "properties": {
@@ -1565,7 +1543,7 @@
             }
           ]
         },
-        "82": {
+        "81": {
           "type": "checkBox",
           "name": "SET_MOTION",
           "properties": {
@@ -1587,7 +1565,51 @@
             }
           ]
         },
+        "82": {
+          "type": "checkBox",
+          "name": "SET_ROADVIEW",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 2,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "SID_ROBERTN_G65_HUD_SET_ROADVIEW",
+                "type": "StringId"
+              }
+            }
+          ]
+        },
         "83": {
+          "type": "checkBox",
+          "name": "SET_BMWCAMERAS",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 2,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "SID_ROBERTN_G65_HUD_SET_BMWCAMERAS",
+                "type": "StringId"
+              }
+            }
+          ]
+        },
+        "84": {
           "type": "dropDownMenu",
           "name": "SET_HUDLAYOUT",
           "rows": [
@@ -1699,7 +1721,7 @@
             }
           }
         },
-        "84": {
+        "85": {
           "type": "checkBox",
           "name": "SET_BYMODE",
           "properties": {
@@ -1721,7 +1743,7 @@
             }
           ]
         },
-        "85": {
+        "86": {
           "type": "dropDownMenu",
           "name": "SET_INCOMFORT",
           "rows": [
@@ -1821,7 +1843,7 @@
             }
           }
         },
-        "86": {
+        "87": {
           "type": "dropDownMenu",
           "name": "SET_INSPORT",
           "rows": [
@@ -1921,7 +1943,7 @@
             }
           }
         },
-        "87": {
+        "88": {
           "type": "dropDownMenu",
           "name": "SET_INECO",
           "rows": [
@@ -2021,7 +2043,7 @@
             }
           }
         },
-        "88": {
+        "89": {
           "type": "dropDownMenu",
           "name": "SET_INHYBRID",
           "rows": [
@@ -2127,7 +2149,7 @@
             }
           }
         },
-        "89": {
+        "90": {
           "type": "dropDownMenu",
           "name": "SET_INELECTRIC",
           "rows": [
@@ -2233,7 +2255,7 @@
             }
           }
         },
-        "90": {
+        "91": {
           "type": "dropDownMenu",
           "name": "SET_HUDTHEME",
           "rows": [
@@ -2273,7 +2295,7 @@
             }
           }
         },
-        "91": {
+        "92": {
           "type": "dropDownMenu",
           "name": "SET_DAYTHEME",
           "rows": [
@@ -2301,7 +2323,7 @@
             }
           }
         },
-        "92": {
+        "93": {
           "type": "dropDownMenu",
           "name": "SET_HUDX",
           "rows": [
@@ -2563,7 +2585,7 @@
             }
           }
         },
-        "93": {
+        "94": {
           "type": "dropDownMenu",
           "name": "SET_HUDY",
           "rows": [
@@ -2657,7 +2679,7 @@
             }
           }
         },
-        "94": {
+        "95": {
           "type": "dropDownMenu",
           "name": "SET_HUDSCALE",
           "rows": [
@@ -2703,7 +2725,7 @@
             }
           }
         },
-        "95": {
+        "96": {
           "type": "dropDownMenu",
           "name": "SET_UNITS",
           "rows": [
@@ -2731,7 +2753,7 @@
             }
           }
         },
-        "96": {
+        "97": {
           "type": "dropDownMenu",
           "name": "SET_CLOCK",
           "rows": [
@@ -2759,7 +2781,7 @@
             }
           }
         },
-        "97": {
+        "98": {
           "type": "dropDownMenu",
           "name": "SET_TIMEZONE",
           "rows": [
@@ -3171,7 +3193,7 @@
             }
           }
         },
-        "98": {
+        "99": {
           "type": "dropDownMenu",
           "name": "SET_TANKLITRES",
           "rows": [
@@ -3673,7 +3695,7 @@
             }
           }
         },
-        "99": {
+        "100": {
           "type": "dropDownMenu",
           "name": "SET_REDLINE",
           "rows": [
@@ -3719,7 +3741,7 @@
             }
           }
         },
-        "100": {
+        "101": {
           "type": "dropDownMenu",
           "name": "SET_SHIFTBEFORE",
           "rows": [
@@ -3777,7 +3799,7 @@
             }
           }
         },
-        "101": {
+        "102": {
           "type": "checkBox",
           "name": "SET_COLDGUARD",
           "properties": {
@@ -3799,7 +3821,7 @@
             }
           ]
         },
-        "102": {
+        "103": {
           "type": "dropDownMenu",
           "name": "SET_SHIFTCUE",
           "rows": [
@@ -3827,7 +3849,7 @@
             }
           }
         },
-        "103": {
+        "104": {
           "type": "checkBox",
           "name": "SET_SMARTTEMPS",
           "properties": {
@@ -3849,7 +3871,7 @@
             }
           ]
         },
-        "104": {
+        "105": {
           "type": "checkBox",
           "name": "SET_SHOWCLOCK",
           "properties": {
@@ -3871,7 +3893,7 @@
             }
           ]
         },
-        "105": {
+        "106": {
           "type": "checkBox",
           "name": "SET_SHOWOIL",
           "properties": {
@@ -3893,7 +3915,7 @@
             }
           ]
         },
-        "106": {
+        "107": {
           "type": "checkBox",
           "name": "SET_SHOWCOOLANT",
           "properties": {
@@ -3915,7 +3937,7 @@
             }
           ]
         },
-        "107": {
+        "108": {
           "type": "checkBox",
           "name": "SET_SHOWBOOST",
           "properties": {
@@ -3937,7 +3959,7 @@
             }
           ]
         },
-        "108": {
+        "109": {
           "type": "dropDownMenu",
           "name": "SET_WARNOIL",
           "rows": [
@@ -4013,7 +4035,7 @@
             }
           }
         },
-        "109": {
+        "110": {
           "type": "dropDownMenu",
           "name": "SET_WARNCOOLANT",
           "rows": [
@@ -4071,7 +4093,7 @@
             }
           }
         },
-        "110": {
+        "111": {
           "type": "dropDownMenu",
           "name": "SET_WARNBOOST",
           "rows": [
@@ -4135,7 +4157,7 @@
             }
           }
         },
-        "111": {
+        "112": {
           "type": "checkBox",
           "name": "SET_GFLIPLAT",
           "properties": {
@@ -4157,7 +4179,7 @@
             }
           ]
         },
-        "112": {
+        "113": {
           "type": "checkBox",
           "name": "SET_GFLIPLONG",
           "properties": {
@@ -4179,7 +4201,7 @@
             }
           ]
         },
-        "113": {
+        "114": {
           "type": "dropDownMenu",
           "name": "SET_GRANGE",
           "rows": [
@@ -4225,7 +4247,7 @@
             }
           }
         },
-        "114": {
+        "115": {
           "type": "dropDownMenu",
           "name": "SET_GTRAIL",
           "rows": [
@@ -4265,7 +4287,7 @@
             }
           }
         },
-        "115": {
+        "116": {
           "type": "dropDownMenu",
           "name": "SET_NAVDIRECTIONS",
           "rows": [
@@ -4299,7 +4321,7 @@
             }
           }
         },
-        "116": {
+        "117": {
           "type": "checkBox",
           "name": "SET_AUTOSTART",
           "properties": {
@@ -4321,7 +4343,7 @@
             }
           ]
         },
-        "117": {
+        "118": {
           "type": "dropDownMenu",
           "name": "SET_ACCENT",
           "rows": [
@@ -4475,7 +4497,7 @@
             }
           }
         },
-        "118": {
+        "119": {
           "type": "checkBox",
           "name": "SET_ENGINEDATA",
           "properties": {
@@ -4492,28 +4514,6 @@
             {
               "Text": {
                 "value": "SID_ROBERTN_G65_HUD_SET_ENGINEDATA",
-                "type": "StringId"
-              }
-            }
-          ]
-        },
-        "119": {
-          "type": "checkBox",
-          "name": "SET_SECONDARYSPEED",
-          "properties": {
-            "Visible": {
-              "value": 1,
-              "type": "UInt"
-            },
-            "Focusable": {
-              "value": 2,
-              "type": "UInt"
-            }
-          },
-          "rows": [
-            {
-              "Text": {
-                "value": "SID_ROBERTN_G65_HUD_SET_SECONDARYSPEED",
                 "type": "StringId"
               }
             }

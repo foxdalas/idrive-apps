@@ -48,13 +48,15 @@ try {
         assert.strictEqual(hud.pictures.size, 0);
         assert.strictEqual(hud.client.ready, false);
     }
-    tap('set:accent'); render('palette');
+    tap('set:roadView'); assert(hud.setting('roadView')); tap('set:roadView');
+    tap('set:bmwCameras'); assert(!hud.setting('bmwCameras')); tap('set:bmwCameras');
+    tap('tab:settings'); tap('set:accent'); render('palette');
     for (const key of Object.keys(palette)) {
         tap('pick:accent:' + key);
         assert.strictEqual(hud.setting('accent'), key);
         tap('set:accent');
     }
-    tap('pick:cancel'); tap('set:projection'); assert(!hud.setting('projection'));
+    tap('pick:cancel'); tap('tab:windshield'); tap('set:projection'); assert(!hud.setting('projection'));
     tap('set:projection'); tap('tab:look'); tap('page:1'); render('more');
     tap('layout:mview'); assert.strictEqual(hud._chosenName(), 'mview');
     tap('set:inElectric'); render('mode'); tap('pick:inElectric:g65');

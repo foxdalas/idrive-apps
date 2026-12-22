@@ -188,12 +188,19 @@
         "statusHUDSelection": "rs"
       }
     },
+    "de.bmw.infotainment.navigation.sichtabsicht.SichtAbsicht": {
+      "instances": "Main_Instance",
+      "broadcasts": [
+        "cyclicSceneUpdate"
+      ]
+    },
     "de.bmw.infotainment.navigation.guiding.Guidance": {
       "instances": "Main_Instance",
       "attributes": {
         "guidanceState": "rs",
         "guidingProvider": "rs",
         "conclusiveDart": "rs",
+        "speedLimitWarningsEnabled": "rs",
         "currentLaneGuiding": "rs"
       }
     },
@@ -206,7 +213,8 @@
     "de.bmw.infotainment.navigation.projectedmodeguiding.ProjectedModeGuiding": {
       "instances": "Main_Instance",
       "attributes": {
-        "currentLaneGuiding": "rs"
+        "currentLaneGuiding": "rs",
+        "currentRoad": "rs"
       }
     },
     "de.bmw.infotainment.a4a.carplay.CarPlayManager": {

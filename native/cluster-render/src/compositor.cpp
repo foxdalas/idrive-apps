@@ -2263,7 +2263,7 @@ static int hud_part(const LayerParams &p)
         p.prewarm || p.preload || p.contend || p.guide_hold || !p.yield || p.exclusive ||
         !p.hosted.empty() || p.canvas)
         return 0;
-    return hud_instruction_part(p.rect);
+    return hud_instruction_part(p.rect, p.hud_source == LayerParams::HudSource::Standalone);
 }
 
 bool Compositor::arrangement_needed(int64_t now_ms) const
@@ -2423,7 +2423,7 @@ void Compositor::arrange(int64_t now_ms)
                 if (!eligible) continue;
                 const int part = e.arr_snap.hud_part;
                 eligible = part && !(parts & part) && e.layer->layer_kind() == LayerKind::Image &&
-                           (!parts || e.owner == hud_owner) && it.visible && (part == 2 || it.ready);
+                           (!parts || e.owner == hud_owner) && it.visible && (part != 1 || it.ready);
                 parts |= part;
                 hud_owner = e.owner;
             }

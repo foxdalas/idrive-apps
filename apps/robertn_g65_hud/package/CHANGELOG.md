@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+Use the G65 turn entrance and road labels, fit the lane arrows below
+the street, and correct the text baseline. Show only supported readouts
+in the layouts and centre previews. The idle marker now starts off.
+
+Request BMW speed and section camera events separately from guidance.
+An optional test view shows a schematic of the current lane and detected
+vehicles when suitable position data is available. Both require Cluster
+renderer 0.10.14. Speed, signs and alerts remain with the instrument cluster.
+
 ## 0.1.1
 
 The instruments can receive the gearbox programme, engine power and

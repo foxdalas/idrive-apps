@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "name": "Cruise",
+  "name": "Trip",
   "theme": "cruise",
   "widgets": [
     {

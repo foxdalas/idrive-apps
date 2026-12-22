@@ -99,10 +99,25 @@ function unionOf(e) {
     return { kind: keys[0], body: e[keys[0]] };
 }
 
-/** The street (or exit) name: the description's text pieces joined. '' when none. */
+// A 030 Description is a sequence of text, Spacer and DescriptionIcon.
+// Preserve route numbers supplied as icon text. A resource handle alone
+// cannot be interpreted as a road number or a shield on this display.
 function roadOf(b) {
     const els = b && b.description && Array.isArray(b.description.elements) ? b.description.elements : [];
-    return els.map((x) => (x && typeof x.text === 'string' ? x.text : '')).filter((s) => s).join(' ').trim();
+    const words = [];
+    let slash = false;
+    for (const x of els) {
+        if (!x || typeof x !== 'object') continue;
+        if (x.spacer === 'SLASH' || x.spacer === 4) { slash = true; continue; }
+        const text = typeof x.text === 'string' ? x.text : x.icon && x.icon.text;
+        if (typeof text !== 'string') continue;
+        const word = safeLog(text).trim();
+        if (!word) continue;
+        if (slash && words.length) words.push('/');
+        words.push(word);
+        slash = false;
+    }
+    return words.join(' ');
 }
 
 /** Text safe for one log line or the HUD's fonts: no control characters, any space as a plain one. */
@@ -156,6 +171,7 @@ function decodeEvent(e) {
     const dtd = Number(b.distanceToDestination);
     const m = { kind: null, dir: null, geom: null, exit: null, exitAngle: null, side: null, flag: null, stop: null, dist: d.dist, unit: d.unit, uk: d.uk, road: roadOf(b), unreliable: b.unreliable === true,
         dtd: isFinite(dtd) && dtd >= 0 ? dtd : null };
+    if (Number.isSafeInteger(b.uid) && b.uid > 0) m.uid = b.uid;
     switch (u.kind) {
     case 'intersection':
         m.kind = 'turn'; m.dir = enumOf('TurnDirection', b.direction) || 'NONE'; m.geom = geomOf(b);
@@ -384,7 +400,9 @@ function Tracker() {
         const p = route.provider && route.provider !== 'NONE' && route.provider !== 0 ? String(route.provider) : 'BMW';
         return phoneOff(p) ? 'BMW' : p;
     };
-    const keyOf = (m) => (m ? [m.kind, m.dir, m.geom, m.exit, m.exitAngle, m.road].join('|') : '');
+    // When BMW gives us a step ID a change of spelling is a relabel.
+    // Without one, discard ambiguous old lane recommendations on a new street.
+    const keyOf = (m) => (m ? [m.kind, m.dir, m.geom, m.exit, m.exitAngle, m.uid || m.road].join('|') : '');
     let stepUid = null;
     const seen = (m, now, uid) => {
         if (!m) return;
@@ -402,8 +420,10 @@ function Tracker() {
     };
     /** Showing needs a route: once CarPlay / Android Auto / BMW said for certain, that; else the provider will do. */
     const routing = () => (route.sureSeen ? routeSure(route) : routingOf(route));
-    const reset = (now) => { turn = null; dart = null; lanes = null; turnKey = ''; stepUid = null; route.resetAt = now; };
+    let epoch = 0, currentRoad = '';
+    const reset = (now) => { epoch++; currentRoad = ''; turn = null; dart = null; lanes = null; turnKey = ''; stepUid = null; route.resetAt = now; };
     const self = {
+        session: () => epoch + '/' + routing(),
         /** A field of one of the sources (navlog.js's names): guidance / phone / carplay / androidauto; 'available'. */
         field(src, name, v, now) {
             const was = routing(), wasSure = routeSure(route), oldProvider = route.provider;
@@ -411,7 +431,7 @@ function Tracker() {
             if (name === 'available') {
                 // a source gone: its route flags with it (the car may not send "not guiding" first)
                 if (v !== false) return;
-                if (src === 'phone' || src === 'guidance') lanes = null;
+                if (src === 'phone' || src === 'guidance') { lanes = null; currentRoad = ''; }
                 if (src === 'carplay') { route.carplay = null; reset(now); }
                 else if (src === 'androidauto') { route.aa = null; reset(now); }
                 else if (src === 'guidance') { route.state = null; route.provider = null; reset(now); }
@@ -422,7 +442,9 @@ function Tracker() {
             else if (name === 'conclusiveDart') {
                 // A BMW dart can remain active long after a phone took the
                 // route. It cannot refresh or replace a missing phone step.
-                if (guide() === 'BMW') { dart = decodeDart(v); dartAt = now; seen(dart, now); }
+                if (guide() === 'BMW') { dart = decodeDart(v); dartAt = now; seen(dart, now, dart && dart.uid); }
+            } else if (name === 'currentRoad' && src === 'phone') {
+                if (guide() === 'CAR_PLAY' || guide() === 'ANDROID_AUTO') currentRoad = roadOf({ description: v });
             } else if (name === 'currentLaneGuiding') {
                 if (src === 'phone' && guide() === 'BMW') return;
                 lanes = decodeLanes(v);
@@ -475,6 +497,17 @@ function Tracker() {
             // lanes stay with their turn (the car may send them only when they change); rows: [], the route ending or
             // a new turn clear them
             m = Object.assign({}, m, { lanes: lanes, t: m === turn ? turnAt : dartAt, src: m === turn ? 'events' : 'dart' });
+            // ProjectedModesApp passes just the first projected step to sHUD.
+            // A BMW route can still announce an explicit following turn.
+            if (guide() === 'CAR_PLAY' || guide() === 'ANDROID_AUTO') {
+                m.projected = true;
+                m.then = null;
+                // NavigationStateExtensions.comingRoadName: GS2 begins at
+                // 3000 m. The 030 substitute for Cue.alternateText is the
+                // event description. Only the displayed distance is known.
+                const range = metres(m);
+                if (range !== null) m.road = range > 3000 ? currentRoad : m.road || currentRoad;
+            }
             return m;
         },
         /**
@@ -519,10 +552,10 @@ function Tracker() {
  */
 const SOURCES = [
     { name: 'guidance', iface: 'de.bmw.infotainment.navigation.guiding.Guidance', inst: 'Main_Instance',
-        fields: ['guidanceState', 'guidingProvider', 'conclusiveDart', 'currentLaneGuiding'] },
+        fields: ['guidanceState', 'guidingProvider', 'conclusiveDart', 'currentLaneGuiding', 'speedLimitWarningsEnabled'] },
     // where CarPlay / Android Auto hand BMW their lanes (read only; the car's catalog has a getter and a notifier)
     { name: 'phone', iface: 'de.bmw.infotainment.navigation.projectedmodeguiding.ProjectedModeGuiding', inst: 'Main_Instance',
-        fields: ['currentLaneGuiding'] },
+        fields: ['currentLaneGuiding', 'currentRoad'] },
     { name: 'carplay', iface: 'de.bmw.infotainment.a4a.carplay.CarPlayManager', inst: 'CarPlayManagerInst1',
         fields: ['projectedGuidanceActive'] },
     { name: 'androidauto', iface: 'de.bmw.infotainment.sdi.aap.androidautoprojectedmanager.AndroidAutoProjectedManager', inst: 'AndroidAutoProjectedManagerInst1',
@@ -545,6 +578,95 @@ function eventQuery() {
             includedTypes: ['INCLUDE_ACTIVE_MANEUVERS', 'INCLUDE_LANE_GUIDINGS', 'INCLUDE_ALONG_MAIN_ROAD', 'INCLUDE_DESTINATIONS'] },
         options: [], minimumUpdateIntervalMs: 1000, segmentItemRasterLength: 100,
     }] };
+}
+
+// Only the two typed camera panels from the BMW service count. The sourceId
+// union identifies a record, not the phone/BMW route provider. Neither the
+// current speed limit nor distanceToDestination is a distance to a camera.
+function cameraQuery() {
+    const query = eventQuery();
+    query.viewConfigs[0].viewport.includedTypes = ['INCLUDE_SPEED_CAMERA'];
+    return query;
+}
+
+const CAMERA_TTL = 1750;
+function cameraPanel(reply) {
+    const err = reply && reply.GuidanceEventListError;
+    const view = reply && Array.isArray(reply.viewContent) && reply.viewContent[0];
+    if ((err !== 'NO_ERROR' && err !== 0) || !view || !Array.isArray(view.eventsInView))
+        return { status: 'error' };
+    let best = null, nearest = Infinity, status = 'empty';
+    for (const event of view.eventsInView) {
+        const u = unionOf(event);
+        if (!u || (u.kind !== 'speedCamera' && u.kind !== 'speedSectionCamera')) continue;
+        const b = u.body, section = u.kind === 'speedSectionCamera';
+        status = 'filtered';
+        if (b.unreliable !== false || (section && typeof b.isInsideEvent !== 'boolean')) continue;
+        // An inside panel does not promise that formattedDistance means
+        // remaining distance. Never show the whole section length as a countdown.
+        if (section && b.isInsideEvent) return { status: 'inside', panel: { kind: 'inside' } };
+        const d = distOf(b);
+        if (!d.dist || !/^(?:\d{1,4}(?:[.,]\d{1,2})?|\d[ ,]\d{3})$/.test(d.dist)) continue;
+        const distance = metres(d);
+        if (!Number.isFinite(distance) || distance < 0 || distance > 1000 || distance >= nearest) continue;
+        nearest = distance;
+        best = { kind: section ? 'section' : 'single', dist: d.dist, unit: d.unit };
+    }
+    return best ? { status: best.kind, panel: best } : { status };
+}
+
+// Use a separate view and backoff. A failed or unsupported camera query
+// cannot evict the turn list or consume one of its six slots.
+class Cameras030 {
+    constructor(enabled, session) {
+        this.enabled = enabled;
+        this.session = session;
+        this.allowed = null;
+        this.era = 0;
+        this.status = 'off';
+        this.next = 0;
+    }
+    reset() {
+        this.era++;
+        this.panel = null;
+        this.next = 0;
+        this.status = 'wait';
+    }
+    permission(value) {
+        if (this.allowed === value) return;
+        this.allowed = value;
+        this.reset();
+    }
+    view(now) {
+        const session = this.session();
+        const active = this.enabled();
+        if (this.active !== active || this.last !== session) {
+            this.active = active;
+            this.last = session;
+            this.reset();
+        }
+        if (!active) this.status = 'off';
+        else if (this.allowed !== true) this.status = this.allowed === false ? 'disabled' : 'wait';
+        if (this.panel && (now < this.stamp || now - this.stamp >= CAMERA_TTL)) {
+            this.panel = null;
+            this.status = 'stale';
+        }
+        return this.panel || null;
+    }
+    request(now) {
+        this.view(now);
+        if (!this.active || this.allowed !== true || now < this.next) return null;
+        return { at: now, era: this.era };
+    }
+    accept(ticket, reply, now) {
+        this.view(now);
+        if (ticket.era !== this.era || ticket.at > now || now - ticket.at >= CAMERA_TTL) return;
+        const decoded = cameraPanel(reply);
+        this.status = decoded.status;
+        this.stamp = ticket.at;
+        this.panel = decoded.panel || null;
+        this.next = decoded.status === 'error' ? now + 5000 : 0;
+    }
 }
 
 /**
@@ -574,9 +696,11 @@ function probe(ctx, note, tap, opts) {
         }).catch((e) => note(S.name + ' error: ' + e));
     });
     let elProxy = null, proxyFailedAt = -Infinity, callFailedAt = -Infinity, callFails = 0, asking = false, elErr = '';
+    const cameras = opts && opts.cameras;
     const ask = () => {
-        const now = mono();
-        if (stopped || asking || !routing() || !want() || !ctx.signals.proxy || !ctx.signals.call) return;
+        if (stopped || asking || !ctx.signals.proxy || !ctx.signals.call) return;
+        const now = mono(), primary = routing() && want();
+        if (!primary && !(cameras && cameras.request(now))) return;
         if (callFails >= 2 && now - callFailedAt < CALL_BACKOFF_MS) return;
         if (!elProxy && now - proxyFailedAt < PROXY_RETRY_MS) return;
         asking = true;
@@ -585,9 +709,21 @@ function probe(ctx, note, tap, opts) {
             if (elProxy) return elProxy;
             return ctx.signals.proxy(EVENT_LIST.iface, EVENT_LIST.inst).then((p) => { elProxy = p; note('events connected'); return p; },
                 (e) => { proxyFailedAt = mono(); throw e; });
-        }).then((p) => ctx.signals.call(p, EVENT_LIST.method, eventQuery(), 900)).then((reply) => {
+        }).then(async (p) => {
+            if (stopped) { if (p.shutdown) await p.shutdown(); return; }
+            if (primary) {
+                const reply = await ctx.signals.call(p, EVENT_LIST.method, eventQuery(), 900);
+                if (stopped) return;
+                tapped('events', 'reply', reply, askedAt);
+            }
             elErr = ''; callFails = 0;
-            tapped('events', 'reply', reply, askedAt);
+            // Keep the 1 Hz manoeuvre poll first even on a busy native queue.
+            const ticket = cameras && cameras.request(mono());
+            if (!ticket || ticket.at - now > 550) return;
+            let response;
+            try { response = await ctx.signals.call(p, EVENT_LIST.method, cameraQuery(), 350); }
+            catch (e) { response = null; }
+            if (!stopped) cameras.accept(ticket, response, mono());
         }).catch((e) => {
             const m = String(e && e.message || e).slice(0, 200);
             if (elProxy) {
@@ -595,7 +731,11 @@ function probe(ctx, note, tap, opts) {
                 // failing again and again: drop the connection, made again after PROXY_RETRY_MS
                 if (++callFails >= FAILS_RECONNECT) { elProxy = null; callFails = 0; proxyFailedAt = mono(); }
             }
-            tapped('events', 'error', m);
+            if (primary) tapped('events', 'error', m);
+            if (cameras) {
+                const ticket = cameras.request(mono());
+                if (ticket) cameras.accept(ticket, null, mono());
+            }
             if (m !== elErr) { elErr = m; note('events error: ' + m); }
         }).then(() => { asking = false; });
     };
@@ -618,6 +758,7 @@ function probe(ctx, note, tap, opts) {
  */
 function start(ctx, log, opts) {
     const T = Tracker();
+    const cameras = new Cameras030(opts && opts.camerasWanted || (() => false), T.session);
     let lastLine = '', lastErrNote = null;
     const note = (s) => { try { if (log) log.info('directions: ' + s); } catch (e) { /* no log */ } };
     const tap = (src, name, v, askedAt) => {
@@ -631,12 +772,18 @@ function start(ctx, log, opts) {
                 } else if (name === 'error') T.failed(v);
                 return;
             }
+            if (src === 'guidance') {
+                if (name === 'speedLimitWarningsEnabled') cameras.permission(v);
+                if (name === 'available' && !v) cameras.permission(null);
+            }
             T.field(src, name, v, now);
         } catch (e) { note('error ' + e); }
     };
-    const P = probe(ctx, note, tap, { wanted: opts && opts.wanted, routing: () => T.routing() });
+    const P = probe(ctx, note, tap, { cameras, wanted: opts && opts.wanted, routing: () => T.routing() });
     return {
         tap: tap,
+        camera: () => cameras.view(mono()),
+        cameraStatus: () => cameras.status,
         view(mode) {
             try {
                 const v = T.view(mode, mono());
@@ -652,4 +799,4 @@ function start(ctx, log, opts) {
     };
 }
 
-module.exports = { start, probe, mono, Tracker, decodeEvent, decodeEvents, decodeLanes, decodeDart, thenOf, staleThen, straightOn, metres, describe, routingOf, STALE_MS, GIVE_WAY_MS, THEN_M };
+module.exports = { start, probe, mono, Tracker, Cameras030, cameraQuery, cameraPanel, decodeEvent, decodeEvents, decodeLanes, decodeDart, thenOf, staleThen, straightOn, metres, describe, routingOf, STALE_MS, GIVE_WAY_MS, THEN_M };

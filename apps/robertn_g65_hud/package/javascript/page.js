@@ -3,7 +3,7 @@
 // The kit presents these targets to touch and the iDrive controller.
 const showroom = require('./showroom');
 const NativeMenus = require('./native_menus');
-const { BAND, PROFILES } = require('./projection');
+const { BAND, UPPER, PROFILES } = require('./projection');
 const { palette } = require('./art030');
 const G = require('./kit/gauges');
 const themes = require('./kit/themes');
@@ -47,7 +47,7 @@ class Page {
         this.slotLayout = null;          // Readouts: the layout whose slots are edited (null: the one showing)
         this.slot = null;                // Readouts: the slot picked (its id)
         this.cat = sensors.CATS[0];      // Readouts: the sensor group shown
-        this.scene = 'Guidance';
+        this.scene = showroom.SCENES[0];
         this.native = new NativeMenus(this);
         this.layoutPage = Math.max(0, Math.floor(PROFILES.indexOf(hud._chosenName()) / 6));
     }
@@ -164,8 +164,8 @@ class Page {
 
     windshieldTab(cv) {
         const w = 764, x = CX + w + 24;
-        label(cv, CX, 71, 'G65 design preview');
-        cv.text('Centre screen only', CX + w, 71, 16, C.dim, { align: 'right', literal: true });
+        label(cv, CX, 71, 'HUD examples');
+        cv.text('Sample data', CX + w, 71, 16, C.dim, { align: 'right', literal: true });
         cv.card(CX, 85, w, 256, 16, [[0, '#192d47'], [0.52, '#0a1422'], [1, '#04080f']]);
         try {
             const id = showroom.image(this.hud.art, this.scene, (k) => this.get(k));
@@ -180,28 +180,25 @@ class Page {
                 this.scene = v; this.kick();
             }, 'scene:' + v);
         });
-        cv.text('On the windshield', CX, 448, 20, C.text, { font: 'bold', literal: true });
-        cv.text('BMW continues to display speed, speed limits and vehicle alerts.', CX, 480, 19, C.off, { literal: true });
+        cv.text('BMW displays speed, limits and vehicle alerts', CX, 448, 20, C.text, { font: 'bold', literal: true });
+        cv.text('Road view is a schematic. Camera alerts use BMW data.', CX, 480, 19, C.off, { literal: true });
         const rw = CR - x;
         let y = 54;
-        for (const key of ['projection', 'navDirections', 'street', 'lanes', 'motion', 'positionMarker', 'accent']) {
+        for (const key of ['projection', 'navDirections', 'street', 'lanes', 'motion', 'roadView', 'bmwCameras']) {
             const item = this.item(key);
             if (item.type === 'bool') y = this.toggleRow(cv, x, y, rw, item.label, key);
-            else {
-                if (key === 'accent') cv.circle(x + rw - 183, y + 28, 9, palette[this.get('accent')]);
-                y = this.pickRow(cv, x, y, rw, item.label, key);
-            }
+            else y = this.pickRow(cv, x, y, rw, item.label, key);
         }
     }
 
     /* ---------- Layouts ---------- */
     lookTab(cv) {
         const current = this.shownName(), key = this.lookKey();
-        const options = ['g65', 'off'], names = ['G65', 'Off'];
+        const options = ['g65', 'off'], names = ['Guidance', 'Off'];
         const page = this.layoutPage;
         const mode = this.modes().find((m) => key === m[0]);
         label(cv, CX, 86, 'Layout for ' + (mode ? mode[1] : 'all modes'));
-        options.forEach((value, i) => option(cv, CX + 336 + i * 120, 55, 110, 46, names[i], value === current,
+        options.forEach((value, i) => option(cv, CX + 348 + i * 168, 55, 158, 46, names[i], value === current,
             () => this.chooseLayout(key, value), 'layout:' + value));
         for (let i = 0; i < 2; ++i) option(cv, CR - 278 + 142 * i, 55, 136, 46, i ? '7 – 12' : '1 – 6',
             i === page, () => { this.layoutPage = i; this.kick(); }, 'page:' + i);
@@ -329,13 +326,13 @@ class Page {
                 by + (BAND.y * s + cy * (1 - s) + p.y) * k, BAND.w * k * s, BAND.h * k * s);
             cv.noclip();
         }
-        dashed(cv, bx + BAND.x * k, by + BAND.y * k, BAND.w * k, BAND.h * k, A(C.blueHi, 0.9));
+        dashed(cv, bx + UPPER.x * k, by + UPPER.y * k, UPPER.w * k, UPPER.h * k, A(C.blueHi, 0.9));
         cv.text('BMW display area', bx + bw / 2, by + 312 * k, 18, C.dim, { align: 'center', literal: true });
         const rx = bx + bw + 40, pad = 76, gap = 9, mx = rx + pad + gap, my = 100;
         label(cv, rx, 70, 'Move instruments');
         const step = (dx, dy) => () => {
-            if (dx) this.set('hudX', clampStep(this.item('hudX'), p.x + dx));
-            if (dy) this.set('hudY', clampStep(this.item('hudY'), p.y + dy));
+            if (dx) this.set('hudX', clampStep(this.item('hudX'), p.dx + dx));
+            if (dy) this.set('hudY', clampStep(this.item('hudY'), p.dy + dy));
         };
         padBtn(cv, mx, my, pad, 'up', step(0, -10), 'move:up');
         padBtn(cv, rx, my + pad + gap, pad, 'left', step(-10, 0), 'move:left');
@@ -343,7 +340,7 @@ class Page {
         padBtn(cv, mx + pad + gap, my + pad + gap, pad, 'right', step(10, 0), 'move:right');
         padBtn(cv, mx, my + 2 * (pad + gap), pad, 'down', step(0, 10), 'move:down');
         const tx = rx + 270;
-        cv.text('X   ' + p.x + '     Y   ' + p.y, tx, my + 60, 19, C.blueHi, { font: 'bold', literal: true });
+        cv.text('X   ' + p.dx + '     Y   ' + p.dy, tx, my + 60, 19, C.blueHi, { font: 'bold', literal: true });
         note(cv, tx, my + 107, ['Reduce size for more room.', 'Guidance stays fixed.', 'Calibration requires Park.']);
         this.stepRow(cv, rx, 365, CR - rx, 'Size', 'hudScale', (val) => val + ' %');
         this.pickRow(cv, rx, 433, CR - rx, 'Default layout', 'hudLayout');

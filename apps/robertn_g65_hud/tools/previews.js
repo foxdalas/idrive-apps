@@ -17,11 +17,16 @@ const chrome = process.env.CHROME || (process.platform === 'darwin'
 
 function collect() {
     const ctx = context(), hud = new Projection(ctx), client = hud.client;
-    const readings = { rpm: 4250, speed: 98, stage: 'D', gear: 3, oil: 95, coolant: 90, boost: 1.1, torque: 290,
+    const readings = { rpm: 4250, stage: 'D', gear: 3, oil: 95, coolant: 90, boost: 1.1, torque: 290,
         range: 310, ambient: 18, gLat: 0.42, gLong: -0.3, tyreP: 2.4, tyreT: 30, fuelL: 38, intake: 24 };
     const profiles = {};
+    // The position page applies fit, scale and translation after loading
+    // this thumbnail. Store it in design coordinates exactly once.
+    hud._place = () => {};
     try {
         hud.car.data = () => readings;
+        hud.tripMs = 3600000;
+        hud.tripKm = 43;
         const raw = hud._raw.bind(hud);
         hud._raw = (k) => Object.prototype.hasOwnProperty.call(readings, k) ? readings[k] : raw(k);
         hud._now = () => new Date(2026, 9, 15, 16, 28);

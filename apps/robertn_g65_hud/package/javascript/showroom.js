@@ -6,40 +6,45 @@
 const rec = require('./kit/record');
 const { Canvas } = require('./kit/canvas');
 const { decodeLanes } = require('./nav');
-const glass = require('./glass');
+const { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip } = require('./context030');
 const IMAGE = 0x47363501;
-const SCENES = ['Guidance', 'Speed', 'Cruise', 'Coach', 'Emergency'];
+const SCENES = ['Turn', 'Roundabout', 'Road', 'Camera', 'Section'];
 const lanes = decodeLanes({ rows: [{ recommendedCarPositionLaneIndex: 2, lanes: [
     { otherDirections: ['STRAIGHT_ON'] }, { otherDirections: ['STRAIGHT_ON'] },
     { isHighlighted: true, directionsToFollow: ['RIGHT'] }
 ] }] });
-function draw(art, scene, get) {
-    const miles = get('units') === 'us';
-    const model = { verified: true, fresh: true, marker: get('positionMarker'), showSpeed: true,
-        indicated: miles ? 29 : 48, miles, sign: 'PrimaryECE', signValue: miles ? 30 : 50, accent: get('accent') };
+function example(scene, miles) {
+    const turn = { kind: 'turn', dir: 'RIGHT', road: 'First Street', dist: miles ? '500' : '150', unit: miles ? 'ft' : 'm' };
+    const road = { width: 3.5, cars: [{ kind: 'car', x: 23, width: 1.9 }] };
     switch (scene) {
-        case 'Guidance': {
-            const m = { kind: 'turn', dir: 'RIGHT', road: 'First Street', dist: miles ? '500' : '150', unit: miles ? 'ft' : 'm' };
-            const row = get('lanes') && art.lanes(lanes);
-            model.maneuver = Buffer.concat([art.turn(m, get('street')), row || Buffer.alloc(320 * 44 * 4)]);
-            break;
-        }
-        case 'Cruise':
-            model.sign = 'SecondaryECE';
-            model.target = model.signValue;
-            model.assist = 'CruiseSpeed';
-            break;
-        case 'Coach': model.coach = 'Active'; break;
-        case 'Emergency': model.severity = 'PreWarning2'; break;
-        case 'Speed': break;
+        case 'Turn': return { turn, lanes };
+        case 'Roundabout': return { turn: Object.assign(turn, { kind: 'roundabout', exit: 2, exitAngle: 125,
+            side: 'right', road: 'Via Júlia' }) };
+        case 'Road': return { road, turn: Object.assign(turn, { dir: 'STRAIGHT_ON', dist: '1.0', unit: miles ? 'mi' : 'km' }) };
+        case 'Camera': return { turn, panel: { kind: 'single', dist: miles ? '800' : '250', unit: miles ? 'ft' : 'm' } };
+        case 'Section': return { panel: { kind: 'section', dist: miles ? '900' : '300', unit: miles ? 'ft' : 'm' } };
         default: throw new Error('Invalid preview');
     }
-    return glass.viewport(model);
+}
+
+function compose(art, model, get) {
+    const { turn, road, panel } = model;
+    const cv = new Canvas(800, 240);
+    const copy = (r, pixels) => cv.blit({ w: r.w, h: r.h, d: pixels }, r.x, r.y - 42);
+    const row = turn && get('lanes') && laneStrip(art, model.lanes);
+    if (turn) copy(TURN, art.turn(turn, get('street')));
+    if (road || panel) copy(turn ? COMPANION : SOLO, context(art, layout(road, panel)));
+    if (row) copy(ROW, row);
+    return Buffer.from(cv.d);
+}
+
+function draw(art, scene, get) {
+    return compose(art, example(scene, get('units') === 'us'), get);
 }
 
 let last;
 function image(art, scene, get) {
-    const key = [scene, get('accent'), get('units'), get('positionMarker'), get('lanes'), get('street')].join('|');
+    const key = [scene, get('units'), get('lanes'), get('street')].join('|');
     if (key !== last) {
         const pixels = draw(art, scene, get);
         if (!pixels) throw new Error('Invalid preview inputs');
@@ -53,4 +58,4 @@ function image(art, scene, get) {
     }
     return IMAGE;
 }
-module.exports = { SCENES, image, draw };
+module.exports = { SCENES, image, draw, example, compose };

@@ -205,13 +205,17 @@ class ClusterRender extends EventEmitter {
     // policy decision must precede the very first frame every time.
     _forgetHud() {
         this.g65 = false;
+        this.context030 = false;
         this.layers.clear();
         this.layerHosts.clear();
         this.pendingFrames.clear();
     }
 
-    heartbeat(quiet, state) {
-        if (this.ready && this.g65 && !this.blocked) this._send({ op: 'hud_alive', quiet: quiet ? 1 : 0, state });
+    heartbeat(quiet, state, traffic, road, camera) {
+        if (!this.ready || !this.g65 || this.blocked) return;
+        const msg = { op: 'hud_alive', quiet: quiet ? 1 : 0, state };
+        if (this.context030) Object.assign(msg, { traffic: traffic ? 1 : 0, road, camera });
+        this._send(msg);
     }
 
     connect() {
@@ -328,8 +332,9 @@ class ClusterRender extends EventEmitter {
 
     _event(ev) {
         if (ev.ev === 'hello') {
-            this.g65 = ev.g65_hud === 1 && ev.guarded_hud === 2 && ev.backend === 'id7' &&
+            this.g65 = ev.g65_hud === 1 && ev.g65_context === 1 && ev.guarded_hud === 2 && ev.backend === 'id7' &&
                 String(ev.targets || '').split(',').indexOf('hud:800x480') >= 0;
+            this.context030 = this.g65;
             this.backend = ev.backend;
             this.targets = ev.targets;
             this.hostEdge = ev.host_edge === 1;   /* takes a host's edge_* */

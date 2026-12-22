@@ -8,7 +8,7 @@ It uses the Cluster renderer service. Maps on cluster is optional.
 
 | Destination | Content |
 | --- | --- |
-| Windshield, optional 800×480 HUD slot | A turn with lanes, a position marker, an instrument layout or a parked alignment view |
+| Windshield, optional 800×480 HUD slot | A turn with lanes, optional road and camera cues, a position marker, an instrument layout or parked alignment |
 | Instrument cluster map | The Maps on cluster app continues to draw the upper card and the ETA |
 | Central display | Settings, signal status and five design previews on sample inputs |
 | Local reference renderer | Speed, limits, cruise, coaching, warning states, colours and guidance in an 800×240 viewport |
@@ -16,16 +16,16 @@ It uses the Cluster renderer service. Maps on cluster is optional.
 KOMBI owns the base HUD. The 030 service can request the ordinary popup
 slot 0x323. An interface for replacing scene 200 from the head unit has
 not been confirmed. Vehicle speed, speed limit signs and factory alerts
-remain in that scene. The full composition in `glass.js` is used on the
-centre display and the bench only. It has no connection to the renderer
-socket. The app does not project simulated data, a reconstructed lead
-vehicle or an inferred emergency stage. GNSS supplies fix validity for the
-marker. No coordinates are stored.
+remain in that scene. The full composition in `glass.js` is for the bench only.
+It has no connection to the renderer socket. The five centre previews use
+the same optional layers as the app with example values. The windshield
+path only takes live inputs. GNSS supplies fix validity for the optional
+idle marker. No coordinates are stored.
 
 ## Install from the preview source
 
 In mgu Store, refresh `foxdalas/idrive-apps` on `card-preview`. Install
-**G65 HUD 0.1.1** with **Cluster renderer 0.10.13**. For the upper lane
+**G65 HUD 0.1.2** with **Cluster renderer 0.10.14**. For the upper lane
 card also update **Maps on cluster 0.11.9** and **waze-on-cluster 0.19.10**.
 The app includes the art. No second source or file transfer is needed.
 
@@ -33,19 +33,42 @@ The app includes the art. No second source or file transfer is needed.
    installed, keep its **Show on** setting on **Cluster** for this check.
    An explicit HUD map takes priority over the new app.
 2. Open **G65 HUD**. **Preview** cycles the centre display only.
-   **Layouts** selects the active profile. **Readouts** assigns 27 possible
+   **Layouts** selects the active profile. **Readouts** assigns 26 possible
    readings to the nine configurable fields. **Settings** includes startup,
    guidance, unit, position, threshold and drive mode options. Cars with a
    compatible full-screen touch renderer can also use the interactive page.
-3. In the G65 layout wait for the warning and emergency status fields.
-   The marker requires a current position fix. Start a route and check
-   the turn, street name and lane directions. If the route was running
-   before the renderer started, check the first turn as well.
-4. To withdraw the app, switch off **Enable HUD app**. This returns the
+3. In **Layouts** choose **Guidance**. Wait for the warning and emergency
+   status fields. Start a route and check the first turn and lane directions.
+   **Idle position marker** is off by default. When enabled it needs a fresh
+   fix and has no heading information.
+4. **BMW camera alerts** starts on. **Road view (test)** starts off. Enable
+   the latter in **Settings** while parked to try the same-lane schematic.
+   Check the source status separately from the popup status. An empty
+   picture cannot tell you whether the lane is clear or cameras are absent.
+5. To withdraw the app, switch off **Enable HUD app**. This returns the
    optional windshield cues to Maps if they were enabled there. Its own
    G65 switches are independent. If installed, Maps **Save logs** includes
    the renderer log. The app logs only a state code to the renderer at
    most once per second, independently of slot status.
+
+## What matches the G65 sHUD
+
+The reference is the windshield guidance panel in SlopeHudDiApp and the
+phone step selection in ProjectedModesApp, data set 4.62.12. The lower
+Panoramic Vision display is a separate surface. This port uses bitmap
+masks, BMW Numerals and BMW Type Next UI glyph metrics from the included
+artwork. Unsupported glyphs can cause a label to be omitted.
+
+| Element | G65 reference | High3 adaptation |
+| --- | --- | --- |
+| New turn | 500 ms, fade in, 75 to 100 percent, 21 px right and 43 px down | Same timing and horizontal motion. Vertical travel is 10 px to fit the grid |
+| Lane arrows | Below the street, 32 px masks, 1000 ms fade in | 24 px masks on the right, same entrance time. Invalid or withdrawn data clears immediately |
+| Phone label | First step, current road above 3 km, maneuver cue up to 3 km | Uses the displayed distance, which may be rounded. Uses current road when cue text is missing |
+| Road and camera | Full appearance and transitions unverified | App-specific schematic and amber symbol |
+
+A distance or street update leaves the turn in place. The physical popup
+can still arrive late or be displaced by the car. Timing checks use the
+app and renderer on a bench. Optical timing on the glass is unverified.
 
 ## Runtime behaviour
 
@@ -57,12 +80,27 @@ The app includes the art. No second source or file transfer is needed.
   flags. It polls GuidanceEventList while routing. A route change discards
   previous queries. A phone step expires after three seconds. Confirmed
   lane recommendations follow the step until a change or an explicit clear.
-- `projection.js` sends one turn pair or one upper instrument layout.
+- `nav.js` also asks the BMW event list for speed and section cameras in
+  a separate query, with or without a route. The app requires an affirmative
+  `speedLimitWarningsEnabled` flag. This is a conservative filter. It cannot
+  establish whether a particular BMW camera service is available. The nearest
+  reliable event within 1 km can appear. A section in progress is marked
+  without an estimated remaining distance. Information expires at 1750 ms.
+  The car logs examined so far contain no verified example of this event.
+- `traffic030.js` uses two advancing `SichtAbsicht` frames, a confirmed
+  ego lane and plausible vehicle dimensions. It uses positive longitudinal
+  positions up to 160 m for perspective. The sign and scale still need
+  confirmation on the vehicle. It omits adjacent lanes, hides reduced or
+  warning frames and drops stale data after 300 ms. The illustrative
+  road has no registration to road geometry or the driver's line of sight.
+- `projection.js` sends one turn with optional lanes and context, a separate
+  context picture without a turn, or an upper instrument layout.
   Twelve layouts are included. The two alignment views require fresh
   stationary and Park readings. Extra engine diagnostics default to off.
   Readout availability depends on the car.
 - The service suppresses only the optional Maps cues while the app holds
-  them. A missing heartbeat releases the connection after 2500 ms. Other
+  them. A missing heartbeat releases the connection after 500 ms with moving
+  road data and 2500 ms otherwise. Other
   active HUD apps and an explicit map take priority. `G65 HUD: programme`
   reports the client's selection. Look for an independent grant of
   `0x01000400` in `0x323` for evidence of mapping. A grant alone cannot
@@ -77,6 +115,9 @@ a test display port and synthetic vehicle events.
 ```sh
 make -C ../../native/cluster-render build/host/host_service
 node test/logic.js
+node test/events030.js
+node test/transitions.js
+node test/fit030.js
 node test/boot.js
 node test/controller.js
 node test/ui.js
@@ -85,6 +126,10 @@ node test/glass.js
 node tools/build.js
 node tools/gallery.js /tmp/g65-hud-preview
 ```
+
+Open `index.html` in the output directory for the gallery. `motion.html`
+compares the adapted placement with reconstructed reference geometry
+using the same example inputs. It does not contain a recording of a G65.
 
 The 63 pixel references compare the JS viewport with the bench C++
 compositor when both receive the same navigation buffers. This is not a

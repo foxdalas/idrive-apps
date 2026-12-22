@@ -58,19 +58,26 @@ details ol{margin:14px 0 4px;padding-left:22px;max-width:940px}li{margin:9px 0}b
 @media(max-width:880px){main{padding:20px 4%}.layout{grid-template-columns:1fr;gap:22px}.info{display:block;padding:18px 0}.info p{font-size:15px}#tag{display:block;margin-bottom:5px}#options{grid-template-columns:repeat(2,minmax(0,1fr));max-height:340px}nav{gap:20px}nav button{font-size:15px}.bottom{display:block}.bottom p{margin-top:18px}#note{font-size:14px}}
 @media(max-width:550px){.brand svg{width:30px}.brand{gap:8px}h1{font-size:22px}header{margin-bottom:13px}.meta{font-size:11px}.meta span{display:block}nav{display:grid;grid-template-columns:1fr 1fr;gap:2px 16px}nav button{padding:8px 0 10px;font-size:15px}.info{padding:15px 0}.coords{font-size:10px;inset:auto 18px 11px}.stage:before{inset:8px}.stage img{width:100%}.caption{margin-top:14px}.arrows{gap:6px}.arrows button{width:34px;height:34px}.caption h2{font-size:20px}#progress{display:none}#options button{font-size:14px;padding:9px 8px;gap:8px}#options{gap:4px}body[data-view=ui] .stage{aspect-ratio:1.9}#origin{max-width:60%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#zoom{color:var(--ice);font-size:13px;letter-spacing:0;padding:4px 8px;background:#1a293ba8;border-radius:10px}
+body:not([data-view=live]) #zoom{display:none}
+body[data-view=live].focus .stage{aspect-ratio:2.08}
+body[data-view=live].focus .stage img{position:absolute;width:100%;max-height:none;left:0;top:50%;transform:translateY(-33%)}
+.coords{align-items:center}
+@media(max-width:550px){#zoom{font-size:11px;padding:4px 6px}.coords{inset:auto 12px 9px}.coords #size{display:none}}
+.motion{font-size:14px;color:#a5dbff;text-decoration:none;padding:7px 11px;background:#102338;border-radius:8px}.motion:hover{background:#183857}@media(max-width:460px){.motion{font-size:12px;padding:6px}}
 </style>
 <main>
 <header>
 <div class="brand"><svg viewBox="0 0 48 36" fill="none" aria-hidden="true"><path d="M2 28 6 10Q7 6 11 5Q24 3 37 5Q41 6 42 10L46 28Q46 30 43 30H5Q2 30 2 28Z" stroke="#adcbdf" stroke-width="1.6"/><path d="M24 10 13 22 24 19 35 22Z" fill="#93caff"/><path d="M24 10 24 19 13 22Z" fill="white"/><path d="M8 25H40" stroke="#549ff2" stroke-width="1.8"/></svg>
 <h1>G65 HUD</h1></div>
-<div class="meta small"><span>iDrive 7 &nbsp;·&nbsp; High3</span> &nbsp; 030.016.002</div>
+<a class="motion" href="motion.html#play">▷&nbsp; Анимация HUD</a>
 </header>
 <nav aria-label="Разделы"></nav>
 <div class="info"><span id="tag"></span><p id="lead"></p></div>
 <div class="layout">
 <section class="show">
 <div class="stage"><img id="image" alt=""><div id="empty" hidden>Слой снят</div>
-<div class="coords"><span id="origin"></span><span id="size"></span></div></div>
+<div class="coords"><span id="origin"></span><button id="zoom" aria-pressed="true">Весь кадр</button><span id="size"></span></div></div>
 <div class="caption"><div aria-live="polite"><h2 id="title"></h2><p id="note"></p></div>
 <div class="arrows"><span id="progress"></span>
 <button id="prev" aria-label="Предыдущий кадр"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m15 5-7 7 7 7"/></svg></button>
@@ -83,11 +90,12 @@ details ol{margin:14px 0 4px;padding-left:22px;max-width:940px}li{margin:9px 0}b
 <div class="bottom">
 <details><summary>Как проверить в iDrive</summary>
 <ol>
-<li>В mgu Store обнови источник <b>foxdalas/idrive-apps</b>, ветка <b>card-preview</b>. Выбери <b>G65 HUD 0.1.1</b> и <b>Cluster renderer 0.10.13</b>. Для карточки над картой обнови и Maps on cluster до <b>0.11.9</b>.</li>
+<li>В mgu Store обнови источник <b>foxdalas/idrive-apps</b>, ветка <b>card-preview</b>. Выбери <b>G65 HUD 0.1.2</b> и <b>Cluster renderer 0.10.14</b>. Для карточки над картой обнови и Maps on cluster до <b>0.11.9</b>.</li>
 <li>На стоянке включи штатный HUD в обычном режиме. Если Maps выводит на HUD саму карту, выбери <b>Show on → Cluster</b>. Карта с явным выбором HUD занимает слот.</li>
 <li>Открой <b>G65 HUD</b>. Справа проверь состояния сигналов, сверху статус программы. <b>Preview</b> меняет только центральный экран. <b>Layouts</b> выбирает раскладку, <b>Readouts</b> назначает показания, <b>Settings</b> открывает параметры.</li>
-<li>При свежей позиции без ведения проверь маркер. Затем запусти маршрут. Если приборка оставила штатное ведение на стекле, в меню появится ожидание слота.</li>
-<li>Для возврата отключи <b>Enable HUD app</b>. Чтобы убрать также старые подсказки Maps, отключи его опции G65. Сохрани журнал через <b>Save logs</b> в Maps on cluster.</li>
+<li>Оставь режим <b>Guidance</b>. <b>BMW camera alerts</b> включены по умолчанию. Для схемы дороги на стоянке включи <b>Road view (test)</b>. Отдельный маркер позиции по умолчанию выключен.</li>
+<li>События камер проверяются с маршрутом и без него. При активном предупреждении BMW приложение убирает свои слои. После поездки сохрани журнал через <b>Save logs</b> в Maps on cluster.</li>
+<li>Для возврата отключи <b>Enable HUD app</b>. Чтобы убрать также старые подсказки Maps, отключи его опции G65.</li>
 </ol>
 </details><p>Кадры собраны кодом приложения на тестовых значениях. Видимость и яркость на стекле требуют проверки в автомобиле.</p>
 </div>
@@ -95,8 +103,8 @@ details ol{margin:14px 0 4px;padding-left:22px;max-width:940px}li{margin:9px 0}b
 <script>
 const data=/*CATALOG*/[];
 const tabs={
- live:['Проекция 030','Слои приложения','На стекле 030 приложение показывает поворот с полосами или маркер позиции. Скорость, ограничения и штатные предупреждения остаются у KOMBI.','Координаты слота 0x323'],
- bench:['Полный HUD G65','Только стенд','Полная композиция на копии сцены. Доступ к базовой сцене 200 в автомобиле не подтверждён.','Композиция G65'],
+ live:['Проекция 030','Примеры 0.1.2','Камеры и дорожная схема используют данные BMW. Примеры ниже собраны на тестовых значениях. Скорость, знаки и штатные предупреждения выводит приборка.','Слот HUD 0x323'],
+ bench:['Стенд G65','Только стенд','Полная композиция на копии сцены. Доступ к базовой сцене 200 в автомобиле не подтверждён.','Композиция G65'],
  instruments:['Приборы','Раскладки 030','Эти раскладки занимают верхнее поле. В обычном режиме навигация временно сменяет показания перед манёвром.','Верхняя область'],
  ui:['Меню iDrive','Центральный экран','Первые два кадра показывают страницу для штатного контроллера. Остальные — интерфейс с дополнительным сервисом ввода.','Экран приложения']
 };
@@ -158,6 +166,12 @@ function init(){
  const [g,k]=location.hash.slice(1).split('/');
  pick(data.find(x=>x.group===g&&x.key===k)||data.find(x=>x.group===g)||data[0]);
 }
+document.body.classList.add('focus');
+byId('zoom').onclick=()=>{
+ const focus=document.body.classList.toggle('focus');
+ byId('zoom').setAttribute('aria-pressed',String(focus));
+ byId('zoom').textContent=focus?'Весь кадр':'Увеличить';
+};
 byId('prev').onclick=()=>move(index-1);byId('next').onclick=()=>move(index+1);
 addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;
  if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();move(index+(e.key==='ArrowRight'?1:-1))}

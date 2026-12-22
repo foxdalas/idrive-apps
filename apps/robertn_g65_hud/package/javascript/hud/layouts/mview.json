@@ -69,37 +69,6 @@
       "class": "content"
     },
     {
-      "id": "speed2",
-      "type": "text",
-      "z": 10,
-      "x": 454,
-      "y": 148,
-      "w": 128,
-      "h": 33,
-      "text": "{{speed2}}",
-      "font": "big",
-      "color": "fg",
-      "align": "right",
-      "class": "overlay",
-      "toggle": "secondarySpeed"
-    },
-    {
-      "id": "speed2_u",
-      "type": "text",
-      "z": 10,
-      "x": 590,
-      "y": 158,
-      "w": 73,
-      "h": 20,
-      "text": "{{u:speed2}}",
-      "font": "label",
-      "color": "dim",
-      "align": "left",
-      "class": "overlay",
-      "spacing": 0,
-      "toggle": "secondarySpeed"
-    },
-    {
       "id": "oil_label",
       "type": "text",
       "z": 10,

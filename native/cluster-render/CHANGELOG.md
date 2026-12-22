@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.11.0
+
+An app that hosts the map can name the place for its turn card there, and the
+map's producer is told where.
+
 ## 0.10.15
 
 On 030 retry a failed initial HUD scene load up to three times while
@@ -101,7 +106,6 @@ Test while parked. On CarPlay 030_016_002 the top card tries slot 0x102
 only when the cluster reports it available. Check the media widget and
 save logs. If the strip cannot be shown it returns to the map. Select
 Below the arrow or Off to stop using this slot. No change to iDrive 8 layout.
-
 ## 0.10.0
 
 An app that hosts the map can name the map layout it wants there, and the map's

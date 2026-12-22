@@ -300,13 +300,13 @@ until the phone resumes guidance with fresh descriptions.
 the cluster is hidden (cluster-render README, "Guide hold"). The app's
 **Hide BMW's turn box** checkbox turns that off and on at once.
 
-**Turn card.** The default top card shows the next manoeuvre, distance
-and road. A separate bar below the phone's position arrow and street
-name shows the arrival time, distance to the destination when available
-and time left. If the renderer refuses the bar, the times stay on the
-card. Compact mode combines the instruction and times on one bottom
-line. Off hides both images. It shows and hides with the map, on
-the map slot only (not while hosted, not on the HUD). The app's **Turn
+**Turn card.** The top card shows the next manoeuvre, distance, street
+and lane recommendations. On 030 the time of arrival, distance left
+and time left can appear only in the separate clock area. The map
+stays free of trip times even if the clock is busy. The compact card
+puts directions below the arrow. Off hides both images. A host with
+a place for the turn card gets directions only ("Inside
+another app's scene" below). Both stay off the HUD. The app's **Turn
 card** sets where, kept in `turn_card_state_file`. Where the carplay
 build allows it, CarPlay asks the phone for the map alone and centres its
 car arrow in a narrow safe area (PATCH.md, Edit 4 "Safe area" and Edit 6).
@@ -424,8 +424,8 @@ The arrival time follows iDrive's clock format
 (`2:01 PM` or `14:01`), even during navigation. The card reads the time
 unit from Vehicle's statusNewCurrentUnitsStatusExt (SOME/IP 0xB510, event
 0x802E) and uses 24-hour time until it receives a valid setting. The time
-left (`12 min`, `1 h 05`) appears in the trip bar with the optional destination distance, or on the
-compact card when there is room for the road.
+left (`12 min`, `1 h 05`) appears with the optional destination distance in
+the clock strip on 030. Other firmware retains its original trip layout.
 
 The destination time comes from Guidance's finalDestinationInfo (event
 0x8005, `src/arrival.h`). Nothing in it says whether its hour is the car's
@@ -480,7 +480,8 @@ embedded HUD do not start a second set of directions.
 CarPlay trip estimates can arrive before the first manoeuvre. The preview
 keeps them while the route is active. The lower ETA waits up to 2.5 seconds
 for a normal guide grant, or up to 4 seconds if mapping is in progress.
-If the estimate had to move onto the map it can return on a late grant.
+A late grant restores the strip without writing times to the map. A new
+route gets its own attempt even if the previous clock was unavailable.
 While a valid ETA uses the lower row, normal lane arrows stay on the upper
 card. Priority BMW messages can still interrupt the display.
 
@@ -532,7 +533,11 @@ shows the map nowhere on one of its pages sends its host with `shown` 0
 and `hide` (PROTOCOL.md "Hosting from layers"): the map is then hidden,
 nothing of it sent, while the app's layers are drawn on that target and
 no other app shows the map; without `hide`, `shown` 0 puts it back on its
-own slot.
+own slot. The turn card is drawn on a hosted map only where the app gives
+it a place (PROTOCOL.md "The host's turn card"): as **Turn card** sets, at
+the app's top or bottom place, at the top when it has none at the bottom,
+scaled down to the width it names. With **From map app (CarPlay)** a
+hosted map has no card: CarPlay is then asked for the map alone.
 
 ### Settings
 

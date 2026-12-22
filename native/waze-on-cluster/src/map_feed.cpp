@@ -3,6 +3,7 @@
 #include "map_feed.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -48,8 +49,10 @@ MapFeed::MapFeed(const FeedConfig &cfg)
         refused_.clear();
         status_asked_ = false;
         target_states_.clear();   /* each target's comes again on this connection */
-        slot_since_ = -1;
-        slot_timer_paused_ = false;
+        slot_since_ = slot_retry_at_ = -1;
+        slot_retries_ = 0;
+        slot_failed_ = slot_timed_out_ = slot_timer_paused_ = false;
+        card_.refused = trip_.refused = false;
         log_info("render: connected to the cluster renderer (%s; %s)", client_.backend.c_str(), client_.targets.c_str());
         /* the target's size in this hello other than the one the layer was
          * made for (cluster-render's HUD found to be the F Series one) */
@@ -310,7 +313,7 @@ void MapFeed::set_card(const Maneuver &m, bool compact, unsigned size_pct)
     // main can deliver this update before set_trip_slot(), including
     // when rebuilding the feed. Keep the data. sync_card() requires a
     // current CarPlay provider and an enabled hold before publishing.
-    if (m.trip_only() && !compact) {
+    if (m.trip_only() && (cfg_.clock_only || !compact)) {
         if (trip_.px.empty() || inline_fallback_.arrival != m.arrival || inline_fallback_.remaining != m.remaining ||
             inline_fallback_.trip_distance != m.trip_distance)
             update_trip(m, clock_strip() && client_.takes_large_trip());
@@ -325,7 +328,7 @@ void MapFeed::set_card(const Maneuver &m, bool compact, unsigned size_pct)
         return;
     }
     // A turn countdown normally changes only the top image.
-    if (compact || m.arrival.empty()) {
+    if ((compact && !cfg_.clock_only) || m.arrival.empty()) {
         update_overlay(trip_, nullptr, 0, 0, 0, 0);
     } else if (!trip_.refused && (trip_.px.empty() || inline_fallback_.arrival != m.arrival ||
                inline_fallback_.trip_distance != m.trip_distance || inline_fallback_.remaining != m.remaining)) {
@@ -340,10 +343,21 @@ void MapFeed::set_card(const Maneuver &m, bool compact, unsigned size_pct)
     }
     std::vector<uint8_t> pixels;
     card_size_pct_ = size_pct >= 75 && size_pct <= 150 ? size_pct : 100;
+    // Never paint a time into the 030 map, even before the phone is
+    // identified, on a compact card or after the renderer refuses a strip.
+    if (cfg_.clock_only || hosted()) {
+        top.arrival.clear();
+        top.remaining.clear();
+        top.trip_distance.clear();
+    }
     card_lanes_ = !compact && top.has_lanes();
     card_bottom_anchor_ = compact;
     const auto size = render_turn_card(top, &pixels, compact, card_size_pct_);
-    update_overlay(card_, &pixels, size.w, size.h, kTurnCardX + (kTurnCardW - size.w) / 2,
+    // A host scales the image to its available height. Omit the
+    // transparent texture padding so the visible plate sets that scale.
+    const unsigned height = hosted() ? size.content_h : size.h;
+    pixels.resize((size_t)size.w * height * 4);
+    update_overlay(card_, &pixels, size.w, height, kTurnCardX + ((int)kTurnCardW - (int)size.w) / 2,
                    compact ? kTurnCardBottomY : kTurnCardTopY);
     sync_card();
 }
@@ -417,24 +431,29 @@ bool MapFeed::clock_strip() const
     // Draw only on the existing turn-box hold advertised by the preview renderer.
     // No panel fallback: keep the stock media widget available.
     uint32_t pw = 0, ph = 0;
-    return trip_slot_ && cfg_.guide_hold && !slot_failed_ && lo_.target == "map" &&
+    return !hosted() && trip_slot_ && cfg_.guide_hold && !slot_failed_ && lo_.target == "map" &&
            client_.backend == "id7" && target_size(client_.targets, "guide_auto", &pw, &ph) &&
            pw == 1920 && ph == 720;
 }
 
 void MapFeed::sync_card()
 {
-    // The target may change on reconnect, on a hold timeout or when
-    // the setting changes, without any change in the route itself.
+    // A stopped trip must not leave the next one waiting on a retry.
+    if (trip_.px.empty()) {
+        slot_failed_ = slot_timer_paused_ = slot_timed_out_ = false;
+        slot_since_ = slot_retry_at_ = -1;
+        slot_retries_ = 0;
+    }
+    // This target may change without any change in the route itself.
     const bool large = clock_strip() && client_.takes_large_trip();
     if (!trip_.px.empty() && !trip_.refused && large != (trip_.w == kClockW))
         update_trip(inline_fallback_, large);
     sync_overlay(card_, true);
     const bool keep_clock = inline_fallback_.trip_only() && trip_slot_ && cfg_.guide_hold;
-    sync_overlay(trip_, card_.layer != 0 || keep_clock);
+    sync_overlay(trip_, cfg_.clock_only ? clock_strip() : card_.layer != 0 || keep_clock);
     // A renderer without room for another image can keep ETA inline.
     // Avoid repeated requests until the trip ends or the mode changes.
-    if (trip_.refused && inline_fallback_.kind != Maneuver::None) {
+    if (!cfg_.clock_only && !hosted() && trip_.refused && inline_fallback_.kind != Maneuver::None) {
         std::vector<uint8_t> pixels;
         const auto size = render_turn_card(inline_fallback_, &pixels, false, card_size_pct_);
         inline_fallback_ = Maneuver();
@@ -447,16 +466,21 @@ void MapFeed::sync_card()
 void MapFeed::sync_overlay(Overlay &image, bool visible)
 {
     /* only over a map shown at its picture's size on a cluster target of
-     * the feed's own (the card's place is in the picture's pixels), and
-     * only while that map is shown and its video live: not before its
-     * first frame, stalled or refused. Otherwise no layer at all. */
+     * the feed's own (the card's place is in the picture's pixels), or at
+     * the place its host gives the card, and only while that map is shown
+     * and its video live: not before its first frame, stalled or refused.
+     * Otherwise no layer at all. */
     const bool live = lo_.visible && layer_state_ != "stalled" && layer_state_ != "error" && layer_state_ != "hidden";
-    const bool want = visible && !image.px.empty() && !image.refused && layer_ && live && !hosted() &&
-                      !scaling_ && !layout() && cfg_.target != "hud" && lo_.w == cfg_.video.w && lo_.h == cfg_.video.h;
+    // A host offers exactly one place. Never claim our separate clock
+    // strip, suppress a lane or put a second image on its surface.
+    const bool placed = hosted() ? &image == &card_ && host_.card_w && (host_.card_bottom || !card_bottom_anchor_) &&
+                                       layer_state_ != "waiting"
+                                 : !scaling_ && !layout() && lo_.w == cfg_.video.w && lo_.h == cfg_.video.h;
+    const bool want = visible && !image.px.empty() && !image.refused && layer_ && live && placed && cfg_.target != "hud";
     const bool strip = &image == &trip_ && clock_strip();
     const std::string target = strip ? "guide_auto" : lo_.target;
     const bool show = want && (!strip || layer_state_ == "shown");
-    if (!show || (image.layer && image.lo.target != target)) {
+    if (!show || (image.layer && (image.lo.target != target || image.lo.hosted != lo_.hosted))) {
         if (image.layer)
             client_.drop(image.layer);
         image.layer = 0;
@@ -478,15 +502,23 @@ void MapFeed::sync_overlay(Overlay &image, bool visible)
     lo.y = strip ? 659 - (int)image.h / 2 : lo_.y + image.y;
     lo.w = image.w;
     lo.h = image.h;
-    // On fallback, keep the same lower-row ownership as the native ETA.
-    if (&image == &trip_)
-        lo.lane_card = trip_slot_ && cfg_.guide_hold && lo.target == "map";
     if (&image == &card_) {
-        lo.lane_card = trip_slot_ && card_lanes_ && lo.target == "map";
+        lo.lane_card = !hosted() && trip_slot_ && card_lanes_ && lo.target == "map";
         lo.sx = lo.sy = card_size_pct_ / 100.0f;
         lo.pivot = true;
         lo.px = image.w / 2.0f;
         lo.py = card_bottom_anchor_ ? image.h : 0;
+    }
+    lo.hosted = lo_.hosted;
+    if (hosted()) {
+        /* at most as wide as the host's place, and inside its rect */
+        const int half = (image.w + 1) / 2;
+        lo.sx = lo.sy = std::min({lo.sx, host_.card_w / (2.0f * half), host_.h / (float)image.h});
+        const int tall = std::min((int)std::ceil(image.h * lo.sy), (int)host_.h);
+        lo.x = host_.card_x - half;
+        lo.px = half;
+        lo.y = card_bottom_anchor_ ? std::max(host_.card_bottom, host_.y + tall) - (int)image.h
+                                   : std::min(host_.card_top, host_.y + (int)host_.h - tall);
     }
     if (!image.layer) {
         cr::ImageOptions io;
@@ -528,8 +560,18 @@ void MapFeed::set_host(const cr::Host &h)
 {
     if (h == host_)
         return;
+    cr::Host map = h;   /* the host's, but for the card's place */
+    map.card_x = host_.card_x;
+    map.card_top = host_.card_top;
+    map.card_bottom = host_.card_bottom;
+    map.card_w = host_.card_w;
+    const bool card_only = map == host_;
     host_ = h;
-    host_unusable_ = remake_ = false;
+    if (card_only) {
+        sync_card();   /* the map stays as it is */
+        return;
+    }
+    host_unusable_ = remake_ = card_.refused = false;
     part_ = OutputPart();   /* the next layer's, if any */
     if (!hosted())
         log_info("render: %s is not hosted any more: the map on its own target", cfg_.target.c_str());
@@ -729,7 +771,7 @@ void MapFeed::poll(int64_t now_ms, short revents)
         const bool mapping = known && (target->second == "acquiring" || target->second == "parked" ||
                                        target->second == "shown");
         if (now_ms - slot_since_ >= (mapping ? 4000 : 2500)) {
-            log_warn("trip bar: guide_auto not shown, returning to map");
+            log_warn("trip bar: guide_auto not shown, waiting for a grant");
             slot_failed_ = true;
             // Only a new grant merits an early retry. A shown target
             // whose lower row is still occupied must not spin.
@@ -742,7 +784,8 @@ void MapFeed::poll(int64_t now_ms, short revents)
         if (slot_retry_at_ < 0)
             slot_retry_at_ = now_ms + 60000;
         const bool granted = slot_timed_out_ && known && target->second == "shown";
-        if ((granted || now_ms >= slot_retry_at_) && trip_.layer && layer_state_ == "shown") {
+        if ((granted || now_ms >= slot_retry_at_) && !trip_.px.empty() && trip_slot_ && cfg_.guide_hold &&
+            !hosted() && layer_state_ == "shown") {
             ++slot_retries_;
             slot_failed_ = slot_timed_out_ = false;
             slot_retry_at_ = -1;

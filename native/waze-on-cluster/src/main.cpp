@@ -543,6 +543,7 @@ int serve(Config cfg)
 
     FeedConfig fc;
     const bool eta030 = !id8 && carplay_030("/usr/bin/carplay");
+    fc.clock_only = eta030;
     if (eta030)
         log_info("trip bar: CarPlay 030_016_002 detected, checking guide_auto during guidance");
     fc.socket = cfg.str("render_socket");

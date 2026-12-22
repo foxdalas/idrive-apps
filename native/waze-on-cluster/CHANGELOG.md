@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.20.0
+
+The turn card also shows on a map inside another app's cluster design,
+where that app gives it a place.
+
 ## 0.19.11
 
 On 030 keep CarPlay trip information that arrives before the first
@@ -63,7 +68,6 @@ version. Keep Cyrillic units legible in HUD distances.
 On CarPlay 030.016.002, offer an optional marker between routes while
 the phone picture, HUD and position fix are available. Report projection
 state and reasons for yielding to the stock HUD.
-
 ## 0.19.1
 
 Maps on cluster reuses the checked Android Auto display settings when

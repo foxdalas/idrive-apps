@@ -148,19 +148,26 @@ void MapFeeds::set_maneuver(const Maneuver &m)
     send_card();
 }
 
+bool MapFeeds::compact_card() const
+{
+    return !card_top_ && !(cluster_ && cluster_->card_top_only());
+}
+
 void MapFeeds::send_card()
 {
     if (!cluster_)
         return;
+    card_compact_ = compact_card();
+    card_hosted_ = cluster_->hosted();
     /* none to draw, or no map to draw it over: nothing rendered */
     if (!card_on_ || !card_has_map() ||
-        (maneuver_.kind == Maneuver::None && !(card_top_ && maneuver_.trip_only()))) {
+        (maneuver_.kind == Maneuver::None && !((card_top_ || base_.clock_only) && maneuver_.trip_only()))) {
         cluster_->set_card(nullptr, 0, 0, 0, 0);
         return;
     }
     /* below the arrow the compact card, clear of the phone's street name
      * (turn_card.h) */
-    cluster_->set_card(maneuver_, !card_top_, card_size_pct_);
+    cluster_->set_card(maneuver_, card_compact_, card_size_pct_);
 }
 
 void MapFeeds::set_guide_hold(bool hold)
@@ -198,6 +205,7 @@ void MapFeeds::poll(int64_t now_ms)
         cluster_->poll(now_ms);
     if (hud_)
         hud_->poll(now_ms);
+    follow_card();
     feed_hud(now_ms);
 }
 
@@ -222,8 +230,15 @@ bool MapFeeds::poll(int64_t now_ms, const std::vector<pollfd> &fds, size_t first
         if ((rev & (POLLIN | POLLHUP | POLLERR)) || f->connected() != was_conn)
             renderer_ev = true;
     }
+    follow_card();
     feed_hud(now_ms);
     return renderer_ev;
+}
+
+void MapFeeds::follow_card()
+{
+    if (cluster_ && (card_compact_ != compact_card() || card_hosted_ != cluster_->hosted()))
+        send_card();
 }
 
 void MapFeeds::feed_hud(int64_t now_ms)

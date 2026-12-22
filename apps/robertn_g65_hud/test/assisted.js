@@ -22,6 +22,17 @@ function sample(ms,lane,change,sign,kind=3) {
     return s;
 }
 function test(){
+    const Projection = require('../package/javascript/projection');
+    const trace = new Trace(), batches = [];
+    const pulse = { programme:{state:'context'}, sources:{traffic:{trace,active:true,counts:{}}},
+        directions:{laneStatus:()=>({}),cameraStatus:()=>'off'},client:{g65:true,
+            heartbeat:(q,s,m,t,c,f)=>batches.push(f.road16)} };
+    for (const ms of [0,50,100,150]) {
+        trace.lines.push(String(ms));
+        if (ms===50) pulse.programme.road={};
+        Projection.prototype._heartbeat.call(pulse,ms);
+    }
+    assert.deepStrictEqual(batches,['0',undefined,'50;100;150']);
     const art = new Art030();
     for(const sign of [-1,1]){
         let now=0;

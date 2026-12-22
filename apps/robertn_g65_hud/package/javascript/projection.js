@@ -210,7 +210,13 @@ class Projection {
         if (traffic.active) {
             for (const name of Object.keys(traffic.counts)) fields[name] = Math.min(65535, traffic.counts[name]);
         }
-        if (traffic.trace && traffic.trace.lines.length) fields.road16 = traffic.trace.take();
+        // Urgent status changes can pulse much sooner than the ordinary
+        // renewal. Keep samples queued across these early heartbeats.
+        if (traffic.trace && traffic.trace.lines.length &&
+            (this.lastBatch == null || now - this.lastBatch >= 95)) {
+            fields.road16 = traffic.trace.take();
+            this.lastBatch = now;
+        }
         if (traffic.trace && this.sources.geometry && (!this.nextGeometry || now >= this.nextGeometry)) {
             fields.curve16 = this.sources.geometry.snapshot();
             this.nextGeometry = now+1000;

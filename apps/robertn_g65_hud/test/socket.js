@@ -6,6 +6,24 @@ const F = require('./fixture');
 const Projection = require('../package/javascript/projection');
 const { ClusterRender: Client } = require('../../../native/cluster-render/js/cluster_render_client');
 const { wait, until } = F;
+const manifest = require('../package/manifest.json');
+
+// The installer builds the unit's field list from the manifest. A test bus
+// that accepts every subscription could hide a missing field in the app.
+function checkSubscriptions(ctx) {
+    for (const { iface, instance, fields, opts } of ctx.calls) {
+        const grant = manifest.proxies[iface];
+        assert(grant, 'Missing proxy ' + iface);
+        if (grant === '*') continue;
+        const allowed = [].concat(grant.instances || []);
+        assert(allowed.includes('*') || allowed.includes(instance), iface + ' instance ' + instance);
+        for (const name of Object.keys(fields)) {
+            const attr = grant.attributes && grant.attributes[name];
+            assert(attr && attr.includes('s'), 'Missing subscription ' + iface + '.' + name);
+            if (opts && opts.pollMs) assert(attr.includes('r'), 'Missing getter ' + iface + '.' + name);
+        }
+    }
+}
 
 async function session(high3, action) {
     const ctx = F.context(), host = await F.host(ctx, high3);
@@ -27,6 +45,7 @@ async function session(high3, action) {
             return { c, state };
         };
         await action(hud, ctx, host, states, other);
+        checkSubscriptions(ctx);
         assert.strictEqual(hud.failed, undefined);
         assert.deepStrictEqual(ctx.errors, []);
     } catch (e) {
@@ -110,6 +129,55 @@ async function turns(h, ctx, host, states) {
 async function dashboards(h, ctx) {
     const { emit, settings } = ctx;
     ctx.clear();
+    emit('statusVehicleDynamicEngine', { displaySportEnginePower: 83, displaySportEngineTorque: 58 });
+    assert.strictEqual(h.sportPower, 83);
+    assert.strictEqual(h.sportTorque, 58);
+    emit('statusVehicleDynamicEngine', { displaySportEnginePower: 255, displaySportEngineTorque: 255 });
+    assert.strictEqual(h.sportPower, null);
+    assert.strictEqual(h.sportTorque, null);
+    emit('dataDisplayGearbox', { displayProgramGearbox: 'S_MINUS_PROGRAMM' });
+    assert.strictEqual(h.program, 'S');
+    emit('dataDisplayGearbox', { displayProgramGearbox: 2 });
+    assert.strictEqual(h.program, 'M');
+    emit('dataDisplayGearbox', { displayProgramGearbox: 7 });
+    assert.strictEqual(h.program, null);
+    const units = (p, t) => emit('statusNewCurrentUnitsStatusExt',
+        { unitOfMeasurementAirPressure: p, unitOfMeasurementTemperature: t });
+    const tyre = (p, t) => {
+        emit('statusTyrePressure', { actualValuePressureTyreFLH: p });
+        emit('statusTyreTemperature', { actualValueTemperatureTyreRRH: t });
+    };
+    tyre(22, 65);
+    assert.strictEqual(h._tyre('p', 'FL'), null);
+    assert.strictEqual(h._tyre('t', 'RR'), null);
+    units('BAR', 'C');
+    tyre(22, 65);
+    assert.strictEqual(h._tyre('p', 'FL'), 2.2);
+    assert.strictEqual(h._tyre('t', 'RR'), 25);
+    units(3, 2);
+    assert.strictEqual(h._tyre('p', 'FL'), null);
+    assert.strictEqual(h._tyre('t', 'RR'), null);
+    tyre(320, 117);
+    assert(Math.abs(h._tyre('p', 'FL') - 2.2063) < 0.001);
+    assert.strictEqual(h._tyre('t', 'RR'), 25);
+    h.tyres.p.at -= 25000;
+    assert.strictEqual(h._tyre('p', 'FL'), null);
+    tyre(65532, 65535);
+    assert.strictEqual(h._tyre('p', 'FL'), null);
+    assert.strictEqual(h._tyre('t', 'RR'), null);
+    units('KPA', 'C');
+    tyre(2200, 65);
+    assert.strictEqual(h._tyre('p', 'FL'), 2.2);
+    ctx.handlers.statusTyrePressure[0].opts.availability(false);
+    assert.strictEqual(h._tyre('p', 'FL'), null);
+    assert.strictEqual(h._tyre('t', 'RR'), null);
+    emit('dataDisplayGearbox', { displayProgramGearbox: 2 });
+    emit('statusVehicleDynamicEngine', { displaySportEnginePower: 83, displaySportEngineTorque: 58 });
+    ctx.handlers.dataDisplayGearbox[0].opts.availability(false);
+    ctx.handlers.statusVehicleDynamicEngine[0].opts.availability(false);
+    assert.strictEqual(h.program, null);
+    assert.strictEqual(h.sportTorque, null);
+    console.log('PASS manifest subscriptions, gearbox, power, torque, tyre units and provider loss');
     emit('statusEngineSpeed2', { actualValueRPMEngineCrankshaft: 10600 });
     emit('statusEngineTemperature', { temperatureEngineDrive: 135, temperatureEngineOilDrive: 145 });
     emit('statusCarSpeed2', { speedVehicleCentreOfGravity: 64 * 70 });

@@ -126,10 +126,12 @@ class Car {
         if (groups.includes('torque')) add('de.bmw.infotainment.drivingexcitement.FES', 'statusActualValueTorque2', (v) => { const tq = sc('torque', v.actualValueTorqueCrankshaft); put('torque', tq === null ? null : Math.max(0, tq)); });
         // extra[iface].$pollMs: re-read that interface's fields that often (signals.js), for fields the car never notifies
         // extra[iface].$instance: the instance to subscribe (the one its app.json "_instances" names), "1" by default
-        const pollMs = {}, inst = {};
+        // Optional fields outside the standard groups also need to clear on provider loss.
+        const pollMs = {}, inst = {}, unavailable = {};
         Object.keys(extra || {}).forEach((iface) => Object.keys(extra[iface]).forEach((f) => {
             if (f === '$pollMs') pollMs[iface] = extra[iface][f];
             else if (f === '$instance') inst[iface] = extra[iface][f];
+            else if (f === '$unavailable') unavailable[iface] = extra[iface][f];
             else add(iface, f, extra[iface][f]);
         }));
         // a parked car sends nothing new for minutes (fields are notified on change), so "no data for
@@ -144,7 +146,9 @@ class Car {
         Object.keys(watches).forEach((iface) => {
             const name = iface.split('.').pop();
             const opts = { pollMs: pollMs[iface], availability: (up) => {
-                if (!up) (keys[name] || []).forEach((k) => put(k, null));
+                if (up || this.closed) return;
+                (keys[name] || []).forEach((k) => put(k, null));
+                if (unavailable[iface]) unavailable[iface]();
             }};
             ctx.signals.watch(iface, inst[iface] || '1', watches[iface], this.log, opts).then((sub) => {
                 if (this.closed) { sub.shutdown(); return; }

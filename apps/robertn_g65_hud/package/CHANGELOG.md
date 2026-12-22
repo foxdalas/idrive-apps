@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.1.1
+
+The instruments can receive the gearbox programme, engine power and
+torque, tyre pressures and tyre temperatures on equipped cars. The app
+clears these readings when their provider disconnects and waits for
+confirmed pressure and temperature units before displaying tyre data.
+
 ## 0.1.0
 
 A separate windshield app for the 030 High3 HUD. Choose G65 guidance or

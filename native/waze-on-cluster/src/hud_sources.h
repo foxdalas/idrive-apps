@@ -112,7 +112,11 @@ struct HudWarning {
 
     bool update(const uint8_t *p, size_t n)
     {
-        symbol = p && n == 10 && p[3] <= 18 ? p[3] : -1;
+        // 030 uses a packed eight-byte event (0xb50e/0x8041).
+        // CRC8, alive:4 + CHL:4, requestDisplaySymbol:8, attribute:4,
+        // dummy:32, dummy2:4. Only the byte-aligned symbol is relevant.
+        // Never mistake the attribute or padding for a clear.
+        symbol = p && n == 8 && p[2] <= 18 ? p[2] : -1;
         if (symbol >= 0)
             active = symbol != 0;
         return symbol >= 0;

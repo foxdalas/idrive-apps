@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.11.9
+
+Show lane recommendations on the map card at CarPlay roundabouts on 030.
+The optional G65 HUD app can now take over the Maps windshield cues.
+The matching renderer also recognises routes active at startup.
+
 ## 0.11.8
 
 G65 navigation graphics for the optional 030 HUD marker, turns and lanes

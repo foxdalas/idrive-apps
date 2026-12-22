@@ -483,6 +483,38 @@ int main()
             g.set_lanes(gray, 109102, parsed.id, true);
             ok("030: a new process can reuse a lane UID", g.lanes(109102) == gray);
         }
+        {
+            // 030 currentLaneGuiding on approach and then in the circle.
+            const std::vector<Lane> entry{{Lane::Left, false}, {Lane::SlightLeft, true}};
+            const std::vector<Lane> exit{{Lane::SlightRight, true}, {Lane::SlightRight, true}};
+            PhoneGuidance ring;
+            feed(&ring, maneuver(4, 30, "First", "150", 2, 0, 90));
+            feed(&ring, update(1, "150", 2, {4}));
+            ring.set_lanes(entry, 100, 91);
+            ok("roundabout: no unbound or future lane guesses",
+               ring.lanes(100).empty() && !lanes_match(Maneuver::Roundabout, exit));
+            ring.set_lanes(entry, 101, 91, true);
+            feed(&ring, update(1, "120", 2, {4}), 100, 39099);
+            ok("030: current roundabout row remains until a new event", ring.lanes(39100) == entry);
+            ring.set_lanes(exit, 39101, 92, true);
+            ok("030: a new row may point the other way at the same exit",
+               ring.lanes(82100) == exit && ring.next_lanes().empty());
+            feed(&ring, maneuver(5, 2, "Second"), 100, 82200);
+            feed(&ring, update(1, "50", 2, {5}), 100, 82300);
+            ring.set_lanes(exit, 82301, 92, true);
+            ok("030: retire the circle UID even when the new turn agrees", ring.lanes(82301).empty());
+            ring.set_lanes(entry, 82302, 93, true);
+            ok("030: ordinary turns still reject opposite lanes", ring.lanes(82302).empty());
+            feed(&ring, maneuver(6, 28, "Third", "80", 2, 0, -90), 100, 84000);
+            feed(&ring, update(1, "80", 2, {6}), 100, 84001);
+            ring.set_lanes(exit, 84002, 94, true);
+            ok("030: a separate circle can repeat the recommendation", ring.lanes(84002) == exit);
+            ring.set_lanes({}, 84003, 0, true);
+            ok("030: explicit clear, ambiguous order and no highlights cannot select a lane",
+               ring.lanes(84003).empty() &&
+               !lanes_match(Maneuver::Roundabout, {{Lane::Right, true}, {Lane::Left, false}}, true) &&
+               !lanes_match(Maneuver::Roundabout, {{Lane::Left, false}, {Lane::Right, false}}, true));
+        }
         for (unsigned count : {7, 8}) {
             const auto packet = junction030(count, true);
             const char *why = nullptr;

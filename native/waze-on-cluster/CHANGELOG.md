@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.19.10
+
+Read the packed eight-byte brake warning field on 030. Keep the current
+lane recommendation with a CarPlay roundabout until the car changes or
+clears it or the manoeuvre ends. Continue to filter ambiguous lane order.
+
 ## 0.19.9
 
 Load the G65 navigation artwork included in Maps on cluster on iDrive 7

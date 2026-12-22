@@ -403,7 +403,7 @@ void PhoneGuidance::set_lanes(const std::vector<Lane> &row, int64_t now, uint64_
 {
     const State &s = src_[CarPlay];
     const bool active = update_.state == 1 && !update_.list.empty();
-    const bool valid = active && !s.list.empty() && lanes_match(s.list.front().kind, row);
+    const bool valid = active && !s.list.empty() && lanes_match(s.list.front().kind, row, bind_turn);
     if (!lanes_.update(row, now, id, valid, bind_turn))
         return;
     pending_ = {};

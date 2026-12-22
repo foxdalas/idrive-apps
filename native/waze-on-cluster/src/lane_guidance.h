@@ -313,14 +313,22 @@ inline bool conventional_row(const std::vector<Lane> &row)
 
 /* A lane notification describes the current junction, not a future turn.
  * Never infer a recommendation from an angle or the car's lane index. */
-inline bool lanes_match(Maneuver::Kind kind, const std::vector<Lane> &lanes)
+inline bool lanes_match(Maneuver::Kind kind, const std::vector<Lane> &lanes, bool current030 = false)
 {
+    // At a roundabout the lane arrows describe the approach. They can
+    // change before the exit, even with no change to the phone's exit angle.
+    // Only the confirmed, current 030 row is bound to this manoeuvre.
+    if (kind == Maneuver::Roundabout && (!current030 || !conventional_row(lanes)))
+        return false;
     bool highlighted = false;
     for (const Lane &l : lanes) {
         if (!l.highlighted)
             continue;
         highlighted = true;
         switch (kind) {
+        case Maneuver::Roundabout:
+            if (l.direction < Lane::Straight || l.direction > Lane::HardRight) return false;
+            break;
         case Maneuver::Straight:
             if (l.direction != Lane::Straight) return false;
             break;

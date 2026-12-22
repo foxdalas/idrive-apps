@@ -64,20 +64,21 @@ static void hud_sources()
     }
     hud[11] = 0;
     HudWarning warning;
-    uint8_t message[10] = {};
+    uint8_t message[10] = {0xc7, 0xab, 0, 0xf0, 0x11, 0x42, 0x02, 0xef};
     for (unsigned id = 1; id <= 18; ++id) {
-        message[3] = id;
+        message[2] = id;
         ok("030 warning requests suppress our overlay",
-           warning.update(message, 10) && warning.active && std::string(warning.name()) != "unknown");
+           warning.update(message, 8) && warning.active && warning.symbol == int(id) && std::string(warning.name()) != "unknown");
     }
     for (unsigned id : {19, 253, 254, 255}) {
-        message[3] = id;
-        ok("030 an unknown symbol cannot dismiss an active warning", !warning.update(message, 10) && warning.active);
+        message[2] = id;
+        ok("030 an unknown symbol cannot dismiss an active warning", !warning.update(message, 8) && warning.active);
     }
-    message[3] = 0;
+    message[2] = 0;
     ok("030 a short or missing warning update is not a clear",
-       !warning.update(message, 9) && !warning.update(nullptr, 10) && warning.active);
-    ok("030 explicit clear allows overlay", warning.update(message, 10) && !warning.active);
+       !warning.update(message, 7) && !warning.update(message, 9) &&
+       !warning.update(message, 10) && !warning.update(nullptr, 8) && warning.active);
+    ok("030 explicit clear allows overlay", warning.update(message, 8) && !warning.active);
     {
         HudAlerts alerts;
         auto &ems = alerts.emergency;
@@ -103,15 +104,15 @@ static void hud_sources()
             ignored &= !ems.update(request, len);
         alerts.disconnected();
         ok("030 emergency display survives malformed updates and service loss", ignored && alerts.blocked());
-        message[3] = 11;
-        alerts.warning.update(message, 10);
+        message[2] = 11;
+        alerts.warning.update(message, 8);
         ok("030 clearing the emergency request cannot override a collision warning",
            ems.update(request, 7) && alerts.blocked());
         request[2] = 1;
         ems.update(request, 7);
-        message[3] = 0;
+        message[2] = 0;
         ok("030 clearing a collision warning cannot override the emergency request",
-           alerts.warning.update(message, 10) && alerts.blocked());
+           alerts.warning.update(message, 8) && alerts.blocked());
         request[2] = 0;
         ok("030 both explicit clears restore eligibility", ems.update(request, 7) && !alerts.blocked());
     }

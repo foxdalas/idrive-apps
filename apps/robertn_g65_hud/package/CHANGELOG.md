@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.3
+
 On the touch screen, show instrument position and size relative to the
 centred layout. Use the same drawn chevron as other selectors in Readouts.
 Keep kW and Nm capitalisation. The windshield renderer is unchanged.

@@ -98,7 +98,7 @@ struct Maneuver {
     std::string trip_distance;   /* to the destination, never to the next turn */
     std::string remaining;  /* the time left to it, "12 min", "1 h 05"; only with arrival */
 
-    // A short CarPlay handoff can keep an already visible trip strip.
+    // A validated destination is independent of the current turn.
     bool trip_only() const { return kind == None && !arrival.empty(); }
     bool has_lanes() const { return lanes.size() >= 2 && lanes.size() <= kMaxLaneCount; }
 

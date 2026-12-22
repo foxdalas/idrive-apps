@@ -120,9 +120,64 @@ function guidance() {
     assert(step(8, 85213, 85210).stale);
 }
 
+function projectedLanes(provider, phone) {
+    const t = nav.Tracker();
+    const row = (dir, progress) => ({ rows: [{ bargraphProgress: progress,
+        lanes: [{ otherDirections: ['STRAIGHT_ON'] }, { isHighlighted: true, directionsToFollow: [dir] }] }],
+        carPositionLaneIndex: 1 });
+    const read = () => t.view('route', 200).show;
+    const send = (src, v, now) => t.field(src, 'currentLaneGuiding', v, now);
+    const step = (uid, now) => {
+        const maneuver = turn('RIGHT');
+        maneuver.intersection.uid = uid;
+        return t.events({ viewContent: [{ eventsInView: [{ maneuver }] }] }, now, now - 1);
+    };
+    t.field('guidance', 'guidingProvider', provider, 0);
+    t.field(phone, 'projectedGuidanceActive', true, 1);
+    step(1, 3);
+    send('guidance', row('LEFT', 10), 4);
+    assert(!read().lanes, 'opposing fallback');
+    send('guidance', row('RIGHT', 10), 5);
+    assert(read().lanes, 'legacy service without projected rows');
+    send('phone', row('RIGHT', 40), 6);
+    const expected = read().lanes;
+    assert(expected);
+    send('guidance', { rows: [] }, 7);
+    assert.deepStrictEqual(read().lanes, expected);
+    send('guidance', row('LEFT', 90), 8);
+    assert.deepStrictEqual(read().lanes, expected);
+    const two = row('RIGHT', 62);
+    two.rows.push(row('LEFT', 50).rows[0]);
+    send('phone', two, 9);
+    assert.deepStrictEqual(read().lanes, expected, 'uncalibrated fields never change pixels');
+    assert.deepStrictEqual(t.laneStatus(), { lane_src: 'phone', mirror_diff: 1, trend: 'up',
+        bar_min: 40, bar_max: 62, lane_rows: 2, lane_pos: 'within' });
+    send('phone', { rows: [] }, 10);
+    send('guidance', row('RIGHT', 30), 11);
+    assert(!read().lanes, 'explicit phone withdrawal wins');
+    send('phone', row('RIGHT', 80), 12);
+    step(2, 14);
+    assert(!read().lanes, 'a new step cannot inherit a lane');
+    send('phone', row('RIGHT', 255), 15);
+    t.field('phone', 'available', false, 16);
+    assert(!read());
+    assert(t.events({}, 18, 15).stale);
+    step(2, 19);
+    assert(!read().lanes);
+    t.field(phone, 'projectedGuidanceActive', false, 20);
+    t.field('guidance', 'guidanceState', 'ACTIVE', 21);
+    t.field('guidance', 'conclusiveDart', { maneuver: turn('LEFT') }, 22);
+    send('guidance', row('LEFT', 20), 23);
+    send('phone', row('RIGHT', 32), 24);
+    assert.strictEqual(read().lanes.lanes[1].follow, 'LEFT');
+    assert.strictEqual(t.laneStatus().lane_src, 'guidance');
+}
+
 const ctx = context();
 sensors(ctx).then(() => {
     guidance();
+    projectedLanes(1, 'carplay');
+    projectedLanes(2, 'androidauto');
     assert.deepStrictEqual(ctx.errors, []);
     console.log('PASS 030 status, 18 warning symbols, EMS, GNSS, lane lifecycle and provider changes');
 }).catch((e) => { console.error(e); process.exitCode = 1; }).then(() => ctx.cleanup());

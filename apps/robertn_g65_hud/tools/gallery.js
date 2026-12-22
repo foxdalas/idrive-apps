@@ -4,29 +4,22 @@
 // opens the renderer socket and is not included in the unit package.
 const fs = require('fs');
 const path = require('path');
-const zlib = require('zlib');
 const assert = require('assert');
-const { execFileSync } = require('child_process');
 const { Art030, palette } = require('../package/javascript/art030');
-const { viewport, EMERGENCY } = require('../package/javascript/glass');
+const { viewport, EMERGENCY } = require('./glass');
 const { Canvas } = require('../package/javascript/kit/canvas');
-const { PROFILES } = require('../package/javascript/projection');
 const { decodeLanes, Tracker } = require('../package/javascript/nav');
 const { cases } = require('../test/glass');
 const { LANES } = require('../test/fixture');
-const showroom = require('../package/javascript/showroom');
+const showroom = require('./showroom');
 const out = process.argv[2];
 if (!out) throw new Error('Provide an output directory');
 const folder = path.resolve(out);
 const art = new Art030();
 const { result } = cases(art);
 const tool = (f) => path.join(__dirname, f);
-const frames = path.join(folder, 'Frames'), ui = path.join(folder, 'UI');
+const frames = path.join(folder, 'Frames');
 fs.mkdirSync(frames, { recursive: true });
-fs.mkdirSync(ui, { recursive: true });
-for (const name of ['controller', 'ui']) {
-    execFileSync(process.execPath, [tool('../test/' + name + '.js'), ui], { stdio: 'inherit' });
-}
 const catalog = [];
 function image(group, key, title, cv, note, extra) {
     const file = 'Frames/' + group + '-' + key + '.png';
@@ -142,27 +135,6 @@ for (const k of Array.from(new Set(order.concat(Object.keys(result))))) {
     image('bench', k, title, surface(800, 240, rgb), note, { family, color: palette[theme], detail: EMERGENCY[index], empty: !rgb });
 }
 assert.strictEqual(catalog.filter((item) => item.group === 'bench').length, 63);
-const layouts = require('../package/javascript/kit/app-spec.json').settings.find((s) => s.key === 'hudLayout').options;
-for (const k of PROFILES) {
-    const v = require('../package/javascript/hud/previews/' + k + '.json').small;
-    const raw = zlib.inflateSync(Buffer.from(v.z, 'base64'));
-    image('instruments', k, layouts.find((i) => i[0] === k)[1], surface(v.w, v.h, raw),
-        'Пример с тестовыми данными. Доступность показаний в машине зависит от комплектации. На повороте приоритет у навигации.');
-}
-const screens = {
-    controller: 'Главный экран iDrive', 'controller-daily': 'Выбор приборов', windshield: 'Проекция', look: 'Раскладки',
-    more: 'Другие раскладки', mode: 'Режим движения', readouts: 'Показания', slots: 'Назначение полей',
-    position: 'Положение', alerts: 'Пороги', gmeter: 'Перегрузка', settings: 'Настройки', palette: 'Цвета',
-    'projection-turn': 'Пример манёвра', 'projection-roundabout': 'Круговое движение', 'projection-road': 'Дорога',
-    'projection-camera': 'Камера BMW', 'projection-section': 'Участок контроля'
-};
-for (const [key, title] of Object.entries(screens)) {
-    const file = 'UI/' + key + '.png';
-    assert(fs.existsSync(path.join(folder, file)));
-    catalog.push({ key, title, file, group: 'ui', w: 1600, h: 520, note: key.startsWith('controller') ?
-        'На штатном экране iDrive доступны действия Preview, Layouts, Readouts и Settings. Сама панель кнопок отрисовывается системой.' :
-        'Интерактивная страница при доступном сервисе сенсорного ввода. Примеры остаются на центральном экране.' });
-}
 require('./motion')(folder, art);
 const html = fs.readFileSync(tool('gallery.html'), 'utf8')
     .replace(/{{HUD_VERSION}}/g, require('../mgu-app.json').version)

@@ -23,7 +23,7 @@ async function run(root) {
     process.env.SCREEN_DIR = process.env.MGU_HUD_CLAIMS = data;
     const desc = require(path.join(pkg, 'rhmiData/uiDescriptions/ID7/uiDescription.json'));
     const controls = {}, rhmi = new EventEmitter(), states = [], errors = [];
-    let initialized = false, mapped = null, pictures = 0, latest;
+    let initialized = false, mapped = null, pictures = 0, latest, retired = 0;
     function component(name) {
         const c = controls[name] = new EventEmitter();
         c.name = name;
@@ -37,6 +37,7 @@ async function run(root) {
         Object.keys(s.components).forEach((k) => component(s.components[k].name));
     });
     rhmi.getByName = (name) => controls[name];
+    rhmi.flush = () => Promise.resolve();
     rhmi.openState = (name) => { assert(controls[name]); states.push(name); return Promise.resolve(); };
     rhmi.closeState = (name) => { assert.strictEqual(states.pop(), name); return Promise.resolve(); };
     rhmi.mapEntryState = (uuid, state) => { mapped = state.name; return Promise.resolve(); };
@@ -48,7 +49,7 @@ async function run(root) {
             return Promise.resolve();
         },
         getResourceHandle() { return pictures; },
-        destroyResourceHandles() { return Promise.resolve(); }
+        destroyResourceHandles() { retired++; return Promise.resolve(); }
     });
     let ready = false, enabled = false;
     const descApp = require(path.join(pkg, 'rhmiData/application.json'));
@@ -71,33 +72,73 @@ async function run(root) {
         const msg = args.join(' ');
         if (/no RHMI component|no rhmiData|image MAIN_GFX|no answer from HMI|not a function/.test(msg)) errors.push(msg);
     }, error(...args) { errors.push(args.join(' ')); } };
+    const manual = !!process.env.TEST_MANUAL_START;
+    if (manual) {
+        fs.writeFileSync(path.join(data, 'settings.json'), '{"autoStart":false}');
+        process.env.MGU_HUD_CLAIMS = path.join(data, 'manual-boot');
+    }
     const main = require(path.join(pkg, 'javascript/main'));
     const ctx = await main({ OnlineApp: App, logging: { getSDKLogger: () => sdkLog } });
+    if (manual) {
+        assert(initialized && !ctx.background, 'RHMI creation alone does not start HUD');
+        const claim = path.join(process.env.MGU_HUD_CLAIMS, ctx.spec.id + '.standing');
+        assert(!fs.existsSync(claim));
+        controls.MAIN.emit('visible', { visible: true });
+        await until(() => controls.STATUS.last, 'manual HUD start');
+        await until(() => fs.existsSync(claim), 'claim on first opening only');
+        assert.strictEqual(controls.STATUS.last[2], 'Waiting for Cluster renderer');
+        assert.deepStrictEqual(errors, []);
+        console.log('PASS disabled startup with a ready screen, manual opening');
+        return;
+    }
     assert(initialized && ctx.background);
     assert.strictEqual(mapped, 'MAIN');
     assert(enabled);
-    assert.strictEqual(ctx.settings.get('hudLayout'), 'g65');
     assert(!ctx.background.client.ready);
+    assert.deepStrictEqual(Object.keys(desc.containers), ['1', '16']);
+    assert.strictEqual(ctx.settings.get('hudLayout'), undefined);
+    assert.strictEqual(ctx.settings.get('engineData'), undefined);
     controls.MAIN.emit('visible', { visible: true });
-    await until(() => pictures, 'native PNG');
-    const before = latest;
-    controls.BTN_SCENE.emit('action', {});
-    await until(() => !before.equals(latest), 'second preview');
-    controls.BTN_LAYOUT.emit('action', {});
-    await until(() => states[0] === 'PROFILES', 'layout list');
-    controls.PROFILE_DAILY.emit('action', {});
-    await until(() => ctx.settings.get('hudLayout') === 'daily' && !states.length, 'layout selection');
-    controls.BTN_SETTINGS.emit('action', {});
-    await until(() => states[0] === 'SETTINGS', 'native settings');
+    await until(() => controls.STATUS.last, 'current guidance status');
+    assert.strictEqual(controls.STATUS.last[2], 'Waiting for Cluster renderer');
+    assert.strictEqual(pictures, 0, 'no dynamic images');
+    assert.strictEqual(controls.SET_PROJECTION.last[2], true);
     controls.SET_PROJECTION.emit('action', {});
     await until(() => ctx.settings.get('projection') === false, 'native checkbox');
-    controls.SET_HUDLAYOUT.emit('action', { row: 1 });
-    await until(() => ctx.settings.get('hudLayout') === 'g65', 'native choice');
-    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(data, 'settings.json'))).projection, false);
+    await until(() => controls.STATUS.last[2] === 'Off', 'disabled status');
+    controls.SET_NAVDIRECTIONS.emit('action', { row: 1 });
+    await until(() => ctx.settings.get('navDirections') === 'near', 'native choice');
+    assert.strictEqual(controls.SET_NAVDIRECTIONS.last[1], 1);
+    controls.SET_NAVDIRECTIONS.emit('action', { row: 5 });
+    await wait(60);
+    assert.strictEqual(ctx.settings.get('navDirections'), 'near');
+    const saved = JSON.parse(fs.readFileSync(path.join(data, 'settings.json')));
+    assert.strictEqual(saved.projection, false);
+    assert.strictEqual(saved.navDirections, 'near');
+    assert.strictEqual(Object.keys(saved).length, 9);
     controls.MAIN.emit('visible', { visible: false });
+    controls.SET_PROJECTION.last = controls.SET_NAVDIRECTIONS.last = null;
+    controls.MAIN.emit('visible', { visible: true });
+    await until(() => controls.SET_PROJECTION.last && controls.SET_NAVDIRECTIONS.last, 'reopened controls');
+    assert.strictEqual(controls.SET_PROJECTION.last[2], false);
+    assert.strictEqual(controls.SET_NAVDIRECTIONS.last[1], 1);
+    assert.strictEqual(controls.SET_PROJECTION.listenerCount('action'), 1);
+    controls.MAIN.emit('visible', { visible: false });
+    controls.OPEN_LOG.emit('action', {});
+    await until(() => pictures === 1 && controls.LOG_PREVIEW.last, 'local log QR');
+    assert.strictEqual(states[0], 'HUD_LOG');
+    assert(/mode off/.test(controls.LOG_LINE_0.last[2]));
+    assert.strictEqual(controls.SET_PROJECTION.last[2], false);
+    ctx.log.event('renderer.disconnected');
+    controls.LOG_REFRESH.emit('action', {});
+    await until(() => pictures === 2, 'refreshed log QR');
+    assert.strictEqual(retired, 1, 'release the old preview');
+    assert(/renderer disconnected/.test(controls.LOG_LINE_0.last[2]));
+    assert.strictEqual(states.length, 1, 'refresh keeps the page');
+    rhmi.closeState('HUD_LOG');
     ctx.background.stop();
     assert.deepStrictEqual(errors, []);
-    console.log('PASS ' + process.version + ' · boot, entry point, PNG frames, native controls, saved settings and shutdown');
+    console.log('PASS ' + process.version + ' · boot, entry point, settings, log preview, refresh and shutdown');
 }
 
 if (process.argv[2]) {
@@ -109,5 +150,7 @@ if (process.argv[2]) {
         fs.mkdirSync(path.join(root, 'rhmiData/resources'), { recursive: true });
         fs.cpSync(path.resolve(__dirname, '../package'), path.join(root, 'app'), { recursive: true });
         cp.execFileSync(process.execPath, [__filename, root], { stdio: 'inherit', timeout: 20000 });
+        cp.execFileSync(process.execPath, [__filename, root], { stdio: 'inherit', timeout: 20000,
+            env: Object.assign({}, process.env, { TEST_MANUAL_START: '1' }) });
     } finally { fs.rmSync(root, { force: true, recursive: true }); }
 }

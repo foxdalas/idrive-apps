@@ -2309,6 +2309,8 @@ static void guide_foreground_refresh()
     timeout.rows(kGuideSlot, 2, {{kGuideScene, 1}, {kBox, 0}});
     timeout.m.on_shown(kGuideScene, timeout.now);
     timeout.pass(1600);
+    ok("030: the reservation spans the 1.42 s start seen on a cold route", timeout.m.requested(3));
+    timeout.pass(1000);
     ok("030: reservation expires if BMW never maps the box", !timeout.m.requested(3));
     GuideRig legacy(true);
     legacy.show_map();
@@ -5573,7 +5575,7 @@ static void hud_auto()
 static void hud_roadbook_030()
 {
     const uint64_t road = 0x01000210, phone = 0x01000211;
-    for (int scenario = 0; scenario < 17; ++scenario) {
+    for (int scenario = 0; scenario < 20; ++scenario) {
         FakePort port;
         FakeScenes scenes;
         SlotManager m{&port, &scenes};
@@ -5585,7 +5587,7 @@ static void hud_roadbook_030()
         int64_t now = 100000;
         const auto run = [&](int ms) { for (int d = 0; d < ms; d += 10) m.tick(now += 10); };
         auto normal = [&]() {
-            if (scenario < 13) m.on_other_foreground(road, now);
+            if (scenario < 13 || scenario >= 17) m.on_other_foreground(road, now);
             m.on_slots({{0x300, 2, phone, 1024, 3}, {0x300, 2, road, 0, 1},
                         {0x301, 1}, {0x302, 1}, {0x321, 1}, {0x322, 1}, {0x323, 1}}, now);
         };
@@ -5605,7 +5607,7 @@ static void hud_roadbook_030()
         if (scenario == 4) m.on_slots({{0x101, 2, 0x01000312, 1024, 1}}, now);
         if (scenario == 5) m.on_turn_visibility(0x01000314, 1);
         if (scenario == 6) m.on_slots({{0x321, 2, 0x01000021, 0, 1}}, now);
-        if (scenario < 7 || scenario >= 14) {
+        if (scenario < 7 || (scenario >= 14 && scenario <= 16)) {
             run(3000);
             ok("HUD: ordinary client, call, foreign content and warnings cannot request over guidance",
                !m.requested(0) && joined().find("request hud") == std::string::npos);
@@ -5618,6 +5620,30 @@ static void hud_roadbook_030()
         ok("HUD: one ordinary request in 323, with no pixels over 300",
            m.requested(0) && m.hud_hidden(0) && actions.find("request hud") != std::string::npos &&
            actions.find("take-over") == std::string::npos && actions.find("unmap") == std::string::npos);
+        if (scenario >= 17) {
+            // 030 failed to fetch the newly published scene after 98 ms.
+            // No mapping was denied. Preserve all requirements for a grant.
+            for (int attempt = 0; attempt <= SlotManager::kFreshRetries; ++attempt) {
+                run(90);
+                m.on_refused(kPanelScene, Refusal::FetchFailed, "early fetch failed", now);
+                if (scenario == 18)
+                    m.on_slots({{0x321, 2, 0x01000021, 0, 1}}, now);
+                run(200);
+                ok("HUD: wait before retrying an early fetch", !m.requested(0) && m.hud_hidden(0));
+                if (scenario == 18 || attempt == SlotManager::kFreshRetries) {
+                    joined();
+                    run(6500);
+                    ok("HUD: a warning or exhausted retries stop all further requests",
+                       !m.requested(0) && joined().find("request hud") == std::string::npos);
+                    break;
+                }
+                for (int tick = 0; tick < 300 && !m.requested(0); ++tick)
+                    run(10);
+                ok("HUD: a fresh transport retry is still transparent", m.requested(0) && m.hud_hidden(0));
+                if (scenario == 17) break;
+            }
+            if (scenario != 17) continue;
+        }
         if (scenario == 7) {
             m.on_parked(kPanelScene, now);
         } else {
@@ -5654,7 +5680,7 @@ static void hud_roadbook_030()
         if (scenario == 9) m.on_other_foreground(phone, now);
         if (scenario == 10) m.on_turn_visibility(0x01000312, 1);
         if (scenario == 11) m.hud_instruction(0, 48);
-        if (scenario == 12 || scenario == 13) m.on_other_foreground(road, now);
+        if (scenario == 12 || scenario == 13 || scenario == 17) m.on_other_foreground(road, now);
         run(10);
         ok("HUD: phone, lower warning, client change or roadbook return revokes immediately",
            !m.requested(0) && joined().find("release hud") != std::string::npos);

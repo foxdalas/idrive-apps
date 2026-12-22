@@ -1955,7 +1955,7 @@ static void trip_start_030()
     m.kind = Maneuver::Straight;
     m.arrival = "22:56";
     r.feed->set_card(m, false);
-    r.pump(420, &f);
+    r.pump(1425, &f);   // 030 on the later drive: box first listed at +1422 ms
     crs::SlotInfo box;
     box.slot = 0x105;
     box.status = 1;
@@ -1969,6 +1969,62 @@ static void trip_start_030()
     r.pump(300, &f);
     ok("030: stock box parks without a foreground takeover",
        r.in_box_slot(kBox) == 3 && r.in_box_slot(kGuide) == 1 && r.port.taken_over.size() == before);
+}
+
+static void delayed_trip_030()
+{
+    for (bool late : {false, true}) {
+        Rig r(false, 6000, true, true, false, true);
+        const auto f = atlas(21);
+        r.port.stock_map(0x102, 0x01000313);
+        r.port.stock_map(0x101, 0x01000311);
+        r.pump(1500, &f);
+        Maneuver m;
+        m.arrival = "16:23";
+        if (late)
+            r.feed->set_trip_slot(true);
+        r.feed->set_card(m, false);
+        auto strip = [&](int target) -> uint32_t {
+            for (const auto *l : r.svc->compositor().layers())
+                if (l->target() == target && l->params.rect.y == (target == 2 ? 638 : 418))
+                    return l->id();
+            return 0;
+        };
+        if (!late) {
+            r.pump(120, &f);
+            ok("030: no trip-only overlay before CarPlay is identified", !strip(2) && !strip(0));
+            r.feed->set_trip_slot(true);
+        }
+        r.pump(200, &f);
+        const auto original = strip(2);
+        ok("030: the clock is requested even if no turn is available yet", original && !strip(0));
+        m.arrival = "16:24";
+        r.feed->set_card(m, false);
+        r.pump(100, &f);
+        ok("030: a new arrival without a turn keeps the layer", strip(2) == original);
+        m.kind = Maneuver::Right;
+        m.distance = "200 m";
+        r.feed->set_card(m, false);
+        r.pump(late ? 3900 : 2025, &f);
+        if (late)
+            ok("030: a missing guide really does fall back and keeps the lower row clear",
+               strip(0) && !strip(2) && r.port.row(0x101, 0x010004f2) &&
+               r.port.row(0x101, 0x010004f2)->map_status == 1);
+        // The observed slot started mapping at +2.33 s, visible at +2.77 s.
+        r.port.grant_ms = 440;
+        r.port.stock_map(0x105, kBox);
+        r.pump(350, &f);
+        if (!late)
+            ok("030: an acquiring trip never falls back at +2.5 s", strip(2) == original && !strip(0));
+        r.pump(600, &f);
+        std::string reason;
+        ok("030: a late grant recovers without the minute-long retry",
+           strip(2) && !strip(0) && (late || strip(2) == original) &&
+           r.svc->compositor().state(strip(2), &reason) == crs::LayerState::Shown);
+        r.feed->set_card(Maneuver(), false);
+        r.pump(500, &f);
+        ok("030: ending a late trip removes both clock placements", !strip(0) && !strip(2));
+    }
 }
 
 static void lane_slot_030()
@@ -2019,7 +2075,7 @@ static void lane_slot_030()
     m.lanes.clear();
     r.feed->set_card(m, false, 150);
     r.pump(500, &f);
-    ok("030 lanes: ETA at 150% alone cannot claim the lane slot", front(normal));
+    ok("030 lanes: a displayed ETA keeps the lower area clear between junctions", front(hold) && !front(normal));
     for (unsigned count : {2, 3, 4, 7}) {
         const auto packet = woc_test::junction030(count, count == 3);
         m.lanes = lane_row(packet.data(), packet.size());
@@ -2032,22 +2088,21 @@ static void lane_slot_030()
     m.lanes = lane_row(overflow.data(), overflow.size());
     r.feed->set_card(m, false, 150);
     r.pump(500, &f);
-    ok("030: no cropped recommendation replaces the eight-lane row", m.lanes.empty() && front(normal));
+    ok("030: overflow cannot restore stale arrows over ETA", m.lanes.empty() && front(hold) && !front(normal));
     const auto wide = woc_test::junction030(7, true);
     m.lanes = lane_row(wide.data(), wide.size());
     r.feed->set_card(m, false, 150);
     r.pump(800, &f);
     ok("030: seven lanes on the next top card recover the slot", front(hold) && !front(normal));
-    // The five rapid deliberate releases above exercise the renderer's
-    // anti-flapping backoff. Keep the row steady through its reset, as on
-    // an approach where the junction remains the same for over a minute.
+    // Keep ownership across a long approach, a clear and the next junction.
     const auto requests = r.port.taken_over.size();
     r.pump(11000, &f);
     ok("030: a long approach keeps the same claim", front(hold) && requests == r.port.taken_over.size());
     m.lanes.clear();
     r.feed->set_card(m, false, 150);
-    r.pump(500, &f);
-    ok("030: clearing lane data restores the lower slot even while ETA is still present", front(normal));
+    r.pump(32500, &f);
+    ok("030: a 32 s gap never brings back the old arrows over ETA",
+       front(hold) && !front(normal) && requests == r.port.taken_over.size());
     m.lanes = {{Lane::Straight, false}, {Lane::Right, true}};
     r.feed->set_card(m, false, 150);
     r.pump(800, &f);
@@ -2104,6 +2159,12 @@ static void trip_slot_030()
         return 0;
     };
     const auto first_strip = strip_id(crs::LayerState::Shown);
+    r.svc->slots().on_turn_visibility(0x01000311, 1);
+    ok("030: normal lane callback protects ETA before the table arrives",
+       first_strip && strip_id(crs::LayerState::Waiting) == first_strip);
+    r.svc->slots().on_turn_visibility(0x01000311, 3);
+    ok("030: withdrawn normal lane callback resumes the same ETA",
+       first_strip && strip_id(crs::LayerState::Shown) == first_strip);
     r.port.stock_map(0x101, 0x01000312);
     r.pump(3200, &f);
     ok("030: priority lane row hides only ETA even beyond fallback timeout",
@@ -2703,6 +2764,7 @@ int main()
     hud_layout_part();
     unseen_map();
     trip_start_030();
+    delayed_trip_030();
     lane_slot_030();
     trip_slot_030();
     turn_card();

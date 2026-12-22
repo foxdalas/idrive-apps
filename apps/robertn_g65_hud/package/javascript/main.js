@@ -1,32 +1,67 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
+const Projection = require('./projection');
 
-const HudApp = require('./projection');
-const Page = require('./page');
-
-/** The engine, started once: by background() when the car starts the app (app.json "autostart", issue #16), or by
- * start() when it was opened first. null when it failed (nothing drawn, but the app stays up: an exit here would
- * count as a crash on the car). */
 function startHud(ctx) {
+    let hud;
     try {
-        const hud = new HudApp(ctx);
+        hud = new Projection(ctx);
         hud.start();
-        process.on('exit', () => { try { hud.stop(); } catch (e) { /* exiting anyway */ } });
+        process.once('exit', () => hud.stop());
         return hud;
     } catch (e) {
+        if (hud) hud.stop();
+        ctx.log.event('app.failed');
         ctx.log.error('HUD failed to start: ' + (e && e.stack || e));
         return null;
     }
 }
 
 module.exports = (sdk) => require('./kit/mgu')(sdk).run({
-    background(bg) {
-        // "Start with the car" off: nothing drawn until the app is opened (start() then starts the engine)
-        if (bg.settings.get('autoStart') === false) { bg.log.info('Start with the car is off: waiting to be opened'); return null; }
-        return startHud(bg);
+    background(ctx) {
+        if (ctx.settings.get('autoStart') === false) return null;
+        return startHud(ctx);
     },
     start(ctx) {
-        const hud = ctx.background || startHud(ctx);
-        if (!hud) return;
-        new Page(ctx, hud, require('./page_config')).start();
-    },
+        let hud = ctx.background;
+        require('./hud_log').install(ctx);
+        const screen = ctx.ui.comp('MAIN');
+        let visible = false, writing = false, latest = '', rendered = null;
+        // Status is informational only. A slow HMI must never build up
+        // an unbounded update queue or hold up a navigation frame.
+        const update = () => {
+            if (writing || !visible || rendered === latest) return;
+            rendered = latest;
+            writing = true;
+            ctx.ui.text('STATUS', latest).catch((e) => ctx.log.warn('status: ' + e))
+                .then(() => { writing = false; update(); });
+        };
+        const listen = () => hud.onStatus((text) => {
+            latest = text;
+            const context = hud.pictures.get('context');
+            if (context && context.shown && hud.drawn()) {
+                if (hud.programme.panel) latest += ' / ' + hud.cameraStatus();
+                else if (hud.programme.road) latest += ' / ' + hud.roadStatus();
+            }
+            update();
+        });
+        if (hud) listen();
+        ctx.refresh = () => {
+            visible = true;
+            // Some background launches have a full RHMI object. With
+            // automatic start disabled, wait for an actual page opening.
+            if (!hud) {
+                hud = startHud(ctx);
+                if (hud) listen();
+                else latest = 'Drawing stopped';
+            }
+            rendered = null;
+            update();
+            ctx.refreshSettings().catch((e) => ctx.log.warn('settings: ' + e));
+        };
+        if (screen) screen.on('visible', (ev) => {
+            visible = !!(ev && ev.visible);
+            if (visible) ctx.refresh();
+        });
+    }
 });

@@ -2277,7 +2277,8 @@ bool Compositor::arrangement_needed(int64_t now_ms) const
             return true;
         const TargetStatus &ts = slots_->status((int)ti);
         const bool kept = slots_->kept((int)ti);
-        if (slots_->trip_blocked((int)ti) != t.trip_blocked || slots_->hud_hidden((int)ti) != t.hud_hidden ||
+        if ((slots_->trip_blocked((int)ti) || slots_->trip_obscured((int)ti)) != t.trip_blocked ||
+            slots_->hud_hidden((int)ti) != t.hud_hidden ||
             ts.state != t.last_slot_state || ts.rendering != t.last_rendering || kept != t.last_kept)
             return true;
         if (fade_ms_ > 0 && t.graph) {
@@ -2343,7 +2344,7 @@ void Compositor::arrange(int64_t now_ms)
     for (size_t ti = 0; ti < targets_.size(); ti++) {
         Target &t = targets_[ti];
         const TargetStatus &ts = slots_->status((int)ti);
-        const bool blocked = slots_->trip_blocked((int)ti);
+        const bool blocked = slots_->trip_blocked((int)ti) || slots_->trip_obscured((int)ti);
         if (blocked != t.trip_blocked)
             log_info("trip strip: KOMBI lower row %s", blocked ? "blocked" : "available");
         t.trip_blocked = blocked;
@@ -3570,13 +3571,24 @@ int64_t Compositor::wake_in_ms(int64_t now_ms) const
     return best;
 }
 
-bool Compositor::lanes_shown()
+bool Compositor::lane_row_claimed()
 {
     for (const auto &kv : layers_) {
         const Layer &l = *kv.second.layer;
         const LayerParams &p = l.params;
-        if (!p.lane_capable || !p.lane_card || p.opacity <= 0 || !p.hosted.empty() ||
-            l.layer_kind() != LayerKind::Image || !static_cast<const ImageLayer &>(l).lane_pixels(last_lane_card_ == kv.first))
+        if (p.opacity <= 0 || !p.hosted.empty() || l.layer_kind() != LayerKind::Image)
+            continue;
+        // On 030 the normal 311 row can keep the *previous* arrows
+        // mapped for 30 s after the next turn. A ready CarPlay ETA
+        // needs this space even between two drawn lane recommendations.
+        // Only the validated WOC clock image can use this guide target.
+        if (slots_->targets()[l.target()].trip_preview && p.visible && l.ready(now_ms_) &&
+            kv.second.error.empty() && l.refusal().empty() && slots_->status(l.target()).state == TargetState::Shown &&
+            !slots_->trip_blocked(l.target()))
+            return true;
+        const bool card = p.lane_capable && p.lane_card &&
+                          static_cast<const ImageLayer &>(l).lane_pixels(last_lane_card_ == kv.first);
+        if (!card)
             continue;
         std::string reason;
         if (state(kv.first, &reason) == LayerState::Shown) {
@@ -3664,6 +3676,10 @@ LayerState Compositor::state(uint32_t id, std::string *reason) const
     if ((stock_turn_ && top_turn_card(l.params)) || slots_->hold_yielding(l.target()) ||
         slots_->trip_blocked(l.target()) || slots_->hud_hidden(l.target()))
         return LayerState::Suspended;
+    if (slots_->trip_obscured(l.target())) {
+        *reason = "normal lane strip";
+        return LayerState::Waiting;
+    }
     if (!l.ready(now_ms_) || !assets_have(e))
         return LayerState::Stalled;
     if (e.fx_wait && shaders_turn(l.target())) {

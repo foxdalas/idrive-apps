@@ -8,7 +8,7 @@ const { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip } = require('../p
 const { ENTER, LANES_IN, pose, opacity } = require('../package/javascript/motion030');
 const { Canvas } = require('../package/javascript/kit/canvas');
 const { decodeLanes } = require('../package/javascript/nav');
-const { example } = require('../package/javascript/showroom');
+const { example } = require('./showroom');
 
 // Separate timing for the donor. ManeuverPanelView uses a top-left
 // transform origin, 500 ms linear transitions and independent UID keys.

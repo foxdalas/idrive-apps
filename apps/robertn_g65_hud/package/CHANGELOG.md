@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+Use one native settings page for turns, street names, lanes, BMW camera
+alerts, optional road view and position, motion and startup. Preserve
+disabled settings on upgrade. Remove instrument layouts, engine readouts,
+themes, calibration and sample scenes from the installed app.
+
+Open HUD log to see recent display events or copy them with a phone
+using an offline QR code, even when Maps is absent.
+
+Keep the turn and lanes through short traffic update gaps. Start the
+entrance when the renderer reports a grant. Show a delayed close turn
+immediately. Retire withdrawn lane data and ignore late duplicate sources.
+Use the included HUD digits for roundabout exits and numbered stops.
+
 ## 0.1.3
 
 On the touch screen, show instrument position and size relative to the

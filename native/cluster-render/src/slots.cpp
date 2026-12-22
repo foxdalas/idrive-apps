@@ -349,7 +349,7 @@ bool SlotManager::hud_normal(int i) const
 
 // Let KOMBI decide whether to park ordinary navigation when it grants
 // 323. Keep the scene transparent until both callbacks and the complete
-// slot table agree. Stop after a single unsuccessful offer per route.
+// slot table agree. Stop after a single refused mapping per route.
 bool SlotManager::hud_handoff(int i, int64_t now_ms)
 {
     auto &t = t_[i];
@@ -361,6 +361,7 @@ bool SlotManager::hud_handoff(int i, int64_t now_ms)
         if (!t.hud_confirmed)
             log_info("target hud: 030 turn confirmed, KOMBI granted 323 and parked navigation");
         t.hud_confirmed = true;
+        t.hud_fetch_retries = 0;
         return true;
     }
     if (t.hud_confirmed || t.status.state == TargetState::Parked ||
@@ -523,9 +524,10 @@ void SlotManager::on_turn_visibility(uint64_t content, uint32_t status)
             if (t.hud_offer && !t.hud_confirmed)
                 hud_roadbooks_.erase(content);
     }
-    if (content != 0x01000310 && content != kGuideWarning && content != 0x01000312)
+    if (content != 0x01000310 && content != kGuideWarning &&
+        content != 0x01000311 && content != 0x01000312)
         return;
-    if (content != 0x01000312)
+    if (content != 0x01000311 && content != 0x01000312)
         turn_front_ms_ = -1;
     if (status == 1 || status == 2)
         visible_turns_.insert(content);
@@ -586,6 +588,26 @@ bool SlotManager::trip_blocked(int i) const
     return !available;
 }
 
+// The ordinary BMW arrows and ETA share pixels on High3. An actual
+// warning suspends the strip; this ordinary handoff just delays drawing
+// until 311 has left the foreground. Do not treat it as Check Control.
+bool SlotManager::trip_obscured(int i) const
+{
+    if (!specs_[i].trip_preview)
+        return false;
+    // The map callback can precede the slot table by several frames.
+    // Keep ownership of the row while the normal strip is being parked.
+    if (visible_turns_.count(0x01000311))
+        return true;
+    const auto lanes = slots_.find(0x101);
+    if (lanes == slots_.end())
+        return false;
+    for (const SlotInfo &s : lanes->second)
+        if (s.content == 0x01000311 && (s.map_status == 1 || s.map_status == 2))
+            return true;
+    return false;
+}
+
 void SlotManager::trip_layer(int i, bool present, int64_t now_ms)
 {
     Target &t = t_[i];
@@ -597,7 +619,7 @@ void SlotManager::trip_layer(int i, bool present, int64_t now_ms)
     }
 }
 
-void SlotManager::follow(int64_t now_ms, bool lanes_shown)
+void SlotManager::follow(int64_t now_ms, bool lane_row_claimed)
 {
     for (size_t k = 0; k < specs_.size(); k++) {
         const int i = (int)k;
@@ -619,7 +641,9 @@ void SlotManager::follow(int64_t now_ms, bool lanes_shown)
         // Never evict anything based on a reservation alone.
         const TargetSpec &spec = specs_[i];
         bool prepare = false;
-        if (spec.trip_preview && t.trip_start >= 0 && now_ms - t.trip_start < 1200 &&
+        // On 030 the normal row was first listed 1422 ms after the
+        // ETA layer arrived. Allow the initial acquisition interval.
+        if (spec.trip_preview && t.trip_start >= 0 && now_ms - t.trip_start < 2500 &&
             !declined && !t.given_up && lead >= 0 && t_[lead].status.state == TargetState::Shown &&
             (!spec.slot || spec.slot == 0x105) && takes(i, 0x01000310) &&
             std::find(spec.table_slots.begin(), spec.table_slots.end(), 0x105) != spec.table_slots.end()) {
@@ -627,7 +651,7 @@ void SlotManager::follow(int64_t now_ms, bool lanes_shown)
             if (rows != slots_.end()) {
                 bool named = false, free = true;
                 for (const SlotInfo &s : rows->second) {
-                    named |= s.content == 0x01000310 && !s.map_status;
+                    named |= s.content == 0x01000310 && !s.klass && !s.map_status;
                     free &= s.status && (s.content == spec.scene_id || !s.map_status || s.map_status == 3);
                 }
                 prepare = named && free && (t.preparing || (!t.requested && slot_status(0x105) == 1));
@@ -663,7 +687,8 @@ void SlotManager::follow(int64_t now_ms, bool lanes_shown)
         bool lane_warm = false;
         if (spec.lane_preview) {
             const int guide = index("guide_auto");
-            // Do not infer a replacement from the map, ETA or a parked row.
+            // Only a displayed card or a ready clock on a granted guide
+            // can claim this row.
             // Check Control and a missing road status both restore BMW lanes.
             const SlotInfo *front = holder_row(i);
             const bool normal = front && front->content == 0x01000311 && front->map_status == 1 && !front->klass;
@@ -673,12 +698,12 @@ void SlotManager::follow(int64_t now_ms, bool lanes_shown)
             const bool trip = guide >= 0 && t_[guide].trip_start >= 0;
             if (!trip)
                 t.warm_dropped = false;
-            // Fetch only. A map and ETA can prepare the scene but can
-            // never suppress the stock strip without a drawn lane row.
+            // Prefetch while an ETA is pending. A loaded clock strip alone
+            // cannot displace the ordinary lanes.
             lane_warm = clear && trip && t_[guide].status.state == TargetState::Shown &&
                         !t.given_up && !t.kept && !t.warm_dropped && port_->preloads() &&
                         (cover || (slot_status(spec.slot) == 2 && normal) || (t.loaded && t.unmapping));
-            shown = shown && lanes_shown && clear &&
+            shown = shown && lane_row_claimed && clear &&
                     (cover || (slot_status(spec.slot) == 2 && (normal || (t.requested && !front))));
         }
 
@@ -723,7 +748,7 @@ void SlotManager::follow(int64_t now_ms, bool lanes_shown)
             }
         }
         lane_warm = lane_warm && !y && !t.given_up;
-        if (lane_warm && !lanes_shown && cover && t.status.state == TargetState::Shown) {
+        if (lane_warm && !lane_row_claimed && cover && t.status.state == TargetState::Shown) {
             // Clear the visible cover immediately on an empty field. Keep
             // only its fetch, and wait for confirmation before reusing it.
             if (unmap(i, now_ms))
@@ -1676,6 +1701,7 @@ void SlotManager::on_availability(bool up, int64_t now_ms)
     for (size_t i = 0; i < specs_.size(); ++i) {
         t_[i].hud_settle = specs_[i].guarded_hud();
         t_[i].hud_offer = 0;
+        t_[i].hud_fetch_retries = 0;
         t_[i].hud_confirmed = t_[i].hud_declined = t_[i].hud_unconfirmed = false;
     }
     away_.clear();
@@ -1968,8 +1994,20 @@ void SlotManager::on_refused(uint64_t scene_id, Refusal r, const std::string &wh
         set(i, TargetState::Waiting, Holder::None, "refused: " + why, now_ms, now_ms);
         return;
     }
-    if (r == Refusal::FetchFailed && now_ms - t.scene_ms <= kFreshSceneMs && t.fresh_retries < kFreshRetries) {
+    // On 030 a newly published scene can fail at fetch (1 -> 0)
+    // before KOMBI has even considered a mapping. Do not mark the
+    // roadbook as declined for that transport race. A parked, revoked,
+    // late or unconfirmed *mapping* still ends the offer as before.
+    const bool retry_offer = t.hud_offer && t.hud_offer == t.hud_owner && !t.hud_declined &&
+                             !t.hud_confirmed && t.first_show && t.status.state == TargetState::Acquiring &&
+                             t.hud_fetch_retries < kFreshRetries;
+    if (r == Refusal::FetchFailed && now_ms - t.scene_ms <= kFreshSceneMs && t.fresh_retries < kFreshRetries &&
+        (!t.hud_offer || retry_offer)) {
         t.fresh_retries++;
+        if (retry_offer) {
+            ++t.hud_fetch_retries;
+            t.hud_offer = 0;
+        }
         log_info("target %s: fetch failed %lld ms after its scene was published; asking again in %lld ms (%d of %d)",
                  specs_[i].name.c_str(), (long long)(now_ms - t.scene_ms), (long long)kFreshRetryMs,
                  t.fresh_retries, kFreshRetries);
@@ -2161,7 +2199,8 @@ void SlotManager::on_slots(const std::vector<SlotInfo> &slots, int64_t now_ms)
     // After confirmation the table owns visibility. A later replacement
     // of this slot can then clear the guard even if a callback is lost.
     for (const SlotInfo &s : slots)
-        if ((s.slot == 0x105 || s.slot == 0x103 || (s.slot == 0x101 && s.content == 0x01000312)) &&
+        if ((s.slot == 0x105 || s.slot == 0x103 ||
+             (s.slot == 0x101 && (s.content == 0x01000311 || s.content == 0x01000312))) &&
             (s.map_status == 1 || s.map_status == 2))
             visible_turns_.erase(s.content);
     /* The boot hold ends with the stock HMI's content mapped: none of our
@@ -2405,12 +2444,14 @@ void SlotManager::tick(int64_t now_ms)
                 release(i, now_ms);
                 continue;
             }
-            if (t.hud_declined && !t.requested && hud_roadbooks_.empty() && slot_status(0x300) == 1) {
+            if ((t.hud_declined || t.hud_fetch_retries) && !t.requested && hud_roadbooks_.empty() && slot_status(0x300) == 1) {
                 bool clear = true;
                 for (const auto &row : slots_.at(0x300))
                     clear &= !row.map_status;
-                if (clear)
+                if (clear) {
                     t.hud_declined = false;
+                    t.hud_fetch_retries = 0;
+                }
             }
             if (t.requested && t.status.state == TargetState::Shown && !t.hud_refreshed &&
                 now_ms - t.shown_ms >= 100 &&

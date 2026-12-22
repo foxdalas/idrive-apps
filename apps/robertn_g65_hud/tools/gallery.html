@@ -31,8 +31,6 @@ body[data-view=bench] #tag{color:#ffcb86}
 .stage img{display:block;width:94%;max-height:100%;object-fit:contain;position:relative;align-self:center}
 body[data-view=live] .stage{aspect-ratio:5/3}body[data-view=live] .stage img,body[data-view=ui] .stage img{width:100%}
 body[data-view=ui] .stage{aspect-ratio:2.5;background:#0e151f}
-body[data-view=instruments] .stage img{width:80%;max-width:760px}
-body[data-view=instruments] .stage{background:#080e17}
 .coords{position:absolute;inset:auto 30px 21px;color:#879ab0;font-size:12px;display:flex;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums}
 #empty{position:absolute;color:var(--low);font-size:17px}
 .caption{margin-top:19px;align-items:flex-start}.caption h2{margin:0;font-size:24px;line-height:1.35;letter-spacing:-.5px;font-weight:600}
@@ -90,12 +88,11 @@ body[data-view=live].focus .stage img{position:absolute;width:100%;max-height:no
 <div class="bottom">
 <details><summary>Как проверить в iDrive</summary>
 <ol>
-<li>В mgu Store обнови источник <b>foxdalas/idrive-apps</b>, ветка <b>card-preview</b>. Выбери <b>G65 HUD {{HUD_VERSION}}</b> и <b>Cluster renderer 0.10.14</b>. Для карточки над картой обнови и Maps on cluster до <b>0.11.9</b>.</li>
-<li>На стоянке включи штатный HUD в обычном режиме. Если Maps выводит на HUD саму карту, выбери <b>Show on → Cluster</b>. Карта с явным выбором HUD занимает слот.</li>
-<li>Открой <b>G65 HUD</b>. Справа проверь состояния сигналов, сверху статус программы. <b>Preview</b> меняет только центральный экран. <b>Layouts</b> выбирает раскладку, <b>Readouts</b> назначает показания, <b>Settings</b> открывает параметры.</li>
-<li>Оставь режим <b>Guidance</b>. <b>BMW camera alerts</b> включены по умолчанию. Для схемы дороги на стоянке включи <b>Road view (test)</b>. Отдельный маркер позиции по умолчанию выключен.</li>
-<li>События камер проверяются с маршрутом и без него. При активном предупреждении BMW приложение убирает свои слои. После поездки сохрани журнал через <b>Save logs</b> в Maps on cluster.</li>
-<li>Для возврата отключи <b>Enable HUD app</b>. Чтобы убрать также старые подсказки Maps, отключи его опции G65.</li>
+<li>В mgu Store обнови ветку <b>card-preview</b> источника <b>foxdalas/idrive-apps</b>. Установи <b>Cluster renderer 0.10.15</b> и <b>G65 HUD {{HUD_VERSION}}</b>.</li>
+<li>На стоянке включи штатный HUD в обычном режиме. В G65 HUD включи <b>Show G65 HUD</b> и выбери <b>Turn guidance → Entire route</b>. Включи <b>Street names</b> и <b>Lane guidance</b>.</li>
+<li>Для проверки схемы дороги есть <b>Road view (experimental)</b>. По умолчанию она выключена. <b>BMW camera alerts</b> требует реального события BMW.</li>
+<li>Если пользуешься Maps on cluster, обнови его до <b>0.11.10</b> и выбери <b>Show on → Cluster</b>. Видео карты на HUD занимает место подсказок.</li>
+<li>После поездки открой <b>HUD log → Refresh snapshot</b>. QR-код содержит последние события. Чтобы отключить проекцию приложения, сними флажок <b>Show G65 HUD</b>.</li>
 </ol>
 </details><p>Кадры собраны кодом приложения на тестовых значениях. Видимость и яркость на стекле требуют проверки в автомобиле.</p>
 </div>
@@ -105,8 +102,6 @@ const data=/*CATALOG*/[];
 const tabs={
  live:['Проекция 030','Примеры {{HUD_VERSION}}','Камеры и дорожная схема используют данные BMW. Примеры ниже собраны на тестовых значениях. Скорость, знаки и штатные предупреждения выводит приборка.','Слот HUD 0x323'],
  bench:['Стенд G65','Только стенд','Полная композиция на копии сцены. Доступ к базовой сцене 200 в автомобиле не подтверждён.','Композиция G65'],
- instruments:['Приборы','Раскладки 030','Эти раскладки занимают верхнее поле. В обычном режиме навигация временно сменяет показания перед манёвром.','Верхняя область'],
- ui:['Меню iDrive','Центральный экран','Первые два кадра показывают страницу для штатного контроллера. Остальные — интерфейс с дополнительным сервисом ввода.','Экран приложения']
 };
 const labels={speed:'Скорость',navigation:'Манёвры',assist:'Ассистенты',alert:'Оповещения',theme:'Цвета',invalid:'Сбои'};
 const byId=id=>document.getElementById(id);

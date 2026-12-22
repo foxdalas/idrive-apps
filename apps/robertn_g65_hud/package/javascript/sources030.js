@@ -4,6 +4,7 @@
 // enum names, others the raw value. A reserved value never means "clear".
 const fields = require('./hud/fields030.json');
 const { mono } = require('./nav');
+const VehicleState = require('./vehicle_state');
 const { Traffic030 } = require('./traffic030');
 
 function value(frame, name) {
@@ -36,6 +37,7 @@ class Sources030 {
         this.now = clock || mono;
         this.changed = changed;
         this.traffic = new Traffic030(this.now);
+        this.vehicle = new VehicleState(ctx.log);
         this.mode = 'waiting-hud';
         this.fixed = null;
         this.brake = this.emergency = null;
@@ -43,6 +45,9 @@ class Sources030 {
         this.subs = [];
     }
     start() {
+        this.watch('de.bmw.infrastructure.VehicleCondition', '1', {
+            VehicleCondition: (v) => this.vehicle.feed(v)
+        }, () => this.vehicle.feed({ statusConditionVehicle: 15 }));
         this.watch('KombiIF', '1', {
             statusHUDSelection: (v) => { this.mode = hudMode(v); }
         }, () => { this.mode = 'waiting-hud'; });
@@ -61,13 +66,12 @@ class Sources030 {
         if (v >= 0 && v <= last) this[key] = v;
         else if (!(this[key] > 0)) this[key] = null;
     }
-    // A warning removes the whole optional composition, including the
-    // telemetry profiles. Never manufacture a stage of an emergency stop.
+    // Withdraw the whole optional composition on a BMW warning.
     block() {
         if (this.brake > 0 || this.emergency > 0) return 'warning';
         if (this.mode !== 'normal') return this.mode;
         if (this.brake !== 0 || this.emergency !== 0) return 'waiting-alerts';
-        return '';
+        return this.vehicle.hold() ? 'vehicle' : '';
     }
     positionReady() {
         const age = this.now() - this.fixed;
@@ -100,7 +104,7 @@ class Sources030 {
         const opts = { availability: (up) => { if (!up) down(); } };
         const { signals, log } = this.ctx;
         const fail = () => { if (!closed && !this.stopped) { down(); log.warn('HUD signal unavailable: ' + name); } };
-        Promise.resolve().then(() => signals.watch('de.bmw.infotainment.' + name, instance, hooks, log, opts)).then((sub) => {
+        Promise.resolve().then(() => signals.watch(name.startsWith('de.bmw.') ? name : 'de.bmw.infotainment.' + name, instance, hooks, log, opts)).then((sub) => {
             if (closed || this.stopped) return sub.shutdown();
             subscription = sub;
             this.subs.push(sub);
@@ -116,6 +120,7 @@ class Sources030 {
     }
     stop() {
         this.stopped = true;
+        this.vehicle.stop();
         this.subs.splice(0).forEach((s) => s.shutdown());
     }
 }

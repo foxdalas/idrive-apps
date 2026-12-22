@@ -558,11 +558,50 @@ void Server::poll_fds(std::vector<pollfd> *fds) const
         fds->push_back(pollfd{c.fd, (short)(POLLIN | (c.out_off < c.out.size() ? POLLOUT : 0)), 0});
 }
 
+void Server::expire_hud(Client &c, int64_t now_ms)
+{
+    if (c.hud_alive_ms < 0 || c.parked || c.closing || now_ms < c.hud_deadline())
+        return;
+    const int64_t elapsed = now_ms - c.hud_alive_ms;
+    if (!c.hud_split || !c.hud_moving || elapsed >= 2500) {
+        log_warn("G65 HUD heartbeat expired after %lld ms, releasing client %llu",
+                 (long long)elapsed, (unsigned long long)c.id);
+        c.closing = true;
+        return;
+    }
+
+    // A brief JS stall must retire moving vehicles, not the current
+    // turn and its lane row. Remove both possible road rectangles before
+    // reading queued writes. A heartbeat cannot revive old pixels: the
+    // client must create a new ref after rechecking the traffic source.
+    c.hud_moving = false;
+    for (auto it = c.refs.begin(); it != c.refs.end();) {
+        Layer *l = comp_->layer(c.id, it->second);
+        if (!l || l->layer_kind() != LayerKind::Image ||
+            l->params.hud_source != LayerParams::HudSource::Standalone ||
+            !(l->params.rect == Rect{124, 100, 224, 80} || l->params.rect == Rect{232, 100, 224, 80})) {
+            ++it;
+            continue;
+        }
+        const uint32_t ref = it->first;
+        comp_->remove(c.id, it->second);
+        it = c.refs.erase(it);
+        c.layer_sent.erase(ref);
+        c.frame_error.erase(ref);
+        c.shm.erase(ref);
+        ++status_gen_;
+        send(c, cr::json_object({{"ev", cr::json_quote("hud_context_expired")}, {"ref", std::to_string(ref)}}));
+        log_info("G65 HUD road expired after %lld ms, removed ref %u (client %llu)",
+                 (long long)elapsed, ref, (unsigned long long)c.id);
+    }
+}
+
 void Server::handle(const std::vector<pollfd> &fds, size_t first, int64_t now_ms)
 {
     const size_t n = clients_.size();
     for (size_t i = 0; i < n && first + 1 + i < fds.size(); i++) {
         Client &c = clients_[i];
+        expire_hud(c, now_ms);
         if (c.closing)
             continue;
         const short re = fds[first + 1 + i].revents;
@@ -971,9 +1010,16 @@ void Server::tick(int64_t now_ms)
             c.closing = true;   /* it reconnects and is answered */
 }
 
-int64_t Server::wake_in_ms(int64_t) const
+int64_t Server::wake_in_ms(int64_t now_ms) const
 {
-    return staggering_ ? 250 : -1;
+    int64_t next = staggering_ ? 250 : -1;
+    for (const Client &c : clients_) {
+        if (c.hud_alive_ms < 0 || c.parked || c.closing)
+            continue;
+        const int64_t delay = std::max<int64_t>(1, c.hud_deadline() - now_ms);
+        if (next < 0 || delay < next) next = delay;
+    }
+    return next;
 }
 
 void Server::read_client(Client &c, int64_t now_ms)
@@ -1338,10 +1384,6 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
     const std::string op = str(j, "op");
     if (c.parked)
         return;
-    if (c.hud_expired(now_ms)) {
-        c.closing = true;
-        return;
-    }
     if (op == "hud_alive" && c.hud_alive_ms >= 0) {
         comp_->hud_quiet(c.id, str(j, "quiet") == "1");
         c.hud_alive_ms = now_ms;
@@ -1370,11 +1412,28 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
                              "lanes", "vehicles", "geometry", "objects", "timing"}) &&
                 known(camera, {"off", "wait", "disabled", "empty", "filtered", "error", "stale",
                                "single", "section", "inside"})) {
-                const std::string inputs = road + "/" + camera;
+                // New clients report only the observed range and trend of
+                // the 030 fields. Never forward arbitrary strings from IPC.
+                std::string lanes;
+                const std::string src = str(j, "lane_src"), trend = str(j, "trend", "missing"),
+                                  pos = str(j, "lane_pos", "missing");
+                double lo = -1, hi = -1;
+                std::string error;
+                if (c.hud_split && known(src, {"none", "phone", "guidance", "withdrawn", "conflict"}) &&
+                    known(trend, {"missing", "flat", "up", "down", "mixed"}) &&
+                    known(pos, {"missing", "outside", "zero", "edge", "within"}) &&
+                    num(j, "bar_min", -1, 255, &lo, &error) && num(j, "bar_max", -1, 255, &hi, &error) &&
+                    lo <= hi && lo == static_cast<int>(lo) && hi == static_cast<int>(hi)) {
+                    lanes = " lanes=" + src + (str(j, "mirror_diff") == "1" ? "+mirror-diff" : "") +
+                            " rows=" + (str(j, "lane_rows") == "2" ? "2+" : str(j, "lane_rows") == "1" ? "1" : "0") +
+                            " bar=" + std::to_string(static_cast<int>(lo)) + ".." +
+                            std::to_string(static_cast<int>(hi)) + "/" + trend + " position=" + pos;
+                }
+                const std::string inputs = road + "/" + camera + lanes;
                 if (inputs != c.hud_inputs) {
                     c.hud_inputs = inputs;
                     c.hud_input_ms = now_ms;
-                    log_info("G65 HUD: road=%s camera=%s (client %llu)", road.c_str(), camera.c_str(),
+                    log_info("G65 HUD: road=%s camera=%s%s (client %llu)", road.c_str(), camera.c_str(), lanes.c_str(),
                              (unsigned long long)c.id);
                 }
             }
@@ -1404,8 +1463,10 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
         bool guarded_hud = false;
         for (const TargetSpec &t : slots_->targets())
             guarded_hud |= t.guarded_hud();
-        if (guarded_hud && backend_ == "id7" && c.app == "robertn_g65_hud")
+        if (guarded_hud && backend_ == "id7" && c.app == "robertn_g65_hud") {
             c.hud_alive_ms = now_ms;
+            c.hud_split = str(j, "g65_split") == "1";
+        }
         for (const TargetSpec &t : slots_->targets())
             if (t.follows.empty() || trip_guide(t, backend_, c.app))
                 targets += (targets.empty() ? "" : ",") + t.name + ":" + std::to_string(t.width) + "x" +
@@ -1418,6 +1479,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
                                  {"guarded_hud", guarded_hud ? "2" : "0"},
                                  {"g65_hud", c.hud_alive_ms >= 0 ? "1" : "0"},
                                  {"g65_context", c.hud_alive_ms >= 0 ? "1" : "0"},
+                                 {"g65_split", c.hud_split ? "1" : "0"},
                                  {"trip_large", targets.find("guide_auto:") != std::string::npos ? "1" : "0"},
                                  {"repeat", "1"},
                                  {"always_packed", "1"},
@@ -2512,12 +2574,6 @@ void Server::report(int64_t now_ms)
     for (Client &c : clients_) {
         if (c.closing || c.app.empty() || c.parked)
             continue;
-        if (c.hud_expired(now_ms)) {
-            // A stalled JS event loop still owns an open socket. Drop all its layers.
-            log_warn("G65 HUD heartbeat expired, releasing client %llu", (unsigned long long)c.id);
-            c.closing = true;
-            continue;
-        }
         const Compositor::FpsRequest *by = nullptr;
         const uint32_t cap = comp_->fps_cap(c.id, &by);
         if (cap != c.fps_cap_sent) {
@@ -2570,8 +2626,10 @@ void Server::report(int64_t now_ms)
         if (c.target_sent.size() < ntargets)
             c.target_sent.resize(ntargets);
         for (size_t t = 0; t < ntargets; t++) {
-            if (!slots_->targets()[t].follows.empty())
-                continue;   /* a hold: no client's target */
+            // Report the same targets we advertised in hello. Maps needs
+            // guide_auto progress even while its clock is on the map.
+            if (!slots_->targets()[t].follows.empty() && !trip_guide(slots_->targets()[t], backend_, c.app))
+                continue;
             const TargetStatus &s = slots_->status((int)t);
             Client::TargetSent &sent = c.target_sent[t];
             const char *hud_wait = slots_->hud_wait((int)t);

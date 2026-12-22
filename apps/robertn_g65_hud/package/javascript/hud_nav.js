@@ -3,22 +3,12 @@
  * Ported from cauliflowermossgrape/idrive7-apps Redline (MIT), directions by its authors
  * (apps/redline/hud-nav.js at 23ead63; the thick-path stroke from that repo's kit/runtime/canvas.js, MIT).
  *
- * Drawing the directions on the HUD: the next turn's arrow, its distance, the street and the lanes, as a picture
- * (a 200x76 image layer; HUD Widgets' "nav" widget, hud.js, places it per layout and sends only what changed).
- * The object drawn is nav.js's: { kind, dir, exit, exitAngle, side, dist, unit, road, lanes, then }.
- *
- *   [arrow] 450 m             [arrow] 700 m
- *           Example Street            |^|^|/|    (lanes, when there are some, in the street's place)
- *
- * Everything is right-aligned, so it hugs the corner. Arrows in the theme's text colour, thick:
- * drawn right-handed and mirrored for the left. Straight, slight / normal / hard turns, U-turns, keep / fork / exit
- * (the road it leaves dim), motorway entry (the motorway dim), lane change, roundabout (the ring dim, the way round
- * and the exit bright, its number inside), destination flag, and a dot for anything else ("follow the route").
- * Black is see-through on the glass.
+ * Paths for lane directions and manoeuvres without an exact bitmap.
+ * Art030 supplies text, number glyphs, masks and the final composition.
  */
-const { withAlpha, mix, rgba } = require('./kit/canvas');
+const { rgba } = require('./kit/canvas');
 
-const NW = 200, NH = 76;
+const TURN_DIRECTIONS = ['STRAIGHT_ON', 'SLIGHT_LEFT', 'LEFT', 'HARD_LEFT', 'UTURN_LEFT', 'SLIGHT_RIGHT', 'RIGHT', 'HARD_RIGHT', 'UTURN_RIGHT', 'NONE'];
 const isNum = (x) => typeof x === 'number' && isFinite(x);
 
 /*
@@ -248,11 +238,11 @@ function arrowPath(cv, path, X, Y, s, W, col) {
  * The arrow for m, centred at cx, cy, s: scale (1 = an 80 px box). col: bright, dim: the roads not taken.
  * Draws nothing for null.
  */
-function drawArrow(cv, m, cx, cy, s, col, dim) {
+function drawArrow(cv, m, cx, cy, s, col, dim, art) {
     if (!m) return;
     const W = 12 * s;
-    if (m.kind === 'roundabout') { drawRoundabout(cv, m, cx, cy, s, col, dim); return; }
-    if (m.kind === 'destination') { if (m.flag === false) drawStop(cv, m, cx, cy, s, col); else drawFlag(cv, m, cx, cy, s, col, dim); return; }
+    if (m.kind === 'roundabout') { drawRoundabout(cv, m, cx, cy, s, col, dim, art); return; }
+    if (m.kind === 'destination') { if (m.flag === false) drawStop(cv, m, cx, cy, s, col, art); else drawFlag(cv, m, cx, cy, s, col, dim); return; }
     if (m.kind === 'transport') { drawTransport(cv, m, cx, cy, s, col, dim); return; }
     const sh = shapeOf(m);
     // follow the route: a dot in a ring
@@ -323,12 +313,12 @@ function roundaboutGeom(m) {
     else path.push(pt(ang(P.tOut), R + 5), pt(ang(P.tOut), reach));
     return { c: c, R: R, path: path, tip: path[path.length - 1], back: P.back };
 }
-function drawRoundabout(cv, m, cx, cy, s, col, dim) {
+function drawRoundabout(cv, m, cx, cy, s, col, dim, art) {
     const G = roundaboutGeom(m), W = 9 * s;
     const X = (p) => cx + p[0] * s, Y = (p) => cy + p[1] * s;
     cv.arc(X(G.c), Y(G.c), (G.R - 4) * s, (G.R + 4) * s, 0, 360, dim);
     arrowPath(cv, G.path, X, Y, s * RB_HEAD_S, W, col);
-    if (isNum(m.exit) && s >= 0.5) cv.text(String(m.exit), X(G.c), Y(G.c) + 6.5 * s, 18 * s, col, { align: 'center', font: 'bold', literal: true });
+    if (s >= 0.5) art.badge(cv, m.exit, X(G.c), Y(G.c), 14 * s, col);
 }
 
 /** Arrival: a chequered flag; LEFT / RIGHT: a small arrow on the ground towards that side (CENTER, NOT_DIGITIZED: none). */
@@ -342,12 +332,12 @@ function drawFlag(cv, m, cx, cy, s, col, dim) {
 }
 
 /** A stopover on the way (isCheckeredFlag false): a pin with its number. */
-function drawStop(cv, m, cx, cy, s, col) {
+function drawStop(cv, m, cx, cy, s, col, art) {
     const r = 18 * s, py = cy - 10 * s;
     cv.circle(cx, py, r, col);
     cv.triangle([[cx - r * 0.75, py + r * 0.65], [cx + r * 0.75, py + r * 0.65], [cx, cy + 34 * s]], col);
     cv.circle(cx, py, r - 5 * s, [0, 0, 0, 255]);
-    if (isNum(m.stop) && m.stop > 0) cv.text(String(m.stop), cx, py + 7 * s, 20 * s, col, { align: 'center', font: 'bold', literal: true });
+    art.badge(cv, m.stop, cx, py, 14 * s, col);
 }
 
 /** Onto a ferry or a car train (vehicleTransportation). */
@@ -431,151 +421,11 @@ function laneWindow(L) {
     return { lanes: L.lanes.slice(from, from + LANES_MAX), rec: L.rec, markers: (L.markers || []).slice(from, from + LANES_MAX + 1),
         cutL: from > 0, cutR: from + LANES_MAX < n };
 }
-function drawLanes(cv, L, x, cy, w, col, dim) {
-    if (!L || !L.lanes || !L.lanes.length) return 0;
-    L = laneWindow(L);
-    const n = Math.min(L.lanes.length, LANES_MAX), k = w / LANE_W, h = LANE_H, y0 = cy - h / 2;
-    for (let i = 0; i <= n; i++) {
-        const mk = L.markers && L.markers[i], lx = x + i * w;
-        if (mk === 'SOLID') cv.line(lx, y0, lx, y0 + h, 1.5, dim);
-        else for (let j = 0; j < 3; j++) cv.line(lx, y0 + j * h / 3 + 2, lx, y0 + j * h / 3 + h / 6 + 2, 1.5, dim);
-    }
-    for (let i = 0; i < n; i++) drawLaneArrows(cv, L.lanes[i], x + (i + 0.5) * w, cy, Math.min(1, k), col, dim);
-    // more lanes than shown on a side: two dots outside its edge line (counting "the 2nd from the left" stays honest)
-    [[L.cutL, x - 4], [L.cutR, x + n * w + 4]].forEach((c) => { if (c[0]) { cv.circle(c[1], cy - 4, 1.6, dim); cv.circle(c[1], cy + 4, 1.6, dim); } });
-    return n * w;
-}
 
-/** Street names in the HUD's fonts (ASCII and a few signs): accents taken off, others left out. */
-const FOLD = { 'ß': 'ss', 'ẞ': 'SS', 'æ': 'ae', 'Æ': 'AE', 'ø': 'o', 'Ø': 'O', 'œ': 'oe', 'Œ': 'OE', 'ł': 'l', 'Ł': 'L', 'đ': 'd', 'Đ': 'D', 'ı': 'i' };
-function foldText(s) {
-    let t = String(s || '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, '').replace(/[\s\u00a0\u2000-\u200a\u202f\u205f\u3000]+/g, ' ');
-    try { t = t.normalize('NFD'); } catch (e) { /* no ICU: left as it is */ }
-    // letters of another script (Cyrillic, Greek, CJK, Hebrew, Arabic...): no fragments, no name
-    if (/[\u0370-\u03ff\u0400-\u052f\u0590-\u06ff\u0e00-\u0e7f\u1100-\u11ff\u3040-\u30ff\u3130-\u318f\u3400-\u9fff\uac00-\ud7af]/.test(t)) return '';
-    t = t.replace(/[̀-ͯ]/g, '').replace(/[^\u0000-~]/g, (ch) => FOLD[ch] || (ch === '…' || ch === '–' || ch === '·' ? ch : ''));
-    return t.replace(/\s+/g, ' ').trim();
+// Fingerprint only the features drawn into the turn image. A separate
+// texture owns the lanes. Service timestamps never invalidate either.
+function navKey(m) {
+    const shape = (t) => t && [t.kind, t.dir, t.geom, t.exit, t.exitAngle, t.side, t.flag, t.stop, t.unreliable];
+    return JSON.stringify([shape(m), m.dist, m.unit, m.road, shape(m.then)]);
 }
-/** s cut with … to fit w px at size. */
-function fit(cv, s, size, w, opts) {
-    if (cv.textWidth(s, size, opts) <= w) return s;
-    let n = s.length;
-    while (n > 1 && cv.textWidth(s.slice(0, n) + '…', size, opts) > w) n--;
-    return n > 1 ? s.slice(0, n).trim() + '…' : '';
-}
-
-/**
- * s on up to `lines` lines of w px at size, broken between words (a word too long for a line broken where it must);
- * what still doesn't fit ends the last line with …. Returns the lines ([] for nothing).
- */
-function wrap(cv, s, size, w, opts, lines) {
-    const words = String(s || '').split(/\s+/).filter(Boolean), out = [];
-    let cur = '';
-    const width = (t) => cv.textWidth(t, size, opts);
-    while (words.length && out.length < lines) {
-        const word = words[0], next = cur ? cur + ' ' + word : word;
-        if (width(next) <= w) { cur = next; words.shift(); continue; }
-        if (cur) { out.push(cur); cur = ''; continue; }
-        // one word wider than a line: as much of it as fits, the rest on the next line
-        let n = word.length;
-        while (n > 1 && width(word.slice(0, n)) > w) n--;
-        out.push(word.slice(0, n)); words[0] = word.slice(n);
-    }
-    if (cur && out.length < lines) out.push(cur);
-    else if (cur) words.unshift(cur);
-    if (words.length && out.length) out[out.length - 1] = fit(cv, out[out.length - 1] + ' ' + words.join(' ') + ' ', size, w, opts);
-    return out;
-}
-
-/** Text sizes: the distance (its unit smaller), the street (one line; two a little smaller when it's long). */
-const DIST = 34, UNIT = 20, ROAD = 18, ROAD2 = 15;
-const DOPTS = { font: 'bold', literal: true }, UOPTS = { font: 'bold', literal: true }, ROPTS = { font: 'label', literal: true };
-const AW = 68, GAP = 6, TEXT_MIN = 92;
-// "then": its words, its small arrow (box, scale)
-const THEN_T = 16, THEN_A = 26, THEN_S = 0.3;
-/** How far after the next turn, as the next turn's distance reads (metric: to 10 m; else feet, to 50 ft); '' unknown. */
-function gapText(gap, unit, uk) {
-    if (gap === null || gap === undefined || !isFinite(gap)) return '';
-    if (uk || unit === 'yd') return Math.max(10, Math.round(gap / 0.9144 / 10) * 10) + ' yd';
-    return unit === 'mi' || unit === 'ft' ? Math.max(50, Math.round(gap / 0.3048 / 50) * 50) + ' ft' : Math.max(10, Math.round(gap / 10) * 10) + ' m';
-}
-
-/**
- * The directions picture: cv a NW x NH Canvas (cleared here). m: nav.js's object (null: left empty).
- * opts: { color, align } (the HUD theme's text colour, [r, g, b]; white without one). Arrows and text in it, roads
- * not taken dim. Right-aligned ('left': from the left edge): [arrow] then the distance over the street, or over the
- * lanes when there are some.
- * Returns where it drew: { x (the arrow's box), lanes: { x, w (a cell) } | null }, or null.
- */
-function drawNav(cv, m, opts) {
-    cv.clear();
-    if (!m) return null;
-    // dim: a solid dark shade, not a see-through one (overlapping strokes of a see-through colour add up at every bend)
-    const col = colorOf(opts), dim = mix('#000000', col, 0.42);
-    const textMax = NW - AW - GAP - 2;
-    const unit = m.unit || '', dist = m.dist ? fit(cv, String(m.dist), DIST, textMax - 4 - cv.textWidth(unit, UNIT, UOPTS), DOPTS) : '';
-    const distW = dist ? cv.textWidth(dist, DIST, DOPTS) + 4 + cv.textWidth(unit, UNIT, UOPTS) : 0;
-    const nL = m.lanes ? laneWindow(m.lanes).lanes.length : 0, lw = nL ? laneW(nL, textMax) : 0;
-    // the street only without lanes or "then" (they don't all fit)
-    // "then" (the turn close behind): the second line, in the street's place; with lanes there, a small arrow after
-    // the distance instead
-    const th = m.then || null, thLine = th && !nL, thGap = th ? gapText(th.gap, unit, m.uk) : '';
-    const thW = thLine ? cv.textWidth('then', THEN_T, ROPTS) + 4 + THEN_A + (thGap ? 4 + cv.textWidth(thGap, THEN_T, ROPTS) : 0) : 0;
-    // the street: one line when it fits, else two a size smaller (2026-11-11: "On your left: 32..." was cut short)
-    const roadS = !nL && !th && m.road ? foldText(m.road) : '';
-    const big = !!roadS && cv.textWidth(roadS, ROAD, ROPTS) <= textMax;
-    const roadLines = !roadS ? [] : big ? [roadS] : wrap(cv, roadS, ROAD2, textMax, ROPTS, 2);
-    const roadSize = big ? ROAD : ROAD2, road = roadLines.join(' ');
-    const roadW = roadLines.reduce((a, l) => Math.max(a, cv.textWidth(l, roadSize, ROPTS)), 0);
-    // at least TEXT_MIN wide, so the arrow stays put while the distance counts down (800 m, 50 m, 1.2 km)
-    const tw = Math.min(textMax, Math.max(distW + (th && nL ? 4 + THEN_A : 0), roadW, nL * lw, thW, dist ? TEXT_MIN : 0));
-    // right-aligned (hugs a right-hand corner); opts.align 'left' (HUD Widgets): from the left edge instead
-    let x = opts && opts.align === 'left' ? 2 : Math.round(NW - 2 - tw - (tw ? GAP : 0) - AW);
-    const out = { x: x, lanes: null };
-    drawArrow(cv, m, x + AW / 2, NH / 2, 0.85, col, dim);
-    x += AW + GAP;
-    // the distance on top, the street, "then" or the lanes under it; alone: in the middle
-    const under = !!(road || nL || thLine);
-    let dEnd = x;
-    // (with two street lines the distance sits a little higher)
-    const two = roadLines.length > 1, dy = under ? (two ? 29 : 32) : 50;
-    if (dist) {
-        const dw = cv.text(dist, x, dy, DIST, col, DOPTS);
-        dEnd = x + dw + 4 + cv.text(unit, x + dw + 4, dy, UNIT, col, UOPTS);
-    }
-    if (two) roadLines.forEach((l, i) => cv.text(l, x, (dist ? 50 : 36) + i * 17, ROAD2, withAlpha(col, 0.85), ROPTS));
-    else if (road) cv.text(road, x, dist ? 60 : 46, roadSize, withAlpha(col, 0.85), ROPTS);
-    if (thLine) {
-        const y = dist ? 60 : 46, tx = x + cv.text('then', x, y, THEN_T, withAlpha(col, 0.85), ROPTS) + 4;
-        drawArrow(cv, th, tx + THEN_A / 2, y - 7, THEN_S, col, dim);
-        if (thGap) cv.text(thGap, tx + THEN_A + 4, y, THEN_T, withAlpha(col, 0.85), ROPTS);
-        out.then = { x: tx, w: THEN_A };
-    } else if (th && nL) {
-        drawArrow(cv, th, dEnd + 4 + THEN_A / 2, 20, THEN_S, col, dim);
-        out.then = { x: dEnd + 4, w: THEN_A };
-    }
-    if (nL) { drawLanes(cv, m.lanes, x, dist ? 57 : NH / 2, lw, col, dim); out.lanes = { x: x, w: lw }; }
-    return out;
-}
-
-/** The text colour drawn in: opts.color as [r, g, b, 255], else white. */
-function colorOf(opts) {
-    const c = opts && Array.isArray(opts.color) ? opts.color : [255, 255, 255];
-    return [c[0], c[1], c[2], 255];
-}
-
-/** Everything the picture depends on (the same key: the same picture). */
-function navKey(m, opts) {
-    if (!m) return '';
-    const L = m.lanes ? m.lanes.lanes.map((l) => (l.hi ? '*' : '') + (l.follows || [l.follow]).join('+') + '/' + l.others.join('+') + '/' + l.info).join(',') + '|' + (m.lanes.markers || []).join(',') + '|' + m.lanes.rec : '';
-    const T = m.then ? [m.then.kind, m.then.dir, m.then.geom, m.then.exit, m.then.exitAngle, m.then.side, m.then.flag, m.then.stop, m.then.unreliable, gapText(m.then.gap, m.unit, m.uk)].join('/') : '';
-    return [m.kind, m.dir, m.geom, m.exit, m.exitAngle, m.side, m.flag, m.stop, m.dist, m.unit, m.road, L, T, colorOf(opts).join(','), opts && opts.align].join('|');
-}
-
-/** TurnDirection's names (the car's catalog, navigation.GuidingTypes): a lane glyph is drawn only for these. */
-const TURN_DIRECTIONS = ['STRAIGHT_ON', 'SLIGHT_LEFT', 'LEFT', 'HARD_LEFT', 'UTURN_LEFT', 'SLIGHT_RIGHT', 'RIGHT', 'HARD_RIGHT', 'UTURN_RIGHT', 'NONE'];
-/** A sample: straight on with three lanes. */
-const SAMPLE = { kind: 'turn', dir: 'STRAIGHT_ON', dist: '700', unit: 'm', road: 'Example Road',
-        lanes: { lanes: [{ follow: 'STRAIGHT_ON', others: [], hi: true, info: 'NONE' }, { follow: 'STRAIGHT_ON', others: [], hi: true, info: 'NONE' }, { follow: 'NONE', others: ['RIGHT'], hi: false, info: 'NONE' }], rec: 1, markers: ['SOLID', 'DASHED', 'DASHED', 'SOLID'] } };
-
-module.exports = { wrap, gapText, roundaboutPlan, roundaboutGeom, laneWindow, HEAD_RUN, drawLaneArrows, drawNav, drawArrow, navKey, foldText, shapeOf, exitAngleOf, SAMPLE, NW, NH, TURN_DIRECTIONS };
+module.exports = { laneWindow, drawLaneArrows, drawArrow, navKey };

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+On 030 retry a failed initial HUD scene load up to three times while
+the normal navigation request is still valid. Expire stale traffic
+independently of the turn for clients that support separate timeouts.
+Keep the ETA row clear of ordinary BMW lane arrows while it is in use.
+Report the guide target state to Maps and preserve warning priority.
+
 ## 0.10.14
 
 Support the standalone High3 app's separate road and camera layer and

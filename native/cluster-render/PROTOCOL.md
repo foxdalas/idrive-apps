@@ -112,7 +112,7 @@ Layer fields for `layer` and `set` (all optional):
 | `prewarm` | 0 | 1 asks for the slot before the layer's first content |
 | `preload` | 0 | 1, visible or not: while any layer on the target has it, the display keeps the target's scene loaded without showing it (`loading`, then `loaded`), so a layer that wants the target later is shown with no load (README.md "Arbitration"). No effect where the display cannot keep a scene loaded unshown (iDrive 8): there the target never reports `loading` or `loaded` |
 | `contend` | 0 | 1 retries the slot after the stock HMI takes it (2, 5, 10, 20, then every 30 s), and on a target that takes over from the stock HMI (`map`), takes it from the stock content; 0 waits until it is free |
-| `lane_card` | 0 | 030 preview only, advertised in hello. Maps on cluster marks a map image with visible lane recommendations. Only a drawn, uploaded card can request the normal lane hold. |
+| `lane_card` | 0 | 030 preview only, advertised in hello. Maps on cluster marks a map image with visible lane recommendations. The renderer verifies the image before requesting the normal lane hold. An active ETA on the dedicated guide target can also keep this row clear. |
 | `hud_instruction` | 0 | 030 preview only. Maps on cluster or G65 HUD can mark an unscaled turn image at (360,96) 320×96 and its optional lane image at (82,126) 320×44 at creation. Both must belong to one client. |
 | `guide_hold` | 1 | on a target guide holds follow (`map`, iDrive 7): 0 keeps them released while this layer wants the target, so the stock HMI's turn box shows (README.md "Arbitration") |
 | `yield` | 1 | on a target with yield slots (`hud`; `map`, iDrive 7): 0 keeps the target shown over the stock HMI's pop-ups, and under its assisted driving view, while this layer wants it (README.md "Arbitration") |
@@ -193,10 +193,15 @@ the asset's buffer does not hold them whole.
 ### High3 HUD
 
 The `robertn_g65_hud` client checks the hello reply for `backend: "id7"`,
-`guarded_hud: 2`, `g65_hud: 1` and an 800×480 HUD. It renews the connection
-with `hud_alive` every 500 ms, including when there are no layers. The
-service drops all its layers and releases its claim after 2500 ms without a
-renewal. `quiet: 1` keeps the optional Maps position and turn images out
+`guarded_hud: 2`, `g65_hud: 1` and an 800×480 HUD. From 0.1.4 it sends
+`g65_split: 1` in hello and requires that capability in the reply. It sends
+`hud_alive` every 500 ms even when idle, or every 100 ms while showing
+moving traffic. After 500 ms without a renewal during traffic display the
+service removes the 224×80 context layer and sends `hud_context_expired`
+with its `ref`. The client must use a new layer with fresh data to resume.
+After 2500 ms without a renewal the service drops all layers and releases
+the claim. Legacy clients with moving traffic lose the whole claim at
+500 ms. `quiet: 1` keeps the optional Maps position and turn images out
 during a change of scene or a warning. `quiet: 0` yields them on switch-off.
 The optional `state` field reports the programme selected by the app. A log
 entry for this field does not imply the slot was granted.
@@ -206,7 +211,15 @@ app. Only a turn with the exact geometry above can offer to use 0x323
 while the ordinary roadbook is foreground. On reconnect the first complete
 0x300 pair may identify an existing route if no callback preceded it. The
 picture remains transparent during the offer until KOMBI confirms the grant
-and parks navigation. The client has no access to the resident HUD scene.
+and parks navigation. Failure to load before that first grant allows
+up to three retries under the same conditions. The client has no access
+to the resident HUD scene.
+
+On 030 only Maps receives `target` events for the `guide_auto` hold.
+A normal foreground lane row (0x311) delays the ETA image while the
+renderer parks it. A priority instruction suspends the ETA and prevents
+the normal lane hold. The ordinary row can remain parked between turns
+as long as the dedicated ETA image is ready and its target is granted.
 
 ### Shared frames
 
@@ -1179,6 +1192,7 @@ Every JSON message has `ev`.
 | `hello` | `proto`, `backend` (`id7`, or `id8` on iDrive 8), `targets` (`map:1088x480,panel:1920x720,hud:800x480`, `hud:480x240` once the service has found the F Series HUD: then a client with anything on `hud` is closed and connects again, so lay out from each hello's sizes, README.md "Targets"; on iDrive 8 `map:874x749,hud:353x203,guide:702x213,widget:2240x896,popup:2240x896`, then any a drop-in adds, README.md "iDrive 8"), `repeat` (1: takes `repeat`), `always_packed` (1: takes a video layer's `always_packed`; absent from older services), `host_edge` (1: takes a `host`'s `edge_*`; absent from older services), `preload` (1: knows a layer's `preload`; absent from older services), `others_fps` (1: knows a layer's `others_fps`; absent from older services), `render_state` (1: takes the [render state](#render-state) fields), `samplers` (1: takes the [mipmaps and samplers](#mipmaps-and-samplers) fields), `host_layers` (1: takes `host` with `into`, `unhost` and a layer's `hosted`; absent from older services), `host_hide` (1: takes a host's `hide`, [Hosting from layers](#hosting-from-layers); absent from older services), `host_layout` (1: takes a host's `layout` and carries it in the `host` event, [The host's layout](#the-hosts-layout); absent from older services), `fresh_ms` (1: takes a video layer's `fresh_ms`; absent from older services), `canvas` (1: takes [canvases](#canvases) and the stencil fields), `curves` (1: takes the eased `interp`s, [above](#animations)), `nodes` (1: takes [pivots and parents](#part-hierarchies)), `draw` (1: takes [draw modes](#draw-modes-and-instances)), `instances` (1: takes instances above 1, [same place](#draw-modes-and-instances)), `cube` (1: takes [cube maps](#cube-maps)), `values` (1: takes [shared values](#shared-values)), `text` (1: takes [fonts and text layers](#text); 0 where the renderer refused their shaders; absent from older services), `shm_frames` (1: takes [shared frames](#shared-frames); absent from older services and off Linux), `scene_anim` (1: takes the [edit lines](#scene-edits) `--play` and `--skip`, the display able to play a file's animation sequences; 0 where it cannot; absent from older services), `over_order` (1: takes a `scene`'s `over_order`; absent from older services), `cutout` (1: takes [cut-outs](#cut-outs); 0 where the display can't cut layers (iDrive 8); absent from older services, which answer `unknown op`) | after the client's hello |
 | `layer` | `ref`, `state`, `reason` | the layer's state changed |
 | `target` | `target`, `state`, `holder`, `reason`, `retry_in_ms`, `rendering`, `guide_disabled`, `disabled`, optional `hud_wait` | a target's state or guarded HUD wait changed |
+| `hud_context_expired` | `ref` | the standalone HUD's moving road layer expired, with separate timeouts negotiated |
 | `budget` | `cap_kb_per_s`, `max_kb_per_s`, `floor_kb_per_s`, `reason` | the upload cap changed |
 | `quarantine` | `reason` | in place of the hello, to an app the [loss guard](README.md#loss-guard) keeps off the display until the next ignition cycle; nothing the client sends on that connection reaches the display. A client may stop sending until it reconnects |
 | `fps_cap` | `fps` (0: not held any more), `app` (the client whose layer holds it; empty with 0) | another client's `others_fps` holds this client's video layers to `fps` updates a second, at another rate, or no longer ([above](#bandwidth-for-a-layer)) |

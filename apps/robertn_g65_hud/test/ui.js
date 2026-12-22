@@ -1,90 +1,44 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
-// Run every ID7 page through the same command stream as the app and replay
-// in the kit's software renderer. No car services or host graphics needed.
+// Verify the shipped RHMI menu and its read-only log page.
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const { context } = require('./fixture');
-const kit = require('../package/javascript/kit/record');
-const { Canvas } = require('../package/javascript/kit/canvas');
-const themes = require('../package/javascript/kit/themes');
-const cfg = require('../package/javascript/page_config');
-const Page = require('../package/javascript/page');
-const Projection = require('../package/javascript/projection');
-const { SCENES } = require('../package/javascript/showroom');
-const { palette } = require('../package/javascript/art030');
-const fonts = require('../package/javascript/kit/fonts');
-const sensors = require('../package/javascript/sensors');
-const ctx = context(), hud = new Projection(ctx);
-// Keep offline readout examples in sync with the Daily layout thumbnail.
-hud._now = () => ({ getHours: () => 16, getMinutes: () => 28 });
-class MenuRecorder extends kit.Recorder {
-    text(str, x, y, size, color, opts) {
-        const font = fonts.get(opts && opts.font || 'label', size * this.textScale, String(str));
-        for (const ch of String(str)) {
-            assert(font.glyphs[ch.codePointAt(0)], 'Unsupported glyph ' + ch + ' in ' + str);
-        }
-        return super.text(str, x, y, size, color, opts);
+const app = path.resolve(__dirname, '../package');
+const spec = require('../package/javascript/kit/app-spec.json');
+const desc = require('../package/rhmiData/uiDescriptions/ID7/uiDescription.json');
+const manifest = require('../package/manifest.json');
+const xml = fs.readFileSync(path.join(app, 'rhmiData/uiDescriptions/ID7/application.xml'), 'utf8');
+const ids = Object.keys(desc.containers);
+assert.deepStrictEqual(ids, [String(spec.stateIds.MAIN), String(spec.stateIds.HUD_LOG)]);
+const detail = desc.containers[ids[1]];
+assert.strictEqual(detail.properties.ParentState.value, spec.stateIds.MAIN);
+assert.strictEqual(detail.components[detail.properties.Preview.value].name, 'LOG_PREVIEW');
+assert.strictEqual(Object.values(detail.components).filter((c) => c.type === 'label').length, 8);
+assert(xml.includes('LT_PreviewTable_1Graphic_1TextBottom'));
+const components = Object.values(desc.containers[ids[0]].components);
+const names = components.map((c) => c.name);
+assert.deepStrictEqual(spec.settings.map((s) => s.key), ['projection', 'navDirections', 'street', 'lanes',
+    'bmwCameras', 'roadView', 'positionMarker', 'motion', 'autoStart']);
+assert.deepStrictEqual(names, ['STATUS'].concat(spec.settings.map((s) => 'SET_' + s.key.toUpperCase()), ['OPEN_LOG', 'MAIN_TITLE']));
+assert.strictEqual(components[0].type, 'label');
+const texts = path.join(app, 'rhmiData/variantGroups/Common/texts');
+const locales = fs.readdirSync(texts).filter((f) => f.endsWith('.json')).map((f) => require(path.join(texts, f)));
+for (const s of spec.settings) {
+    const control = components.find((c) => c.name === 'SET_' + s.key.toUpperCase());
+    if (s.type === 'choice') {
+        assert.strictEqual(control.type, 'dropDownMenu');
+        assert.strictEqual(control.cells.HeaderText.value, s.label);
+        assert.deepStrictEqual(control.rows.map((r) => r.ItemText.value), s.options.map((o) => o[1]));
+        assert.strictEqual(s.options[control.cells.SelectedItem.value][0], s.default);
+    } else {
+        assert.strictEqual(control.type, 'checkBox');
+        for (const locale of locales) assert.strictEqual(locale[control.rows[0].Text.value], s.label);
     }
 }
-ctx.theme = () => themes.theme('m_tricolour');
-ctx.canvas = (w, h) => new MenuRecorder(w, h);
-ctx.ui = { image(id, cv) { assert.strictEqual(id, 'MAIN_GFX'); return cv; } };
-const page = new Page(ctx, hud, cfg);
-const out = process.argv[2];
-if (out) fs.mkdirSync(out, { recursive: true });
-function render(name) {
-    const r = page.render();
-    for (const t of r.targets) {
-        assert(t.x >= 0 && t.x + t.w <= 1601 && t.y >= 0 && t.y + t.h <= 550, t.key + ' outside ' + name + ' ' + JSON.stringify(t));
-        assert.strictEqual(r.targets.filter((p) => p.key === t.key).length, 1, 'Duplicate target ' + t.key);
-    }
-    if (out && name) {
-        const cv = new Canvas(1600, 520);
-        kit.play(r.words(), cv);
-        fs.writeFileSync(path.join(out, name + '.png'), cv.png());
-    }
-    return r;
-}
-function tap(key) {
-    const target = render().targets.find((t) => t.key === key);
-    assert(target, 'Missing ' + key + ' on ' + page.tab);
-    target.run();
-}
-try {
-    assert.strictEqual(page.tabValue('position'), 'Centred · 100 %');
-    assert.strictEqual(page.sensorText(sensors.get('time')), '16:28');
-    assert.strictEqual(page.sensorText(sensors.get('power')), '-- kW');
-    assert.strictEqual(page.sensorText(sensors.get('torque')), '-- Nm');
-    for (const tab of cfg.tabs) { tap('tab:' + tab); render(tab); }
-    tap('tab:windshield');
-    for (const scene of SCENES) {
-        tap('scene:' + scene);
-        assert.strictEqual(page.scene, scene);
-        assert(render('projection-' + scene.toLowerCase()).images.size > 0);
-        assert.strictEqual(hud.pictures.size, 0);
-        assert.strictEqual(hud.client.ready, false);
-    }
-    tap('set:roadView'); assert(hud.setting('roadView')); tap('set:roadView');
-    tap('set:bmwCameras'); assert(!hud.setting('bmwCameras')); tap('set:bmwCameras');
-    tap('tab:settings'); tap('set:accent'); render('palette');
-    for (const key of Object.keys(palette)) {
-        tap('pick:accent:' + key);
-        assert.strictEqual(hud.setting('accent'), key);
-        tap('set:accent');
-    }
-    tap('pick:cancel'); tap('tab:windshield'); tap('set:projection'); assert(!hud.setting('projection'));
-    tap('set:projection'); tap('tab:look'); tap('page:1'); render('more');
-    tap('layout:mview'); assert.strictEqual(hud._chosenName(), 'mview');
-    tap('set:inElectric'); render('mode'); tap('pick:inElectric:g65');
-    tap('set:byMode'); hud.drivePhev = 'electric'; assert.strictEqual(hud._chosenName(), 'g65');
-    tap('set:byMode'); tap('tab:position'); tap('dn:hudScale'); tap('move:right');
-    assert.strictEqual(hud.setting('hudScale'), 95);
-    assert.strictEqual(page.tabValue('position'), 'Moved · 95 %');
-    tap('move:centre'); assert.strictEqual(hud.setting('hudX'), 0);
-    assert.strictEqual(page.tabValue('position'), 'Centred · 95 %');
-    tap('tab:readouts'); tap('slots:choose'); render('slots'); tap('pick:slots:daily');
-    assert.strictEqual(page.editLayout(), 'daily');
-    assert.deepStrictEqual(ctx.errors, []);
-    console.log('ID7 UI · all pages, controller actions, 23 colours, drive mode and 5 separate centre previews OK');
-} finally { ctx.cleanup(); }
+assert(!/LT_Label_1Graphic|BarButton|Layout|SettingsState/.test(xml));
+assert(!/InternalTasu|DataPowerTrain|TPMS|statusCarSpeed|statusEngine|statusTyre|statusRangeTank|playerMetadata/.test(JSON.stringify(manifest)));
+for (const f of ['hud.js', 'glass.js', 'showroom.js', 'sensors.js', 'layouts.js', 'hud/glass.json',
+    'kit/readonly-diag.js', 'kit/renderd.js', 'kit/display.js', 'shaders.js', 'kit/car.js'])
+    assert(!fs.existsSync(path.join(app, 'javascript', f)), f);
+console.log('PASS one native settings page and an offline log, nine settings, ' + locales.length + ' bundles, no instrument modules');

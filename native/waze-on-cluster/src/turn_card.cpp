@@ -724,7 +724,7 @@ static std::vector<CardRun> arrival_runs(const std::string &text, int *width)
 void render_trip_bar(const Maneuver &m, std::vector<uint8_t> *rgba, bool large)
 {
     rgba->clear();
-    if (m.kind == Maneuver::None || m.arrival.empty())
+    if (m.arrival.empty())
         return;
     const unsigned w = large ? kClockW : kTurnCardW, h = large ? kClockH : kTurnCardCompactH;
     // The cluster already supplies the dark background by the clock.

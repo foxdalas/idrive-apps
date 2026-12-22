@@ -470,6 +470,20 @@ unless **Keep HUD map over BMW's pop-ups** is ticked. **Own settings for
 this driver** gives the driver profile in use its own copy of these
 settings.
 
+**The 030 High3 preview.** The standalone G65 HUD app draws the windshield
+turn and lanes. Set **Show on** to **Cluster** for this combination. Maps
+still draws the cluster card and ETA. A deliberately enabled HUD video
+takes priority over the separate app. The preview ships with
+`hud_guide_030` and `hud_sources_030` off, so saved options from the old
+embedded HUD do not start a second set of directions.
+
+CarPlay trip estimates can arrive before the first manoeuvre. The preview
+keeps them while the route is active. The lower ETA waits up to 2.5 seconds
+for a normal guide grant, or up to 4 seconds if mapping is in progress.
+If the estimate had to move onto the map it can return on a late grant.
+While a valid ETA uses the lower row, normal lane arrows stay on the upper
+card. Priority BMW messages can still interrupt the display.
+
 **The HUD on iDrive 8.** The service joins AVB stream 15 automatically
 and retries if the bus is unavailable. It rejoins after suspend. Joining
 mid-stream can leave the HUD waiting for a keyframe until the next

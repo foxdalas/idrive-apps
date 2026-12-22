@@ -1035,7 +1035,8 @@ bool GuidanceLink::take(Maneuver *m)
         on_hook_.store(source >= 0);
         // The destination still belongs to the same provider during
         // a short transition. Never retain the previous instruction.
-        if ((shown.kind != Maneuver::None || waiting) && card_.guiding() != 0) {
+        const bool carplay_trip = preview_030_ && card_.provider() == 1 && card_.guiding() == 1;
+        if ((shown.kind != Maneuver::None || waiting || carplay_trip) && card_.guiding() != 0) {
             shown.arrival = arrival_.time();
             shown.remaining = arrival_.left();
             shown.trip_distance = arrival_.distance();

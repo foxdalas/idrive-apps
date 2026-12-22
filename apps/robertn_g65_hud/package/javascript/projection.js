@@ -1,313 +1,292 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
-const HudApp = require('./hud');
+const { ClusterRender, DEFAULT_PATH } = require('./cluster_render_client');
 const { Sources030 } = require('./sources030');
-const { Art030, bytes } = require('./art030');
-const { Canvas } = require('./kit/canvas');
+const { Art030 } = require('./art030');
+const { HudClaim } = require('./kit/hud_claim');
+const { navKey } = require('./hud_nav');
+const { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip } = require('./context030');
 const motion = require('./motion030');
 const Nav = require('./nav');
-const { navKey } = require('./hud_nav');
 
 const MARKER = { x: 0, y: 104, w: 800, h: 72 };
-const { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip } = require('./context030');
-// Keep the full design canvas in the centre-display thumbnails. Fit the
-// actual instrument sheets to the upper area of the High3 viewer grid.
-const BAND = { x: 120, y: 100, w: 560, h: 128 };
-const UPPER = { x: 122, y: 102, w: 556, h: 76 };
-const PROFILES = ['daily', 'sport', 'redline', 'minimal', 'shiftonly', 'boost', 'warmup', 'track', 'cruise', 'retro', 'mview', 'vector'];
 const STATES = {
-    off: 'Off', connecting: 'Waiting for Cluster renderer', unsupported: 'Needs 030 High3 and Cluster renderer 0.10.14',
+    off: 'Off', connecting: 'Waiting for Cluster renderer', unsupported: 'Needs 030 High3 and Cluster renderer 0.10.15',
     'waiting-hud': 'Waiting for HUD selection', 'hud-off': 'BMW HUD is off', 'hud-mode': 'BMW HUD mode in use',
     'waiting-alerts': 'Waiting for warning status', warning: 'BMW warning active', 'no-fix': 'Waiting for a position fix',
-    'no-turn': 'Waiting for guidance', 'no-marker': 'Ready for guidance', 'park-only': 'Calibration requires Park',
+    'no-turn': 'Waiting for guidance', 'no-marker': 'Ready for guidance',
     vehicle: 'Vehicle is switching modes', busy: 'Another display is in use', error: 'Drawing stopped',
-    context: 'Road information', turn: 'Turn guidance', marker: 'Position', calibration: 'Calibration', instruments: 'Instruments'
+    context: 'Road information', turn: 'Turn guidance', marker: 'Position'
 };
+
 function decision(hud) {
-    const profile = hud._chosenName();
-    if (!hud.setting('projection') || profile === 'off') return { state: 'off' };
+    if (!hud.setting('projection')) return { state: 'off' };
     if (!hud.client.ready) return { state: 'connecting' };
     if (!hud.client.g65) return { state: 'unsupported' };
     const block = hud.sources.block();
     if (block) return { state: block };
-    if (hud.vstate.hold()) return { state: 'vehicle' };
-    if (hud.claimBy || hud.screen.yielded) return { state: 'busy' };
+    if (hud.claimBy) return { state: 'busy' };
     const nav = hud.directions;
-    const road = hud.client.context030 && hud.setting('roadView') && hud.sources.traffic.view() || null;
-    const panel = hud.client.context030 && nav && nav.camera && nav.camera() || null;
-    if (nav && hud._navMode() !== 'off' && nav.routing()) {
-        const v = nav.view(hud._navMode());
-        if (v.show && !v.show.unreliable && v.show.kind !== 'follow') return { state: 'turn', turn: v.show, road, panel };
-        if (v.giveWay || v.mismatch) return { state: 'no-turn' };
-        if (hud._navMode() === 'route' && !(profile === 'g65' && (road || panel))) return { state: 'no-turn' };
+    const mode = hud.setting('navDirections');
+    const road = hud.setting('roadView') && hud.sources.traffic.view() || null;
+    const panel = nav.camera();
+    if (mode !== 'off' && nav.routing()) {
+        const v = nav.view(mode);
+        if (v.show && !v.show.unreliable && v.show.kind !== 'follow')
+            return { state: 'turn', turn: v.show, road, panel };
+        // Never substitute a vehicle, a position triangle or a lane strip
+        // for an instruction that is missing or belongs to another route.
+        if (v.giveWay || v.mismatch || mode === 'route') return { state: 'no-turn' };
     }
-    if (profile === 'grid' || profile === 'wincal') {
-        const car = hud.car.data();
-        return car.stage === 'P' && car.speed === 0 ? { state: 'calibration', profile } : { state: 'park-only' };
-    }
-    if (PROFILES.indexOf(profile) >= 0) return { state: 'instruments', profile };
-    if (profile === 'g65' && (road || panel)) return { state: 'context', road, panel };
-    if (profile !== 'g65' || !hud.setting('positionMarker')) return { state: 'no-marker' };
+    if (road || panel) return { state: 'context', road, panel };
+    if (nav.routing() || !hud.setting('positionMarker')) return { state: 'no-marker' };
     return { state: hud.sources.positionReady() ? 'marker' : 'no-fix' };
 }
 
-function calibration(name) {
-    const cv = new Canvas(UPPER.w, UPPER.h), color = '#b2d8ff';
-    if (name === 'grid') {
-        for (let x = 20; x < cv.w; x += 20) cv.fillRect(x, 0, 1, cv.h, '#96caff65');
-        for (let y = 4; y < cv.h; y += 20) cv.fillRect(0, y, cv.w, 1, '#96caff65');
-    }
-    for (const x of [0, cv.w - 24]) for (const y of [0, cv.h - 2]) {
-        cv.fillRect(x, y, 24, 2, color);
-        cv.fillRect(x ? cv.w - 2 : 0, y ? cv.h - 24 : 0, 2, 24, color);
-    }
-    cv.fillRect(cv.w / 2 - 1, cv.h / 2 - 16, 2, 32, color);
-    cv.fillRect(cv.w / 2 - 16, cv.h / 2 - 1, 32, 2, color);
-    return bytes(cv);
-}
-
-// A single connection owns all pictures. The programme selected below
-// chooses either the G65 guidance layers or a telemetry profile, never both.
-class Projection extends HudApp {
+class Projection {
     constructor(ctx) {
-        super(ctx);
+        this.ctx = ctx;
+        this.log = ctx.log;
         this.art = new Art030();
         this.programme = { state: 'connecting' };
         this.pictures = new Map();
-        this.sources = new Sources030(ctx, () => this._guard('source', () => this._sync(false)));
-        this.client.on('disconnected', () => {
+        this.listeners = [];
+        this.sources = new Sources030(ctx, () => this._tick());
+        const client = this.client = new ClusterRender(ctx.spec.id, process.env.HUD_CLUSTER_SOCKET || DEFAULT_PATH);
+        client.on('ready', () => {
+            this._event(client.g65 ? 'renderer.ready' : 'renderer.unsupported');
+            this._tick();
+        });
+        client.on('target', (name, state, wait) => {
+            if (name !== 'hud') return;
+            const event = wait ? 'wait.' + wait : 'slot.' + state;
+            if (this.lastTarget !== event) this._event(event);
+            this.lastTarget = event;
+        });
+        client.on('disconnected', () => {
+            this._event('renderer.disconnected');
+            this.lastTarget = null;
             this.sources.roadView(false);
             if (this.directions) this.directions.camera();
-            this.pictures.clear();
-            this.atlases.clear();
-            if (this.gEnvTex) this.gEnvTex.clear();
-            this.widgets.clear();
-            this.placed = [];
-            this.layerStates.clear();
-            this.targetState = null;
-            this.pulsed = undefined;
+            this._clear();
+            this.pulsed = this.moving = undefined;
             this.programme = { state: 'connecting' };
-            this.activeName = 'off';
             this._status();
         });
-        this.client.on('refused', (op, ref) => {
+        client.on('layer', (ref, state) => {
+            for (const pic of this.pictures.values()) {
+                if (pic.ref !== ref) continue;
+                if (state !== pic.lastState) this._event((pic.name === 'row' ? 'lanes' : pic.name) + '.' + state);
+                pic.lastState = state;
+                pic.shown = state === 'shown';
+                // A suspended animation may have run out behind an OEM
+                // pop-up. On return show the latest instruction directly.
+                if (!pic.shown && pic.at != null) this._stopMotion(pic);
+                this._motion(pic, Nav.mono());
+                this._status();
+            }
+        });
+        client.on('expired', (ref) => {
+            const pic = this.pictures.get('context');
+            if (!pic || pic.ref !== ref) return;
+            this._event('road.expired');
+            this.pictures.delete('context');
+            this.sources.traffic.clear('stale');
+            this.moving = false;
+            this.pulsed = undefined;
+            // Do not renew a frozen producer from a renderer event.
+            this._status();
+        });
+        client.on('refused', (op, ref) => {
+            this._event('renderer.refused');
             if (op === 'layer' || op === 'pixels') this._fail('renderer refused ' + op + ' ' + ref);
         });
     }
-
+    _event(event) {
+        if (this.log.event) this.log.event(event);
+    }
+    setting(key) {
+        const item = this.ctx.settings.item(key), v = this.ctx.settings.get(key);
+        if (!item) return undefined;
+        if (item.type === 'choice') return item.options.some((o) => o[0] === v) ? v : item.default;
+        return typeof v === 'boolean' ? v : item.default;
+    }
     start() {
+        this.started = true;
         this.directions = Nav.start(this.ctx, this.log, {
             camerasWanted: () => this._contextWanted('bmwCameras'),
-            wanted: () => this.client.g65 && this.setting('projection') && this._chosenName() !== 'off' && this._navMode() !== 'off'
+            wanted: () => this.client.g65 && this.setting('projection') && this.setting('navDirections') !== 'off'
         });
         this.sources.start();
-        super.start();
+        this.ctx.settings.onChange(() => { this.nextClaim = 0; this._tick(); });
+        this.client.connect();
+        this.tickTimer = setInterval(() => this._tick(), 50);
     }
-
     stop() {
         this.started = false;
+        clearInterval(this.tickTimer);
         this.sources.stop();
-        clearTimeout(this._statusT);
-        super.stop();
+        if (this.directions) this.directions.stop();
+        this.client.close();
+        this.pictures.clear();
+        HudClaim.standing(this.ctx.spec.id, false);
     }
-
     _contextWanted(key) {
-        return !!(this.started && !this.failed && this.client.context030 && this.client.ready &&
-            this.setting('projection') && this.setting(key) && this._chosenName() !== 'off' &&
-            !this.sources.block() && !this.vstate.hold() && !this.claimBy && !this.screen.yielded);
-    }
-
-    _layoutName() {
-        return this.programme && this.programme.state === 'instruments' ? this.programme.profile : 'off';
-    }
-    _vehKeep() { return false; }
-    _vehicleState() { this._rebuild(); }
-    _rebuild() { this._guard('rebuild', () => this._sync(true)); }
-
-    // A render failure closes the connection rather than renewing old layers.
-    _guard(where, fn) {
-        try { fn(); }
-        catch (e) {
-            this.log.error('HUD ' + where + ': ' + (e.stack || e));
-            if (this.pictures && ['tick', 'rebuild', 'source'].indexOf(where) >= 0) this._fail(where);
-        }
+        return !!(this.started && !this.failed && this.client.g65 && this.setting('projection') &&
+            this.setting(key) && !this.sources.block() && !this.claimBy);
     }
     _fail(reason) {
         if (this.failed) return;
         this.failed = reason;
         this.log.warn('HUD withdrawn: ' + reason);
-        this.client.close();
+        this.stop();
         this.programme = { state: 'error' };
         this._status();
     }
-
-    _fit(box) {
-        // Layer offsets are integral. Leave one pixel when fitting an
-        // odd-sized box into the even-sized upper area.
-        return Math.min(1, super._scale()) * Math.min(1,
-            (UPPER.w - box.w % 2) / Math.max(1, box.w), (UPPER.h - box.h % 2) / Math.max(1, box.h));
-    }
-    _scale() { return this._fit(this._placedBox()); }
-    _offset() {
-        if (!this.placed.length) return { x: 0, y: 0 };
-        return this._placement(this._placedBox());
-    }
-    positionOf(name) {
-        const widgets = this.layouts.load(name).widgets;
-        const x = Math.min(...widgets.map((w) => w.x)), y = Math.min(...widgets.map((w) => w.y));
-        const right = Math.max(...widgets.map((w) => w.x + w.w)), bottom = Math.max(...widgets.map((w) => w.y + w.h));
-        return this._placement({ x, y, w: right - x, h: bottom - y });
-    }
-    _placement(box) {
-        const scale = this._fit(box);
-        const limit = (k, dim, setting) => {
-            const padding = Math.floor((1 - scale) * box[dim] / 2 + 1e-6);
-            const left = UPPER[k] - box[k] - padding;
-            const right = UPPER[k] + UPPER[dim] - box[k] - box[dim] + padding;
-            const centre = Math.round((left + right) / 2);
-            const offset = Math.max(left, Math.min(right, centre + (this.setting(setting) || 0)));
-            return { offset, delta: offset - centre };
-        };
-        const x = limit('x', 'w', 'hudX'), y = limit('y', 'h', 'hudY');
-        return { x: x.offset, y: y.offset, dx: x.delta, dy: y.delta, scale, box };
-    }
-
     _tick() {
-        if (this.failed) return;
-        this._sync(false);
-        super._tick();
-        this._heartbeat();
+        if (!this.started || this.failed) return;
+        try {
+            const now = Nav.mono();
+            if (!this.nextClaim || now >= this.nextClaim) {
+                this.claimBy = HudClaim.others(this.ctx.spec.id)[0];
+                HudClaim.standing(this.ctx.spec.id, this.client.g65 && this.setting('projection'));
+                this.nextClaim = now + 1000;
+            }
+            this.sources.roadView(this._contextWanted('roadView'));
+            const old = this.programme, p = decision(this);
+            this.programme = p;
+            if (p.state !== old.state) {
+                this._event('mode.' + p.state);
+                this._clear();
+            }
+            // A whole RGBA texture routinely fills Node's write buffer.
+            // Check the lease BEFORE a frame write, even on continuous data.
+            this._heartbeat(now);
+            if (p.state === 'turn') this._turn(p.turn, now);
+            if (p.road || p.panel) {
+                if (!p.road || this.moving) {
+                    const plan = layout(p.road, p.panel);
+                    this._picture('context', p.state === 'turn' ? COMPANION : SOLO,
+                        JSON.stringify(plan), () => context(this.art, plan));
+                }
+            } else this._remove('context');
+            if (p.state === 'marker') this._picture('marker', MARKER, 'position', () => this.art.marker());
+            this._status();
+        } catch (e) {
+            this.log.error('HUD tick: ' + (e.stack || e));
+            this._fail('tick');
+        }
     }
-    _heartbeat() {
-        if (!this.client.g65 || this.client.blocked || this.failed) return;
-        const now = Nav.mono();
-        const quiet = this.programme.state !== 'off';
-        const moving = !!this.programme.road;
-        if (this.quiet === quiet && this.moving === moving && this.pulsed !== undefined &&
-            now - this.pulsed < (moving ? 100 : 500)) return;
-        let state = this.programme.state;
-        if (state === 'turn' && (moving || this.programme.panel)) state = 'turn-context';
+    _heartbeat(now) {
+        if (!this.client.g65 || this.client.blocked) return;
+        const p = this.programme, quiet = p.state !== 'off', moving = !!p.road;
+        let state = p.state;
+        if (state === 'turn' && (moving || p.panel)) state = 'turn-context';
         else if (state === 'turn' && this.pictures.has('row')) state = 'turn-lanes';
         if (state === 'waiting-alerts') {
             if (this.sources.brake === 0) state = 'waiting-ems';
             else if (this.sources.emergency === 0) state = 'waiting-brake';
         }
-        this.client.heartbeat(quiet, state, moving, this.sources.traffic.status, this.directions ? this.directions.cameraStatus() : 'off');
+        if (this.moving === moving && this.sentState === state && this.pulsed !== undefined &&
+            now - this.pulsed < (moving ? 100 : 500)) return;
+        this.client.heartbeat(quiet, state, moving, this.sources.traffic.status, this.directions.cameraStatus(),
+            this.directions.laneStatus());
         this.moving = moving;
+        this.sentState = state;
         this.pulsed = now;
-        this.quiet = quiet;
     }
-
-    _sync(force) {
-        if (!this.started || !this.sources || this.failed) return;
-        this.sources.roadView(this._contextWanted('roadView'));
-        if (this.directions) this.directions.camera();
-        const old = this.programme, p = decision(this);
-        const changed = old.state !== p.state || old.profile !== p.profile;
-        this.programme = p;
-        if (changed) {
-            this.log.info('projection ' + p.state + (p.profile ? ' ' + p.profile : ''));
-            // Withdraw the old programme in one pass. The heartbeat also
-            // covers the period with no layers during a BMW warning.
-            this._heartbeat();
-            this._clear();
+    _turn(m, now) {
+        const street = this.setting('street');
+        const key = navKey(m.lanes ? Object.assign({}, m, { lanes: null }) : m) + '/' + street;
+        const step = motion.step(m);
+        const metres = Nav.metres(m);
+        const near = metres != null && metres <= 300;
+        const pic = this._picture('turn', TURN, key, () => this.art.turn(m, street));
+        pic.near = near;
+        if (pic.step !== step) {
+            pic.step = step;
+            pic.queued = now;
+            pic.pending = this.setting('motion');
         }
-        if (force || changed) {
-            if (this.setting('engineData') && this.client.g65) this._startDme();
-            // The component engine owns only instruments. Its rebuild resets
-            // layer state, so do not run it for a live turn setting change.
-            if (this.client.g65 && (old.state === 'instruments' || p.state === 'instruments')) super._rebuildInner();
-            this._status();
+        this._motion(pic, now);
+        const laneKey = this.setting('lanes') && m.lanes ? JSON.stringify(m.lanes) : '';
+        if (this.laneKey !== laneKey) {
+            this.row = laneKey ? laneStrip(this.art, m.lanes) : null;
+            this.laneKey = laneKey;
         }
-        if (p.state === 'context') {
-            this._companion(p);
-        } else if (p.state === 'marker') {
-            const accent = this.setting('accent');
-            this._picture('marker', MARKER, accent, () => this.art.marker(accent));
-        } else if (p.state === 'calibration') {
-            this._picture('calibration', UPPER, p.profile, () => calibration(p.profile));
-        } else if (p.state === 'turn') {
-            const m = p.turn, street = this.setting('street');
-            // Lanes have a separate texture. Their updates need no turn upload.
-            const key = navKey(m.lanes ? Object.assign({}, m, { lanes: null }) : m) + '/' + street;
-            const now = Nav.mono(), enabled = this.setting('motion');
-            const step = motion.step(m);
-            const ref = this._picture('turn', TURN, key, () => this.art.turn(m, street), enabled);
-            if (step !== this.step || !enabled) {
-                for (const anim of this.anims || []) this.client.stop(ref, anim);
-                this.anims = enabled ? motion.tracks().map((t) => this.client.animate(ref, t)) : null;
-                this.step = step;
-                this.turnAt = enabled ? now : null;
+        if (!this.row) return this._remove('row');
+        const first = !this.pictures.has('row');
+        const strip = this._picture('row', ROW, laneKey, () => this.row);
+        strip.near = near;
+        if (first) { strip.pending = this.setting('motion'); strip.queued = now; }
+        this._motion(strip, now);
+    }
+    _stopMotion(pic) {
+        pic.at = null;
+        pic.pending = false;
+        this.client.stopAnimations(pic.ref);
+        this.client.opacity(pic.ref, 1);
+    }
+    _motion(pic, now) {
+        if (pic.name !== 'turn' && pic.name !== 'row') return;
+        if (!this.setting('motion')) return this._stopMotion(pic);
+        if (!pic.shown) return;
+        const primary = pic.name === 'turn';
+        if (pic.pending) {
+            // A close turn that has already waited through the entrance
+            // interval needs to be legible on the first granted frame.
+            if (pic.near && now - pic.queued >= motion.ENTER) return this._stopMotion(pic);
+            pic.pending = false;
+            pic.at = now;
+            if (primary) {
+                this.client.stopAnimations(pic.ref);
+                for (const track of motion.tracks()) this.client.animate(pic.ref, track);
             }
-            this._fade('turn', this.turnAt, now, motion.ENTER);
-            const laneKey = this.setting('lanes') && m.lanes ? JSON.stringify(m.lanes) : '';
-            if (this.laneKey !== laneKey) {
-                this.row = laneKey ? laneStrip(this.art, m.lanes) : null;
-                this.laneKey = laneKey;
-            }
-            if (this.row) {
-                // Lane directions may change without the strip disappearing.
-                // Only an actual entrance starts another lane fade.
-                if (!enabled) this.rowAt = null;
-                else if (!this.pictures.has('row')) this.rowAt = now;
-                this._picture('row', ROW, laneKey, () => this.row, enabled);
-                this._fade('row', this.rowAt, now, motion.LANES_IN);
-            } else this._remove('row');
-            if (p.road || p.panel) this._companion(p);
-            else this._remove('context');
         }
+        if (pic.at == null) return;
+        const duration = primary ? motion.ENTER : motion.LANES_IN;
+        this.client.opacity(pic.ref, motion.opacity(now - pic.at, duration));
+        if (now - pic.at >= duration) pic.at = null;
     }
-
-    _fade(name, at, now, duration) {
-        const pic = this.pictures.get(name);
-        const alpha = at == null ? 1 : motion.opacity(now - at, duration);
-        if (pic.opacity === alpha) return;
-        this.client.set(pic.ref, { opacity: alpha });
-        pic.opacity = alpha;
-    }
-
-    _companion(p) {
-        // Set the short lease before sending the first moving image.
-        if (p.road && !this.moving) this._heartbeat();
-        const plan = layout(p.road, p.panel);
-        const key = JSON.stringify(plan);
-        const rect = p.state === 'turn' ? COMPANION : SOLO;
-        this._picture('context', rect, key, () => context(this.art, plan));
-    }
-
-    _picture(name, rect, key, render, fade) {
+    _picture(name, rect, key, render) {
         let pic = this.pictures.get(name);
-        if (pic && pic.key === key) return pic.ref;
+        if (pic && pic.key === key) return pic;
         const pixels = render();
         if (!pic) {
             const opts = Object.assign({ target: 'hud', klass: 'content', z: 0, fps: 5 }, rect);
-            opts.opacity = fade ? motion.MIN : 1;
-            pic = { ref: this.client.image(opts), opacity: opts.opacity };
+            opts.opacity = this.setting('motion') && (name === 'turn' || name === 'row') ? motion.MIN : 1;
+            pic = { name, ref: this.client.image(opts), shown: false };
             this.pictures.set(name, pic);
         }
-        if (!pic.ref || !this.client.pixels(pic.ref, null, pixels)) throw new Error('Rejected HUD image ' + name);
+        if (!pic.ref || !this.client.pixels(pic.ref, pixels)) throw new Error('Rejected HUD image ' + name);
         pic.key = key;
-        return pic.ref;
+        return pic;
     }
     _remove(name) {
         const pic = this.pictures.get(name);
-        if (pic) {
-            this.client.drop(pic.ref);
-            this.pictures.delete(name);
-            this.layerStates.delete('0:' + pic.ref);
-        }
+        if (!pic) return;
+        this.client.drop(pic.ref);
+        if (pic.shown) this._event((name === 'row' ? 'lanes' : name) + '.removed');
+        this.pictures.delete(name);
     }
     _clear() {
         this.pictures.forEach((v, key) => this._remove(key));
-        this.laneKey = this.row = this.step = this.anims = this.turnAt = this.rowAt = null;
+        this.laneKey = this.row = null;
     }
     drawn() {
-        const shown = (ref) => {
-            const s = this.layerStates.get('0:' + ref);
-            return s && s.state === 'shown';
-        };
-        return !this.failed && this.client.ready && (Array.from(this.pictures.values()).some((p) => shown(p.ref)) ||
-            this._layerRefs().some((l) => shown(l.ref)));
+        const primary = this.pictures.get(this.programme.state === 'turn' ? 'turn' : this.programme.state);
+        return !!(this.client.ready && primary && primary.shown);
+    }
+    onStatus(fn) { this.listeners.push(fn); fn(this.statusText()); }
+    _status() {
+        const text = this.statusText();
+        const context = this.pictures.get('context');
+        const key = [text, this.roadStatus(), this.cameraStatus(), context && context.shown].join('|');
+        if (key === this.lastStatus) return;
+        this.lastStatus = key;
+        this.listeners.forEach((fn) => {
+            try { fn(text); } catch (e) { this.log.warn('HUD page: ' + e); }
+        });
     }
     roadStatus() {
         const status = this.sources.traffic.status;
@@ -321,18 +300,12 @@ class Projection extends HudApp {
             stale: 'Signal expired', single: 'Camera ahead', section: 'Section ahead', inside: 'In section' })[status] || 'Waiting';
     }
     statusText() {
-        const p = this.programme || {};
         if (this.failed) return STATES.error;
-        if (this.problem || this.refused) return this.problem || this.refused;
-        const name = p.profile ? this._layoutLabel(p.profile) : (STATES[p.state] || STATES.connecting);
-        if (this.drawn()) return name;
-        if (this.pictures && (this.pictures.size || this.widgets.size)) return name + ' · waiting for the HUD slot';
-        return name;
+        if (this.pictures.size && !this.drawn()) return 'Waiting for the HUD slot';
+        const row = this.pictures.get('row');
+        if (this.programme.state === 'turn' && row && row.shown) return 'Turn and lanes';
+        return STATES[this.programme.state] || STATES.connecting;
     }
 }
-
 module.exports = Projection;
 module.exports.decision = decision;
-module.exports.BAND = BAND;
-module.exports.UPPER = UPPER;
-module.exports.PROFILES = PROFILES;

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+On 030 keep CarPlay trip information that arrives before the first
+turn. Allow the lower display time to load, and move ETA back from the
+map promptly on a late grant. Keep normal lane recommendations in the
+upper card across manoeuvres. Turn off the legacy HUD directions and
+marker by default so they cannot alternate with the standalone HUD app.
+If present, include the standalone app's timestamped HUD events in Save
+logs. Leave out SDK messages and other text from its private log.
+
 ## 0.19.10
 
 Read the packed eight-byte brake warning field on 030. Keep the current

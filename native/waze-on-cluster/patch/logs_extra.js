@@ -476,12 +476,60 @@ function kombiNet(cb) {
     };
 }
 
+/* An optional copy of the events shown by G65 HUD. Resolve the one
+ * installed app from MainApp's registry. Never scan app homes, copy an
+ * SDK log, share its errors or let an absent app fail a Maps export. */
+function hudEvents() {
+    var root = r('/var/opt/public/oap');
+    function regular(file, max, owner) {
+        var fd;
+        try {
+            if (fs.realpathSync(file) !== file || !fs.lstatSync(file).isFile()) return null;
+            fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+            var st = fs.fstatSync(fd);
+            if (!st.isFile() || st.nlink !== 1 || st.size > max ||
+                (owner !== undefined && st.uid !== owner)) return null;
+            var b = Buffer.alloc(st.size);
+            return b.slice(0, fs.readSync(fd, b, 0, b.length, 0)).toString('utf8');
+        } catch (e) { return null; }
+        finally { if (fd !== undefined) fs.closeSync(fd); }
+    }
+    var app;
+    try { app = JSON.parse(regular(root + '/oap_12201/data/apps/robertn_g65_hud.json', CAP)); }
+    catch (e) { return null; }
+    if (!app || !Number.isSafeInteger(app.userId) || app.userId < 1) return null;
+    var file = root + '/oap_' + app.userId + '/data/robertn_g65_hud.log';
+    var events = [], header = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z HUD \d{1,3}\.\d{1,3}\.\d{1,3} /;
+    var codes = {
+        app: 'start ready stop disabled unsupported failed',
+        renderer: 'ready unsupported disconnected refused',
+        slot: 'idle waiting acquiring parked shown suspended blocked failed loading',
+        wait: 'roadbook popup list unknown occupied quiet',
+        mode: 'off connecting unsupported waiting-hud hud-off hud-mode waiting-alerts warning no-fix no-turn no-marker vehicle busy error context turn marker',
+        road: 'expired'
+    };
+    ['.1', ''].forEach(function (suffix) {
+        var text = regular(file + suffix, 512 * 1024, app.userId);
+        if (!text) return;
+        text.split('\n').forEach(function (line) {
+            if (line.length > 86 || !header.test(line)) return;
+            var parts = line.replace(header, '').split('.');
+            var allowed = /^(turn|lanes|context|marker)$/.test(parts[0]) ?
+                'waiting shown suspended stalled hidden error removed' : codes[parts[0]];
+            if (parts.length === 2 && typeof allowed === 'string' && allowed.split(' ').indexOf(parts[1]) >= 0)
+                events.push(line);
+        });
+    });
+    return events.length ? events.slice(-700).join('\n') + '\n' : null;
+}
+
 function snapshot(dir) {
     writeParts(dir, [
         ['restartInfo-recmgr.xml', fileText(r(SIN + '/recmgr/restartInfo.xml'))],
         ['restartInfo-crashhandler.xml', fileText(r(SIN + '/crashhandler/restartInfo.xml'))],
         ['coding.txt', codingText],
         ['hud-coding.txt', hudCodingText],
+        ['g65-hud.log', hudEvents],
         ['recmgr-crashes.txt', crashesText],
         ['core-dumps.txt', dumpsText],
         ['aapd-crashes.txt', aapdCrashesText],

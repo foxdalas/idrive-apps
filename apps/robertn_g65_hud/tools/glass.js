@@ -3,7 +3,7 @@
 // G65 donor viewport. This module has no socket, display service or vehicle
 // input. Only the settings page and the desktop checker use these pixels.
 const zlib = require('zlib');
-const palette = require('./hud/palette.json');
+const palette = require('../package/javascript/hud/palette.json');
 const EMERGENCY = ['NoDisplay', 'PreWarning1', 'PreWarning2', 'DisplayEmergencyStop', 'DisplayWarningStop',
     'DisplayWarningStopHor', 'DisplayWarningStandstill', 'DisplayWarningStandstillAdcall'];
 const ASSIST = { Cruise: 'acc', Dynamic: 'dcc', Limit: 'limiter', CruiseSpeed: 'acc-speed', CruiseChina: 'acc-china' };
@@ -13,7 +13,7 @@ const cache = new Map();
 
 function load(name, count) {
     if (!cache.has(name)) {
-        const table = require('./hud/glass.json');
+        const table = require('./glass.json');
         if (!Object.prototype.hasOwnProperty.call(table, name)) throw new Error('Missing artwork ' + name);
         const data = zlib.inflateSync(Buffer.from(table[name], 'base64'));
         if (data.length !== count) throw new Error('Wrong mask size ' + name);

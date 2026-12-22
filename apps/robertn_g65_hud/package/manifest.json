@@ -98,18 +98,6 @@
         "setFilterForProvisioningData"
       ]
     },
-    "de.bmw.infotainment.vehicle.Vehicle": {
-      "attributes": {
-        "statusNewCurrentUnitsStatusExt": "rs"
-      },
-      "instances": "1"
-    },
-    "de.bmw.infrastructure.EnvironmentalInformation": {
-      "instances": "1",
-      "attributes": {
-        "ExteriorTemperature": "s"
-      }
-    },
     "org.genivi.nodestatemanager.Consumer": {
       "broadcasts": [
         "ShutdownEvents",
@@ -122,69 +110,9 @@
         "UnRegisterShutdownClient"
       ]
     },
-    "de.bmw.infotainment.vehicle.CDS": {
-      "instances": "1",
-      "attributes": {
-        "statusEngineSpeed2": "rs",
-        "statusEngineTemperature": "rs"
-      }
-    },
-    "de.bmw.infotainment.vehicle.CDS2": {
-      "instances": "1",
-      "attributes": {
-        "statusLongitudinalAccelerationMassCenter": "rs",
-        "statusLateralAccelerationMassCenter": "rs"
-      }
-    },
-    "de.bmw.infotainment.vehicle.TPMS": {
-      "instances": "1",
-      "attributes": {
-        "statusTyrePressure": "rs",
-        "statusTyreTemperature": "rs"
-      }
-    },
-    "de.bmw.infotainment.vehicle.Vehicle2": {
-      "instances": "1",
-      "attributes": {
-        "statusCarSpeed2": "rs"
-      }
-    },
-    "de.bmw.infotainment.drivingexcitement.FES": {
-      "instances": "1",
-      "attributes": {
-        "statusSwitchDriveDynamicSport2": "rs",
-        "statusActualValueTorque2": "rs",
-        "statusVehicleDynamicEngine": "rs",
-        "statusFESVehicleDynamicSwitchHMI": "rs"
-      }
-    },
-    "de.bmw.infotainment.misc.MDrive": {
-      "instances": "1",
-      "attributes": {
-        "controlDisplayMSystems": "rs",
-        "dataDisplayGearbox": "s"
-      }
-    },
-    "de.bmw.infrastructure.VehicleInformation": {
-      "instances": "1",
-      "attributes": {
-        "statusGearboxDrive": "s",
-        "DataPowerTrain2": "s"
-      }
-    },
-    "com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu": {
-      "instances": "SystemFunctionsInternalTasuInst1",
-      "methods": [
-        "sendTasuRequest"
-      ],
-      "broadcasts": [
-        "sendTasuResponse"
-      ]
-    },
     "de.bmw.infotainment.KombiIF": {
       "instances": "1",
       "attributes": {
-        "statusRangeTankStatus": "rs",
         "statusHUDSelection": "rs"
       }
     },
@@ -227,13 +155,6 @@
       "instances": "AndroidAutoProjectedManagerInst1",
       "attributes": {
         "projectedGuidanceActive": "rs"
-      }
-    },
-    "de.bmw.infotainment.hmi.hmimediastate.HmiMediaState": {
-      "instances": "HMI_CID",
-      "attributes": {
-        "playerMetadata": "rs",
-        "trackProgress": "rs"
       }
     },
     "de.bmw.infrastructure.VehicleCondition": {

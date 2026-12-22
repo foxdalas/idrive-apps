@@ -1,31 +1,10 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
-/**
- * vehicle_state.js - the switch-off guard (both apps), after cauliflowermossgrape's Redline (apps/redline/hud.js
- * holdOff / switchingOff, README "The mapping guard", MIT).
- *
- * cluster-render counts the cluster's display service going away within 10 s of a HUD layer being mapped as a
- * "strike"; two strikes turn the HUD off for good (until cluster-render is updated or its guard reset). At the car's
- * switch-off the cluster goes away, so a layer mapped just then earns a strike. So:
- *   - no NEW layer is made while BMW's vehicle state is 5 or lower (off / parked / living), 8 (drive readiness
- *     starting) or 12 (drive readiness ending), or is a state we don't know (15 "no value" among them: the last known
- *     one may be stale);
- *   - layers already up are dropped at 12 or 5 and lower, so cluster-render (and our client's replay after a
- *     reconnect) has nothing to map again as the cluster goes; at 8 or an unknown state they stay;
- *   - when the state is back to normal (7 ignition on, 10 drive-ready) the layout is built again.
- * A car (or the bench) that never sends the state is not held back at all, as before this guard; that is logged once.
- *
- * The state: de.bmw.infrastructure.VehicleCondition / VehicleCondition.statusConditionVehicle, names or wire numbers
- * (kit/runtime/car.js conditionOf: 1 PARKEN_BN_NIO, 2 PARKEN_BN_IO, 3 STANDFUNKTIONEN_KUNDE_NICHT_IM_FZG, 5 WOHNEN,
- * 7 PRUEFEN_ANALYSE_DIAGNOSE, 8 FAHRBEREITSCHAFT_HERSTELLEN, 10 FAHREN, 12 FAHRBEREITSCHAFT_BEENDEN).
- *
- *   const vs = new VehicleState(log, onChange)   // onChange() when hold() or drop() changes
- *   extra['de.bmw.infrastructure.VehicleCondition'] = { VehicleCondition: (v) => vs.feed(v) }
- *   vs.hold()  -> true: make no new layer now          vs.drop() -> true: drop the layers that are up
- *   vs.text()  -> "vehicle state 12" for the status line
- * Plain Node 8 (the car's 8.16.2). Never throws out of feed().
- */
-const Car = require('./kit/car');
-
+// Keep the ignition transition guard (based on Redline, MIT) independent
+// of telemetry. After the first notification, an unknown state also holds
+// back mapping. A service loss must never replay a previous driving state.
+const CONDITIONS = { PARKEN_BN_NIO: 1, PARKEN_BN_IO: 2, STANDFUNKTIONEN_KUNDE_NICHT_IM_FZG: 3, WOHNEN: 5,
+    PRUEFEN_ANALYSE_DIAGNOSE: 7, FAHRBEREITSCHAFT_HERSTELLEN: 8, FAHREN: 10, FAHRBEREITSCHAFT_BEENDEN: 12 };
 const NOT_SEEN_LOG_MS = 30000;   // no state by then: say once that nothing is held back
 const isNum = (v) => typeof v === 'number' && isFinite(v);
 
@@ -49,7 +28,8 @@ class VehicleState {
         try {
             const raw = v && v.statusConditionVehicle;
             if (raw === undefined || raw === null) return;
-            const n = Car.conditionOf ? Car.conditionOf(raw) : (isNum(raw) ? raw : undefined);
+            const value = typeof raw === 'string' ? CONDITIONS[raw] : raw;
+            const n = Object.keys(CONDITIONS).some((k) => CONDITIONS[k] === value) ? value : undefined;
             if (this.seen.length < 16 && this.seen.indexOf(String(raw)) < 0) {
                 this.seen.push(String(raw));
                 this.log.info('vehicle state: ' + JSON.stringify(raw) + (n === undefined ? ' (not known: no new layer while it lasts)' : ''));

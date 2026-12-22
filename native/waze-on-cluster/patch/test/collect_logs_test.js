@@ -210,6 +210,13 @@ console.log('ok   no band file, no P2P interface, no kernel line: each "(none)"'
 var SECRETS = ['ghp_FAKEtoken0123456789abcdefghijklmnop', 'hunter2-wifi-passphrase', 'BEGIN PRIVATE KEY', 'WBA8E9C50GK123456',
     'GK12345', '48.137154', '11.576124', 'CORE-DUMP-BYTES'];
 var VINS = ['WBA8E9C50GK123456', 'GK12345'];
+var hudUid = process.getuid(), hudApp = 'var/opt/public/oap/oap_12201/data/apps/robertn_g65_hud.json';
+var hudFile = 'var/opt/public/oap/oap_' + hudUid + '/data/robertn_g65_hud.log';
+var hudAt = '2026-12-22T16:04:12.250Z HUD 0.1.4 ';
+mk(hudApp, JSON.stringify({userId: hudUid}));
+mk(hudFile + '.1', hudAt + 'wait.roadbook\n');
+mk(hudFile, hudAt + 'turn.shown\n' + hudAt + 'mode.secretstreet\n' + hudAt + 'turn.shown extra\n' +
+    '2026-12-22T16:04:13.000Z SDK_WARN ' + SECRETS.join(' ') + '\n' + hudAt + 'road.expired\n');
 mk('usr/bin/carplay.woc-patch.json', '{"patched":true,"proven":true,"trial":false,"ino":5,"size":3484912,"mtime":1794170822000}\n');
 mk('usr/bin/aapd.woc-patch.json', '{"patched":false,"proven":true,"ino":6,"size":7367952,"mtime":1794170823000}\n');
 /* boot recovery's state with its log, and the services' last shutdown marks */
@@ -303,6 +310,13 @@ assert.strictEqual(get('patch-record-aapd.json'), fs.readFileSync(path.join(U, '
 });
 assert.strictEqual(get('aa-boot-recovery.json'), fs.readFileSync(path.join(U, 'var/opt/waze-on-cluster/aa-boot-recovery.json'), 'utf8'));
 assert.strictEqual(get('hud-coding.txt'), 'kombi_hud with_hud\nhud_res high_3\n');
+if (hudUid > 0) {
+    assert.strictEqual(get('g65-hud.log'), hudAt + 'wait.roadbook\n' + hudAt + 'turn.shown\n' + hudAt + 'road.expired\n');
+    console.log('ok   only timestamped HUD display events from this app, including the previous rotation');
+}
+fs.unlinkSync(path.join(U, hudFile + '.1'));
+fs.renameSync(path.join(U, hudFile), path.join(U, hudFile + '.other'));
+fs.symlinkSync(hudFile.split('/').pop() + '.other', path.join(U, hudFile));
 assert.strictEqual(get('coding.txt'), 'kombi high_4_1\n');
 assert(get('aapd-status.txt').indexOf('target:          ' + AAPD + '\n') === 0 && /^coding: +kombi high_4_1$/m.test(get('aapd-status.txt')), get('aapd-status.txt'));
 assert(/^file: +.*\/usr\/bin\/aapd$|^error: /m.test(get('aapd-probe.txt')), get('aapd-probe.txt'));
@@ -339,6 +353,8 @@ var edge = path.join(dir, 'edge');
 fs.mkdirSync(edge);
 mk('var/opt/public/sin/crashhandler/restartInfo.xml', 'y'.repeat(65472 - 8) + ' WBA8E9C50GK123456 ' + 'y'.repeat(300));
 cp.execFileSync(process.execPath, [path.join(CUR, 'logs_extra.js'), 'snapshot', edge], { env: XENV });
+assert(!fs.existsSync(path.join(edge, 'g65-hud.log')), 'ignore linked HUD logs');
+fs.unlinkSync(path.join(U, hudApp));
 var cut = fs.readFileSync(path.join(edge, 'restartInfo-crashhandler.xml'), 'utf8');
 assert(cut.indexOf('WBA8E9') < 0 && / <VIN/.test(cut) && /\(cut at 65472 bytes\)\n$/.test(cut), cut.slice(-120));
 /* a source past what is read that scrubbing shrinks under the cap still says it was cut */
@@ -346,6 +362,7 @@ mk('var/opt/public/sin/crashhandler/restartInfo.xml', new Array(5000).join('WBA8
 var edge2 = path.join(dir, 'edge2');
 fs.mkdirSync(edge2);
 cp.execFileSync(process.execPath, [path.join(CUR, 'logs_extra.js'), 'snapshot', edge2], { env: XENV });
+assert(!fs.existsSync(path.join(edge2, 'g65-hud.log')), 'Maps works without a HUD app');
 var shrunk = fs.readFileSync(path.join(edge2, 'restartInfo-crashhandler.xml'), 'utf8');
 assert(shrunk.length < 30000 && shrunk.indexOf('WBA') < 0 && /\n\.\.\. \(cut at \d+ bytes\)\n$/.test(shrunk), shrunk.slice(-80));
 var everything = fs.readdirSync(A).map(get).join('\n');

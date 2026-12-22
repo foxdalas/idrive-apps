@@ -33,6 +33,7 @@ inline std::vector<uint8_t> string_arg(const std::string &s)
 {
     const uint32_t n = uint32_t(s.size() + 4);
     std::vector<uint8_t> b{uint8_t(n >> 24), uint8_t(n >> 16), uint8_t(n >> 8), uint8_t(n), 0xef, 0xbb, 0xbf};
+    b.reserve(b.size() + s.size() + 1);
     b.insert(b.end(), s.begin(), s.end());
     b.push_back(0);
     return b;

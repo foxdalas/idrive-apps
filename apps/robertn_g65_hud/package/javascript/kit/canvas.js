@@ -2,14 +2,10 @@
 /**
  * canvas.js - tiny anti-aliased RGBA canvas that encodes to PNG.
  *
- * Pure JavaScript (node 8 on the head unit has no native canvas). Apps draw
- * their gauges into a Canvas, write the PNG into rhmiData/ and hand the file
- * to the HMI (see mgu.js Screen.setImage). Coordinates are pixels, angles are
- * degrees clockwise from 12 o'clock (gauge convention).
+ * High3 draws the optional guidance layers in memory. The host preview
+ * encodes the same pixels as PNG. Angles are clockwise from 12 o'clock.
  */
 const zlib = require('zlib');
-const fonts = require('./fonts');
-const { t } = require('./i18n');
 
 /* ---------- colours ---------- */
 const cache = Object.create(null);
@@ -410,35 +406,6 @@ class Canvas {
             }
         }
         return this;
-    }
-
-    /**
-     * Text. font = family name baked by kit/tools/bake_fonts.py ('label', 'num').
-     * align: 'left' | 'center' | 'right'; y is the BASELINE.
-     * Returns the drawn width in px.
-     */
-    text(str, x, y, size, c, opts) {
-        opts = opts || {};
-        const s = opts.literal ? String(str) : t(str);
-        const f = fonts.get(opts.font || 'label', size, s);
-        if (!f) return 0;
-        c = rgba(c);
-        const scale = size / f.size;
-        const w = fonts.measure(f, s) * scale + (opts.spacing || 0) * Math.max(0, s.length - 1);
-        let pen = opts.align === 'center' ? x - w / 2 : opts.align === 'right' ? x - w : x;
-        for (const ch of s) {
-            const g = f.glyphs[ch.codePointAt(0)] || f.glyphs[63];
-            if (!g) continue;
-            const [gx, gy, gw, gh, ox, oy, adv] = g;
-            if (gw && gh) this._blit(f, gx, gy, gw, gh, pen + ox * scale, y + oy * scale, scale, c);
-            pen += adv * scale + (opts.spacing || 0);
-        }
-        return w;
-    }
-
-    textWidth(str, size, opts) {
-        const s = opts && opts.literal ? String(str) : t(str), f = fonts.get((opts && opts.font) || 'label', size, s);
-        return f ? fonts.measure(f, s) * (size / f.size) + ((opts && opts.spacing) || 0) * Math.max(0, s.length - 1) : 0;
     }
 
     /** Blit an alpha glyph from the atlas, scaled (bilinear) and tinted. */

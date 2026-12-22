@@ -90,10 +90,8 @@ private:
         uint64_t id = 0;
         std::string app;
         int64_t hud_alive_ms = -1;  // bounded lifetime for G65 layers, including static images
-        bool hud_moving = false;
-        bool hud_expired(int64_t now_ms) const {
-            return hud_alive_ms >= 0 && now_ms - hud_alive_ms >= (hud_moving ? 500 : 2500);
-        }
+        bool hud_moving = false, hud_split = false;
+        int64_t hud_deadline() const { return hud_alive_ms + (hud_moving ? 500 : 2500); }
         std::string hud_state;
         std::string hud_inputs;
         int64_t hud_input_ms = -1;
@@ -155,6 +153,7 @@ private:
     void handle_slot(Client &c, uint32_t ref, Layer *l, unsigned k, int64_t now_ms);
 
     void accept_client(int64_t now_ms);
+    void expire_hud(Client &c, int64_t now_ms);
     void read_client(Client &c, int64_t now_ms);
     void write_client(Client &c);
     void drop_client(size_t i);

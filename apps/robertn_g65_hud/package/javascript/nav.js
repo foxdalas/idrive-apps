@@ -1,4 +1,5 @@
 'use strict';
+const Lanes030 = require('./lanes030');
 /**
  * Ported from cauliflowermossgrape/idrive7-apps Redline (MIT), directions by its authors
  * (apps/redline/nav.js at 23ead63, with the subscription and query part of apps/redline/navlog.js).
@@ -275,10 +276,10 @@ function decodeLanes(v) {
     if (!lanes.some((l) => l.hi) || lanes.some((l) =>
         (l.hi && (!l.follows.length || l.info === 'BLOCKED' || l.info === 'ELLIPSIS')) ||
         (!l.follows.length && !l.others.length && l.info !== 'ELLIPSIS' && l.info !== 'BLOCKED'))) return null;
-    const rec = Number(row.recommendedCarPositionLaneIndex);
+    const rec = row.recommendedCarPositionLaneIndex;
     return {
         lanes: lanes,
-        rec: isFinite(rec) && rec >= 0 && rec < lanes.length ? rec : null,
+        rec: Number.isInteger(rec) && rec >= 0 && rec < lanes.length ? rec : null,
         markers: Array.isArray(row.laneMarkers) ? row.laneMarkers.map((x) => enumOf('LaneMarker', x)) : [],
     };
 }
@@ -383,7 +384,8 @@ function mono() { const t = process.hrtime(); return t[0] * 1000 + t[1] / 1e6; }
  */
 function Tracker() {
     const route = { state: null, provider: null, carplay: null, aa: null, since: null, sureSince: -Infinity, resetAt: -Infinity, sureSeen: false };
-    let turn = null, turnAt = 0, dart = null, dartAt = 0, lanes = null, lanesAt = -Infinity, lastErr = null;
+    let turn = null, turnAt = 0, dart = null, dartAt = 0, lastErr = null;
+    const lanes = new Lanes030();
     // the last readable turn (giving way counts from it), the last reply of any kind, the current turn's identity
     let lastTurnAt = -Infinity, lastDataAt = -Infinity, turnKey = '';
     // given way for this route; when the directions were last asked for (coming back on after a pause restarts the count)
@@ -407,21 +409,21 @@ function Tracker() {
     const seen = (m, now, uid) => {
         if (!m) return;
         readable[guide()] = true;
-        const k = keyOf(m), before = lastTurnAt;
+        const k = keyOf(m);
         const id = Number.isSafeInteger(uid) && uid > 0 ? uid : null;
         const changed = stepUid !== null && id !== null && id !== stepUid;
         stepUid = id;
         lastTurnAt = now;
         if (k === turnKey && !changed) return;
-        // a new turn (a reroute, or the last one passed): lanes from before the old turn was last confirmed were the
-        // old turn's (2026-11-09 review: a reroute to a U-turn kept the old turn's lanes for 3 s)
-        if (turnKey !== '' && (changed || lanesAt <= before)) lanes = null;
+        // Lane notifications have no manoeuvre ID. A new confirmed
+        // junction cannot reuse a row received for the preceding one.
+        if (turnKey !== '') lanes.clear();
         turnKey = k;
     };
     /** Showing needs a route: once CarPlay / Android Auto / BMW said for certain, that; else the provider will do. */
     const routing = () => (route.sureSeen ? routeSure(route) : routingOf(route));
     let epoch = 0, currentRoad = '';
-    const reset = (now) => { epoch++; currentRoad = ''; turn = null; dart = null; lanes = null; turnKey = ''; stepUid = null; route.resetAt = now; };
+    const reset = (now) => { epoch++; currentRoad = ''; turn = null; dart = null; lanes.reset(); turnKey = ''; stepUid = null; route.resetAt = now; };
     const self = {
         session: () => epoch + '/' + routing(),
         /** A field of one of the sources (navlog.js's names): guidance / phone / carplay / androidauto; 'available'. */
@@ -431,7 +433,12 @@ function Tracker() {
             if (name === 'available') {
                 // a source gone: its route flags with it (the car may not send "not guiding" first)
                 if (v !== false) return;
-                if (src === 'phone' || src === 'guidance') { lanes = null; currentRoad = ''; }
+                if (src === 'phone' && (guide() === 'CAR_PLAY' || guide() === 'ANDROID_AUTO')) {
+                    lanes.clear();
+                    currentRoad = '';
+                    turn = null;
+                    route.resetAt = now;
+                }
                 if (src === 'carplay') { route.carplay = null; reset(now); }
                 else if (src === 'androidauto') { route.aa = null; reset(now); }
                 else if (src === 'guidance') { route.state = null; route.provider = null; reset(now); }
@@ -446,9 +453,8 @@ function Tracker() {
             } else if (name === 'currentRoad' && src === 'phone') {
                 if (guide() === 'CAR_PLAY' || guide() === 'ANDROID_AUTO') currentRoad = roadOf({ description: v });
             } else if (name === 'currentLaneGuiding') {
-                if (src === 'phone' && guide() === 'BMW') return;
-                lanes = decodeLanes(v);
-                lanesAt = now;
+                if (!routing() || phonesMismatch(route)) return;
+                lanes.update(src, v, decodeLanes(v), guide() === 'CAR_PLAY' || guide() === 'ANDROID_AUTO');
             }
             if (routeSure(route)) route.sureSeen = true;
             // the phone named as the provider says it isn't guiding (CarPlay can stay the provider after a cancel,
@@ -480,7 +486,7 @@ function Tracker() {
             if (!r.ok) { lastErr = r.error; return r; }
             lastErr = null; lastDataAt = now;
             turn = r.events[0] ? Object.assign({}, r.events[0], { then: staleThen(r.uids) ? null : thenOf(r.events[0], r.events[1]) }) : null; turnAt = now;
-            if (!turn && stepUid !== null) { lanes = null; stepUid = null; }
+            if (!turn && !dart && turnKey) { lanes.clear(); turnKey = ''; stepUid = null; }
             seen(turn, now, r.uids[0]);
             return r;
         },
@@ -496,7 +502,7 @@ function Tracker() {
             if (!m) return null;
             // lanes stay with their turn (the car may send them only when they change); rows: [], the route ending or
             // a new turn clear them
-            m = Object.assign({}, m, { lanes: lanes, t: m === turn ? turnAt : dartAt, src: m === turn ? 'events' : 'dart' });
+            m = Object.assign({}, m, { lanes: lanes.select(m), t: m === turn ? turnAt : dartAt, src: m === turn ? 'events' : 'dart' });
             // ProjectedModesApp passes just the first projected step to sHUD.
             // A BMW route can still announce an explicit following turn.
             if (guide() === 'CAR_PLAY' || guide() === 'ANDROID_AUTO') {
@@ -541,6 +547,7 @@ function Tracker() {
             }
             return { show: m, giveWay: false };
         },
+        laneStatus: () => lanes.report(),
         error: () => lastErr,
     };
     return self;
@@ -784,6 +791,7 @@ function start(ctx, log, opts) {
         tap: tap,
         camera: () => cameras.view(mono()),
         cameraStatus: () => cameras.status,
+        laneStatus: T.laneStatus,
         view(mode) {
             try {
                 const v = T.view(mode, mono());

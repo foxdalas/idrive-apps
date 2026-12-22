@@ -1,56 +1,61 @@
 # G65 HUD for iDrive 7
 
-Preview for CarPlay firmware 030.016.002 and the High3 HUD. This is a separate
-autostart app with its own turn renderer, instrument layouts and settings.
-It uses the Cluster renderer service. Maps on cluster is optional.
-
-## What appears where
-
-| Destination | Content |
-| --- | --- |
-| Windshield, optional 800×480 HUD slot | A turn with lanes, optional road and camera cues, a position marker, an instrument layout or parked alignment |
-| Instrument cluster map | The Maps on cluster app continues to draw the upper card and the ETA |
-| Central display | Settings, signal status and five design previews on sample inputs |
-| Local reference renderer | Speed, limits, cruise, coaching, warning states, colours and guidance in an 800×240 viewport |
-
-KOMBI owns the base HUD. The 030 service can request the ordinary popup
-slot 0x323. An interface for replacing scene 200 from the head unit has
-not been confirmed. Vehicle speed, speed limit signs and factory alerts
-remain in that scene. The full composition in `glass.js` is for the bench only.
-It has no connection to the renderer socket. The five centre previews use
-the same optional layers as the app with example values. The windshield
-path only takes live inputs. GNSS supplies fix validity for the optional
-idle marker. No coordinates are stored.
+Preview for CarPlay firmware 030.016.002 and a High3 head-up display.
+G65 HUD reads guidance directly from the head unit. It requires Cluster
+renderer. It works with or without Maps on cluster. Both apps use the same
+display service and have separate settings.
 
 ## Install from the preview source
 
-In mgu Store, refresh `foxdalas/idrive-apps` on `card-preview`. Install
-**G65 HUD 0.1.3** with **Cluster renderer 0.10.14**. For the upper lane
-card also update **Maps on cluster 0.11.9** and **waze-on-cluster 0.19.10**.
-The app includes the art. No second source or file transfer is needed.
+In mgu Store, refresh `foxdalas/idrive-apps` on `card-preview`. Update
+**Cluster renderer 0.10.15** and **G65 HUD 0.1.4**. The app includes the art.
 
-1. With the vehicle parked, select the standard BMW HUD mode. If Maps is
-   installed, keep its **Show on** setting on **Cluster** for this check.
-   An explicit HUD map takes priority over the new app.
-2. Open **G65 HUD**. **Preview** cycles the centre display only.
-   **Layouts** selects the active profile. **Readouts** assigns 26 possible
-   readings to the nine configurable fields. **Settings** includes startup,
-   guidance, unit, position, threshold and drive mode options. Cars with a
-   compatible full-screen touch renderer can also use the interactive page.
-3. In **Layouts** choose **Guidance**. Wait for the warning and emergency
-   status fields. Start a route and check the first turn and lane directions.
-   **Idle position marker** is off by default. When enabled it needs a fresh
-   fix and has no heading information.
-4. **BMW camera alerts** starts on. **Road view (test)** starts off. Enable
-   the latter in **Settings** while parked to try the same-lane schematic.
-   Check the source status separately from the popup status. An empty
-   picture cannot tell you whether the lane is clear or cameras are absent.
-5. To withdraw the app, switch off **Enable HUD app**. This returns the
-   optional windshield cues to Maps if they were enabled there. Its own
-   G65 switches are independent. If installed, Maps **Save logs** includes
-   the renderer log. The renderer logs changes of programme and source
-   state at most once per second per category, independently of slot
-   status. These codes omit positions, distances and street names.
+1. With the car parked, enable the normal BMW HUD mode. Open **G65 HUD**.
+2. Select **Show G65 HUD** and **Turn guidance → Entire route**. Enable
+   **Street names** and **Lane guidance**. If an old layout was disabled,
+   check **Show G65 HUD** after updating. A disabled layout in a saved
+   driving profile leaves the new master switch off until you enable it.
+3. **BMW camera alerts** starts on. **Road view (experimental)** and
+   **Position marker without a route** start off. Road view needs fresh
+   signals. An empty picture cannot indicate that the road is clear.
+4. To stop the app's display, clear **Show G65 HUD**. **Start with the car**
+   controls automatic startup. When disabled, opening the page starts it.
+
+For the instrument cluster card and ETA, separately install **Maps on
+cluster 0.11.10** and **waze-on-cluster 0.19.11**. Choose **Show on →
+Cluster**. A HUD video selected explicitly in Maps has priority over the
+G65 HUD popup. The old Maps guidance module is off by default, including
+when its saved turn preferences used to be enabled.
+
+## Read the HUD log
+
+While parked, open **G65 HUD → HUD log** and choose **Refresh snapshot**.
+The latest eight events from one UTC date and app version appear newest
+first. Scan the QR code to copy those lines as plain text, or photograph
+the page. No network, external service, or second app is required. The
+code contains timestamps, the build version and fixed display events.
+It cannot encode an address, coordinates, SDK messages or a phone ID.
+
+If Maps is installed, open its **Logs** page after the test and choose
+**Save logs**. The snapshot can include up to 700 recent display events
+in `g65-hud.log` if the app log is present and readable. The snapshot is
+taken when the logging service starts. The archive also includes independent
+renderer logs captured at save time. Check both timestamps.
+
+| Event | Interpretation |
+| --- | --- |
+| `mode turn` | The app has an active turn to draw |
+| `wait roadbook` | The renderer is negotiating with normal BMW guidance |
+| `wait popup` | The BMW popup has priority |
+| `turn shown`, `lanes shown` | The renderer reported this specific layer shown |
+| `road expired` | Moving road data stopped refreshing, so only the context expired |
+| `renderer disconnected` | All app layers need a new connection and fresh decision |
+
+KOMBI owns the base HUD. The app can request the ordinary popup slot
+`0x323`. Vehicle speed, speed limit signs and factory alerts stay in
+BMW's scene. A reported grant of `0x01000400` in `0x323` cannot establish
+what was legible on the windshield. Full example scenes are available in
+the desktop gallery only and have no display connection.
 
 ## What matches the G65 sHUD
 
@@ -68,6 +73,8 @@ artwork. Unsupported glyphs can cause a label to be omitted.
 | Phone label | First step, current road above 3 km, maneuver cue up to 3 km | Uses the displayed distance, which may be rounded. Uses current road when cue text is missing |
 | Road and camera | Full appearance and transitions unverified | App-specific schematic and amber symbol |
 
+The entrance starts on a reported grant. A turn at or below 300 metres
+that has already waited at least 500 ms appears at full opacity.
 A distance or street update leaves the turn in place. The physical popup
 can still arrive late or be displaced by the car. Timing checks use the
 app and renderer on a bench. Optical timing on the glass is unverified.
@@ -95,18 +102,14 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   confirmation on the vehicle. It omits adjacent lanes, hides reduced or
   warning frames and drops stale data after 300 ms. The illustrative
   road has no registration to road geometry or the driver's line of sight.
-- `projection.js` sends one turn with optional lanes and context, a separate
-  context picture without a turn, or an upper instrument layout.
-  Twelve layouts are included. The two alignment views require fresh
-  stationary and Park readings. Extra engine diagnostics default to off.
-  Readout availability depends on the car.
-- The service suppresses only the optional Maps cues while the app holds
-  them. A missing heartbeat releases the connection after 500 ms with moving
-  road data and 2500 ms otherwise. Other
-  active HUD apps and an explicit map take priority. `G65 HUD: programme`
-  reports the client's selection. Look for an independent grant of
-  `0x01000400` in `0x323` for evidence of mapping. A grant alone cannot
-  establish what was legible on the windshield.
+- `projection.js` sends a turn with optional lanes and context, a separate
+  context picture without a turn or an optional marker. When traffic
+  heartbeats stop for 500 ms, the renderer removes only the moving context.
+  After 2500 ms without any heartbeat it removes all app layers. An
+  observed BMW warning withdraws the whole optional composition.
+- A failed first load can be retried up to three times while the original
+  conditions still hold. A genuine withdrawal or priority message still
+  gives way to BMW. Other active HUD apps and an explicit map take priority.
 
 ## Developer checks
 
@@ -122,6 +125,7 @@ node test/transitions.js
 node test/comparison.js
 node test/fit030.js
 node test/boot.js
+node test/hud_log.js
 node test/controller.js
 node test/ui.js
 node test/socket.js
@@ -140,8 +144,7 @@ timing of BMW's lane messages on a particular route.
 
 The 63 pixel references compare the JS viewport with the bench C++
 compositor when both receive the same navigation buffers. This is not a
-comparison against photographs or firmware output. `tools/previews.js`
-regenerates the 12 readout illustrations with Chrome and the app's shaders.
+comparison against photographs or firmware output.
 The source package contains no donor SDK, test captures or car logs.
 
 Adapted from [HUD Widgets](https://github.com/bimmer-lab/apps/tree/bfecc14c23053159a461fe39f8977fa9686d66bf/apps/idrive_hud_widgets).

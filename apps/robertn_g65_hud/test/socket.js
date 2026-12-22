@@ -83,7 +83,7 @@ async function turns(h, ctx, host, states) {
         return step;
     };
     emit('guidanceState', 'ACTIVE');
-    emit('conclusiveDart', { maneuver: item() });
+    emit('conclusiveDart', { maneuver: item('RIGHT', '500') });
     emit('currentLaneGuiding', F.LANES, '.Guidance');
     await until(() => h.drawn() && h.pictures.size === 2, 'two guidance layers', 5500);
     const primary = h.pictures.get('turn').ref, row = h.pictures.get('row').ref;
@@ -153,101 +153,55 @@ async function turns(h, ctx, host, states) {
     assert.strictEqual(h.programme.state, 'waiting-hud');
     console.log('PASS turns, lane changes, motion, TTL, slot priority and warning latches');
 }
-async function dashboards(h, ctx) {
-    const { emit, settings } = ctx;
+async function delayedGrant(h, ctx, host) {
+    host.command('alert');
+    await wait(120);
     ctx.clear();
-    emit('statusVehicleDynamicEngine', { displaySportEnginePower: 83, displaySportEngineTorque: 58 });
-    assert.strictEqual(h.sportPower, 83);
-    assert.strictEqual(h.sportTorque, 58);
-    emit('statusVehicleDynamicEngine', { displaySportEnginePower: 255, displaySportEngineTorque: 255 });
-    assert.strictEqual(h.sportPower, null);
-    assert.strictEqual(h.sportTorque, null);
-    emit('dataDisplayGearbox', { displayProgramGearbox: 'S_MINUS_PROGRAMM' });
-    assert.strictEqual(h.program, 'S');
-    emit('dataDisplayGearbox', { displayProgramGearbox: 2 });
-    assert.strictEqual(h.program, 'M');
-    emit('dataDisplayGearbox', { displayProgramGearbox: 7 });
-    assert.strictEqual(h.program, null);
-    const units = (p, t) => emit('statusNewCurrentUnitsStatusExt',
-        { unitOfMeasurementAirPressure: p, unitOfMeasurementTemperature: t });
-    const tyre = (p, t) => {
-        emit('statusTyrePressure', { actualValuePressureTyreFLH: p });
-        emit('statusTyreTemperature', { actualValueTemperatureTyreRRH: t });
-    };
-    tyre(22, 65);
-    assert.strictEqual(h._tyre('p', 'FL'), null);
-    assert.strictEqual(h._tyre('t', 'RR'), null);
-    units('BAR', 'C');
-    tyre(22, 65);
-    assert.strictEqual(h._tyre('p', 'FL'), 2.2);
-    assert.strictEqual(h._tyre('t', 'RR'), 25);
-    units(3, 2);
-    assert.strictEqual(h._tyre('p', 'FL'), null);
-    assert.strictEqual(h._tyre('t', 'RR'), null);
-    tyre(320, 117);
-    assert(Math.abs(h._tyre('p', 'FL') - 2.2063) < 0.001);
-    assert.strictEqual(h._tyre('t', 'RR'), 25);
-    h.tyres.p.at -= 25000;
-    assert.strictEqual(h._tyre('p', 'FL'), null);
-    tyre(65532, 65535);
-    assert.strictEqual(h._tyre('p', 'FL'), null);
-    assert.strictEqual(h._tyre('t', 'RR'), null);
-    units('KPA', 'C');
-    tyre(2200, 65);
-    assert.strictEqual(h._tyre('p', 'FL'), 2.2);
-    ctx.handlers.statusTyrePressure[0].opts.availability(false);
-    assert.strictEqual(h._tyre('p', 'FL'), null);
-    assert.strictEqual(h._tyre('t', 'RR'), null);
-    emit('dataDisplayGearbox', { displayProgramGearbox: 2 });
-    emit('statusVehicleDynamicEngine', { displaySportEnginePower: 83, displaySportEngineTorque: 58 });
-    ctx.handlers.dataDisplayGearbox[0].opts.availability(false);
-    ctx.handlers.statusVehicleDynamicEngine[0].opts.availability(false);
-    assert.strictEqual(h.program, null);
-    assert.strictEqual(h.sportTorque, null);
-    console.log('PASS manifest subscriptions, gearbox, power, torque, tyre units and provider loss');
-    emit('statusEngineSpeed2', { actualValueRPMEngineCrankshaft: 10600 });
-    emit('statusEngineTemperature', { temperatureEngineDrive: 135, temperatureEngineOilDrive: 145 });
-    emit('statusCarSpeed2', { speedVehicleCentreOfGravity: 64 * 70 });
-    emit('statusGearboxDrive', { statusActualGearDrive: 'G4', statusActualStageDrive: 4 });
-    assert.strictEqual(h.car.data().gear, 4);
-    assert.strictEqual(h.car.data().speed, 70);
-    settings.set('hudLayout', 'grid');
-    assert.strictEqual(h.programme.state, 'park-only');
-    assert.strictEqual(h.client.layers.size, 0);
-    emit('statusGearboxDrive', { statusActualGearDrive: 'N_OR_P', statusActualStageDrive: 1 });
-    emit('statusCarSpeed2', { speedVehicleCentreOfGravity: 0 });
-    for (const kind of ['grid', 'wincal']) {
-        settings.set('hudLayout', kind);
-        await until(() => h.pictures.has('calibration'), 'parked calibration');
-    }
-    emit('statusCarSpeed2', { speedVehicleCentreOfGravity: 65535 });
-    await until(() => h.client.layers.size === 0, 'invalid speed hides grid');
-    assert.strictEqual(h.car.data().speed, undefined);
-    for (const profile of Projection.PROFILES) {
-        settings.set('hudLayout', profile);
-        await wait(140);
-        assert.strictEqual(h.programme.profile, profile);
-        assert.ok(h.widgets.size && h.client.layers.size, profile + ' widgets');
-        assert.strictEqual(h.clients.length, 1);
-        assert.ok(!h.refused && !h.failed && !h.problem, profile + ' rejected');
-        const b = h._placedBox(), r = Projection.BAND;
-        assert.ok(b.x >= r.x && b.y >= r.y && b.x + b.w <= r.x + r.w && b.y + b.h <= r.y + r.h, profile + ' bounds ' + JSON.stringify(b));
-        const active = Projection.UPPER;
-        for (const [k, d] of [['x', 'w'], ['y', 'h']]) {
-            const start = b[k] + h._offset()[k] + b[d] * (1 - h._scale()) / 2;
-            assert(start >= active[k] - 1e-6 && start + b[d] * h._scale() <= active[k] + active[d] + 1e-6,
-                profile + ' upper region ' + k);
-        }
-    }
-    await until(() => h.drawn(), 'telemetry shown', 5000);
-    emit('statusRequestEMS', { requestDisplayCentralEmergencyStop: 1 });
-    assert.strictEqual(h.widgets.size, 0);
-    assert.deepStrictEqual(Array.from(h.client.layers.values()).filter((l) => l.kind !== 'asset').map((l) => l.kind), []);
-    settings.set('projection', false);
+    ctx.emit('guidanceState', 'ACTIVE');
+    ctx.emit('conclusiveDart', { maneuver: F.turn('LEFT', '800') });
+    await until(() => h.pictures.has('turn'), 'queued turn');
+    const turn = h.client.layers.get(h.pictures.get('turn').ref);
+    await wait(700);
+    assert(!h.drawn());
+    assert.strictEqual(turn.anims.size, 0);
+    host.command('clear');
+    await until(() => h.drawn(), 'grant after BMW alert', 6000);
+    assert.strictEqual(turn.anims.size, 2);
+    assert(turn.opts.opacity < 1);
+    ctx.emit('statusRequestEMS', { requestDisplayCentralEmergencyStop: 1 });
+    host.command('alert');
+    await wait(120);
+    ctx.emit('conclusiveDart', { maneuver: F.turn() });
+    ctx.emit('currentLaneGuiding', F.LANES, '.Guidance');
     ctx.clear();
-    assert.strictEqual(h.programme.state, 'off');
-    console.log('PASS twelve layouts, one connection, two parked alignment views, power switch');
+    await until(() => h.pictures.has('row'), 'queued row');
+    await wait(760);
+    assert(!h.drawn());
+    host.command('clear');
+    await until(() => h.drawn(), 'close grant', 6000);
+    for (const layer of h.client.layers.values()) {
+        assert.strictEqual(layer.anims.size, 0);
+        assert.strictEqual(layer.opts.opacity, 1);
+    }
+    console.log('PASS delayed grant animates distant guidance and restores close instructions directly');
 }
+async function ignition(h, ctx, host) {
+    ctx.clear();
+    ctx.settings.set('positionMarker', true);
+    for (const status of [5, 8, 12, 15, 11]) {
+        ctx.emit('VehicleCondition', { statusConditionVehicle: status });
+        assert.strictEqual(h.programme.state, 'vehicle');
+        assert.strictEqual(h.pictures.size, 0);
+        ctx.emit('VehicleCondition', { statusConditionVehicle: 'FAHREN' });
+        assert(h.pictures.has('marker'));
+    }
+    ctx.handlers.VehicleCondition[0].opts.availability(false);
+    assert.strictEqual(h.programme.state, 'vehicle');
+    ctx.emit('VehicleCondition', { statusConditionVehicle: 7 });
+    assert(h.pictures.has('marker'));
+    console.log('PASS ignition, shutdown, unknown mode and loss of vehicle state');
+}
+
 async function arbitration(h, ctx, host, states, other) {
     ctx.settings.set("positionMarker", true);
     ctx.settings.set('projection', false);
@@ -262,16 +216,15 @@ async function arbitration(h, ctx, host, states, other) {
     ctx.emit('statusRequestEMS', { requestDisplayCentralEmergencyStop: 1 });
     await wait(300);
     assert.ok(!h.drawn() && maps.state[old] !== 'shown', 'Maps must not flash on withdrawal');
-    ctx.settings.set('hudLayout', 'daily');
     ctx.clear();
-    await until(() => h.drawn(), 'dashboard restored', 5000);
+    await until(() => h.drawn(), 'position restored', 5000);
     const app = await other('example');
     const second = app.c.image({ target: 'hud', x: 182, y: 100, w: 64, h: 64 });
     app.c.pixels(second, null, Buffer.alloc(64 * 64 * 4, 128));
     await until(() => app.state[second] === 'shown' && !h.drawn(), 'other app wins', 5000);
     assert.notStrictEqual(maps.state[old], 'shown');
     app.c.drop(second);
-    await until(() => h.drawn(), 'dashboard after other app', 5000);
+    await until(() => h.drawn(), 'position after other app', 5000);
     clearInterval(h.tickTimer); // deliberate producer freeze with the socket still open
     h.client.once('disconnected', () => { h.client.close(); });
     await until(() => !h.client.ready, 'heartbeat withdrawal', 4000);
@@ -363,6 +316,19 @@ async function context030(h, ctx, host) {
         assert.strictEqual(h.pictures.get('turn').ref, turn);
         interval = setInterval(push, 50);
         await until(() => h.programme.road && h.pictures.has('turn'), 'traffic resumes');
+        const row = h.pictures.get('row').ref;
+        clearInterval(interval);
+        clearInterval(h.tickTimer);
+        await until(() => !h.pictures.has('context'), 'renderer expires stalled traffic', 1100);
+        assert.strictEqual(h.pictures.get('turn').ref, turn);
+        assert.strictEqual(h.pictures.get('row').ref, row);
+        assert(h.client.ready && h.drawn());
+        await wait(150);
+        assert(h.client.ready && h.drawn());
+        h.tickTimer = setInterval(() => h._tick(), 50);
+        interval = setInterval(push, 50);
+        await until(() => h.programme.road && h.pictures.has('context'), 'reacquired traffic');
+        assert.strictEqual(h.pictures.get('turn').ref, turn);
         emit('requestWarnBrakeCoordinatorDisplay', { requestDisplaySymbol: 2 });
         assert.strictEqual(h.programme.state, 'warning');
         assert.strictEqual(h.pictures.size, 0);
@@ -373,7 +339,9 @@ async function context030(h, ctx, host) {
         clearInterval(interval);
         clearInterval(h.tickTimer);
         h.client.once('disconnected', () => h.client.close());
-        await until(() => !h.client.ready, 'shorter lease for moving graphics', 1100);
+        await until(() => !h.pictures.has('context'), 'shorter lease for moving graphics', 1100);
+        assert(h.client.ready);
+        await until(() => !h.client.ready, 'full producer expiry', 3000);
         assert(host.log().includes('G65 HUD heartbeat expired'));
         assert.strictEqual(h.client.layers.size, 0);
     } finally { clearInterval(interval); }
@@ -383,7 +351,6 @@ async function context030(h, ctx, host) {
 async function run() {
     await session(false, async (h, ctx) => {
         ctx.clear();
-        ctx.settings.set('hudLayout', 'sport');
         await wait(150);
         assert.strictEqual(h.programme.state, 'unsupported');
         assert.strictEqual(h.client.layers.size, 0);
@@ -391,7 +358,8 @@ async function run() {
     });
     await session(true, context030);
     await session(true, turns);
-    await session(true, dashboards);
+    await session(true, delayedGrant);
+    await session(true, ignition);
     await session(true, arbitration);
 }
 run().then(() => process.exit(0), (e) => { console.error(e); process.exit(1); });

@@ -518,7 +518,7 @@ public:
     void render(int64_t now_ms);
     int64_t wake_in_ms(int64_t now_ms) const;
 
-    bool lanes_shown();
+    bool lane_row_claimed();
     LayerState state(uint32_t id, std::string *reason) const;
 
     /* Bandwidth for a client's layer (PROTOCOL.md "Bandwidth for a

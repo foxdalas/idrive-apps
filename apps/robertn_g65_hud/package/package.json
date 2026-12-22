@@ -1,7 +1,7 @@
 {
   "name": "robertn_g65_hud",
   "version": "0.1.3",
-  "description": "Windshield guidance and driving instruments for the iDrive 7 High3 HUD on 030. Works without a phone. Requires the matching Cluster renderer.",
+  "description": "Turn guidance, lanes and BMW camera alerts on the 030 High3 windshield display. Requires Cluster renderer.",
   "main": "javascript/start.js",
   "private": false,
   "author": "foxdalas",

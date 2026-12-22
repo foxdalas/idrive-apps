@@ -54,6 +54,28 @@ class Art030 {
         this.numbers = font(this.buf, NUMBERS, 14);
     }
 
+    // Exit and stop numbers use the same donor glyphs as the street name.
+    // Only the digits need to be scaled to fit inside the arrow.
+    badge(cv, n, x, y, height, color) {
+        if (!Number.isInteger(n) || n < 1 || n > 99) return;
+        const digits = Array.from(String(n), (c) => this.road.get(c));
+        const width = digits.reduce((w, g) => w + g.step, 0);
+        const scale = Math.min(height / 18, height * 1.4 / width);
+        let left = x - width * scale / 2;
+        for (const g of digits) {
+            if (!g.alpha) {
+                g.atlasW = g.w;
+                g.alpha = Buffer.alloc(g.w * g.h);
+                for (let i = 0; i < g.alpha.length; ++i) {
+                    const b = this.buf[g.pos + (i >> 1)];
+                    g.alpha[i] = (i % 2 ? b & 15 : b >> 4) * 17;
+                }
+            }
+            cv._blit(g, 0, 0, g.w, g.h, left + g.x * scale, y + (9 + g.y) * scale, scale, color);
+            left += g.step * scale;
+        }
+    }
+
     // The font stores a pair of 4-bit coverages per byte, high nibble first.
     line(cv, text, x, baseline, width, face, color, exact) {
         face = face || this.road;
@@ -112,7 +134,7 @@ class Art030 {
     turn(m, street) {
         const cv = new Canvas(320, 96), index = maskIndex(m);
         if (index >= 0) this.mask(cv, TURNS + 52 * 52 * index, 52, 24, 22, WHITE);
-        else arrows.drawArrow(cv, m, 50, 48, 0.63, WHITE, DIM);
+        else arrows.drawArrow(cv, m, 50, 48, 0.63, WHITE, DIM, this);
         const number = m.dist != null && m.unit ? String(m.dist) : '';
         const road = street !== false && m.road || '';
         const base = number && road ? 42 : 57;
@@ -124,7 +146,7 @@ class Art030 {
         if (road) this.line(cv, road, 82, distance ? 70 : 57, width);
         if (next) {
             cv.fillRect(252, 27, 1, 42, [156, 190, 235, 112]);
-            arrows.drawArrow(cv, next, 279, 48, 0.44, [202, 221, 247, 235], DIM);
+            arrows.drawArrow(cv, next, 279, 48, 0.44, [202, 221, 247, 235], DIM, this);
         }
         return bytes(cv);
     }

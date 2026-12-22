@@ -1,13 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
-
-// Centre display only. One cached image at a time. No connection to the
-// projection client and no sample inputs in the car signal pipeline.
-const rec = require('./kit/record');
-const { Canvas } = require('./kit/canvas');
-const { decodeLanes } = require('./nav');
-const { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip } = require('./context030');
-const IMAGE = 0x47363501;
+// Fixtures for the offline scene browser only.
+const { Canvas } = require('../package/javascript/kit/canvas');
+const { decodeLanes } = require('../package/javascript/nav');
+const { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip } = require('../package/javascript/context030');
 const SCENES = ['Turn', 'Roundabout', 'Road', 'Camera', 'Section'];
 const lanes = decodeLanes({ rows: [{ recommendedCarPositionLaneIndex: 2, lanes: [
     { otherDirections: ['STRAIGHT_ON'] }, { otherDirections: ['STRAIGHT_ON'] },
@@ -38,24 +34,4 @@ function compose(art, model, get) {
     return Buffer.from(cv.d);
 }
 
-function draw(art, scene, get) {
-    return compose(art, example(scene, get('units') === 'us'), get);
-}
-
-let last;
-function image(art, scene, get) {
-    const key = [scene, get('units'), get('lanes'), get('street')].join('|');
-    if (key !== last) {
-        const pixels = draw(art, scene, get);
-        if (!pixels) throw new Error('Invalid preview inputs');
-        // IMAGE expects opaque pixels. Blend before upload so the horizon
-        // and glyph coverage survive both native and JS playback.
-        const panel = new Canvas(800, 240);
-        panel.gradientRect(0, 0, 800, 240, [[0, '#14243a'], [0.5, '#0b1524'], [1, '#04080f']]);
-        panel.blit({ w: 800, h: 240, d: pixels }, 0, 0);
-        rec.setImage(IMAGE, 800, 240, Buffer.from(panel.d));
-        last = key;
-    }
-    return IMAGE;
-}
-module.exports = { SCENES, image, draw, example, compose };
+module.exports = { SCENES, example, compose };

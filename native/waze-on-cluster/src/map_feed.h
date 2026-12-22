@@ -398,6 +398,7 @@ private:
     bool card_bottom_anchor_ = false;
     Overlay card_, trip_;
     bool trip_slot_ = false, slot_failed_ = false, slot_timer_paused_ = false;
+    bool slot_timed_out_ = false;  /* a late grant can recover on this connection */
     int64_t slot_since_ = -1, slot_retry_at_ = -1;
     unsigned slot_retries_ = 0;
     Maneuver inline_fallback_;   /* retained only while requesting a separate trip bar */

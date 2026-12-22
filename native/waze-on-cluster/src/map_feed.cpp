@@ -48,6 +48,8 @@ MapFeed::MapFeed(const FeedConfig &cfg)
         refused_.clear();
         status_asked_ = false;
         target_states_.clear();   /* each target's comes again on this connection */
+        slot_since_ = -1;
+        slot_timer_paused_ = false;
         log_info("render: connected to the cluster renderer (%s; %s)", client_.backend.c_str(), client_.targets.c_str());
         /* the target's size in this hello other than the one the layer was
          * made for (cluster-render's HUD found to be the F Series one) */
@@ -76,8 +78,10 @@ MapFeed::MapFeed(const FeedConfig &cfg)
             slot_timer_paused_ = state == "shown" || state == "suspended";
             if (slot_timer_paused_)
                 slot_since_ = -1;
-            if (state == "error")
+            if (state == "error") {
+                slot_timed_out_ = false;
                 slot_failed_ = true;
+            }
         }
         if (ref && ref == trip_.layer)
             log_info("trip bar: %s %s %s", trip_.lo.target.c_str(), state.c_str(), reason.c_str());
@@ -115,9 +119,10 @@ MapFeed::MapFeed(const FeedConfig &cfg)
             log_warn("render: %s: %s refused: %s", image == &trip_ ? "trip bar" : "turn card", op.c_str(), reason.c_str());
             client_.drop(image->layer);
             image->layer = 0;
-            if (image == &trip_ && image->lo.target == "guide_auto")
+            if (image == &trip_ && image->lo.target == "guide_auto") {
                 slot_failed_ = true;
-            else
+                slot_timed_out_ = false;
+            } else
                 image->refused = true;
             sync_card();
             return;
@@ -300,10 +305,17 @@ void MapFeed::set_card(const std::vector<uint8_t> *rgba, unsigned w, unsigned h,
 
 void MapFeed::set_card(const Maneuver &m, bool compact, unsigned size_pct)
 {
-    if (m.trip_only() && !compact && trip_.layer && trip_.lo.target == "guide_auto" && clock_strip() &&
-        m.arrival == inline_fallback_.arrival && m.remaining == inline_fallback_.remaining &&
-        m.trip_distance == inline_fallback_.trip_distance) {
+    // The verified destination can arrive before the first turn or
+    // change during a handoff. Never invent or keep an arrow for it.
+    // main can deliver this update before set_trip_slot(), including
+    // when rebuilding the feed. Keep the data. sync_card() requires a
+    // current CarPlay provider and an enabled hold before publishing.
+    if (m.trip_only() && !compact) {
+        if (trip_.px.empty() || inline_fallback_.arrival != m.arrival || inline_fallback_.remaining != m.remaining ||
+            inline_fallback_.trip_distance != m.trip_distance)
+            update_trip(m, clock_strip() && client_.takes_large_trip());
         inline_fallback_ = m;
+        card_lanes_ = false;
         update_overlay(card_, nullptr, 0, 0, 0, 0);
         sync_card();
         return;
@@ -385,7 +397,7 @@ void MapFeed::set_trip_slot(bool enabled)
     if (trip_slot_ == enabled)
         return;
     trip_slot_ = enabled;
-    slot_failed_ = slot_timer_paused_ = false;
+    slot_failed_ = slot_timer_paused_ = slot_timed_out_ = false;
     slot_retries_ = 0;
     slot_retry_at_ = -1;
     slot_since_ = -1;
@@ -418,7 +430,7 @@ void MapFeed::sync_card()
     if (!trip_.px.empty() && !trip_.refused && large != (trip_.w == kClockW))
         update_trip(inline_fallback_, large);
     sync_overlay(card_, true);
-    const bool keep_clock = inline_fallback_.trip_only() && trip_.layer && clock_strip();
+    const bool keep_clock = inline_fallback_.trip_only() && trip_slot_ && cfg_.guide_hold;
     sync_overlay(trip_, card_.layer != 0 || keep_clock);
     // A renderer without room for another image can keep ETA inline.
     // Avoid repeated requests until the trip ends or the mode changes.
@@ -466,6 +478,9 @@ void MapFeed::sync_overlay(Overlay &image, bool visible)
     lo.y = strip ? 659 - (int)image.h / 2 : lo_.y + image.y;
     lo.w = image.w;
     lo.h = image.h;
+    // On fallback, keep the same lower-row ownership as the native ETA.
+    if (&image == &trip_)
+        lo.lane_card = trip_slot_ && cfg_.guide_hold && lo.target == "map";
     if (&image == &card_) {
         lo.lane_card = trip_slot_ && card_lanes_ && lo.target == "map";
         lo.sx = lo.sy = card_size_pct_ / 100.0f;
@@ -703,12 +718,22 @@ void MapFeed::poll(int64_t now_ms, short revents)
         down_long_ = false;
     }
     show_when_sent();
-    if (trip_.layer && trip_.lo.target == "guide_auto" && !slot_timer_paused_) {
+    const auto target = target_states_.find("guide_auto");
+    const bool known = target != target_states_.end() && client_.connected();
+    if (!slot_failed_ && trip_.layer && trip_.lo.target == "guide_auto" && !slot_timer_paused_) {
         if (slot_since_ < 0)
             slot_since_ = now_ms;
-        if (now_ms - slot_since_ >= 2500) {
+        // The 030 can start mapping at +2.3 s and finish at +2.8 s.
+        // A shown guide can still be waiting for the BMW lane strip
+        // to leave. Bound the total, even if the state keeps changing.
+        const bool mapping = known && (target->second == "acquiring" || target->second == "parked" ||
+                                       target->second == "shown");
+        if (now_ms - slot_since_ >= (mapping ? 4000 : 2500)) {
             log_warn("trip bar: guide_auto not shown, returning to map");
             slot_failed_ = true;
+            // Only a new grant merits an early retry. A shown target
+            // whose lower row is still occupied must not spin.
+            slot_timed_out_ = !known || target->second != "shown";
         }
     }
     // Give transient stock content priority. The renderer rechecks
@@ -716,9 +741,10 @@ void MapFeed::poll(int64_t now_ms, short revents)
     if (slot_failed_ && slot_retries_ < 2) {
         if (slot_retry_at_ < 0)
             slot_retry_at_ = now_ms + 60000;
-        if (now_ms >= slot_retry_at_ && trip_.layer && layer_state_ == "shown") {
+        const bool granted = slot_timed_out_ && known && target->second == "shown";
+        if ((granted || now_ms >= slot_retry_at_) && trip_.layer && layer_state_ == "shown") {
             ++slot_retries_;
-            slot_failed_ = false;
+            slot_failed_ = slot_timed_out_ = false;
             slot_retry_at_ = -1;
             log_info("trip bar: retry %u on guide_auto", slot_retries_);
         }

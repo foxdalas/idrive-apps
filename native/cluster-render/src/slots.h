@@ -619,7 +619,7 @@ public:
      * slot (TargetSpec::table_slots), more than kHoldLosses times within
      * kHoldLossMs. Giving way to kGuideWarning, including a park before
      * the table shows it, is not a loss. */
-    void follow(int64_t now_ms, bool lanes_shown = false);
+    void follow(int64_t now_ms, bool lane_row_claimed = false);
     static const int kHoldLosses = 3;
     static const int64_t kNoMapping = INT64_MIN / 2;
     static const int64_t kHoldLossMs = 60000;
@@ -678,6 +678,7 @@ public:
     /* True when the target is requested (Acquiring, Parked, Shown,
      * Lingering): its layers are staged and flushed. */
     bool trip_blocked(int target) const;
+    bool trip_obscured(int target) const;
     bool stock_turn_visible() const;
     void on_turn_visibility(uint64_t content, uint32_t status);
     void trip_layer(int target, bool present, int64_t now_ms);
@@ -861,6 +862,9 @@ private:
         int64_t popup_ms = -1;
         bool hud_settle = false;
         uint64_t hud_owner = 0, hud_offer = 0;
+        // The High3 graph is republished after a release. Count early
+        // transport failures across those publications, per roadbook.
+        int hud_fetch_retries = 0;
         bool hud_confirmed = false, hud_declined = false, hud_refreshed = false, hud_unconfirmed = false;
         /* Accepted and not mapped since then (Accepted, not mapped); -1:
          * mapped, or not accepted yet. */

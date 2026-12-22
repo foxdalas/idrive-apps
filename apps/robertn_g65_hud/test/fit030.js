@@ -9,8 +9,6 @@ const fs = require('fs');
 const { TURN, ROW, SOLO, COMPANION, laneStrip, layout, context } = require('../package/javascript/context030');
 const { pose } = require('../package/javascript/motion030');
 const { Art030 } = require('../package/javascript/art030');
-const { context: fixture } = require('./fixture');
-const Projection = require('../package/javascript/projection');
 
 const stock = process.argv[2] ? Object.values(JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))) : [
     [120, 183, 458, 380], [458, 205, 680, 380]
@@ -76,29 +74,3 @@ for (const rect of [COMPANION, SOLO]) for (const kind of ['single', 'section', '
     }
 check('position', { x: 0, y: 104, w: 800, h: 72 }, art.marker('personal01'));
 console.log('PASS ' + samples + ' pictures, ' + stock.length + ' bounds, minimum gap ' + minimum + ' px');
-
-const ctx = fixture();
-try {
-    const h = new Projection(ctx);
-    const shifts = (key) => ctx.settings.item(key).steps;
-    let count = 0;
-    for (const scale of shifts('hudScale')) {
-        ctx.settings.set('hudScale', scale);
-        for (const name of Projection.PROFILES) {
-            const box = h.positionOf(name).box;
-            for (const x of shifts('hudX')) {
-                ctx.settings.set('hudX', x);
-                for (const y of shifts('hudY')) {
-                    ctx.settings.set('hudY', y);
-                    const a = h._placement(box);
-                    const left = box.x + a.x + box.w * (1 - a.scale) / 2;
-                    const top = box.y + a.y + box.h * (1 - a.scale) / 2;
-                    assert(left >= 121 && left + box.w * a.scale <= 679, name + ' across');
-                    assert(top >= 101 && top + box.h * a.scale <= 179, name + ' down');
-                    count++;
-                }
-            }
-        }
-    }
-    console.log('PASS ' + count + ' instrument scales and offsets');
-} finally { ctx.cleanup(); }

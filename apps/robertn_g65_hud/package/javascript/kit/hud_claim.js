@@ -1,26 +1,6 @@
 'use strict';
-/**
- * hud_claim.js - which app shows on the head-up display when more than one can.
- *
- * A standing app (Cluster functions) shows on the HUD whenever it is on. Another app the driver turns on
- * for the HUD (Redline) takes it over until the car is switched off, then the standing app has it again.
- *
- *   - An app holding the HUD keeps a claim, /dev/shm/mgu-hud/<id>, touched every 2 s. It is on tmpfs, so a
- *     head-unit start clears it; a claim not touched for 6 s (its app stopped) counts for nothing.
- *   - The standing app gives way while another app's claim is fresh (HudClaim.others).
- *   - The standing app says it is there and on in /dev/shm/mgu-hud/<id>.standing ({"on": true}); an app that
- *     takes the HUD over turns its own HUD off again at the car's switch-off or the head unit's next start,
- *     only while such an app is there (HudClaim.standingOn).
- *   - Where /dev/shm/mgu-hud cannot be written, nothing counts as a new start (thisBoot() is true): nothing is
- *     handed back for want of a claim file.
- *
- *   const claim = new HudClaim(id, log)
- *   claim.hold(on)                    take the HUD (true) or give it back
- *   claim.thisBoot()                  this app held the HUD since the head unit started (or that cannot be told)
- *   HudClaim.others(id)               ids of the other apps holding the HUD now
- *   HudClaim.standing(id, on)         (the standing app) there, and on or off
- *   HudClaim.standingOn(id)           another app stands on the HUD (id: this app's own)
- */
+// Cooperate with other HUD applications. This app announces availability
+// in a standing file and yields while another app has a fresh active claim.
 const fs = require('fs');
 const path = require('path');
 
@@ -51,45 +31,6 @@ function folder() {
 }
 
 class HudClaim {
-    constructor(id, log) {
-        this.id = id;
-        this.log = log;
-        this.file = path.join(DIR, id);
-        this.timer = null;
-        this.failed = false;
-    }
-
-    hold(on) {
-        if (!!on === !!this.timer) return;
-        if (on) {
-            this._touch();
-            this.timer = setInterval(() => this._touch(), TOUCH_MS);
-            if (this.timer.unref) this.timer.unref();
-        } else {
-            clearInterval(this.timer);
-            this.timer = null;
-            try { writeWhole(this.file, JSON.stringify({ held: false, at: Date.now() }) + '\n'); } catch (e) { /* tmpfs gone */ }
-        }
-    }
-
-    // the file stays when given back (held false): the head unit has not restarted since. A folder that cannot be
-    // written tells nothing: as the same start
-    thisBoot() {
-        if (fs.existsSync(this.file)) return true;
-        try { folder(); if (!fs.statSync(DIR).isDirectory()) return true; fs.accessSync(DIR, fs.constants.W_OK); return false; } catch (e) { return true; }
-    }
-
-    _touch() {
-        try {
-            folder();
-            writeWhole(this.file, JSON.stringify({ held: true, at: Date.now() }) + '\n');
-            this.failed = false;
-        } catch (e) {
-            if (!this.failed && this.log) this.log.warn('HUD claim: ' + e.message);
-            this.failed = true;
-        }
-    }
-
     static others(id) {
         let names = [];
         try { names = fs.readdirSync(DIR); } catch (e) { return []; }
@@ -110,15 +51,5 @@ class HudClaim {
         } catch (e) { /* not written yet */ }
         try { folder(); writeWhole(f, JSON.stringify({ on: !!on }) + '\n'); } catch (e) { /* tmpfs gone */ }
     }
-
-    static standingOn(id) {
-        let names = [];
-        try { names = fs.readdirSync(DIR); } catch (e) { return false; }
-        return names.some((n) => {
-            if (!n.endsWith(STANDING) || n === id + STANDING) return false;
-            try { return JSON.parse(fs.readFileSync(path.join(DIR, n), 'utf8')).on === true; } catch (e) { return false; }
-        });
-    }
 }
-
-module.exports = { HudClaim, DIR };
+module.exports = { HudClaim };

@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 2,
+  "name": "M view",
+  "slots": [
+    {
+      "id": "1",
+      "where": "right, bottom",
+      "default": "oil"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "revbar",
+      "type": "revbar",
+      "x": 130,
+      "y": 100,
+      "w": 540,
+      "h": 32,
+      "top": 2,
+      "barH": 17,
+      "slant": 6,
+      "over": 1000,
+      "class": "overlay",
+      "z": 10
+    },
+    {
+      "id": "rpm_scale",
+      "type": "scale",
+      "font": "small",
+      "x": 130,
+      "y": 130,
+      "w": 528,
+      "h": 17,
+      "over": 1000,
+      "redFrom": true,
+      "color": "fg",
+      "class": "content",
+      "z": 5
+    },
+    {
+      "id": "gear",
+      "type": "text",
+      "z": 10,
+      "x": 342,
+      "y": 151,
+      "w": 100,
+      "h": 73,
+      "text": "{{gearnum}}",
+      "font": "hero",
+      "color": "fg",
+      "align": "center",
+      "hotWhen": "now",
+      "glow": true,
+      "class": "overlay"
+    },
+    {
+      "id": "mode",
+      "type": "text",
+      "z": 10,
+      "x": 214,
+      "y": 170,
+      "w": 110,
+      "h": 17,
+      "text": "{{mode}}",
+      "font": "small",
+      "color": "dim",
+      "align": "center",
+      "spacing": 1,
+      "class": "content"
+    },
+    {
+      "id": "oil_label",
+      "type": "text",
+      "z": 10,
+      "x": 451,
+      "y": 198,
+      "w": 112,
+      "h": 17,
+      "text": "{{slotHeadU:1}}",
+      "font": "small",
+      "color": "dim",
+      "align": "right",
+      "spacing": 1,
+      "class": "content",
+      "showWhen": "abnormal"
+    },
+    {
+      "id": "oil",
+      "type": "text",
+      "z": 10,
+      "x": 570,
+      "y": 190,
+      "w": 100,
+      "h": 27,
+      "text": "{{slot:1}}{{slotSuffix:1}}",
+      "font": "mid",
+      "color": "fg",
+      "align": "right",
+      "slot": "1",
+      "fit": [
+        "label"
+      ],
+      "class": "overlay",
+      "showWhen": "abnormal"
+    }
+  ]
+}

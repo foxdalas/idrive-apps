@@ -1,0 +1,135 @@
+{
+  "schemaVersion": 2,
+  "name": "Trip",
+  "theme": "cruise",
+  "widgets": [
+    {
+      "id": "range_head",
+      "type": "text",
+      "z": 10,
+      "x": 145,
+      "y": 122,
+      "w": 110,
+      "h": 17,
+      "text": "RANGE {{u:dist}}",
+      "font": "small",
+      "color": "dim",
+      "align": "left",
+      "spacing": 1.5,
+      "class": "overlay"
+    },
+    {
+      "id": "range",
+      "type": "text",
+      "z": 10,
+      "x": 263,
+      "y": 114,
+      "w": 120,
+      "h": 33,
+      "text": "{{range}}",
+      "font": "big",
+      "color": "fg",
+      "align": "right",
+      "fit": [
+        "mid"
+      ],
+      "class": "overlay"
+    },
+    {
+      "id": "ambient_head",
+      "type": "text",
+      "z": 10,
+      "x": 422,
+      "y": 122,
+      "w": 110,
+      "h": 17,
+      "text": "OUTSIDE",
+      "font": "small",
+      "color": "dim",
+      "align": "left",
+      "spacing": 1.5,
+      "class": "overlay"
+    },
+    {
+      "id": "ambient",
+      "type": "text",
+      "z": 10,
+      "x": 540,
+      "y": 114,
+      "w": 120,
+      "h": 33,
+      "text": "{{ambientN}}°",
+      "font": "big",
+      "color": "fg",
+      "align": "right",
+      "fit": [
+        "mid"
+      ],
+      "class": "overlay"
+    },
+    {
+      "id": "avg_head",
+      "type": "text",
+      "z": 10,
+      "x": 145,
+      "y": 185,
+      "w": 110,
+      "h": 17,
+      "text": "AVG {{u:speed}}",
+      "font": "small",
+      "color": "dim",
+      "align": "left",
+      "spacing": 1.5,
+      "class": "overlay"
+    },
+    {
+      "id": "avg",
+      "type": "text",
+      "z": 10,
+      "x": 263,
+      "y": 177,
+      "w": 120,
+      "h": 33,
+      "text": "{{avgSpeed}}",
+      "font": "big",
+      "color": "fg",
+      "align": "right",
+      "fit": [
+        "mid"
+      ],
+      "class": "overlay"
+    },
+    {
+      "id": "time_head",
+      "type": "text",
+      "z": 10,
+      "x": 422,
+      "y": 185,
+      "w": 110,
+      "h": 17,
+      "text": "TIME",
+      "font": "small",
+      "color": "dim",
+      "align": "left",
+      "spacing": 1.5,
+      "class": "overlay"
+    },
+    {
+      "id": "time",
+      "type": "text",
+      "z": 10,
+      "x": 540,
+      "y": 177,
+      "w": 120,
+      "h": 33,
+      "text": "{{time}}",
+      "font": "big",
+      "color": "fg",
+      "align": "right",
+      "fit": [
+        "mid"
+      ],
+      "class": "overlay"
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+# Changelog
+
+## Unreleased
+
+## 0.1.2
+
+Use the G65 turn entrance and road labels, fit the lane arrows below
+the street, and correct the text baseline. Show only supported readouts
+in the layouts and centre previews. The idle marker now starts off.
+
+Request BMW speed and section camera events separately from guidance.
+An optional test view shows a schematic of the current lane and detected
+vehicles when suitable position data is available. Both require Cluster
+renderer 0.10.14. Speed, signs and alerts remain with the instrument cluster.
+
+## 0.1.1
+
+The instruments can receive the gearbox programme, engine power and
+torque, tyre pressures and tyre temperatures on equipped cars. The app
+clears these readings when their provider disconnects and waits for
+confirmed pressure and temperature units before displaying tyre data.
+
+## 0.1.0
+
+A separate windshield app for the 030 High3 HUD. Choose G65 guidance or
+a dashboard, follow the drive mode, and adjust street names, lanes and
+the position marker. The app uses the head unit's vehicle and navigation
+services and does not require Maps on cluster. The instrument cluster
+continues to draw the base HUD and all factory warnings.

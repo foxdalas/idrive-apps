@@ -47,7 +47,7 @@
       "title": "G65 HUD",
       "build": "unit",
       "requires": {
-        "cluster-render": "0.10.13"
+        "cluster-render": "0.10.14"
       },
       "uninstallable": true,
       "mguHmi": [

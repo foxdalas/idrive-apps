@@ -99,7 +99,7 @@ class ClusterRender extends EventEmitter {
         if (this.closed || this.sock) return;
         const sock = this.sock = net.connect(this.path);
         sock.on('connect', () => {
-            if (this.sock === sock) this._send({ op: 'hello', app: this.app, proto: 1, g65_split: 1, over_stock: this.overStock ? 1 : 0 });
+            if (this.sock === sock) this._send(Object.assign({ op: 'hello', app: this.app, proto: 1, g65_split: 1 }, this._over()));
         });
         sock.on('data', (d) => { if (this.sock === sock) this._data(d); });
         sock.on('drain', () => { if (this.sock === sock) { this.blocked = false; this._pump(); } });
@@ -157,10 +157,12 @@ class ClusterRender extends EventEmitter {
         // hundred bytes queued in order. Stop only if the renderer has
         // stopped reading altogether.
         if (!this.g65 || !this.sock || this.sock.writableLength > 1024 * 1024) return false;
-        this._send(Object.assign({ op: 'hud_alive', quiet: quiet ? 1 : 0, state, traffic: traffic ? 1 : 0, road, camera,
-            over_stock: this.overStock ? 1 : 0 }, lanes));
+        this._send(Object.assign({ op: 'hud_alive', quiet: quiet ? 1 : 0, state, traffic: traffic ? 1 : 0, road, camera },
+            this._over(), lanes));
         return true;
     }
+    // Only while set: switched off, the messages are as before.
+    _over() { return this.overStock ? { over_stock: 1 } : {}; }
     image(o) {
         if (!this.g65 || o.target !== 'hud' || !Number.isInteger(o.w) || !Number.isInteger(o.h) ||
             o.w < 1 || o.w > 800 || o.h < 1 || o.h > 480) return 0;

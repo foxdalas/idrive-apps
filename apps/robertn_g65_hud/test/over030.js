@@ -20,7 +20,7 @@ const frames = (writes) => writes.map((m) => JSON.parse(m.toString('utf8', 5)));
     c.overStock = true;
     c.heartbeat(true, 'turn', false, 'down', 'empty', {});
     const sent = frames(writes);
-    assert.strictEqual(sent[0].over_stock, 0, 'an old default yields');
+    assert(!('over_stock' in sent[0]), 'switched off, the heartbeat is as before');
     assert.strictEqual(sent[1].over_stock, 1);
     let over = null;
     c.on('target', (name, state, wait, o) => { over = o; });

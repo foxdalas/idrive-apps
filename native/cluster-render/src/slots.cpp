@@ -411,7 +411,8 @@ bool SlotManager::hud_hidden(int i) const
     // parked or unmapped each occupant and granted our own row.
     // Only a grant validated within the deadlines (hud_over_fail, each
     // tick) and still matching the rows now shows a pixel.
-    if (hud_over_pending(i) && (!t.hud_over_granted || !hud_over_evidence(i)))
+    if (hud_over_pending(i) && (!t.hud_over_granted || !hud_over_on(i) || t.hud_owner != t.hud_over_owner ||
+                                !hud_over_evidence(i)))
         return true;
     return t.hud_recheck_ms >= 0 || (t.hud_owner && (!hud_roadbooks_.empty() || hud_warning(i) || slot_status(0x300) == 2));
 }

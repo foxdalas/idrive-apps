@@ -2785,19 +2785,23 @@ void Server::report(int64_t now_ms)
             sent.reason = s.reason;
             sent.hud_wait = hud_wait;
             sent.hud_over = hud_over;
-            send(c, cr::json_object({{"ev", cr::json_quote("target")},
-                                     {"target", cr::json_quote(slots_->targets()[t].name)},
-                                     {"state", cr::json_quote(target_state_name(s.state))},
-                                     {"holder", cr::json_quote(holder_name(s.holder))},
-                                     {"reason", cr::json_quote(s.reason)},
-                                     {"hud_wait", cr::json_quote(hud_wait)},
-                                     {"hud_over", hud_over ? "1" : "0"},
-                                     {"retry_in_ms", std::to_string(s.retry_ms >= 0 ? std::max<int64_t>(0, s.retry_ms - now_ms)
-                                                                                   : -1)},
-                                     {"rendering", cr::json_quote(rendering_name(s.rendering))},
-                                     /* Always 0: kept for clients that read them. */
-                                     {"guide_disabled", "0"},
-                                     {"disabled", "0"}}));
+            std::vector<std::pair<std::string, std::string>> ev = {{"ev", cr::json_quote("target")},
+                {"target", cr::json_quote(slots_->targets()[t].name)},
+                {"state", cr::json_quote(target_state_name(s.state))},
+                {"holder", cr::json_quote(holder_name(s.holder))},
+                {"reason", cr::json_quote(s.reason)},
+                {"hud_wait", cr::json_quote(hud_wait)},
+                {"retry_in_ms", std::to_string(s.retry_ms >= 0 ? std::max<int64_t>(0, s.retry_ms - now_ms)
+                                                              : -1)},
+                {"rendering", cr::json_quote(rendering_name(s.rendering))},
+                /* Always 0: kept for clients that read them. */
+                {"guide_disabled", "0"},
+                {"disabled", "0"}};
+            // Only while it is set, so a HUD that never stands over stock
+            // content sees the same event as before.
+            if (hud_over)
+                ev.push_back({"hud_over", "1"});
+            send(c, cr::json_object(ev));
         }
         if (!c.budget_sent_valid || c.budget_cap_sent != gov.cap() || c.budget_reason_sent != gov.reason()) {
             c.budget_sent_valid = true;

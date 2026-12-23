@@ -6031,6 +6031,24 @@ static void hud_over_offline()
     }
 }
 
+// Codex review f3b38fa, probe 5: switching off hides at once.
+static void hud_over_switch_off()
+{
+    OverRig r;
+    r.m.want(0, true, false, false, true);
+    r.owner(47, true);
+    r.m.on_turn_visibility(OverRig::popup, 1);
+    r.window(1);
+    r.run(1600);
+    r.grant_window(1, 3);
+    r.run(10);
+    ok("hud over off: shown before", !r.m.hud_hidden(0));
+    r.owner(47, false);
+    ok("hud over off: switching off hides before the next tick", r.m.hud_hidden(0));
+    r.run(10);
+    ok("hud over off: then released", !r.m.requested(0) && has(joined(), "release hud"));
+}
+
 static void hud_over_unknown()
 {
     for (int n = 0; n < 5; ++n) {
@@ -6626,6 +6644,7 @@ int main()
     hud_over_bank();
     hud_over_deadlines();
     hud_over_offline();
+    hud_over_switch_off();
     hud_after_popup_030();
     hud_compact_030();
     {

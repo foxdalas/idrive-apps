@@ -150,8 +150,12 @@ class ClusterRender extends EventEmitter {
         if (!this.sock.write(m)) this.blocked = true;
     }
     heartbeat(quiet, state, traffic, road, camera, lanes) {
-        if (!this.g65 || this.blocked) return;
+        // Never skip the lease renewal behind a texture: it is a few
+        // hundred bytes queued in order. Stop only if the renderer has
+        // stopped reading altogether.
+        if (!this.g65 || !this.sock || this.sock.writableLength > 1024 * 1024) return false;
         this._send(Object.assign({ op: 'hud_alive', quiet: quiet ? 1 : 0, state, traffic: traffic ? 1 : 0, road, camera }, lanes));
+        return true;
     }
     image(o) {
         if (!this.g65 || o.target !== 'hud' || !Number.isInteger(o.w) || !Number.isInteger(o.h) ||
@@ -169,6 +173,11 @@ class ClusterRender extends EventEmitter {
         l.pending = true;
         this._pump();
         return true;
+    }
+    /** True while the layer's latest texture still waits for a drain. */
+    queued(ref) {
+        const l = this.layers.get(ref);
+        return !!(l && l.pending);
     }
     _pump() {
         // Only the latest complete texture is useful. Drop or expiry

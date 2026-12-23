@@ -8,6 +8,17 @@ const FRESH_MS = 300;
 // sHUD Driving's nominal interpolation window and default UiConfig
 // entrance durations. Never fade a withdrawn detection out on the glass.
 const DELAY = 100, ROAD_IN = 1000, VEHICLE_IN = 500;
+// One late frame (a JS stall or a delayed burst) must not erase the road.
+// Vehicles retire at their lease. Only the lane picture, frozen at the
+// last real sample, survives for HOLD_MS. A fresh frame whose stamp
+// continues within HOLD_MS resumes the road without a new fade-in; its
+// vehicles start their own history.
+const HOLD_MS = 1000;
+// The two monotonic clocks drift (about 270 ppm in a real drive). The
+// best offset may rise by at most RISE ms per ms of arrival time, so a
+// slow drift never leaves the road hidden, while a sudden +250 ms
+// latency step still counts as late for about 250 s.
+const RISE = 0.001;
 const id = (v) => Number.isInteger(v) && v >= 0 && v <= 0xffffffff;
 const range = (v, min, max) => Number.isFinite(v) && v >= min && v <= max;
 const vehicle = ['MOTORBIKE', 'MOPED', 'CYCLIST', 'CAR_WITHOUT_TRAILER', 'CAR_WITH_TRAILER', 'VAN',
@@ -131,7 +142,7 @@ class Traffic030 {
         this.active = false;
         this.axis = new Axis();
         this.counts = { gaps: 0, jumps: 0, late: 0, switches: 0, losses: 0,
-            withdrawals: 0, cautions: 0, rejected: 0 };
+            withdrawals: 0, cautions: 0, rejected: 0, holds: 0 };
         this.clear('off');
     }
     clear(status) {
@@ -141,11 +152,26 @@ class Traffic030 {
         this.status = status;
         this.axis.reset();
         this.samples = [];
-        this.road = this.arrived = this.until = null;
+        this.road = this.arrived = this.until = this.heldUntil = null;
+        this.held = false;
         // A timeout or withdrawal invalidates the picture, not the clock.
         // Otherwise the first queued sample after a stall would make all
         // following samples look fresh by redefining the clock offset.
         if (status === 'off' || status === 'down') this.stamp = null;
+    }
+    bridge(now, stamp) {
+        // Whether a frame at this stamp may continue the current road.
+        if (!this.road || !this.samples.length || this.until === null) return false;
+        const end = this.held ? this.heldUntil : this.until + HOLD_MS;
+        return now < end && (stamp === undefined || (stamp > this.stamp && stamp - this.stamp <= HOLD_MS));
+    }
+    hold(lease) {
+        if (this.held) return;
+        this.counts.holds++;
+        this.held = true;
+        this.heldUntil = lease + HOLD_MS;
+        this.status = 'stale';
+        this.road = Object.assign({}, this.road, { cars: [], acc: false, gap: 0, change: 0 });
     }
     enable(value) {
         if (value === this.active) return;
@@ -180,14 +206,38 @@ class Traffic030 {
                 this.stamp = null;
             } else if (this.arrived !== null && (now >= this.until || stamp - this.stamp >= FRESH_MS)) {
                 this.counts.gaps++;
-                this.clear('timing');
+                if (this.bridge(now, stamp)) this.hold(this.until);
+                else this.clear('timing');
             } else if (offset > this.origin + DELAY) this.counts.late++;
         }
-        this.origin = this.stamp === null ? offset : Math.min(this.origin, offset);
+        const lease = this.until;
+        if (this.stamp === null || this.originAt === undefined || now < this.originAt) {
+            this.origin = offset;
+            this.originAt = now;
+        } else {
+            // Whole milliseconds only: within a second the origin is
+            // exactly the best offset observed.
+            const rise = Math.floor(RISE * (now - this.originAt));
+            if (rise > 0) {
+                this.origin += rise;
+                this.originAt += rise / RISE;
+            }
+            if (offset <= this.origin) {
+                this.origin = offset;
+                this.originAt = now;
+            }
+        }
         this.stamp = stamp;
         this.arrived = now;
         this.until = this.origin + stamp + FRESH_MS;
-        if (now >= this.until) return this.clear('stale');
+        if (now >= this.until) {
+            // Late on arrival: never drawn, and it never extends the hold.
+            if (!this.held && lease !== null && this.road && now < lease + HOLD_MS) this.hold(lease);
+            if (!this.held) return this.clear('stale');
+            return;
+        }
+        const resumed = this.held;
+        if (resumed) this.held = false;
 
         const previous = this.samples[this.samples.length - 1];
         const lane = frame.road.lane;
@@ -205,14 +255,14 @@ class Traffic030 {
             this.firstArrival = now;
             if (this.status !== 'timing') this.status = 'wait';
         }
-        if (!tracked) this.carSince = stamp;
+        if (!tracked || resumed) this.carSince = stamp;
         const r = frame.road, state = r.state;
         this.axis.observe(r);
         const adjacent = [];
         for (const l of r.sides) {
             const candidate = r.neighbors.find((o) => o.lane === l.id && !o.following);
             if (!candidate) continue;
-            const old = continuous && previous.adjacent.find((o) => same(candidate,o) && l.id === o.lane);
+            const old = continuous && !resumed && previous.adjacent.find((o) => same(candidate,o) && l.id === o.lane);
             candidate.since = old ? old.since : stamp;
             adjacent.push(candidate);
         }
@@ -242,13 +292,22 @@ class Traffic030 {
     }
     view(animate, forDisplay) {
         const now = this.now();
-        if (this.arrived !== null && (now < this.arrived || now >= this.until)) {
+        if (this.arrived !== null && now < this.arrived) {
             this.counts.gaps++;
             this.clear('stale');
+        } else if (this.arrived !== null && now >= (this.held ? this.heldUntil : this.until)) {
+            if (!this.held && this.bridge(now)) this.hold(this.until);
+            else {
+                this.counts.gaps++;
+                this.clear('stale');
+            }
         }
         // A delayed burst can contain several consecutive stamps in one
         // tick. Require continuity on both clocks before showing it again.
         // Never extend a lease, even for an already visible vehicle.
+        // Held: nothing past its lease is drawn (SHOW_HELD draws the lane
+        // picture alone, frozen at the last sample, never a vehicle).
+        if (this.held && !Traffic030.SHOW_HELD) return null;
         if (forDisplay && this.road && this.recovering) {
             if (now-this.firstArrival < 500 || this.stamp-this.since < 500 ||
                 this.until-now < DELAY) return null;
@@ -297,4 +356,5 @@ class Traffic030 {
             alpha:fade(now-this.origin-this.since, ROAD_IN) });
     }
 }
-module.exports = { Traffic030, sceneFrame, FRESH_MS };
+Traffic030.SHOW_HELD = false;
+module.exports = { Traffic030, sceneFrame, FRESH_MS, HOLD_MS };

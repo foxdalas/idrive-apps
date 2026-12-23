@@ -434,25 +434,40 @@ function Tracker() {
     // When BMW gives us a step ID a change of spelling is a relabel.
     // Without one, discard ambiguous old lane recommendations on a new street.
     const keyOf = (m) => (m ? [m.kind, m.dir, m.geom, m.exit, m.exitAngle, m.uid || m.road].join('|') : '');
-    let stepUid = null;
+    // A lapsed step keeps its lane row through one empty reply only, and at
+    // most LAPSE_MS (the 2 s display hold plus one poll).
+    const LAPSE_MS = 2500;
+    let stepUid = null, keyAt = -Infinity, lapsedKey = '', lapsedAt = -Infinity;
     const seen = (m, now, uid) => {
         if (!m) return;
         readable[guide()] = true;
         const k = keyOf(m);
         const id = Number.isSafeInteger(uid) && uid > 0 ? uid : null;
         const changed = stepUid !== null && id !== null && id !== stepUid;
+        const before = keyAt;
         stepUid = id;
         lastTurnAt = now;
+        if (turnKey === '' && lapsedKey !== '') {
+            // One empty reply: the same step keeps its row.
+            // After LAPSE_MS nothing from before the gap is trusted, not
+            // even a row held for the next junction: keep only recent rows.
+            if (!(now - lapsedAt <= LAPSE_MS)) lanes.clearBefore(Math.max(lapsedAt, now - LAPSE_MS), false);
+            else if (k !== lapsedKey) lanes.clearBefore(now);
+            lapsedKey = '';
+        }
+        keyAt = now;
         if (k === turnKey && !changed) return;
         // Lane notifications have no manoeuvre ID. A new confirmed
         // junction cannot reuse a row received for the preceding one.
-        if (turnKey !== '') lanes.clear();
+        // A row that arrived after the last reply still naming the old
+        // junction is the phone's row for the new one (polled at 1 Hz).
+        if (turnKey !== '') lanes.clearBefore(before);
         turnKey = k;
     };
     /** Showing needs a route: once CarPlay / Android Auto / BMW said for certain, that; else the provider will do. */
     const routing = () => (route.sureSeen ? routeSure(route) : routingOf(route));
     let epoch = 0, currentRoad = '', currentShield = null, currentSecond = null;
-    const reset = (now) => { epoch++; currentRoad = ''; currentShield = currentSecond = null; turn = null; dart = null; lanes.reset(); turnKey = ''; stepUid = null; route.resetAt = now; };
+    const reset = (now) => { epoch++; currentRoad = ''; currentShield = currentSecond = null; turn = null; dart = null; lanes.reset(); turnKey = ''; lapsedKey = ''; lapsedAt = -Infinity; keyAt = -Infinity; stepUid = null; route.resetAt = now; };
     const self = {
         nativeRoute: () => routing() && guide() === 'BMW',
         session: () => epoch + '/' + routing(),
@@ -488,7 +503,7 @@ function Tracker() {
                 }
             } else if (name === 'currentLaneGuiding') {
                 if (!routing() || phonesMismatch(route)) return;
-                lanes.update(src, v, decodeLanes(v), guide() === 'CAR_PLAY' || guide() === 'ANDROID_AUTO');
+                lanes.update(src, v, decodeLanes(v), guide() === 'CAR_PLAY' || guide() === 'ANDROID_AUTO', now);
             }
             if (routeSure(route)) route.sureSeen = true;
             // the phone named as the provider says it isn't guiding (CarPlay can stay the provider after a cancel,
@@ -525,7 +540,9 @@ function Tracker() {
             const next = r.events[1];
             if (turn && turn.uid && next && next.uid > turn.uid && !next.unreliable && next.kind !== 'follow')
                 turn.successor = { uid:next.uid, kind:next.kind, dir:next.dir };
-            if (!turn && !dart && turnKey) { lanes.clear(); turnKey = ''; stepUid = null; }
+            // Without a step no row is shown. Decide when the next one comes.
+            if (!turn && !dart && turnKey) { lapsedKey = turnKey; lapsedAt = now; turnKey = ''; stepUid = null; }
+            else if (!turn && !dart && lapsedKey) { lanes.clear(); lapsedKey = ''; }   // a second empty reply
             seen(turn, now, r.uids[0]);
             return r;
         },
@@ -641,7 +658,11 @@ function cameraQuery() {
     return query;
 }
 
-const CAMERA_TTL = 1750;
+// A camera panel survives one skipped or failed poll (1 Hz, up to 900 ms
+// for the turn list first). An explicit empty reply still clears it at once.
+const CAMERA_TTL = 2500, SUPPLEMENT_TTL = 1750;
+// Retry a failed camera query on the next poll, then back off.
+const CAMERA_RETRY = [0, 2000, 5000], SUPPLEMENT_RETRY = [5000];
 function cameraPanel(reply) {
     const err = reply && reply.GuidanceEventListError;
     const view = reply && Array.isArray(reply.viewContent) && reply.viewContent[0];
@@ -670,8 +691,12 @@ function cameraPanel(reply) {
 // Use a separate view and backoff. A failed or unsupported camera query
 // cannot evict the turn list or consume one of its six slots.
 class SupplementalPanel {
-    constructor(enabled, session, decode) {
+    constructor(enabled, session, decode, options) {
         this.decode = decode || cameraPanel;
+        const o = options || {}, camera = this.decode === cameraPanel;
+        this.ttl = o.ttl || (camera ? CAMERA_TTL : SUPPLEMENT_TTL);
+        this.retry = o.retry || (camera ? CAMERA_RETRY : SUPPLEMENT_RETRY);
+        this.fails = 0;
         this.enabled = enabled;
         this.session = session;
         this.allowed = null;
@@ -683,6 +708,7 @@ class SupplementalPanel {
         this.era++;
         this.panel = null;
         this.next = 0;
+        this.fails = 0;
         this.status = 'wait';
     }
     permission(value) {
@@ -700,7 +726,7 @@ class SupplementalPanel {
         }
         if (!active) this.status = 'off';
         else if (this.allowed !== true) this.status = this.allowed === false ? 'disabled' : 'wait';
-        if (this.panel && (now < this.stamp || now - this.stamp >= CAMERA_TTL)) {
+        if (this.panel && (now < this.stamp || now - this.stamp >= this.ttl)) {
             this.panel = null;
             this.status = 'stale';
         }
@@ -713,12 +739,20 @@ class SupplementalPanel {
     }
     accept(ticket, reply, now) {
         this.view(now);
-        if (ticket.era !== this.era || ticket.at > now || now - ticket.at >= CAMERA_TTL) return;
+        if (ticket.era !== this.era || ticket.at > now || now - ticket.at >= this.ttl) return;
         const decoded = this.decode(reply);
+        if (decoded.status === 'error') {
+            // A timeout or malformed reply says nothing about the road. Keep
+            // the last confirmed panel until its own expiry and retry soon.
+            this.next = now + this.retry[Math.min(this.fails++, this.retry.length - 1)];
+            if (!this.panel) this.status = 'error';
+            return true;
+        }
+        this.fails = 0;
         this.status = decoded.status;
         this.stamp = ticket.at;
         this.panel = decoded.panel || null;
-        this.next = decoded.status === 'error' ? now + 5000 : 0;
+        this.next = 0;
         return true;
     }
 }
@@ -808,7 +842,10 @@ function probe(ctx, note, tap, opts) {
         if (stopped || asking || !ctx.signals.proxy || !ctx.signals.call) return;
         const now = mono(), primary = routing() && want();
         if (!primary && !(cameras && cameras.request(now))) return;
-        if (callFails >= 2 && now - callFailedAt < CALL_BACKOFF_MS) return;
+        // A shown step lapses STALE_MS after its last reply. The 1 Hz poll
+        // with two 900 ms timeouts already uses most of that; a backoff on
+        // top of it blanks the arrow. Back off only supplemental requests.
+        if (!primary && callFails >= 2 && now - callFailedAt < CALL_BACKOFF_MS) return;
         if (!elProxy && now - proxyFailedAt < PROXY_RETRY_MS) return;
         asking = true;
         const askedAt = now;
@@ -826,7 +863,8 @@ function probe(ctx, note, tap, opts) {
             elErr = ''; callFails = 0;
             // Keep the 1 Hz manoeuvre poll first even on a busy native queue.
             const ticket = cameras && cameras.request(mono());
-            if (ticket && ticket.at - now <= 550) {
+            // Never hold the next 1 Hz manoeuvre poll behind this one.
+            if (ticket && ticket.at - now <= 550 && mono() - now <= QUERY_MS - 400) {
                 let response;
                 try { response = await ctx.signals.call(p, EVENT_LIST.method, cameraQuery(), 350); }
                 catch (e) { response = null; }
@@ -944,4 +982,4 @@ function start(ctx, log, opts) {
     };
 }
 
-module.exports = { roadPanel, curvePanel, start, probe, mono, Tracker, Cameras030: SupplementalPanel, cameraQuery, cameraPanel, decodeEvent, decodeEvents, decodeLanes, decodeDart, thenOf, staleThen, straightOn, metres, describe, routingOf, STALE_MS, GIVE_WAY_MS, THEN_M };
+module.exports = { roadPanel, curvePanel, start, probe, mono, Tracker, Cameras030: SupplementalPanel, cameraQuery, CAMERA_TTL, cameraPanel, decodeEvent, decodeEvents, decodeLanes, decodeDart, thenOf, staleThen, straightOn, metres, describe, routingOf, STALE_MS, GIVE_WAY_MS, THEN_M };

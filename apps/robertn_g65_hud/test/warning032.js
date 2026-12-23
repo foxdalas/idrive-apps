@@ -61,7 +61,7 @@ assert(extent(draw(70)) > extent(draw(0)) * 1.4, 'enlarged by 30 %');
     await flush(); await flush();
     h.tick();
     plain();
-    assert.deepStrictEqual(lines.filter((l) => /bend warning/.test(l)), ['bend warning (not drawn): none']);
+    assert.deepStrictEqual(lines.filter((l) => /bend warning/.test(l)), ['bend warning: none']);
     speed = 70 / 3.6;
     const writes = h.ops.filter((o) => o[0] === 'pixels').length;
     h.tick();
@@ -77,12 +77,12 @@ assert(extent(draw(70)) > extent(draw(0)) * 1.4, 'enlarged by 30 %');
     await flush(); await flush();
     h.tick();
     plain();
-    assert.deepStrictEqual(lines.filter((l) => /bend warning/.test(l)), ['bend warning (not drawn): none',
-        'bend warning (not drawn): red level 80 at 70 km/h, estimate 50 km/h, 120 m',
-        'bend warning (not drawn): below level 0 at 50 km/h, estimate 50 km/h, 120 m',
+    assert.deepStrictEqual(lines.filter((l) => /bend warning/.test(l)), ['bend warning: none',
+        'bend warning: red level 80 at 70 km/h, estimate 50 km/h, 120 m',
+        'bend warning: below level 0 at 50 km/h, estimate 50 km/h, 120 m',
         // The last estimate is still fresh until the empty reply lands.
-        'bend warning (not drawn): red level 100 at 80 km/h, estimate 50 km/h, 120 m',
-        'bend warning (not drawn): none'], 'logged when its band changes');
+        'bend warning: red level 100 at 80 km/h, estimate 50 km/h, 120 m',
+        'bend warning: none'], 'logged when its band changes');
     h.ctx.cleanup();
-    console.log('PASS bend speed warning: 5 km/h bands, level from the overshoot, logged on band changes, never drawn');
+    console.log('PASS bend speed warning: 5 km/h bands, level from the overshoot, logged on band changes, tints the 3D icon');
 })().catch((e) => { console.error(e); process.exit(1); });

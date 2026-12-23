@@ -107,6 +107,11 @@ class Scene3D {
         this._applyRoad(true);
         return true;
     }
+    // Everything on the renderer dropped; build() makes it again.
+    teardown() {
+        if (this.built) this.adapter.dropAll();
+        this.built = false;
+    }
     _buildComposites() {
         const a = this.adapter, F = compose.FRAME;
         const el = this.pack.element('RoadMasking/pivot_Rotation/pivot_Position/MaskingPath');
@@ -170,7 +175,9 @@ class Scene3D {
         this.state.pose = p;
         if (!this.built) return;
         if (ms > 0) this.adapter.animate(this.poseVal, 1, anim.linear(from.concat([0]), p.concat([0]), ms));
-        else { this.adapter.stop(this.poseVal, 1); this.adapter.set(this.poseVal, p.concat([0])); }
+        // At once: a one-key animation replaces any running one (a stop
+        // of none is refused).
+        else this.adapter.animate(this.poseVal, 1, [[0].concat(p, [0])]);
     }
     // A dynamic road update (dynamic.js): new rows and/or the pose,
     // interpolated by the renderer along the given keys.

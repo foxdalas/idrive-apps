@@ -87,6 +87,13 @@ preview views. An automatic lane change shows the G65 lane-change arrow
 G65 lane-change warning bands, emergency-corridor band and hands-off
 walls are ready but stay hidden: the car's feed for them is not read yet.
 
+Road view is now the G65 3D scene on the HUD, in place of the 2D road
+picture: the road and lanes, the car ACC follows, the ACC carpet, the
+lane lines and the route ribbon, with the G65 camera moving towards a
+turn. Camera, bend and call panels stay where they were, over it. The
+bend warning now tints the 3D icon yellow to red. The scene is removed
+while BMW shows a warning or another app uses the HUD.
+
 ## 0.2.8
 
 The turn's approach phase now follows BMW navigation's guiding step, as

@@ -66,7 +66,7 @@ function scene(ms) {
         const start = Date.now();
         const feed = setInterval(() => ctx.emit('cyclicSceneUpdate', scene(Date.now() - start)), 50);
         try {
-            await until(() => h.pictures.has('context'), 'road shown', 3000);
+            await until(() => h.drive3d.shown, 'road shown', 3000);
             before = ticks;
             await wait(1000);
             assert(ticks - before >= 14, 'moving road ticks ' + (ticks - before) + ' in 1 s');

@@ -169,6 +169,7 @@ class Adapter {
         };
         this.layers = new Map();
         this.values = new Map();
+        this.refs = { layer: [], canvas: [], asset: [], value: [] };
         this.noted = this.noted || new Set();
         this.drawn = 0;
     }
@@ -185,8 +186,20 @@ class Adapter {
     }
     _send(o) { return this.client.send(o); }
 
-    asset(o, pixels) {
+    _ref(kind) {
         const ref = this.client.sceneRef();
+        this.refs[kind].push(ref);
+        return ref;
+    }
+    // Everything this scene made, gone: layers, then canvases, assets and
+    // values (each only once nothing uses it).
+    dropAll() {
+        for (const kind of ['layer', 'canvas', 'asset', 'value'])
+            for (const ref of this.refs[kind].reverse()) this._send({ op: 'drop', ref });
+        this.reset();
+    }
+    asset(o, pixels) {
+        const ref = this._ref('asset');
         this._send(Object.assign({ op: 'asset', ref, target: 'hud' }, o));
         const m = Buffer.alloc(14 + pixels.length);
         m.writeUInt32LE(ref, 0);
@@ -195,7 +208,7 @@ class Adapter {
         return ref;
     }
     canvas(o) {
-        const ref = this.client.sceneRef(), msg = Object.assign({ op: 'canvas', ref, target: 'hud' }, o);
+        const ref = this._ref('canvas'), msg = Object.assign({ op: 'canvas', ref, target: 'hud' }, o);
         if (o.samples) {
             if (this.caps.msaa) msg.samples = o.samples;
             else {
@@ -207,14 +220,14 @@ class Adapter {
         return ref;
     }
     effect(o) {
-        const ref = this.client.sceneRef();
+        const ref = this._ref('layer');
         this._send(Object.assign({ op: 'layer', kind: 'effect', ref, target: 'hud', yield: 1, guide_hold: 0,
             contend: 0, exclusive: 0 }, o));
         return ref;
     }
     // A mesh layer; its camera is unused (our vertex shaders project).
     mesh(o) {
-        const ref = this.client.sceneRef();
+        const ref = this._ref('layer');
         this._send(Object.assign({ op: 'layer', kind: 'mesh', ref, target: 'hud', yield: 1, guide_hold: 0,
             contend: 0, exclusive: 0 }, o));
         const layer = { ref, parts: new Map(), links: 0 };
@@ -302,7 +315,7 @@ class Adapter {
     }
     transform(layer, no, t) { this._send(Object.assign({ op: 'transform', ref: layer.ref, part: no }, t)); }
     value(type, v) {
-        const ref = this.client.sceneRef();
+        const ref = this._ref('value');
         const val = { ref, type, anims: 0 };
         this.values.set(ref, val);
         this._send({ op: 'value', ref, target: 'hud', type, v: v.map(fmt).join(' ') });
@@ -334,6 +347,7 @@ class Adapter {
     setLayer(ref, o) { this._send(Object.assign({ op: 'set', ref }, o)); }
     drop(ref) {
         this.layers.delete(ref);
+        this.refs.layer = this.refs.layer.filter((r) => r !== ref);
         this._send({ op: 'drop', ref });
     }
 }

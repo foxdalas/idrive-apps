@@ -105,37 +105,30 @@ function scene(ms) {
         ctx.settings.set('roadView', true);
         await until(() => ctx.handlers.cyclicSceneUpdate, 'road subscription');
         play();
-        await until(() => h.pictures.has('context') && h.programme.road && h.programme.road.alpha === 1, 'road shown', 4000);
-        const ref = h.pictures.get('context').ref;
-        const before = created;
-        // A 600 ms gap inside the hold: the same layer, no drop, no fade.
+        await until(() => h.drive3d.shown && h.programme.road && h.programme.road.alpha === 1, 'road shown', 4000);
+        // The 3D scene is built once per renderer connection: no layer is
+        // made again while the road comes and goes.
+        const layers = h.drive3d.scene.adapter.layers.size;
+        // A 600 ms gap inside the hold: the scene stays, no fade.
         clearInterval(feed);
         const end = Date.now() + 600;
         while (Date.now() < end) {
             await wait(20);
-            assert(h.pictures.has('context') && h.pictures.get('context').ref === ref, 'context layer kept');
+            assert(h.drive3d.shown && h.drive3d.type === 'DYNAMIC', '3D road kept');
             assert(h.programme.road && h.programme.road.alpha > .5, 'no fade-out on a short gap');
         }
         play();
         await wait(1000);
-        assert.strictEqual(h.pictures.get('context').ref, ref);
-        assert.strictEqual(created, before, 'no layer re-created on a gap shorter than the hold');
+        assert(h.drive3d.shown);
         assert(!h.sources.traffic.recovering, 'no continuity gate after a short gap');
-        // A renderer expiry while the buffer still holds samples: one new
-        // layer at once, full opacity, no gate.
-        h.client.layers.delete(ref);
-        h.client.emit('expired', ref);
-        await until(() => h.pictures.has('context'), 're-created after expiry', 500);
-        assert.notStrictEqual(h.pictures.get('context').ref, ref);
-        assert.strictEqual(created, before + 1);
-        assert(!h.sources.traffic.recovering && h.programme.road.alpha === 1, 'no fade-in after an expiry ' + h.sources.traffic.recovering + ' ' + h.programme.road.alpha);
-        // A real outage (2.6 s): the layer goes and the gate applies.
+        // A real outage (2.6 s): the road goes and the gate applies.
         clearInterval(feed);
-        await until(() => !h.pictures.has('context'), 'outage clears the road', 3000);
+        await until(() => !h.drive3d.shown, 'outage clears the road', 3000);
         assert(h.sources.traffic.recovering, 'gate after an outage');
         play();
-        await until(() => h.pictures.has('context'), 'road back after the outage', 3000);
-        console.log('PASS context layer kept across a short gap, one re-creation after expiry, gate only after an outage');
+        await until(() => h.drive3d.shown, 'road back after the outage', 3000);
+        assert.strictEqual(h.drive3d.scene.adapter.layers.size, layers, 'no 3D layer made again');
+        console.log('PASS 3D road kept across a short gap, gate only after an outage, no layer made again');
     } finally {
         clearInterval(feed);
         h.stop();

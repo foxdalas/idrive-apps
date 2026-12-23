@@ -119,24 +119,20 @@ pop-up, and the card's legibility.
 
 ## Experimental traffic and local recording
 
-**Road view (experimental)** uses observations from SichtAbsicht. Blue edges
-represent available lane markings. A dim edge is a reduced marking. A
-short dashed hint denotes a BMW lane search. A moving ribbon requires two
-consecutive frames of an active BMW change. It is an assistance state,
-never a route prediction or clearance to change lanes. Brackets require
-both ACC following and the same highlighted vehicle twice. The small bars
-represent selected gap steps, not measured metres.
+**Road view (experimental)** is the G65's 3D driving scene, drawn by the
+Cluster renderer from the G65 scene's own models, textures and settings
+(`hud/g65scene.bin`, made by `tools/convert-g65-scene.js`), with our own
+shaders and logic: the road and lanes in perspective, the ego icon, the
+ACC carpet, the car ACC follows, the lane-keeping lines, the lane-change
+arrow, the route ribbon and the G65 camera moves. See "The 3D road scene"
+below for what 030 lets it show.
 
-The near edge changes gradually with lane width. Vehicle size follows
-measured dimensions, distance and camera zoom independently of this width.
-The motorcycle rear view has a continuous minimum-size adjustment.
-The view starts with the ego lane. Lateral placement requires two completed
-opposite BMW changes with matching lane IDs on both sides of each transfer.
-Without that evidence it stays centred. Once established, it can show one
-confirmed object in each immediately adjoining lane. Missing or ambiguous
-objects are omitted. A warning, stale stream or conflicting calibration
-clears the alignment. Nothing is retained across starts. Do not manoeuvre
-to provoke a display. The geometry is experimental and unverified in a car.
+The view starts with the ego lane. Lateral placement of the lanes beside
+it requires two completed opposite BMW changes with matching lane IDs on
+both sides of each transfer. Without that evidence only the ego lane is
+drawn. A warning, stale stream or conflicting calibration clears the
+alignment. Nothing is retained across starts. Do not manoeuvre to provoke
+a display. The geometry is experimental and unverified in a car.
 
 For a diagnostic run, enable **Record road data in logs** while parked.
 This separate setting starts off and persists until switched off. It only
@@ -187,22 +183,14 @@ no source supplies a measurement. Older readers miscount it as samples.
 The units, timing and association with
 the navigation lane are unverified. These values never steer the picture.
 
-With motion on, the display dampens small reversals bracketed by
-observations at most 100 ms apart on each side. It uses the existing
-100 ms interpolation delay. An object needs a continuous matching
-ID, vehicle class and lane. A gap does not extend the 300 ms lifetime.
-ACC gap marks use the confirmed count immediately and ease brightness
-over 250 ms. They do not estimate the physical distance to a vehicle.
-
-Without a confirmed ACC target the same gap level appears as bars ahead
-of the cursor: green for ACTIVE, grey for STANDBY, dimmer while
-OVERRULED. Only consistent pairs count: STANDBY with a following
-state, or OFF with OVERRULED, draws nothing. REQUEST_START_DRIVING
-draws nothing either: it is the car's prompt to the driver, and the
-HUD cannot know that driving off is clear. Each state needs two
-consecutive frames and goes with the vehicles, on the same frame,
-when the playout buffer runs dry; a withdrawn or warning frame ticks
-the HUD at once.
+The 3D scene takes each new SichtAbsicht frame once; between frames the
+renderer moves the road and the car along G65's own interpolation. An
+object needs a continuous matching ID, vehicle class and lane. The ACC
+carpet and the followed car's bracket show only for consistent ACC pairs
+over two consecutive frames: STANDBY with a following state, or OFF with
+OVERRULED, draws nothing, and REQUEST_START_DRIVING draws nothing either
+(it is the car's prompt to the driver, and the HUD cannot know that
+driving off is clear).
 TAKE_OVER_REQUEST in either field, by name or number, still withdraws
 the whole road view. **ACC status in road view** removes all ACC cues. The ACC set
 speed exists only in `DisplayDataServer2.functionalLibraryData`, a
@@ -211,6 +199,48 @@ subscribed. The bend speed warning uses the ego speed in SichtAbsicht's
 frames instead: only from an accepted, fresh, new frame, for at most
 1 s, and dropped whenever Road view clears (withdrawal, outage, an
 invalid frame or Road view off).
+
+## The 3D road scene
+
+The scene is our implementation of the G65 sHUD driving scene
+(`package/javascript/scene3d/`): the elements, their colours (the G65
+tokens in `hud/palette.json` first), sizes, lengths, fades and timings are
+the G65's; the shaders are our own GLSL ES 3.00 written from the G65
+maths. The CPU only sends what changed: lengths grow, opacities fade, the
+camera moves and the road follows the car by renderer animations. The
+whole scene is dropped while the HUD shows nothing of ours (off, another
+app, a BMW warning) and built again when the road returns.
+
+What 030 does not carry is not drawn, and each missing input is logged
+once per run as `3D scene 030 gap: …`:
+
+- No usable road geometry: RoadOutputAssistedDrivingView sends its road
+  flagged invalid, so lanes are straight, from SichtAbsicht, with the G65
+  UNKNOWN boundary type (lane surfaces and edge bands, no painted lines),
+  and no ramps or most probable path.
+- Objects have no heading, height or G65 class beyond car, van, truck,
+  bus, motorbike and bicycle; only the car ACC follows is drawn (the
+  G65's other roles have no 030 source).
+- No hands-off or CP60 style, lane change warning, emergency corridor or
+  lane-guiding state is read: those G65 elements are ready but hidden.
+- The lane change arrow knows no target car or progress: it points at the
+  next lane 20 m ahead.
+- No route spline or camera request: the route ribbon runs straight along
+  the lane to the destination, and the camera follows the next turn's
+  distance (no HIGHWAY view).
+- The bend warning tinting the icon is our formula from the navigation's
+  estimated bend speed: 200 x (speed - estimate) / estimate, 0 to 100, in
+  steps of 5. The G65 gets it from its navigation.
+
+The renderer draws the scene through one adapter
+(`scene3d/adapter.js`); where the Cluster renderer lacks a feature the
+G65 uses (4-sample canvases, depth shared between layers, a live
+instance count, more vertex attributes), the adapter says so once in
+the log and uses the nearest supported form.
+
+`node tools/preview3d.js <dir>` renders approximate previews of the scene
+with a headless Chromium (WebGL2): useful for review, not a reference for
+the car's colours or anti-aliasing.
 
 ## Read the HUD log
 
@@ -291,8 +321,8 @@ The panels and lane row come from `hud/g65hud.bin`, which
 `tools/bake-g65.py` bakes from the donor set (the G65 manoeuvre arrows,
 lane icons and fonts) and the app pins by SHA-256. Unsupported glyphs
 can cause a label to be omitted. The G65's road scene (road, lanes in
-perspective, vehicles, route carpet, ACC) is 3D in the G65; our
-schematic Road view stays as it is until the 3D port.
+perspective, vehicles, route carpet, ACC) is 3D, and so is ours: see
+"The 3D road scene".
 
 | Element | G65 reference | High3 adaptation |
 | --- | --- | --- |
@@ -305,7 +335,7 @@ schematic Road view stays as it is until the 3D port.
 | Next junction | second_row icons, bargraphSecondRow | The G65 second-row icons at 24 px in a backplate panel right of the bargraph when they fit; tinted textcolors_secondary (bargraphSecondRow is a reference, not resolved). Its place is not in the donor set |
 | Own-lane arrow | CCP arrow 19 x 20 px, ccpFill / ccpOutline, moving 2500 ms to the target lane | Same size, tokens and timing, directly below the lane row (slot y 280-299): below the G65's 240 px frame, as the donor set does not place it and our slot has room right of KOMBI's area |
 | Phone label | First step, current road above 3 km, maneuver cue up to 3 km | Uses the displayed distance, which may be rounded. Uses current road when cue text is missing |
-| Road | 3D scene | Our schematic, unchanged, until the 3D port |
+| Road | 3D scene | The G65 scene's models, textures and settings with our own shaders and logic, in the same frame; see "The 3D road scene" |
 | Halo | Soft dark BlurBackground behind panels and chevrons | The G65 panels have their own background; the halo stays only behind our context panels and the chevrons |
 | Dock | 50 px band at the bottom of the 800 x 240 viewport (y 190, slot 236), the G65 mask in surface_dock_defaultone; SHUD setVisible switches with no fade | Same place, mask and colour, 40 rows (all its coverage). Shown at once with the turn, without a fade. The G65 dock also holds the speed, the set speed (LdmDockedBlock, its ±6 nudge in 50 + 300 ms and 0.9 scale in 100 + 250 ms, StandardEasy) and the limit sign; on High3 KOMBI draws those, so they are not drawn here |
 | Visibility | SHUD setVisible jumps to its target; fades only on the panel entrance and exit, lanes and CCP | The same: bend chevrons and the dock appear and go at once. Our own context panels (camera, call card, Road view) keep their entrances |
@@ -315,14 +345,12 @@ schematic Road view stays as it is until the 3D port.
 | KOMBI | — | KOMBI's own speed and limit sign stay in the slot right below the G65 frame (x 157-397, y 286-377); nothing of ours reaches y 286 above x 397. Only the own-lane arrow, right of x 512, goes lower. The rows above the frame (y 0-45) stay empty |
 | Camera | Full appearance and transitions unverified | Amber symbol with a 500 ms entrance and moving section brackets. Clear immediately on loss |
 
-With motion enabled, Road view adapts the G65 CameraStateUseCase
-thresholds to the displayed distance. Inside 200 m the perspective
-tightens over two thirds of the initial approach. On a confirmed
-successor from maneuver mode, a turn more than 80 m and at most
-200 m away widens the view for up to three seconds, ending below
-70 m. Scale and smoothing are High3 choices. This schematic moves
-the road and observed vehicles together around a fixed cursor.
-It does not recover road geometry or calibrated optical alignment.
+The 3D camera follows the G65 CameraStateUseCase: its four views
+(DEFAULT, MANEUVER, PREVIEW, HIGHWAY) and their crane settings, the
+3000 ms moves (7000 ms leaving HIGHWAY), the approach to a turn from
+200 m reaching the turn view after two thirds of the way, and the 3 s
+preview of a next turn more than 80 m away, ended below 70 m. 030 has
+no G65 camera request: our request is the next turn and its distance.
 
 A successor transition requires the same route, a reliable advertised
 next event, a matching event ID and direction, and a visible settled

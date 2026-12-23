@@ -15,6 +15,7 @@ const { CcpMotion } = require('./ccp030');
 const Dock = require('./dock030');
 const Cover = require('./cover030');
 const { token } = require('./tokens030');
+const { Drive3D } = require('./scene3d/drive');
 
 const laneCore = (l) => JSON.stringify([l.lanes, l.rec, l.markers, l.next]);
 const turnId = (m) => [m.routeEpoch,m.src,m.projected,m.uid,motion.step(m),m.dir,m.exit,m.exitAngle,m.side].join('|');
@@ -93,7 +94,6 @@ class Projection {
         this.ctx = ctx;
         this.log = ctx.log;
         this.art = new Art030();
-        if (!this.art.vehicles) this.log.warn('Road view disabled: vehicle artwork unavailable');
         this.log.info('bend chevrons: ' + (this.art.chevrons ? 'SlopeHud pack' : 'own art, ' + this.art.chevronSource));
         this.programme = { state: 'connecting' };
         this.pictures = new Map();
@@ -105,7 +105,10 @@ class Projection {
         // navigation's, coalesced.
         this.calls = new Calls030(ctx, () => this._queueNav(), () => Nav.mono());
         const client = this.client = new ClusterRender(ctx.spec.id, process.env.HUD_CLUSTER_SOCKET || DEFAULT_PATH);
+        // The G65 3D driving scene: the road view (no 2D road any more).
+        this.drive3d = new Drive3D(client, this.log);
         client.on('ready', () => {
+            if (client.g65) this.drive3d.ready();
             this._event(client.g65 ? 'renderer.ready' : 'renderer.unsupported');
             this._tick();
         });
@@ -130,6 +133,7 @@ class Projection {
             this.over = false;
             this.resumeRoute = null;
             this.sources.roadView(false);
+            this.drive3d.disconnected();
             if (this.directions) this.directions.camera();
             this._clear();
             this.cameraPose = null;
@@ -262,7 +266,7 @@ class Projection {
             }
             this.client.overStock = this.setting('overStock');
             // The speed test needs the car's speed: Road view's ego speed.
-            this.sources.roadView(!!this.art.vehicles && (this._contextWanted('roadView') || this._contextWanted('hideSpeedTest')));
+            this.sources.roadView(this._contextWanted('roadView') || this._contextWanted('hideSpeedTest'));
             this.client.hudTest = !!this.setting('hideSpeedTest');
             const traffic = this.sources.traffic;
             if (!traffic.active || !this.setting('recordRoad')) traffic.trace = null;
@@ -355,15 +359,16 @@ class Projection {
                     r.source === p.turn.src && r.phone === p.turn.projected));
             }
             if (!['warning','waiting-alerts'].includes(p.state)) this.resumeRoute = null;
-            if (p.road || p.panel) {
-                if (!p.road || this.moving) {
-                    const plan = layout(p.road, p.panel, this.setting('roadView'), this.cameraPose && this.cameraPose.zoom);
-                    // Bend chevrons appear and go at once: SHUD's setVisible has no fade.
-                    if (kind && !bend && !passive && this.setting('motion') && now-this.panelStart < motion.ENTER)
-                        plan.entry = Math.max(0, Math.floor((now-this.panelStart)/50)/10);
-                    this._picture('context', p.state === 'turn' ? COMPANION : SOLO,
-                        JSON.stringify(plan), () => context(this.art, plan));
-                }
+            this._scene3d(p, now);
+            // The context picture carries the panels only: the road is the
+            // 3D scene.
+            if (p.panel) {
+                const plan = layout(null, p.panel, this.setting('roadView'), this.cameraPose && this.cameraPose.zoom);
+                // Bend chevrons appear and go at once: SHUD's setVisible has no fade.
+                if (kind && !bend && !passive && this.setting('motion') && now-this.panelStart < motion.ENTER)
+                    plan.entry = Math.max(0, Math.floor((now-this.panelStart)/50)/10);
+                this._picture('context', p.state === 'turn' ? COMPANION : SOLO,
+                    JSON.stringify(plan), () => context(this.art, plan));
             } else this._remove('context');
             if (p.state === 'marker') this._picture('marker', MARKER, 'position', () => this.art.marker());
             this._dock();
@@ -375,6 +380,18 @@ class Projection {
             this._fail('tick');
         }
     }
+    // The 3D driving scene from what this tick decided: the newest 030
+    // sample (no 2D interpolation), the turn and the bend warning.
+    _scene3d(p, now) {
+        const traffic = this.sources.traffic, on = !!p.road;
+        const road = on ? traffic.view(false, true) : null;
+        const t = p.state === 'turn' ? p.turn : null;
+        const metres = t ? Nav.metres(t) : null;
+        this.drive3d.frame({ active: !QUIET.has(p.state), on, road, stamp: on ? traffic.stamp : null, turn: t, metres,
+            routing: !!t, projected: !!(t && t.projected),
+            final: t && t.kind === 'destination' && t.flag !== false ? metres : null,
+            warning: this.bendWarning === undefined ? null : this.bendWarning }, now);
+    }
     // The bend's chevron tightness from the ADAS curve profile, polled
     // only while the chevrons are up and the car moves (or its speed is
     // unknown). Without data: the default chevrons.
@@ -382,8 +399,9 @@ class Projection {
     // recalculation or no bend drops it. A held bend (after it, range 0)
     // keeps the tightness last read for it and reads nothing new.
     // The warning level compares the ADAS estimated bend speed with Road
-    // view's ego speed. Telemetry only, uncalibrated: it is logged when
-    // its band changes and never drawn.
+    // view's ego speed (our formula: the G65 gets it from its navigation):
+    // it tints the 3D scene's iconic element and is logged when its band
+    // changes.
     _bend(panel, now, epoch) {
         this.adas.bind(epoch);
         if (panel.held) {
@@ -402,10 +420,11 @@ class Projection {
         this.bendLook = { epoch, side: panel.side, tightness: t !== 'default' && t };
         const estimate = this.adas.estimate(panel.range, now);
         const w = speed === null ? null : warningLevel(Math.abs(speed) * 3.6, estimate);
+        this.bendWarning = w;
         const band = w === null ? 'none' : w >= 60 ? 'red' : w >= 30 ? 'yellow' : 'below';
         if (band !== this.warningBand) {
             this.warningBand = band;
-            this.log.info('bend warning (not drawn): ' + band + (w === null ? '' : ' level ' + w + ' at ' +
+            this.log.info('bend warning: ' + band + (w === null ? '' : ' level ' + w + ' at ' +
                 Math.round(Math.abs(speed) * 3.6) + ' km/h, estimate ' + estimate + ' km/h, ' + Math.round(panel.range) + ' m'));
         }
         return t === 'default' ? panel : Object.assign({}, panel, { tightness: t });
@@ -413,7 +432,7 @@ class Projection {
     // No bend: the ADAS profile is not kept.
     _noBend() {
         if (this.bendLook === undefined && this.warningBand === undefined) return;
-        this.bendLook = this.warningBand = undefined;
+        this.bendLook = this.warningBand = this.bendWarning = undefined;
         this.adas.reset();
     }
     _quiet(p) {
@@ -693,13 +712,15 @@ class Projection {
     }
     drawn() {
         const primary = this.pictures.get(this.programme.state === 'turn' ? 'turn' : this.programme.state);
+        // A road without a panel is the 3D scene alone.
+        if (!primary && this.programme.state === 'context' && this.programme.road) return !!(this.client.ready && this.drive3d.shown);
         return !!(this.client.ready && primary && primary.shown);
     }
     onStatus(fn) { this.listeners.push(fn); fn(this.statusText()); }
     _status() {
         const text = this.statusText();
         const context = this.pictures.get('context');
-        const key = [text, this.roadStatus(), this.cameraStatus(), context && context.shown].join('|');
+        const key = [text, this.roadStatus(), this.cameraStatus(), context && context.shown, this.drive3d.shown].join('|');
         if (key === this.lastStatus) return;
         this.lastStatus = key;
         this.listeners.forEach((fn) => {
@@ -707,7 +728,6 @@ class Projection {
         });
     }
     roadStatus() {
-        if (!this.art.vehicles) return 'Artwork unavailable';
         const traffic = this.sources.traffic;
         if (traffic.road && traffic.recovering) return 'Checking timing';
         const status = traffic.status;

@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+'use strict';
+// A BMW route recalculation holds the turn slot with the recalculation
+// state instead of blanking. Only after an active BMW route, at most
+// RECALC_MS, never for a phone route or the first calculation.
+const assert = require('assert');
+const Nav = require('../package/javascript/nav');
+const Projection = require('../package/javascript/projection');
+const { Art030 } = require('../package/javascript/art030');
+const { navKey } = require('../package/javascript/hud_nav');
+const { context } = require('./fixture');
+
+const { Tracker, RECALC_MS } = Nav;
+// The tracker.
+{
+    const t = Tracker();
+    t.field('guidance', 'guidanceState', 'CALCULATING_ROUTE', 0);
+    assert.strictEqual(t.recalculating(10), null, 'the first calculation is not a recalculation');
+    t.field('guidance', 'guidanceState', 'ACTIVE', 100);
+    t.field('guidance', 'guidanceState', 1, 1000);
+    assert(!t.routing());
+    const r = t.recalculating(1500);
+    assert(r && r.since === 1000);
+    assert.strictEqual(t.recalculating(1000 + RECALC_MS), null, 'a long recalculation expires');
+    t.field('guidance', 'guidanceState', 'CALCULATING_ROUTE', 1600);
+    assert.strictEqual(t.recalculating(1700).since, 1000, 'a repeat does not renew the lease');
+    t.field('guidance', 'guidanceState', 'ACTIVE', 2000);
+    assert.strictEqual(t.recalculating(2000), null, 'the new route ends it');
+    assert(t.routing());
+    t.field('guidance', 'guidanceState', 'CALCULATING_ROUTE', 3000);
+    assert(t.recalculating(3100));
+    t.field('guidance', 'available', false, 3200);
+    assert.strictEqual(t.recalculating(3300), null, 'a lost provider ends it');
+    t.field('guidance', 'guidanceState', 'INACTIVE', 3400);
+    t.field('guidance', 'guidanceState', 'CALCULATING_ROUTE', 3500);
+    assert.strictEqual(t.recalculating(3600), null, 'a cancelled route is not recalculated');
+    // A phone route never reports one: guidanceState stays INACTIVE, and
+    // a BMW state change under a phone route is not the phone's.
+    const p = Tracker();
+    p.field('carplay', 'projectedGuidanceActive', true, 0);
+    p.field('guidance', 'guidanceState', 'ACTIVE', 10);
+    p.field('guidance', 'guidanceState', 'CALCULATING_ROUTE', 20);
+    assert.strictEqual(p.recalculating(30), null);
+}
+
+// The decision and the picture.
+{
+    const art = new Art030();
+    const recalc = { since: 0, epoch: 4 };
+    const hud = { setting: (k) => k !== 'positionMarker', client: { ready: true, g65: true },
+        sources: { block: () => null, traffic: { view: () => null } },
+        directions: { routing: () => false, camera: () => null, curve: () => null, view: () => ({ show: null }),
+            recalculating: () => recalc } };
+    const p = Projection.decision(hud);
+    assert.strictEqual(p.state, 'turn');
+    assert.strictEqual(p.turn.kind, 'recalc');
+    assert.strictEqual(p.turn.routeEpoch, 4);
+    assert.strictEqual(p.turn.lanes, null);
+    hud.directions.recalculating = () => null;
+    assert.strictEqual(Projection.decision(hud).state, 'no-marker', 'expired: the slot is released');
+    hud.directions.recalculating = () => recalc;
+    hud.setting = (k) => k === 'navDirections' ? 'off' : k !== 'positionMarker';
+    assert.notStrictEqual(Projection.decision(hud).state, 'turn', 'guidance off shows nothing');
+    const pixels = art.turn(p.turn, true);
+    assert(pixels.some((v, i) => i % 4 === 3 && v), 'the state is drawn');
+    assert(!pixels.equals(art.turn({ kind: 'turn', dir: 'RIGHT' }, true)));
+    assert.strictEqual(navKey(p.turn), navKey(Object.assign({}, p.turn)), 'a stable key: drawn once');
+}
+
+// On the HUD: the turn stays in place of a blank and gives way to the new route.
+{
+    let clock = 10000;
+    Nav.mono = () => clock;
+    const ctx = context();
+    ctx.settings.set('roadView', false);
+    ctx.settings.set('bmwCameras', false);
+    const hud = new Projection(ctx);
+    const ops = [];
+    let next = 1;
+    const c = hud.client;
+    Object.assign(c, { ready: true, g65: true,
+        image: () => { const r = next++; ops.push(['image', r]); return r; },
+        pixels: (r) => { ops.push(['pixels', r]); return true; }, queued: () => false,
+        drop: (r) => ops.push(['drop', r]), opacity() {}, animate() {}, stopAnimations() {}, heartbeat() {}, close() {}, connect() {} });
+    const nav = { show: null, recalc: null, routing: () => !!nav.show, view: () => ({ show: nav.show, giveWay: false }),
+        recalculating: () => nav.recalc, camera: () => null, curve: () => null, passive: () => null, laneStatus: () => ({}),
+        cameraStatus: () => 'empty', stop() {} };
+    hud.directions = nav;
+    Object.assign(hud.sources, { mode: 'normal', brake: 0, emergency: 0 });
+    hud.started = true;
+    hud.nextClaim = Infinity;
+    const tick = () => {
+        clock += 50;
+        hud._tick();
+        for (const p of hud.pictures.values()) if (!p.shown) c.emit('layer', p.ref, 'shown');
+    };
+    nav.show = { kind: 'turn', dir: 'RIGHT', dist: '300', unit: 'm', road: 'A', routeEpoch: 1, src: 'events', uid: 5 };
+    for (let i = 0; i < 5; ++i) tick();
+    assert.strictEqual(hud.statusText(), 'Turn guidance');
+    nav.show = null;
+    nav.recalc = { since: clock, epoch: 2 };
+    tick();
+    assert.strictEqual(hud.programme.turn.kind, 'recalc');
+    assert(hud.pictures.has('turn'));
+    assert.strictEqual(hud.statusText(), 'Recalculating route');
+    const writes = ops.filter((o) => o[0] === 'pixels').length;
+    for (let i = 0; i < 20; ++i) tick();
+    assert.strictEqual(ops.filter((o) => o[0] === 'pixels').length, writes, 'no redraw while it holds');
+    nav.recalc = null;
+    nav.show = { kind: 'turn', dir: 'LEFT', dist: '200', unit: 'm', road: 'B', routeEpoch: 3, src: 'events', uid: 9 };
+    tick();
+    assert.strictEqual(hud.programme.turn.dir, 'LEFT');
+    nav.show = null;
+    nav.recalc = { since: clock, epoch: 4 };
+    tick();
+    nav.recalc = null;
+    tick();
+    assert(!hud.pictures.has('turn'), 'an expired recalculation clears the slot');
+}
+console.log('PASS recalculation holds the turn slot, expires and yields to the new route');

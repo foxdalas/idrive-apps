@@ -250,6 +250,7 @@ class Art030 {
 
     turn(m, street) {
         const cv = new Canvas(320, 96), index = maskIndex(m);
+        if (m.kind === 'recalc') return this.recalc(cv);
         // Keep the text origin fixed as the turn moves into focus.
         const detail = m.phase === 'HIGH_GUIDING_DETAIL';
         const size = detail ? 62 : m.phase === 'HIGH_GUIDING' ? 58 : m.phase === 'PREANNOUNCEMENT' ? 42 : 52;
@@ -289,6 +290,20 @@ class Art030 {
             arrows.drawArrow(cv, next, label ? 267 : 279, label ? 36 : 48, .44, ink, DIM, this);
             if (label) this.compact(cv, label, 225, 73, 84, .83, ink);
         }
+        return bytes(cv);
+    }
+
+    // Route recalculation: a circular arrow in the manoeuvre position, in
+    // the dimmed preannouncement ink, with no distance or street.
+    recalc(cv) {
+        const ink = [202, 221, 247, 255], cx = 50, cy = 48;
+        cv.arc(cx, cy, 15, 20.5, 60, 350, ink);
+        const a = 60 * Math.PI / 180, r = 17.75;
+        const tip = [cx + r * Math.sin(a), cy - r * Math.cos(a)];
+        // Arrowhead pointing along the clockwise direction at the gap.
+        const t = [Math.cos(a), Math.sin(a)], n = [Math.sin(a), -Math.cos(a)];
+        cv.triangle([[tip[0] + n[0] * 8, tip[1] + n[1] * 8], [tip[0] - n[0] * 8, tip[1] - n[1] * 8],
+            [tip[0] - t[0] * 9, tip[1] - t[1] * 9]], ink);
         return bytes(cv);
     }
 

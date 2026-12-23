@@ -21,6 +21,10 @@ Bend chevrons now cover S-bends, shown as the first bend's chevrons
 followed by the opposite ones, and stay while you are inside a bend,
 without a distance.
 
+While BMW navigation recalculates the route, the HUD shows a
+recalculation symbol in place of the turn instead of going blank, for
+up to 20 s, until the new route's first turn arrives.
+
 ## 0.2.6
 
 Keep the turn arrow and lane row through a step that lapses for one

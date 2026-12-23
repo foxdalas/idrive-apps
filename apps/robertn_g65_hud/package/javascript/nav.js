@@ -411,6 +411,8 @@ function describe(m) {
  * waits for the cluster to release its own pop-up before showing ours.
  */
 const GIVE_WAY_MS = 15000;
+// A recalculation longer than this is no longer shown: the HUD clears.
+const RECALC_MS = 20000;
 const BACK_MS = 60000;
 /** A clock that never jumps (the head unit's time is set from GPS, backwards or forwards): ms. */
 function mono() { const t = process.hrtime(); return t[0] * 1000 + t[1] / 1e6; }
@@ -420,7 +422,7 @@ function mono() { const t = process.hrtime(); return t[0] * 1000 + t[1] / 1e6; }
  * now is a parameter everywhere so the tests can drive the clock.
  */
 function Tracker() {
-    const route = { state: null, provider: null, carplay: null, aa: null, since: null, sureSince: -Infinity, resetAt: -Infinity, sureSeen: false };
+    const route = { state: null, provider: null, carplay: null, aa: null, since: null, sureSince: -Infinity, resetAt: -Infinity, sureSeen: false, recalcSince: null };
     let turn = null, turnAt = 0, dart = null, dartAt = 0, lastErr = null;
     const lanes = new Lanes030();
     // the last readable turn (giving way counts from it), the last reply of any kind, the current turn's identity
@@ -494,8 +496,15 @@ function Tracker() {
                 }
                 if (src === 'carplay') { route.carplay = null; reset(now); }
                 else if (src === 'androidauto') { route.aa = null; reset(now); }
-                else if (src === 'guidance') { route.state = null; route.provider = null; reset(now); }
-            } else if (src === 'guidance' && name === 'guidanceState') route.state = v;
+                else if (src === 'guidance') { route.state = null; route.provider = null; route.recalcSince = null; reset(now); }
+            } else if (src === 'guidance' && name === 'guidanceState') {
+                // ACTIVE then CALCULATING_ROUTE on BMW's own route: a
+                // recalculation, not a new route. Never for a phone route.
+                const calculating = v === 1 || v === 'CALCULATING_ROUTE';
+                if (!calculating) route.recalcSince = null;
+                else if (routeSure(route) && guide() === 'BMW' && route.recalcSince === null) route.recalcSince = now;
+                route.state = v;
+            }
             // by name or number (the catalog's ProjectedModeGuidingProvider); something else kept as it came
             else if (src === 'guidance' && name === 'guidingProvider') route.provider = v === null || v === undefined ? null : enumOf('ProjectedModeGuidingProvider', v) || String(v);
             else if (name === 'projectedGuidanceActive') route[src === 'carplay' ? 'carplay' : 'aa'] = v === true;
@@ -557,6 +566,15 @@ function Tracker() {
         /** The query failed (timeout, refused): the old turn just goes stale. */
         failed(err) { lastErr = String(err); },
         routing: routing,
+        /**
+         * BMW's own route is being recalculated: since when, or null. At
+         * most RECALC_MS, and only while no phone claims the route.
+         */
+        recalculating(now) {
+            const s = route.recalcSince;
+            if (s === null || guide() !== 'BMW' || phonesMismatch(route) || !(now >= s && now - s < RECALC_MS)) return null;
+            return { since: s, epoch };
+        },
         /** The next turn, with its lanes, or null. Phone turns first, then BMW's own. */
         current(now) {
             // BMW's own turn is only sent when it changes (standing at the lights it doesn't): fresh while its
@@ -988,6 +1006,7 @@ function start(ctx, log, opts) {
         },
         cameraStatus: () => cameras.status,
         laneStatus: T.laneStatus,
+        recalculating: () => T.recalculating(mono()),
         view(mode) {
             try {
                 const v = T.view(mode, mono());
@@ -1003,4 +1022,4 @@ function start(ctx, log, opts) {
     };
 }
 
-module.exports = { roadPanel, curvePanel, start, probe, mono, Tracker, Cameras030: SupplementalPanel, cameraQuery, CAMERA_TTL, cameraPanel, decodeEvent, decodeEvents, decodeLanes, decodeDart, thenOf, staleThen, straightOn, metres, describe, routingOf, STALE_MS, GIVE_WAY_MS, THEN_M };
+module.exports = { roadPanel, curvePanel, start, probe, mono, Tracker, Cameras030: SupplementalPanel, cameraQuery, CAMERA_TTL, cameraPanel, decodeEvent, decodeEvents, decodeLanes, decodeDart, thenOf, staleThen, straightOn, metres, describe, routingOf, STALE_MS, GIVE_WAY_MS, RECALC_MS, THEN_M };

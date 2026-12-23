@@ -45,6 +45,11 @@ function decision(hud) {
     const curve = nav.curve && nav.curve();
     const extra = nav.passive && nav.passive();
     const passive = extra && (extra.kind !== 'passive' || hud.setting('street')) && extra;
+    // BMW recalculates its own route: hold the turn slot with the G65
+    // recalculation state instead of blanking it, for RECALC_MS at most.
+    const recalc = mode !== 'off' && !nav.routing() && nav.recalculating && nav.recalculating();
+    if (recalc) return { state: 'turn', road, panel, turn: { kind: 'recalc', dir: null, routeEpoch: recalc.epoch,
+        src: 'recalc', projected: false, dist: null, unit: null, road: '', lanes: null } };
     if (mode !== 'off' && nav.routing()) {
         const v = nav.view(mode);
         if (v.show && !v.show.unreliable && v.show.kind !== 'follow')
@@ -579,6 +584,7 @@ class Projection {
         if (this.over && this.drawn()) return 'Over BMW content';
         const row = this.pictures.get('row');
         if (this.programme.state === 'turn' && row && row.shown) return 'Turn and lanes';
+        if (this.programme.state === 'turn' && this.programme.turn && this.programme.turn.kind === 'recalc') return 'Recalculating route';
         return STATES[this.programme.state] || STATES.connecting;
     }
 }

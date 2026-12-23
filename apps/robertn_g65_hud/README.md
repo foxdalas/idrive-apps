@@ -256,6 +256,12 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   3200, 350 or 100 m respectively on the same step. Missing distance
   gives NONE and the normal cue. The existing Near turns filter still
   applies. A phase change alone never restarts the entrance animation.
+- When BMW's own route goes from ACTIVE to CALCULATING_ROUTE
+  (`Guidance.guidanceState`), the turn layer shows a circular arrow in
+  the manoeuvre position for up to 20 s, until the first turn of the
+  new route. The first calculation of a route, a cancelled route and
+  phone routes (guidanceState stays INACTIVE) show nothing. The symbol
+  is a local design: the donor app has no recalculation artwork.
 - PASSED is a transition in the diagnostic log when the advertised
   successor becomes the primary cue on the same route and source.
   Zero distance, a new ID alone or a withdrawn step do not qualify.

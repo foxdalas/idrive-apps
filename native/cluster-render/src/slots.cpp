@@ -275,9 +275,17 @@ static int over_index(uint64_t slot)
     return -1;
 }
 
+// Content that is or may carry a KOMBI warning or the priority turn
+// (kGuideWarning, the 0x310-0x314 roadbook IC scenes). Never taken over,
+// whatever kOverSlots says.
+static bool warning_class(uint64_t content)
+{
+    return content == kGuideWarning || (content >= 0x01000310 && content <= 0x01000314);
+}
+
 static bool over_row(int k, const SlotInfo &r)
 {
-    return r.content == kOverSlots[k].content && r.klass == kOverSlots[k].klass;
+    return r.content == kOverSlots[k].content && r.klass == kOverSlots[k].klass && !warning_class(r.content);
 }
 
 static bool empty_row(const SlotInfo &r)

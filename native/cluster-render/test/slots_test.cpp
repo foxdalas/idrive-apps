@@ -6049,6 +6049,22 @@ static void hud_over_switch_off()
     ok("hud over off: then released", !r.m.requested(0) && has(joined(), "release hud"));
 }
 
+// Warning-class content is never taken over, in any of the slots.
+static void hud_over_warning_content()
+{
+    const uint64_t ids[] = {kGuideWarning, 0x01000312, 0x01000311, 0x01000310};
+    for (int k = 1; k <= 2; ++k)
+        for (uint64_t id : ids) {
+            OverRig r;
+            r.m.want(0, true, false, false, true);
+            r.owner(47, true);
+            r.window(k, id, k == 1 ? 0 : 512);
+            r.run(4000);
+            ok("hud over: warning-class content in 321/322 is never taken over",
+               !r.m.requested(0) && !has(joined(), "request hud"));
+        }
+}
+
 static void hud_over_unknown()
 {
     for (int n = 0; n < 5; ++n) {
@@ -6645,6 +6661,7 @@ int main()
     hud_over_deadlines();
     hud_over_offline();
     hud_over_switch_off();
+    hud_over_warning_content();
     hud_after_popup_030();
     hud_compact_030();
     {

@@ -11,9 +11,30 @@ const panel = (dir, extra) => camera('dangerousCurve', '80', 4, Object.assign({ 
 const left = Nav.curvePanel(reply(panel(0))).panel;
 assert.strictEqual(left.side,'left');
 assert.strictEqual(Nav.curvePanel(reply(panel('RIGHT'))).panel.side,'right');
-for (const b of [panel(2),panel(3),panel(255),panel(0,{unreliable:true}),panel(1,{isInsideEvent:true})])
+for (const b of [panel(255),panel('SHARP'),panel(0,{unreliable:true}),panel(0,{isInsideEvent:undefined})])
     assert(!Nav.curvePanel(reply(b)).panel);
 assert(!Nav.curvePanel(reply(panel(0),panel(1))).panel);
+// S-bends: one combined event, or two opposite bends at most 150 m apart.
+const bend = (...events) => Nav.curvePanel(reply(...events)).panel;
+assert.deepStrictEqual([bend(panel(2)).side, bend(panel(2)).then], ['left', 'right']);
+assert.deepStrictEqual([bend(panel('RIGHT_LEFT')).side, bend(panel(3)).then], ['right', 'left']);
+const at = (dir, dist) => camera('dangerousCurve', dist, 4, { dangerousCurveDirection: dir });
+assert.strictEqual(bend(at(0, '80'), at(1, '200')).then, 'right');
+assert.strictEqual(bend(at(1, '200'), at(0, '80')).then, 'right', 'order in the reply does not matter');
+assert.strictEqual(bend(at(0, '80'), at(1, '260')).then, undefined, 'too far apart');
+assert.strictEqual(bend(at(0, '80'), at(0, '150')).then, undefined, 'same side is not an S-bend');
+assert.strictEqual(bend(at(0, '600')), undefined, 'beyond 500 m');
+// Inside a bend: kept, with no distance, ahead of any later bend.
+const inside = bend(panel(1, { isInsideEvent: true, formattedDistance: undefined }), at(0, '90'));
+assert.deepStrictEqual([inside.side, inside.inside, inside.range, inside.dist, inside.then], ['right', true, 0, null, 'left']);
+assert(!bend(panel(1, { isInsideEvent: true, unreliable: true })));
+{
+    const { layout, context } = require('../package/javascript/context030');
+    const draw = (p) => context(art, layout(null, p, false));
+    const single = draw(left), s = draw(bend(panel(2))), within = draw(Object.assign({}, left, { inside: true, dist: null, unit: null }));
+    assert(!single.equals(s) && !single.equals(within) && !s.equals(within));
+    assert(draw(bend(panel(2))).equals(s), 'the same plan draws the same pixels');
+}
 let epoch = 1;
 const feed = new Nav.Cameras030(()=>true,()=>epoch,Nav.curvePanel);
 feed.permission(true);

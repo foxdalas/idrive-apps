@@ -243,14 +243,41 @@ const chevrons = {
     right: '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'
 };
 const inflated = Object.create(null);
-function drawBend(part, side, alpha) {
+function chevron(side) {
     if (!inflated[side]) inflated[side] = require('zlib').inflateSync(Buffer.from(chevrons[side], 'base64'));
-    let d = inflated[side];
-    if (alpha != null && alpha < 1) {
-        d = Buffer.from(d);
-        for (let i = 3; i < d.length; i += 4) d[i] = Math.round(d[i] * alpha);
+    return inflated[side];
+}
+// The same chevrons at 3/5 scale, area-filtered once per side, for the
+// two halves of an S-bend.
+const SMALL = { w: 51, h: 21 };
+const shrunk = Object.create(null);
+function smallChevron(side) {
+    if (shrunk[side]) return shrunk[side];
+    const src = chevron(side), d = Buffer.alloc(SMALL.w * SMALL.h * 4), k = 85 / SMALL.w;
+    for (let y = 0; y < SMALL.h; ++y) for (let x = 0; x < SMALL.w; ++x) {
+        let r = 0, g = 0, b = 0, a = 0, n = 0;
+        for (let v = Math.floor(y * k); v < Math.min(35, Math.ceil((y + 1) * k)); ++v)
+            for (let u = Math.floor(x * k); u < Math.min(85, Math.ceil((x + 1) * k)); ++u) {
+                const i = (v * 85 + u) * 4, w = src[i + 3];
+                r += src[i] * w; g += src[i + 1] * w; b += src[i + 2] * w; a += w; ++n;
+            }
+        const j = (y * SMALL.w + x) * 4;
+        if (a) { d[j] = r / a; d[j + 1] = g / a; d[j + 2] = b / a; d[j + 3] = a / n; }
     }
-    part.blit({ w: 85, h: 35, d }, (part.w - 85) / 2, 7);
+    return (shrunk[side] = d);
+}
+function faded(d, alpha) {
+    if (alpha == null || alpha >= 1) return d;
+    d = Buffer.from(d);
+    for (let i = 3; i < d.length; i += 4) d[i] = Math.round(d[i] * alpha);
+    return d;
+}
+function drawBend(part, side, alpha, then) {
+    if (!then) return part.blit({ w: 85, h: 35, d: faded(chevron(side), alpha) }, (part.w - 85) / 2, 7);
+    // An S-bend: the first bend's chevrons, then the opposite ones.
+    const x = Math.round((part.w - 2 * SMALL.w - 4) / 2);
+    part.blit({ w: SMALL.w, h: SMALL.h, d: faded(smallChevron(side), alpha) }, x, 14);
+    part.blit({ w: SMALL.w, h: SMALL.h, d: faded(smallChevron(then), alpha == null ? .78 : alpha * .78) }, x + SMALL.w + 4, 14);
 }
 
 function layout(road, panel, roadEnabled, zoom) {
@@ -294,8 +321,9 @@ function panelImage(art, plan) {
         const part = new Canvas(plan.inset, SOLO.h);
         if (plan.panel.kind === 'curve') {
             const p = plan.panel;
-            drawBend(part, p.side, plan.bendAlpha);
-            if (!art.distance(part, p.dist, p.unit, 0, 69, part.w, true))
+            drawBend(part, p.side, plan.bendAlpha, p.then);
+            // Inside the bend: the chevrons alone, no distance.
+            if (!p.inside && !art.distance(part, p.dist, p.unit, 0, 69, part.w, true))
                 art.compact(part, p.dist + ' ' + p.unit, 2, 68, part.w-4, .94, [255,255,255,255]);
         } else if (plan.panel.kind === 'passive') {
             const p = plan.panel;

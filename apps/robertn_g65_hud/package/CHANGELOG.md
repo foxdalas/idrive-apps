@@ -17,6 +17,10 @@ blue marker under your own lane (Own lane marker, off by default)
 appears only when BMW navigation reports a lane position that has
 proven consistent on the route. Each can be switched off separately.
 
+Bend chevrons now cover S-bends, shown as the first bend's chevrons
+followed by the opposite ones, and stay while you are inside a bend,
+without a distance.
+
 ## 0.2.6
 
 Keep the turn arrow and lane row through a step that lapses for one

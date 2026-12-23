@@ -62,6 +62,7 @@ const str = (v) => (typeof v === 'string' ? v : typeof v === 'number' && isFinit
  * numbers gives no direction (the "follow the route" dot), never a guessed arrow.
  */
 const ENUMS = {
+    DangerousCurveDirection: ['LEFT', 'RIGHT', 'LEFT_RIGHT', 'RIGHT_LEFT'],
     TurnDirection: ['NONE', 'STRAIGHT_ON', 'LEFT', 'SLIGHT_LEFT', 'HARD_LEFT', 'RIGHT', 'SLIGHT_RIGHT', 'HARD_RIGHT', 'UTURN_RIGHT', 'UTURN_LEFT'],
     BranchType: [null, 'BRANCH_LEFT', 'BRANCH_RIGHT', 'HIGHWAY_IN_LEFT', 'HIGHWAY_IN_RIGHT', 'HIGHWAY_IN_STRAIGHT', 'HIGHWAY_OUT_LEFT', 'HIGHWAY_OUT_RIGHT',
         'HIGHWAY_OUT_STRAIGHT', 'FORK_LEFT', 'FORK_RIGHT', 'TRIPLE_FORK_LEFT', 'TRIPLE_FORK_RIGHT', 'TRIPLE_FORK_STRAIGHT', 'OVERPASS', 'UNDERPASS'],
@@ -794,26 +795,39 @@ function roadPanel(reply) {
     return panel ? { status:panel.kind, panel } : bend;
 }
 
-// 030 supplies bend direction but no JoyRoadbook severity. Only use
-// the neutral chevrons for a confirmed single bend ahead of the turn.
+// 030 supplies bend direction but no JoyRoadbook severity (no tightness,
+// no advisory speed). Use the neutral chevrons only. An S-bend is either
+// one LEFT_RIGHT / RIGHT_LEFT event or two opposite bends at most S_M
+// apart. Inside a bend the chevrons stay, without a distance.
+const S_M = 150;
+const CURVE_SIDES = [['left'], ['right'], ['left', 'right'], ['right', 'left']];
 function curvePanel(reply) {
     const err = reply && reply.GuidanceEventListError;
     const view = reply && Array.isArray(reply.viewContent) && reply.viewContent[0];
     if ((err !== 0 && err !== 'NO_ERROR') || !view || !Array.isArray(view.eventsInView))
         return { status: 'error' };
-    let panel = null;
+    const bends = [];
     for (const event of view.eventsInView) {
         const u = unionOf(event);
         if (!u || u.kind !== 'dangerousCurve') continue;
-        const b = u.body, dir = b.dangerousCurveDirection, d = distOf(b);
-        const side = dir === 0 || dir === 'LEFT' ? 'left' : dir === 1 || dir === 'RIGHT' ? 'right' : null;
-        const range = metres(d);
-        if (!side || b.unreliable !== false || b.isInsideEvent !== false || !/^[0-9]{1,4}([.,][0-9]{1,2})?$/.test(d.dist) ||
-            !(range > 0) || panel && range === panel.range && side !== panel.side) return { status: 'filtered' };
-        if (range <= 500 && (!panel || range < panel.range))
-            panel = { kind: 'curve', side, range, dist: d.dist, unit: d.unit };
+        const b = u.body, d = distOf(b);
+        const sides = CURVE_SIDES[ENUMS.DangerousCurveDirection.indexOf(enumOf('DangerousCurveDirection', b.dangerousCurveDirection))];
+        const inside = b.isInsideEvent === true;
+        const range = inside ? 0 : metres(d);
+        if (!sides || b.unreliable !== false || (b.isInsideEvent !== false && !inside) ||
+            (!inside && (!/^[0-9]{1,4}([.,][0-9]{1,2})?$/.test(d.dist) || !(range > 0))) ||
+            bends.some((o) => o.range === range && o.sides.join() !== sides.join())) return { status: 'filtered' };
+        bends.push({ sides, range, inside, dist: d.dist, unit: d.unit });
     }
-    return panel ? { status: 'curve', panel } : { status: 'empty' };
+    bends.sort((a, b) => a.range - b.range);
+    const first = bends[0];
+    if (!first || first.range > 500) return { status: 'empty' };
+    const panel = { kind: 'curve', side: first.sides[0], range: first.range, dist: first.dist, unit: first.unit };
+    if (first.inside) { panel.inside = true; panel.dist = panel.unit = null; }
+    const second = bends[1];
+    if (first.sides[1]) panel.then = first.sides[1];
+    else if (second && second.sides[0] !== first.sides[0] && second.range - first.range <= S_M) panel.then = second.sides[0];
+    return { status: 'curve', panel };
 }
 
 /**

@@ -72,6 +72,15 @@ const extra = [
         'Теперь показываем подпись манёвра Via Júlia. Если она пустая, остаётся название текущей дороги. Стрелка остаётся на месте.'],
     ['city', 'Кириллица', { turn: Object.assign({}, right, { road: 'Невский проспект', dist: '0,5', unit: 'km' }) },
         'Базовая линия общая у цифр, запятой и единицы измерения. Длинное название сокращается по ширине.'],
+    ['bend', 'Опасный поворот', { turn: Object.assign({}, right, { dist: '1.2', unit: 'km' }),
+        panel: { kind: 'curve', side: 'left', range: 200, dist: '200', unit: 'm' } },
+        'Шевроны BMW перед одиночным поворотом. Крутизна в 030 не передаётся.'],
+    ['s-bend', 'Серия поворотов', { turn: Object.assign({}, right, { dist: '1.2', unit: 'km' }),
+        panel: { kind: 'curve', side: 'left', then: 'right', range: 200, dist: '200', unit: 'm' } },
+        'Событие LEFT_RIGHT или два противоположных поворота не дальше 150 м друг от друга: сначала шевроны первого, затем второго.'],
+    ['in-bend', 'Внутри поворота', { turn: Object.assign({}, right, { dist: '1.2', unit: 'km' }),
+        panel: { kind: 'curve', side: 'right', inside: true, range: 0, dist: null, unit: null } },
+        'BMW сообщает, что машина уже в повороте (isInsideEvent): шевроны остаются без расстояния.'],
     ['accented', 'Диакритика', example('Roundabout'), 'Круговое движение и название улицы с диакритикой.']
 ];
 for (const [k, title, model, note] of extra) {

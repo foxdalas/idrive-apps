@@ -300,7 +300,10 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   A confirmed left or right bend within 500 m and before the next turn
   can appear with the default SlopeHudDiApp chevrons. They fade in over
   500 ms with motion enabled and clear immediately on withdrawal. Data
-  expires after 1750 ms. Cameras take priority. Event availability on
+  expires after 1750 ms. A `LEFT_RIGHT` or `RIGHT_LEFT` event, or two
+  opposite bends at most 150 m apart, draws both chevron groups at 3/5
+  scale, the second dimmer. With `isInsideEvent` the chevrons stay
+  without a distance. 030 has no bend tightness or advisory speed. Cameras take priority. Event availability on
   the vehicle and bend severity are unverified.
 - `nav.js` also asks the BMW event list for speed and section cameras in
   a separate query, with or without a route. The app requires an affirmative

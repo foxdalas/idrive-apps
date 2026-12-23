@@ -41,6 +41,26 @@ const { Tracker, RECALC_MS } = Nav;
     p.field('guidance', 'guidanceState', 'ACTIVE', 10);
     p.field('guidance', 'guidanceState', 'CALCULATING_ROUTE', 20);
     assert.strictEqual(p.recalculating(30), null);
+    // A phone taking the route, even briefly, ends a BMW recalculation:
+    // it never returns when the phone lets go (2da8946 review).
+    for (const [src, field] of [['carplay', 'projectedGuidanceActive'], ['androidauto', 'projectedGuidanceActive'],
+        ['guidance', 'guidingProvider']]) {
+        const q = Tracker();
+        q.field('guidance', 'guidanceState', 'ACTIVE', 1);
+        q.field('guidance', 'guidanceState', 'CALCULATING_ROUTE', 10);
+        assert(q.recalculating(15), src);
+        if (field === 'guidingProvider') { q.field(src, field, 'CAR_PLAY', 20); q.field(src, field, 'NONE', 30); }
+        else { q.field(src, field, true, 20); q.field(src, field, false, 30); }
+        assert.strictEqual(q.recalculating(40), null, src + ': an owner change ends it');
+        q.field('guidance', 'guidanceState', 'CALCULATING_ROUTE', 50);
+        assert.strictEqual(q.recalculating(60), null, src + ': only the original ACTIVE transition starts one');
+    }
+    // A phone source going away is an owner change too.
+    const a = Tracker();
+    a.field('guidance', 'guidanceState', 'ACTIVE', 1);
+    a.field('guidance', 'guidanceState', 'CALCULATING_ROUTE', 10);
+    a.field('carplay', 'available', false, 20);
+    assert.strictEqual(a.recalculating(30), null);
 }
 
 // The decision and the picture.

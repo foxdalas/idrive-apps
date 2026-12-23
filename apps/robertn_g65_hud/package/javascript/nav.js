@@ -532,6 +532,12 @@ function Tracker() {
             if (is && !was) route.since = now;
             // the route ended (or stopped being certain: the provider may stay CAR_PLAY after a cancel) or changed
             // hands: nothing old comes back, nor a reply asked for before it; giving way is over
+            // Any change of the route's owner ends a recalculation hold for
+            // good: only BMW's own ACTIVE to CALCULATING_ROUTE starts one.
+            if (route.provider !== oldProvider || oldGuide !== guide() || conflict !== phonesMismatch(route) ||
+                (name === 'projectedGuidanceActive' && v === true) ||
+                (name === 'available' && (src === 'carplay' || src === 'androidauto' || src === 'phone')))
+                route.recalcSince = null;
             if ((was && !is) || (wasSure && !routeSure(route)) || route.provider !== oldProvider ||
                 oldGuide !== guide() || conflict !== phonesMismatch(route)) {
                 reset(now);

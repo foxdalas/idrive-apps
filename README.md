@@ -6,7 +6,7 @@ Check the settings and display with the vehicle parked.
 
 | What to install | Components from this branch |
 | --- | --- |
-| Windshield directions | G65 HUD 0.1.9 and Cluster renderer 0.11.5 |
+| Windshield directions | G65 HUD 0.2.0 and Cluster renderer 0.11.5 |
 | Cluster card and ETA | Maps on cluster (card preview) 0.11.11, waze-on-cluster 0.20.1 and Cluster renderer 0.11.5 |
 | Both | All four components with one shared renderer |
 
@@ -23,7 +23,14 @@ a grant and confirmation that the old instruction has been parked.
 A confirmed turn can stay through a cluster lane layout change or a
 parked turn card. BMW warnings and active pop-ups retain priority.
 
-## G65 HUD 0.1.9
+## G65 HUD 0.2.0
+
+Enable Road view and motion for adaptive perspective on fresh traffic
+data. The view can briefly pull back between linked turns. Turn motion
+off for fixed perspective. Native BMW guidance can add a named junction
+with Road view and street names enabled. Directions support two labelled
+route icons and explicit lane dividers and special lane labels.
+These features were checked offline, not on a vehicle.
 
 Road view reuses the unchanged road and camera or bend panel. It still
 redraws moving vehicles on each new frame. No settings have changed.
@@ -75,7 +82,7 @@ Priority BMW messages can still interrupt the display.
 ## Road replay (optional)
 
 When parked, enable **Record road data in logs** alongside Road view.
-Only the two new components, G65 HUD 0.1.9 and Cluster renderer 0.11.5,
+Only the two new components, G65 HUD 0.2.0 and Cluster renderer 0.11.5,
 are needed for recording. Switch recording off after the trip.
 The setting persists. The rotating renderer log can include relative
 positions, relative speed, selected ACC gap, anonymous track numbers,
@@ -101,4 +108,4 @@ See the [offline replay tool](https://github.com/foxdalas/idrive-apps/tree/card-
 
 ## Corresponding source
 
-Built from [the combined preview source](https://github.com/foxdalas/idrive-apps/tree/eb4c10bddece40c7e269faae4509f5328412b6eb) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud robertn_waze_cluster waze-on-cluster cluster-render` with the project build dependencies. This branch unpacks the four artifacts and points the native component manifest at the prebuilt files for the Store's repo tree format. See LICENSE and bundled third-party notices.
+Built from [the combined preview source](https://github.com/foxdalas/idrive-apps/tree/ada6b264aa4c104593393728d372a845511565e4) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud robertn_waze_cluster waze-on-cluster cluster-render` with the project build dependencies. This branch unpacks the four artifacts and points the native component manifest at the prebuilt files for the Store's repo tree format. See LICENSE and bundled third-party notices.

@@ -63,4 +63,26 @@ function phase(previous, m, distance) {
     return { name:phases[rank], passed };
 }
 
-module.exports = { phase, ENTER, LANES_IN, MIN, pose, tracks, step, opacity };
+// CameraStateUseCase, SlopeHudDiApp 4.62.12. The 030 supplies rounded
+// distance updates, not a continuous road position. Interpolate the view
+// only, never the navigation distance or a detected object's position.
+function camera(last, turn, passed, metres, now) {
+    if (!turn || turn.unreliable || !Number.isFinite(metres) || metres < 0) return null;
+    const key = JSON.stringify([turn.routeEpoch, turn.src, turn.projected, turn.uid, step(turn)]);
+    const same = last && key === last.key;
+    const initial = Math.min(200, Math.max(1, metres, same ? last.initial : 0));
+    let until = same ? last.until : 0;
+    if (passed && last && last.mode === 'maneuver' && metres > 80 && metres <= 200)
+        until = now + 3000;
+    if (metres < 70 || metres > 200 || now >= until) until = 0;
+    const mode = until ? 'preview' : metres > 200 ? 'highway' : 'maneuver';
+    const target = mode === 'preview' ? -.35 : Math.min(1, Math.max(0, (initial-metres)/(initial*2/3)));
+    // A short route may start inside the approach zone. No inferred
+    // distance travelled before the first observation.
+    const from = last ? last.zoom : 0;
+    const limit = last ? Math.min(100, Math.max(0, now-last.at)) / 500 : 0;
+    const zoom = from + Math.max(-limit, Math.min(limit, target-from));
+    return { key, initial, mode, until, at:now, zoom };
+}
+
+module.exports = { camera, phase, ENTER, LANES_IN, MIN, pose, tracks, step, opacity };

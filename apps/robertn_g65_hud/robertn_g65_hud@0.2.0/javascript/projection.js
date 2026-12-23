@@ -32,11 +32,14 @@ function decision(hud) {
     const road = hud.setting('roadView') && hud.sources.traffic.view(hud.setting('motion')) || null;
     const panel = nav.camera();
     const curve = nav.curve && nav.curve();
+    const passive = nav.passive && hud.setting('street') && nav.passive();
     if (mode !== 'off' && nav.routing()) {
         const v = nav.view(mode);
         if (v.show && !v.show.unreliable && v.show.kind !== 'follow')
             return { state: 'turn', turn: v.show, road, panel: panel ||
-                (curve && !v.show.projected && curve.range < Nav.metres(v.show) ? curve : null) };
+                (curve && !v.show.projected && curve.range < Nav.metres(v.show) ? curve :
+                    !curve && passive && !v.show.projected && passive.range < Nav.metres(v.show) &&
+                    passive.name !== v.show.road ? passive : null) };
         if (v.giveWay || v.mismatch) return { state: 'no-turn' };
         // A route may be active before a phone supplies any step. A
         // separately confirmed camera or lane remains ordinary context.
@@ -76,6 +79,7 @@ class Projection {
             this.sources.roadView(false);
             if (this.directions) this.directions.camera();
             this._clear();
+            this.cameraPose = null;
             this.pulsed = this.moving = undefined;
             this.programme = { state: 'connecting' };
             this._status();
@@ -171,7 +175,20 @@ class Projection {
             if (phase.passed) this._event('phase.passed');
             if (phase.passed || phase.name !== (old.turn && old.turn.phase || 'NONE'))
                 this._event('phase.' + phase.name.toLowerCase().replace(/_/g, '-'));
+            this.cameraPose = p.road && this.setting('motion') ?
+                motion.camera(this.cameraPose, p.turn, phase.passed, Nav.metres(p.turn), now) : null;
+            p.viewMode = this.cameraPose && this.cameraPose.mode;
+            if (p.viewMode !== old.viewMode && (old.viewMode || p.viewMode))
+                this._event('view.' + (p.viewMode || 'fixed'));
+            for (const field of ['guidingStep', 'combinedManeuverType', 'maneuverRestriction']) {
+                const value = p.turn && p.turn[field];
+                if (value && (!old.turn || value !== old.turn[field] || old.turn.uid !== p.turn.uid))
+                    this._event('guide.' + value.toLowerCase().replace(/_/g, '-'));
+            }
             this.programme = p;
+            const passive = !!(p.panel && p.panel.kind === 'passive');
+            if (passive !== !!(old.panel && old.panel.kind === 'passive'))
+                this._event(passive ? 'junction.shown' : 'junction.cleared');
             const bend = !!(p.panel && p.panel.kind === 'curve');
             if (bend && (!old.panel || old.panel.kind !== 'curve' || old.panel.side !== p.panel.side)) this.bendStart = now;
             if (bend !== !!(old.panel && old.panel.kind === 'curve')) this._event(bend ? 'bend.shown' : 'bend.cleared');
@@ -192,7 +209,7 @@ class Projection {
             if (p.state === 'turn') this._turn(p.turn, now);
             if (p.road || p.panel) {
                 if (!p.road || this.moving) {
-                    const plan = layout(p.road, p.panel, this.setting('roadView'));
+                    const plan = layout(p.road, p.panel, this.setting('roadView'), this.cameraPose && this.cameraPose.zoom);
                     if (bend && this.setting('motion')) plan.bendAlpha = Math.min(1, (now - this.bendStart) / 500);
                     this._picture('context', p.state === 'turn' ? COMPANION : SOLO,
                         JSON.stringify(plan), () => context(this.art, plan));

@@ -67,17 +67,20 @@ const opacity = (v) => v == null ? 1 : Math.round(v * 32) / 32;
 // Height/width of the rear views in vehicles.bin. Fit the full
 // object, including tyres, without covering the ego cursor.
 const ratios = { car: 66 / 80, van: 83 / 80, large: 110 / 80, bus: 111 / 80, trailer: 37 / 80, motorbike: 153 / 80, cycle: 240 / 78 };
-function perspective(road, w, h) {
+function perspective(road, w, h, zoom) {
+    zoom = Number.isFinite(zoom) ? Math.min(1, Math.max(-.35, zoom)) : 0;
     const cx = w / 2, bottom = h - 4, top = 5;
     // Never move the ego cursor when a camera opens. Reserve the same
     // field for both modes, also when a neighbouring track disappears.
     const wide = !!road.sign;
     const half = snap(wide ? Math.max(15, Math.min(20, road.width*5.2)) :
         Math.min(cx - 5, (h - 8) * Math.max(.60, Math.min(.86, road.width * .195))));
-    const halfFar = snap(half * (wide ? .38 : .22));
+    // Keep the near plane and ego marker fixed. Reproject the edges and
+    // observed traffic together. Never curve a lane based on a turn cue.
+    const halfFar = snap(half * ((wide ? .38 : .22) + zoom * (wide ? .075 : .14)));
     const cars = [];
     for (const car of road.cars) {
-        const depth = 1 / (1 + car.x / 34);
+        const depth = 1 / (1 + car.x / (34 + 12 * zoom));
         const y = snap(top + 10 + depth * (bottom - top - (wide ? 30 : 36)));
         const laneWidth = 2 * (halfFar + (half - halfFar) * (y - top) / (bottom - top));
         const ratio = ratios[car.kind];
@@ -208,12 +211,12 @@ function drawBend(part, side, alpha) {
     part.blit({ w: 85, h: 35, d }, (part.w - 85) / 2, 7);
 }
 
-function layout(road, panel, roadEnabled) {
+function layout(road, panel, roadEnabled, zoom) {
     // Keep the ego cursor fixed when a camera notice appears or clears.
     const inset = 112;
     // Reserve the right cell while the live lane is acquiring or
     // temporarily absent. This also pins the camera through a dropout.
-    return { panel, inset, cameraX: road || roadEnabled ? 0 : inset, road: road && perspective(road, SOLO.w - inset, SOLO.h) };
+    return { panel, inset, cameraX: road || roadEnabled ? 0 : inset, road: road && perspective(road, SOLO.w - inset, SOLO.h, zoom) };
 }
 
 // Canvas._blend on transparent pixels rounds (channel * alpha) / alpha
@@ -252,6 +255,14 @@ function panelImage(art, plan) {
             drawBend(part, p.side, plan.bendAlpha);
             if (!art.distance(part, p.dist, p.unit, 0, 69, part.w, true))
                 art.compact(part, p.dist + ' ' + p.unit, 2, 68, part.w-4, .94, [255,255,255,255]);
+        } else if (plan.panel.kind === 'passive') {
+            const p = plan.panel;
+            // Keep the junction distinct from the main turn. A passive
+            // event has no reliable travel direction or crossing geometry.
+            if (art.distance(part, p.dist, p.unit, 0, 64, part.w, true)) {
+                if (!art.compact(part, p.name, 2, 31, part.w-4, .94, [220,234,255,255]))
+                    art.line(part, p.name, 3, 31, part.w-6, art.road, [220,234,255,255]);
+            }
         } else camera(part, art, plan.panel, part.w, part.h);
         panelCache = { key, art, part };
     }

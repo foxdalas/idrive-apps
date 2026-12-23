@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.2.0
+
+Road view adjusts perspective on approach and briefly widens between
+confirmed close turns when motion is enabled. BMW guidance can show a
+named intermediate junction. Lane guidance adds reported separators,
+closed lanes and special lane labels. Show up to two numbered road
+shields when space permits.
+
 ## 0.1.9
 
 Reduce CPU use in Road view by reusing the static road and panel artwork.

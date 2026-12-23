@@ -175,14 +175,14 @@ class Art030 {
         this.line(cv, text, x, base, width);
     }
 
-    street(cv, road, shield, x, base, width) {
+    street(cv, road, shield, x, base, width, second) {
         if (shield && road.indexOf(shield) === 0 && /^[A-Z0-9 -]{1,7}$/.test(shield)) {
             const rest = road.slice(shield.length).replace(/^ *\/? */, '');
             const size = Math.ceil(Array.from(shield).reduce((n,c) => n + this.road.get(c).step, 0) * .86) + 14;
             if (size <= width && (!rest || width - size >= 52)) {
                 cv.strokeRoundRect(x+1, base-21, size-2, 25, 5, 1.8, '#b8dafa');
                 this.compact(cv, shield, x, base-1, size, .86, WHITE);
-                if (rest) this.streetLabel(cv, rest, x+size+8, base, width-size-8);
+                if (rest) this.street(cv, rest, second, x+size+8, base, width-size-8);
                 return;
             }
         }
@@ -239,7 +239,7 @@ class Art030 {
             this.distance(cv, number, m.unit, 82, base, width));
         // Keep the primary distance intact if the companion would crowd it.
         if (number && !distance && next) return this.turn(Object.assign({}, m, { then:null }), street);
-        if (road) this.street(cv, road, m.shield, 82, distance ? 70 : 57, width);
+        if (road) this.street(cv, road, m.shield, 82, distance ? 70 : 57, width, m.secondShield);
         if (next) {
             const ink = [202, 221, 247, 235];
             cv.fillRect(label ? 221 : 252, 24, 1, 49, [156, 190, 235, 112]);
@@ -247,6 +247,30 @@ class Art030 {
             if (label) this.compact(cv, label, 225, 73, 84, .83, ink);
         }
         return bytes(cv);
+    }
+
+    laneClass(cv, lane, cx, ink) {
+        // Fit a short class label under the direction, in the same cell.
+        const token = { BUS:'BUS', HOV:'HOV', TOLL_ETC:'ETC', TOLL_CASH:'CASH', TOLL_ETC_CASH:'TOLL' }[lane.info];
+        if (!token) return false;
+        const glyphs = Array.from(token, c => this.road.get(c));
+        if (glyphs.some(g => !g)) return false;
+        const advance = glyphs.reduce((n,g) => n + g.step, 0);
+        const scale = Math.min(.54, 31/advance);
+        let x = cx - advance*scale/2;
+        for (const g of glyphs) {
+            this.unpack(g);
+            cv._blit(g, 0, 0, g.w, g.h, x+g.x*scale, 33+g.y*scale, scale, ink);
+            x += g.step*scale;
+        }
+        const directions = (lane.follows || [lane.follow]).concat(lane.others || []).filter(d => d && d !== 'NONE');
+        const index = LANE[directions[0]];
+        if (directions.length === 1 && Number.isInteger(index)) {
+            const start = LANES + index*1024;
+            cv._blit({ alpha:this.buf.slice(start,start+1024), atlasW:32 },
+                0, 0, 32, 32, cx-10, 2, .625, lane.hi ? ink : DIM);
+        } else arrows.drawLaneArrows(cv, lane, cx, 11, .58, lane.hi ? ink : DIM, DIM);
+        return true;
     }
 
     lanes(row) {
@@ -262,6 +286,20 @@ class Art030 {
         list.forEach((lane, i) => {
             const ink = emphasize && lane !== best ? [255,255,255,182] : WHITE;
             const cx = first + i * step;
+            // A marker array includes the two shoulders. Internal lines
+            // are drawn only when the full source row is unambiguous.
+            if (i && row.markers && row.markers.length === row.lanes.length+1) {
+                const marker = window.markers[i], x = cx - step/2 - 1;
+                if (marker === 'SOLID') cv.fillRect(x, 4, 2, 28, DIM);
+                if (marker === 'DASHED')
+                    for (let y = 4; y < 32; y += 10) cv.fillRect(x, y, 2, 6, DIM);
+            }
+            if (lane.info === 'BLOCKED') {
+                cv.line(cx-8,10,cx+8,26,3,DIM);
+                cv.line(cx-8,26,cx+8,10,3,DIM);
+                return;
+            }
+            if (this.laneClass(cv, lane, cx, lane.hi ? ink : [255,255,255,162])) return;
             const selected = (lane.follows || [lane.follow]).filter((d) => d && d !== 'NONE');
             const all = Array.from(new Set((lane.others || []).concat(selected)));
             const plain = all.every((d) => ['LEFT', 'RIGHT', 'STRAIGHT_ON'].indexOf(d) >= 0);

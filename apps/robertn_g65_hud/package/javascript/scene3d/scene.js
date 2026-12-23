@@ -46,11 +46,14 @@ class Scene3D {
         this.state = { camera: camera.STATES.DEFAULT, pose: [0, 0, 0], brightness: 0, scene: 'EMPTY',
             colorize: [0, 0, 0], mask: 'NO_MASK', road: null, roadFading: 'dynamic' };
         this.built = false;
+        this.gaps = new (require('./gaps').Gaps)(this.log);
         const { Icon } = require('./icon');
         const { Carpet } = require('./acc');
         this.icon = new Icon(this);
         this.carpet = new Carpet(this);
-        this.elements = [this.carpet, this.icon];
+        const { Rabbits } = require('./rabbits');
+        this.rabbits = new Rabbits(this);
+        this.elements = [this.carpet, this.rabbits, this.icon];
     }
     // A scene texture as a renderer asset, once per connection.
     texture(name) {

@@ -25,6 +25,22 @@ vec4 g65Clip(vec3 p) {
     return vec4(v.x / tx, v.y / ty, ((G65_FAR + G65_NEAR) * v.z + 2.0 * G65_FAR * G65_NEAR) / (G65_NEAR - G65_FAR), -v.z);
 }
 `;
+// The crane's eye (xyz) and pitch β (w), and a scene direction turned
+// into the camera's view space (no translation), as g65Clip uses them.
+const EYE = `
+vec4 g65Eye() {
+    float eta = atan(18.0 / u_cam.z);
+    float a = atan(tan(eta) / 3.1083);
+    float b = a + asin(clamp(u_cam.x * sin(2.0 * a) / u_cam.y, -1.0, 1.0));
+    float d = u_cam.x * sin(a) / sin(b);
+    float l = d * sin(a + b) / sin(a);
+    return vec4(-(d + u_cam.w) + l * cos(b), l * sin(b), 0.0, b);
+}
+vec3 g65ViewDir(vec3 q, float b) {
+    float cb = cos(b), sb = sin(b);
+    return vec3(-q.z, q.y * cb - q.x * sb, q.y * sb + q.x * cb);
+}
+`;
 // The road's place: u_pose = (ego x, −ego y, −heading°, 0) in the scene
 // plane; the road is moved by the ego point, then turned about it.
 const POSE = `
@@ -78,4 +94,4 @@ float endFade(vec2 s, vec2 e, float t) {
     return clamp(mix(va, vb, f), min(va, vb), max(va, vb));
 }
 `;
-module.exports = { CAMERA, POSE, BEZIER, CULL, FADE };
+module.exports = { CAMERA, EYE, POSE, BEZIER, CULL, FADE };

@@ -21,18 +21,26 @@ function dynamicRoad(sc) {
     sc.dynamic(new DynamicRoad(new Gaps(null)).update(VIEW));
     sc.brightness(1, 0, 0);
 }
-// ACC following a car 35 m ahead in the ego lane, LSA on both sides.
+// ACC following a car 30 m ahead in the ego lane, LSA on both sides.
 function acc(sc) {
     dynamicRoad(sc);
     const lateral = { left: 'ACTIVE', right: 'ACTIVE', nextLeft: 'INACTIVE', nextRight: 'INACTIVE' };
     sc.carpet.update({ keepDistance: 'ACTIVE', lateral, scene: 'DYNAMIC', mask: 'COMBINED_MASK',
-        target: { x: 35, egoLane: true }, stopLine: null }, 0);
+        target: { x: 30, egoLane: true }, stopLine: null }, 0);
     sc.icon.update({ keepDistance: 'ACTIVE', lateral, accActive: true, yawRate: 0, steering: 0, warningLevel: 0 }, 0);
+}
+// The road with two G65 rabbits: the ACC main target (a car, 30 m ahead
+// in the ego lane) and a lane-change-warning truck 18 m ahead on the left.
+function twoCars(sc) {
+    acc(sc);
+    sc.rabbits.update([{ x: 30, y: 0, lane: 'EGO', classification: 'CAR_WITHOUT_TRAILER', state: 'ACTIVE' }, null, null,
+        { x: 18, y: 3.5, lane: 'LEFT', classification: 'TRUCK', state: 'ACTIVE', secondaryShadow: true }], 'DYNAMIC', 0);
 }
 const SCENES = [
     { name: 'static-road', setup: staticRoad },
     { name: 'dynamic-road', setup: dynamicRoad },
-    { name: 'acc', setup: acc }
+    { name: 'acc', setup: acc },
+    { name: 'dynamic-road-2-cars', setup: twoCars }
 ];
 function list() { return SCENES; }
 function run(s) {

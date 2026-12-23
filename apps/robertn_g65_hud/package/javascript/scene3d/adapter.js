@@ -262,6 +262,7 @@ class Adapter {
         const p = layer.parts.get(no);
         p.mesh = mesh;
         p.indices = mesh.indices.length;
+        p.dirty = true;
         if (p.instances === 1 && p.count === 1) p.active = true;
         this.pump(layer, no, Date.now());
     }
@@ -279,11 +280,11 @@ class Adapter {
         if (!p || !p.mesh) return;
         let want = p.active ? 'full' : p.loaded === 'full' && !this.caps.liveCount && now - p.idleSince >= STUB_AFTER_MS ? 'stub' : p.loaded;
         if (!p.loaded && !p.active) want = null;
-        if (!want || want === p.loaded || now - p.sentAt < GEOMETRY_MS) return;
+        if (!want || (want === p.loaded && !(want === 'full' && p.dirty)) || now - p.sentAt < GEOMETRY_MS) return;
         const cost = (want === 'full' ? p.indices : 3) * p.instances;
-        const old = p.loaded === 'full' ? p.indices * p.instances : p.loaded === 'stub' ? 3 * p.instances : 0;
+        const old = (p.loadedIndices || 0) * p.instances;
         let inLayer = 0;
-        for (const q of layer.parts.values()) if (q !== p && q.loaded) inLayer += (q.loaded === 'full' ? q.indices : 3) * q.instances;
+        for (const q of layer.parts.values()) if (q !== p && q.loaded) inLayer += (q.loadedIndices || 0) * q.instances;
         if (cost > BOUND.part || inLayer + cost > BOUND.layer || this.drawn - old + cost > BOUND.target) {
             this.note('budget:' + layer.ref + ':' + no, 'part ' + no + ' of layer ' + layer.ref + ' waits: the renderer\'s index bounds are full');
             return;
@@ -292,6 +293,8 @@ class Adapter {
         this.client.sendBinary(0x4d, geometryBody(layer.ref, no, mesh, p.lay));
         this.drawn += cost - old;
         p.loaded = want;
+        p.loadedIndices = want === 'full' ? p.indices : 3;
+        if (want === 'full') p.dirty = false;
         p.sentAt = now;
     }
     tick(now) {
@@ -312,10 +315,10 @@ class Adapter {
             k.slice(1).map(fmt).join(',')).join(' '), loop: 0, interp: interp || 'linear' });
     }
     // A part uniform (float, vec3 or vec4) animated by the renderer.
-    animateUniform(layer, no, anim, name, keys, interp) {
+    animateUniform(layer, no, anim, name, keys, interp, loop) {
         this._send({ op: 'animate', ref: layer.ref, part: no, anim, property: 'uniform', name,
             keys: keys.map((k) => fmt(Math.round(k[0])) + ':' + k.slice(1).map(fmt).join(',')).join(' '),
-            loop: 0, interp: interp || 'linear' });
+            loop: loop ? 1 : 0, interp: interp || 'linear' });
     }
     stop(val, anim) { this._send({ op: 'stop', ref: val.ref, anim }); }
     link(layer, no, name, val) {

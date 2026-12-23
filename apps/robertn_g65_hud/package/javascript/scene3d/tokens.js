@@ -15,7 +15,14 @@ const SCENE = {
     'Surface.Scene.Road.laneMarkingTwoDynamic': 0xFF535B72,
     'Surface.Scene.Road.TarmacBright': 0xFF4E5969,
     'Surface.Scene.Road.tarmacBrightDynamic': 0xFF424B59,
-    'Surface.Scene.Road.TarmacDark': 0xFF253445
+    'Surface.Scene.Road.TarmacDark': 0xFF253445,
+    // Rabbits (Part F §1.5, ag_pure; the same in the other themes).
+    'Surface.Scene.Rabbit.Base': 0xFF333333, 'Surface.Scene.Rabbit.SpecLow': 0xFF474747,
+    'Surface.Scene.Rabbit.SpecHigh': 0xFFFFFFFF, 'Surface.Scene.Rabbit.Highlight': 0xFFFFFFFF,
+    'Surface.Scene.Rabbit.BaseWarning': 0xFF534500, 'Surface.Scene.Rabbit.SpecLowWarning': 0xFFFFBB00,
+    'Surface.Scene.Rabbit.SpecHighWarning': 0xFFFFE700, 'Surface.Scene.Rabbit.HighlightWarning': 0xFFF6FFAF,
+    'Surface.Scene.Rabbit.BaseWarningAcute': 0xFF320000, 'Surface.Scene.Rabbit.SpecLowWarningAcute': 0xFFFF0000,
+    'Surface.Scene.Rabbit.SpecHighWarningAcute': 0xFFFF0032, 'Surface.Scene.Rabbit.HighlightWarningAcute': 0xFFFFADA7
 };
 // Iconic element colour sets, steps one to eight (Part E A.5, efficient
 // theme): IconicElement, .ADAS, .Warning, .WarningAcute. Steps 1-2 feed

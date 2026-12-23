@@ -68,6 +68,11 @@ while the assistance holds the car and yellow to red ahead of a sharp
 bend; with ACC on, the G65 distance carpet runs from the icon to the
 car ahead, growing and fading as in the G65.
 
+The car the ACC follows appears on the 3D road as the G65 draws it: the
+G65 model of its class (car, van, truck, motorbike or bicycle) with its
+ground shadow and the green ACC bracket; it blinks red on a takeover
+request.
+
 ## 0.2.8
 
 The turn's approach phase now follows BMW navigation's guiding step, as

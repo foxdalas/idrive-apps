@@ -20,6 +20,8 @@ const GAPS = {
     'acc.hoo': 'acc: hands-off (HOO/CP60) state only approximate from SichtAbsicht',
     'rabbit.heading': 'rabbits: SichtAbsicht gives no object heading; rabbits face along the lane',
     'rabbit.class': 'rabbits: 030 has no pedestrian, animal, K-car, tuk-tuk or SUV class',
+    'rabbit.roles': 'rabbits: 030 names no ACC auxiliary target or lane-guiding object ahead; those two roles stay empty',
+    'rabbit.target': 'rabbits: 030 has no ACC main-target id; the main target is the object SichtAbsicht marks FOLLOWING',
     'rabbit.height': 'rabbits: object position has no height; rabbits stand on the road',
     'ribbon.trajectory': 'ribbon: no ManeuverDescription trajectory in 030; the lane-change ribbon follows lane centres',
     'ribbon.spline': 'ribbon: navigation gives no spline points; the ribbon follows the road model centre line',

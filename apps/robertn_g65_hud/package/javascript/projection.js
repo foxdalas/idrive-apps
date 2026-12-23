@@ -166,6 +166,11 @@ class Projection {
             else if (!traffic.trace) traffic.trace = new Trace();
             this.sources.recordGeometry(!!traffic.trace);
             const old = this.programme, p = decision(this);
+            const phase = motion.phase(old.turn, p.turn, Nav.metres(p.turn));
+            if (p.turn) p.turn = Object.assign({}, p.turn, { phase:phase.name });
+            if (phase.passed) this._event('phase.passed');
+            if (phase.passed || phase.name !== (old.turn && old.turn.phase || 'NONE'))
+                this._event('phase.' + phase.name.toLowerCase().replace(/_/g, '-'));
             this.programme = p;
             const bend = !!(p.panel && p.panel.kind === 'curve');
             if (bend && (!old.panel || old.panel.kind !== 'curve' || old.panel.side !== p.panel.side)) this.bendStart = now;

@@ -102,6 +102,7 @@ async function turns(h, ctx, host, states) {
         ['translate', '0:-21,-10,0 500:0,0,0', 'linear'], ['scale', '0:0.75,0.75,1 500:1,1,1', 'linear']
     ]);
     await until(() => picture().opts.opacity === 1 && strip().opts.opacity === 1, 'fully visible after fade');
+    assert.strictEqual(h.programme.turn.phase, 'ANNOUNCEMENT');
     const first = Buffer.from(picture().image);
     const animation = picture().nextAnim;
     states.length = 0;
@@ -110,6 +111,12 @@ async function turns(h, ctx, host, states) {
     assert.strictEqual(picture().nextAnim, animation);
     assert.strictEqual(h.pictures.get('row').ref, row);
     assert.ok(h.drawn());
+    assert.strictEqual(h.programme.turn.phase, 'HIGH_GUIDING');
+    emit('conclusiveDart', { maneuver: item('RIGHT', '75') });
+    await until(() => h.programme.turn.phase === 'HIGH_GUIDING_DETAIL', 'detail phase');
+    assert.strictEqual(h.pictures.get('turn').ref, primary);
+    assert.strictEqual(h.pictures.get('row').ref, row);
+    assert.strictEqual(picture().nextAnim, animation);
     emit('conclusiveDart', { maneuver: item('RIGHT', '125', 'Rue du Bac') });
     await until(() => h.programme.turn.road === 'Rue du Bac', 'label refreshed');
     assert.strictEqual(picture().nextAnim, animation);

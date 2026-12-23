@@ -138,6 +138,7 @@ artwork. Unsupported glyphs can cause a label to be omitted.
 
 | Element | G65 reference | High3 adaptation |
 | --- | --- | --- |
+| Approach | ManeuverPhase vocabulary | 030 estimates phase from the displayed distance. See below |
 | New turn | 500 ms, fade in, 75 to 100 percent, 21 px right and 43 px down | Same timing and horizontal motion. Vertical travel is 10 px to fit the grid |
 | Replacement | Old cue fades, moves 28 px right and 57 px down, scales to 133 percent in 500 ms as the new cue arrives | Retire the previous instruction immediately. Start the new one at 86% scale with a shorter, eased translation over 500 ms |
 | Lane arrows | Below the street, 32 px masks, 1000 ms fade in | 24 px masks on the right, same entrance time. Invalid or withdrawn data clears immediately |
@@ -158,6 +159,17 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   A warning or missing status withdraws all optional pictures. A reserved
   value never clears an observed warning. On provider loss the app waits
   for both fresh clear states. GNSS expires at 2500 ms.
+- With distance available, the cue starts in PREANNOUNCEMENT beyond
+  3 km. It enters ANNOUNCEMENT at 3 km, HIGH_GUIDING at 300 m and
+  HIGH_GUIDING_DETAIL at 80 m. The thresholds are local choices for
+  High3, not measured donor thresholds. Retreat requires more than
+  3200, 350 or 100 m respectively on the same step. Missing distance
+  gives NONE and the normal cue. The existing Near turns filter still
+  applies. A phase change alone never restarts the entrance animation.
+- PASSED is a transition in the diagnostic log when the advertised
+  successor becomes the primary cue on the same route and source.
+  Zero distance, a new ID alone or a withdrawn step do not qualify.
+  No previous turn is overlaid on the next one.
 - `nav.js` reads Guidance, ProjectedModeGuiding and the phone navigation
   flags. It polls GuidanceEventList while routing. A route change discards
   previous queries. A phone step expires after three seconds. Confirmed

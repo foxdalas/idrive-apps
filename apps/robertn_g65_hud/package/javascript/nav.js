@@ -200,7 +200,7 @@ function decodeEvent(e) {
         m.exitAngle = Number.isInteger(a) && a >= -360 && a <= 360 ? ((a % 360) + 360) % 360 : null;
         // driveDirection: the traffic side (LEFT: drive on the left, clockwise roundabouts; seen: LEFT on the drive, in
         // Australia, with a lane for right turns and U-turns). exitAngle: degrees clockwise from straight on (hud-nav.js)
-        // missing or unknown: left (the only side seen on a car yet; the arrow still points at the exit's angle)
+        // Without a known traffic side, show the numbered ring only.
         const side = enumOf('Side', b.driveDirection);
         m.side = side === 'RIGHT' ? 'right' : side === 'LEFT' ? 'left' : null;
         if (!m.side) m.exitAngle = null;
@@ -494,6 +494,11 @@ function Tracker() {
             if (!r.ok) { lastErr = r.error; return r; }
             lastErr = null; lastDataAt = now;
             turn = r.events[0] ? Object.assign({}, r.events[0], { then: staleThen(r.uids) ? null : thenOf(r.events[0], r.events[1]) }) : null; turnAt = now;
+            // Keep the advertised successor even when it is too far for
+            // the companion arrow. A UID jump alone may be a reroute.
+            const next = r.events[1];
+            if (turn && turn.uid && next && next.uid > turn.uid && !next.unreliable && next.kind !== 'follow')
+                turn.successor = { uid:next.uid, kind:next.kind, dir:next.dir };
             if (!turn && !dart && turnKey) { lanes.clear(); turnKey = ''; stepUid = null; }
             seen(turn, now, r.uids[0]);
             return r;
@@ -557,6 +562,7 @@ function Tracker() {
                 const d = metres(m);
                 if (!m.lanes && (d === null || d >= NEAR_M)) return { show: null, giveWay: false };
             }
+            m.routeEpoch = epoch;
             return { show: m, giveWay: false };
         },
         laneStatus: () => lanes.report(),

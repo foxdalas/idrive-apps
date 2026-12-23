@@ -33,9 +33,9 @@ function check(name, box, image) {
         top = Math.floor(py + Math.min(top - py, (top - py) * p.scale) + p.y);
     }
     left += x - 1; top += y - 1; right += x + 1; bottom += y + 1;
-    assert(left >= 120 && top >= 100 && right <= 680 && bottom <= 380, name + ' outside grid');
+    assert(left >= 120 && top >= 100 && right <= 680 && bottom <= 380, name + ' outside grid ' + [left,top,right,bottom]);
     if (box === ROW) assert(left >= 464 && bottom <= 199);
-    else assert(bottom <= 178);
+    else assert(bottom <= 178, name + ' bottom ' + bottom);
     for (const [l, t, r, b] of stock) {
         const gap = Math.max(left - r, l - right, top - b, t - bottom);
         assert(gap > 0, name + ' overlaps a High3 node');
@@ -58,7 +58,8 @@ for (const t of turns) for (const [unit, dist, road] of [
 ]) {
     const turn = Object.assign({ road, unit, dist }, t);
     if (!road) turn.then = { kind: 'turn', dir: 'LEFT' };
-    check('turn', TURN, art.turn(turn, true));
+    for (const phase of ['PREANNOUNCEMENT','ANNOUNCEMENT','HIGH_GUIDING','HIGH_GUIDING_DETAIL'])
+        check('turn ' + phase, TURN, art.turn(Object.assign({phase}, turn), true));
 }
 for (let n = 1; n <= 13; ++n) for (const rec of [0, Math.floor(n / 2), n - 1])
     for (const dir of ['LEFT', 'STRAIGHT_ON', 'SLIGHT_LEFT', 'RIGHT', 'UTURN_LEFT']) {

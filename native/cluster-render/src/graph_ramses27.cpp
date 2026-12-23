@@ -254,7 +254,8 @@ const struct {
     const char *name;
     unsigned bit;
 } kAttributes[] = {{"a_position", kAttrPosition}, {"a_normal", kAttrNormal}, {"a_texcoord", kAttrTexcoord},
-                   {"a_color", kAttrColor}};
+                   {"a_color", kAttrColor},       {"a_texcoord1", kAttrTexcoord1}, {"a_texcoord2", kAttrTexcoord2},
+                   {"a_color1", kAttrColor1}};
 
 unsigned effect_attributes(const ramses::Effect &fx)
 {
@@ -894,34 +895,34 @@ public:
             return false;
         Part &p = it->second;
         const unsigned reads = cached_attributes(p.effect_id, *p.effect);
-        const unsigned has = kAttrPosition | (g.normal ? kAttrNormal : 0) | (g.texcoord ? kAttrTexcoord : 0) |
-                             (g.color ? kAttrColor : 0);
+        const unsigned has = geometry_attributes(g);
         if (!(reads & kAttrPosition) || (reads & ~has))
             return false;
         auto array = [this](ramses::EDataType t, uint32_t n, const void *data) {
             return scene_->createArrayResource(t, n, data);
         };
         ramses::ArrayResource *pos = array(ramses::EDataType::Vector3F, g.vertices, g.position);
-        ramses::ArrayResource *nor = reads & kAttrNormal ? array(ramses::EDataType::Vector3F, g.vertices, g.normal) : nullptr;
-        ramses::ArrayResource *uv =
-            reads & kAttrTexcoord ? array(ramses::EDataType::Vector2F, g.vertices, g.texcoord) : nullptr;
-        ramses::ArrayResource *col = reads & kAttrColor ? array(ramses::EDataType::Vector4F, g.vertices, g.color) : nullptr;
         ramses::ArrayResource *idx = array(ramses::EDataType::UInt16, g.indices, g.index);
         std::vector<ramses::ArrayResource *> res;
-        for (ramses::ArrayResource *r : {pos, nor, uv, col, idx})
+        for (ramses::ArrayResource *r : {pos, idx})
             if (r)
                 res.push_back(r);
         ramses::AttributeInput in;
-        bool good = pos && idx && (!(reads & kAttrNormal) || nor) && (!(reads & kAttrTexcoord) || uv) &&
-                    (!(reads & kAttrColor) || col) && ok(p.effect->findAttributeInput("a_position", in)) &&
+        bool good = pos && idx && ok(p.effect->findAttributeInput("a_position", in)) &&
                     ok(p.geo->setInputBuffer(in, *pos)) && ok(p.geo->setIndices(*idx)) &&
                     ok(p.mesh->setIndexCount(g.indices));   /* bound before its indices existed */
-        if (good && nor)
-            good = ok(p.effect->findAttributeInput("a_normal", in)) && ok(p.geo->setInputBuffer(in, *nor));
-        if (good && uv)
-            good = ok(p.effect->findAttributeInput("a_texcoord", in)) && ok(p.geo->setInputBuffer(in, *uv));
-        if (good && col)
-            good = ok(p.effect->findAttributeInput("a_color", in)) && ok(p.geo->setInputBuffer(in, *col));
+        /* Every other attribute the vertex shader reads, of its width. */
+        for (const VertexAttribute &a : kVertexAttributes) {
+            if (!good || !(reads & a.bit))
+                continue;
+            const ramses::EDataType t = a.width == 2   ? ramses::EDataType::Vector2F
+                                        : a.width == 3 ? ramses::EDataType::Vector3F
+                                                       : ramses::EDataType::Vector4F;
+            ramses::ArrayResource *r = array(t, g.vertices, g.*a.data);
+            if (r)
+                res.push_back(r);
+            good = r && ok(p.effect->findAttributeInput(a.name, in)) && ok(p.geo->setInputBuffer(in, *r));
+        }
         if (good && !p.grouped)
             good = p.grouped = ok(views_[p.view].group->addMeshNode(*p.mesh, part));
         if (!good) {

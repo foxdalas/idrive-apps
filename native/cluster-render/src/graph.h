@@ -319,8 +319,11 @@ inline PartLook quad_look()
 }
 
 /* Vertex attributes, as bits of a mask: what a part's geometry carries and
- * what its vertex shader reads (a_position, a_normal, a_texcoord, a_color). */
-const unsigned kAttrNormal = 1, kAttrTexcoord = 2, kAttrColor = 4, kAttrPosition = 8;
+ * what its vertex shader reads (a_position, a_normal, a_texcoord, a_color,
+ * and the second and third texture coordinates and the second colour,
+ * a_texcoord1, a_texcoord2, a_color1). */
+const unsigned kAttrNormal = 1, kAttrTexcoord = 2, kAttrColor = 4, kAttrPosition = 8, kAttrTexcoord1 = 16,
+               kAttrTexcoord2 = 32, kAttrColor1 = 64;
 
 /* A part's vertices and triangles. Positions and normals are xyz, texture
  * coordinates uv, colours rgba, one per vertex; an attribute it lacks is
@@ -328,8 +331,31 @@ const unsigned kAttrNormal = 1, kAttrTexcoord = 2, kAttrColor = 4, kAttrPosition
 struct Geometry {
     uint32_t vertices = 0, indices = 0;
     const float *position = nullptr, *normal = nullptr, *texcoord = nullptr, *color = nullptr;
+    const float *texcoord1 = nullptr, *texcoord2 = nullptr, *color1 = nullptr;
     const uint16_t *index = nullptr;
 };
+
+/* Every attribute but a_position: its bit, its name in a vertex shader,
+ * its floats a vertex, and where a Geometry holds it. */
+struct VertexAttribute {
+    unsigned bit;
+    const char *name;
+    uint32_t width;
+    const float *Geometry::*data;
+};
+const VertexAttribute kVertexAttributes[] = {
+    {kAttrNormal, "a_normal", 3, &Geometry::normal},          {kAttrTexcoord, "a_texcoord", 2, &Geometry::texcoord},
+    {kAttrColor, "a_color", 4, &Geometry::color},             {kAttrTexcoord1, "a_texcoord1", 2, &Geometry::texcoord1},
+    {kAttrTexcoord2, "a_texcoord2", 2, &Geometry::texcoord2}, {kAttrColor1, "a_color1", 4, &Geometry::color1}};
+/* The attributes g carries (kAttr* bits, a_position's included). */
+inline unsigned geometry_attributes(const Geometry &g)
+{
+    unsigned bits = kAttrPosition;
+    for (const VertexAttribute &a : kVertexAttributes)
+        if (g.*a.data)
+            bits |= a.bit;
+    return bits;
+}
 
 /* Value: a shared value's (Graph::value), its node a value's handle. */
 enum class Animated { Rotate, Translate, Scale, Uniform, Value };

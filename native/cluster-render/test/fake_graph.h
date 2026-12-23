@@ -392,8 +392,7 @@ public:
         auto it = pending.parts.find(part);
         if (it == pending.parts.end())
             return false;
-        const unsigned has_attrs = kAttrPosition | (g.normal ? kAttrNormal : 0) | (g.texcoord ? kAttrTexcoord : 0) |
-                                   (g.color ? kAttrColor : 0);
+        const unsigned has_attrs = geometry_attributes(g);
         unsigned reads = kAttrPosition;
         if (effect_attributes && effect_attributes->count(it->second.effect))
             reads = effect_attributes->at(it->second.effect);
@@ -404,8 +403,10 @@ public:
         it->second.indices = g.indices;
         it->second.attributes = has_attrs;
         it->second.geometries++;
-        geometry_bytes += (size_t)g.vertices * 4 * (3 + (g.normal ? 3 : 0) + (g.texcoord ? 2 : 0) + (g.color ? 4 : 0)) +
-                          (size_t)g.indices * 2;
+        size_t floats = 3;
+        for (const VertexAttribute &a : kVertexAttributes)
+            floats += g.*a.data ? a.width : 0;
+        geometry_bytes += (size_t)g.vertices * 4 * floats + (size_t)g.indices * 2;
         return true;
     }
     bool pose(int part, const Pose &p) override
@@ -814,14 +815,20 @@ public:
         unsigned a = 0;
         const struct { const char *name; unsigned bit; } names[] = {
             {"a_position", kAttrPosition}, {"a_normal", kAttrNormal}, {"a_texcoord", kAttrTexcoord},
-            {"a_color", kAttrColor}};
+            {"a_color", kAttrColor}, {"a_texcoord1", kAttrTexcoord1}, {"a_texcoord2", kAttrTexcoord2},
+            {"a_color1", kAttrColor1}};
+        /* "in vec2 a_texcoord" is no declaration of a_texcoord1 */
+        auto declares = [&v](const std::string &d) {
+            for (size_t at = v.find(d); at != std::string::npos; at = v.find(d, at + 1))
+                if (at + d.size() == v.size() || !(std::isalnum((unsigned char)v[at + d.size()]) || v[at + d.size()] == '_'))
+                    return true;
+            return false;
+        };
         for (const auto &n : names)
-            if (v.find(std::string("attribute vec3 ") + n.name) != std::string::npos ||
-                v.find(std::string("attribute vec2 ") + n.name) != std::string::npos ||
-                v.find(std::string("in vec3 ") + n.name) != std::string::npos || /* GLSL ES 3.00 */
-                v.find(std::string("in vec2 ") + n.name) != std::string::npos || v.find(std::string("in vec4 ") + n.name) != std::string::npos ||
-                v.find(std::string("attribute vec4 ") + n.name) != std::string::npos)
-                a |= n.bit;
+            for (const char *decl : {"attribute vec2 ", "attribute vec3 ", "attribute vec4 ", "in vec2 ", "in vec3 ",
+                                     "in vec4 "}) /* GLSL ES 1.00 and 3.00 */
+                if (declares(std::string(decl) + n.name))
+                    a |= n.bit;
         effects[next_effect] = fs;
         attrs[next_effect] = a;
         sources[next_effect] = std::string(vs) + "\n" + fs;

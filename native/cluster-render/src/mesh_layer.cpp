@@ -8,15 +8,12 @@
 
 namespace crs {
 
-unsigned MeshData::attributes() const
-{
-    return kAttrPosition | (normal.empty() ? 0 : kAttrNormal) | (texcoord.empty() ? 0 : kAttrTexcoord) |
-           (color.empty() ? 0 : kAttrColor);
-}
+unsigned MeshData::attributes() const { return geometry_attributes(geometry()); }
 
 size_t MeshData::bytes() const
 {
-    return (position.size() + normal.size() + texcoord.size() + color.size()) * 4 + index.size() * 2;
+    return (position.size() + normal.size() + texcoord.size() + color.size() + texcoord1.size() + texcoord2.size() +
+            color1.size()) * 4 + index.size() * 2;
 }
 
 Geometry MeshData::geometry() const
@@ -28,6 +25,9 @@ Geometry MeshData::geometry() const
     g.normal = normal.empty() ? nullptr : normal.data();
     g.texcoord = texcoord.empty() ? nullptr : texcoord.data();
     g.color = color.empty() ? nullptr : color.data();
+    g.texcoord1 = texcoord1.empty() ? nullptr : texcoord1.data();
+    g.texcoord2 = texcoord2.empty() ? nullptr : texcoord2.data();
+    g.color1 = color1.empty() ? nullptr : color1.data();
     g.index = index.data();
     return g;
 }
@@ -129,10 +129,9 @@ bool MeshLayer::set_geometry(uint32_t part, MeshData &&data, int64_t now_ms, std
         *err = "a target's mesh layers draw at most 786432 indices together";
         return false;
     }
-    static const struct { unsigned bit; const char *name; } attrs[] = {
-        {kAttrNormal, "a_normal"}, {kAttrTexcoord, "a_texcoord"}, {kAttrColor, "a_color"}};
-    for (const auto &a : attrs)
-        if ((p.attributes & a.bit) && !(data.attributes() & a.bit)) {
+    const unsigned carries = data.attributes();
+    for (const VertexAttribute &a : kVertexAttributes)
+        if ((p.attributes & a.bit) && !(carries & a.bit)) {
             *err = std::string("the part's vertex shader reads ") + a.name + ", which the geometry lacks";
             return false;
         }

@@ -1608,6 +1608,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
                                  {"curves", "1"},
                                  {"nodes", "1"},
                                  {"draw", "1"},
+                                 {"attributes", "2"},
                                  {"instances", comp_->instancing() ? "1" : "0"},
                                  {"cube", "1"},
                                  {"values", "1"},
@@ -2637,6 +2638,12 @@ void Server::on_mesh(Client &c, const char *body, size_t n, int64_t now_ms)
         floats_le(h.texcoord, (size_t)h.vertices * 2, &d.texcoord);
     if (h.color)
         floats_le(h.color, (size_t)h.vertices * 4, &d.color);
+    if (h.texcoord1)
+        floats_le(h.texcoord1, (size_t)h.vertices * 2, &d.texcoord1);
+    if (h.texcoord2)
+        floats_le(h.texcoord2, (size_t)h.vertices * 2, &d.texcoord2);
+    if (h.color1)
+        floats_le(h.color1, (size_t)h.vertices * 4, &d.color1);
     d.index.resize(h.indices);
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
     if (h.indices)

@@ -221,7 +221,8 @@ const struct {
     const char *name;
     unsigned bit;
 } kAttributes[] = {{"a_position", kAttrPosition}, {"a_normal", kAttrNormal}, {"a_texcoord", kAttrTexcoord},
-                   {"a_color", kAttrColor}};
+                   {"a_color", kAttrColor},       {"a_texcoord1", kAttrTexcoord1}, {"a_texcoord2", kAttrTexcoord2},
+                   {"a_color1", kAttrColor1}};
 
 /* The sampler types name is declared with in src (sampler2D, samplerCube),
  * comments skipped: RAMSES 19 reflects both kinds as one data type, so a
@@ -940,35 +941,43 @@ public:
             return false;
         Part &p = it->second;
         const unsigned reads = cached_attributes(p.effect_id, *p.effect);
-        const unsigned has = kAttrPosition | (g.normal ? kAttrNormal : 0) | (g.texcoord ? kAttrTexcoord : 0) |
-                             (g.color ? kAttrColor : 0);
+        const unsigned has = geometry_attributes(g);
         if (!(reads & kAttrPosition) || (reads & ~has))
             return false;
         std::vector<const ramses::Resource *> res;
         const ramses::Vector3fArray *pos = client_.createConstVector3fArray(g.vertices, g.position);
-        const ramses::Vector3fArray *nor =
-            reads & kAttrNormal ? client_.createConstVector3fArray(g.vertices, g.normal) : nullptr;
-        const ramses::Vector2fArray *uv =
-            reads & kAttrTexcoord ? client_.createConstVector2fArray(g.vertices, g.texcoord) : nullptr;
-        const ramses::Vector4fArray *col =
-            reads & kAttrColor ? client_.createConstVector4fArray(g.vertices, g.color) : nullptr;
         const ramses::UInt16Array *idx = client_.createConstUInt16Array(g.indices, g.index);
-        for (const ramses::Resource *r : {(const ramses::Resource *)pos, (const ramses::Resource *)nor,
-                                          (const ramses::Resource *)uv, (const ramses::Resource *)col,
-                                          (const ramses::Resource *)idx})
+        for (const ramses::Resource *r : {(const ramses::Resource *)pos, (const ramses::Resource *)idx})
             if (r)
                 res.push_back(r);
         ramses::AttributeInput in;
-        bool good = pos && idx && (!(reads & kAttrNormal) || nor) && (!(reads & kAttrTexcoord) || uv) &&
-                    (!(reads & kAttrColor) || col) && ok(p.effect->findAttributeInput("a_position", in)) &&
+        bool good = pos && idx && ok(p.effect->findAttributeInput("a_position", in)) &&
                     ok(p.geo->setInputBuffer(in, *pos)) && ok(p.geo->setIndices(*idx)) &&
                     ok(p.mesh->setIndexCount(g.indices));   /* bound before its indices existed */
-        if (good && nor)
-            good = ok(p.effect->findAttributeInput("a_normal", in)) && ok(p.geo->setInputBuffer(in, *nor));
-        if (good && uv)
-            good = ok(p.effect->findAttributeInput("a_texcoord", in)) && ok(p.geo->setInputBuffer(in, *uv));
-        if (good && col)
-            good = ok(p.effect->findAttributeInput("a_color", in)) && ok(p.geo->setInputBuffer(in, *col));
+        /* Every other attribute the vertex shader reads, of its width. */
+        for (const VertexAttribute &a : kVertexAttributes) {
+            if (!good || !(reads & a.bit))
+                continue;
+            const float *data = g.*a.data;
+            const ramses::Resource *r = nullptr;
+            bool bound = false;
+            if (a.width == 2) {
+                const ramses::Vector2fArray *v = client_.createConstVector2fArray(g.vertices, data);
+                r = v;
+                bound = v && ok(p.effect->findAttributeInput(a.name, in)) && ok(p.geo->setInputBuffer(in, *v));
+            } else if (a.width == 3) {
+                const ramses::Vector3fArray *v = client_.createConstVector3fArray(g.vertices, data);
+                r = v;
+                bound = v && ok(p.effect->findAttributeInput(a.name, in)) && ok(p.geo->setInputBuffer(in, *v));
+            } else {
+                const ramses::Vector4fArray *v = client_.createConstVector4fArray(g.vertices, data);
+                r = v;
+                bound = v && ok(p.effect->findAttributeInput(a.name, in)) && ok(p.geo->setInputBuffer(in, *v));
+            }
+            if (r)
+                res.push_back(r);
+            good = bound;
+        }
         if (good && !p.grouped)
             good = p.grouped = ok(views_[p.view].group->addMeshNode(*p.mesh, part));
         if (!good) {

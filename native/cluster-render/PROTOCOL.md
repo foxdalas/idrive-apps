@@ -372,7 +372,11 @@ be mat4:
 model, view, projection) and `u_normal` (the inverse transpose of `u_mv`).
 A part's vertex shader reads `vec3 a_position` (an `attribute`, or `in` in
 GLSL ES 3.00) and any of `vec3 a_normal`, `vec2 a_texcoord`, `vec4
-a_color`; its geometry must carry every attribute it reads.
+a_color`, and, to a service whose hello has `attributes` 2, `vec2
+a_texcoord1`, `vec2 a_texcoord2` and `vec4 a_color1` (a second and third
+texture coordinate and a second colour, so a converted mesh keeps its whole
+vertex format); its geometry must carry every attribute it reads (else
+`the part's vertex shader reads a_color1, which the geometry lacks`).
 
 ### Uniforms
 
@@ -389,11 +393,20 @@ not have is dropped.
 ```
 u32 ref | u32 part | u32 vertices | u32 indices | u8 mask |
 f32 positions (xyz per vertex) |
-[f32 normals (xyz)]    mask 1
-[f32 texcoords (uv)]   mask 2
-[f32 colors (rgba)]    mask 4
+[f32 normals (xyz)]      mask 1    a_normal
+[f32 texcoords (uv)]     mask 2    a_texcoord
+[f32 colors (rgba)]      mask 4    a_color
+[f32 texcoords1 (uv)]    mask 8    a_texcoord1  (hello attributes 2)
+[f32 texcoords2 (uv)]    mask 16   a_texcoord2  (hello attributes 2)
+[f32 colors1 (rgba)]     mask 32   a_color1     (hello attributes 2)
 u16 indices (as the part's draw mode takes them)
 ```
+
+The arrays come in this order, each present only with its bit; an older
+service refuses bits 8, 16 and 32 (`mesh mask bits are 1 (normals), 2
+(texcoords) and 4 (colors)`), and every service refuses bits 64 and 128.
+The C++ client's `Geometry` has `texcoords1`, `texcoords2`, `colors1`
+(`takes_attributes2()`), the Node client's geometry the same keys.
 
 All little-endian. 1 to 65535 vertices; 1 to 196605 indices, as many as
 the part's draw mode takes (whole triangles by default), each less than the
@@ -1330,7 +1343,7 @@ Every JSON message has `ev`.
 
 | ev | Fields | When |
 |---|---|---|
-| `hello` | `proto`, `backend` (`id7`, or `id8` on iDrive 8), `targets` (`map:1088x480,panel:1920x720,hud:800x480`, `hud:480x240` once the service has found the F Series HUD: then a client with anything on `hud` is closed and connects again, so lay out from each hello's sizes, README.md "Targets"; on iDrive 8 `map:874x749,hud:353x203,guide:702x213,widget:2240x896,popup:2240x896`, then any a drop-in adds, README.md "iDrive 8"), `repeat` (1: takes `repeat`), `always_packed` (1: takes a video layer's `always_packed`; absent from older services), `host_edge` (1: takes a `host`'s `edge_*`; absent from older services), `preload` (1: knows a layer's `preload`; absent from older services), `others_fps` (1: knows a layer's `others_fps`; absent from older services), `render_state` (1: takes the [render state](#render-state) fields), `samplers` (1: takes the [mipmaps and samplers](#mipmaps-and-samplers) fields), `host_layers` (1: takes `host` with `into`, `unhost` and a layer's `hosted`; absent from older services), `host_hide` (1: takes a host's `hide`, [Hosting from layers](#hosting-from-layers); absent from older services), `host_layout` (1: takes a host's `layout` and carries it in the `host` event, [The host's layout](#the-hosts-layout); absent from older services), `host_card` (1: takes a `host`'s `card_*` and carries them in the `host` event, [The host's turn card](#the-hosts-turn-card); absent from older services), `fresh_ms` (1: takes a video layer's `fresh_ms`; absent from older services), `canvas` (1: takes [canvases](#canvases) and the stencil fields), `curves` (1: takes the eased `interp`s, [above](#animations)), `nodes` (1: takes [pivots and parents](#part-hierarchies)), `draw` (1: takes [draw modes](#draw-modes-and-instances)), `instances` (1: takes instances above 1, [same place](#draw-modes-and-instances)), `cube` (1: takes [cube maps](#cube-maps)), `values` (1: takes [shared values](#shared-values)), `text` (1: takes [fonts and text layers](#text); 0 where the renderer refused their shaders; absent from older services), `shm_frames` (1: takes [shared frames](#shared-frames); absent from older services and off Linux), `scene_anim` (1: takes the [edit lines](#scene-edits) `--play` and `--skip`, the display able to play a file's animation sequences; 0 where it cannot; absent from older services), `over_order` (1: takes a `scene`'s `over_order`; absent from older services), `cutout` (1: takes [cut-outs](#cut-outs); 0 where the display can't cut layers (iDrive 8); absent from older services, which answer `unknown op`) | after the client's hello |
+| `hello` | `proto`, `backend` (`id7`, or `id8` on iDrive 8), `targets` (`map:1088x480,panel:1920x720,hud:800x480`, `hud:480x240` once the service has found the F Series HUD: then a client with anything on `hud` is closed and connects again, so lay out from each hello's sizes, README.md "Targets"; on iDrive 8 `map:874x749,hud:353x203,guide:702x213,widget:2240x896,popup:2240x896`, then any a drop-in adds, README.md "iDrive 8"), `repeat` (1: takes `repeat`), `always_packed` (1: takes a video layer's `always_packed`; absent from older services), `host_edge` (1: takes a `host`'s `edge_*`; absent from older services), `preload` (1: knows a layer's `preload`; absent from older services), `others_fps` (1: knows a layer's `others_fps`; absent from older services), `render_state` (1: takes the [render state](#render-state) fields), `samplers` (1: takes the [mipmaps and samplers](#mipmaps-and-samplers) fields), `host_layers` (1: takes `host` with `into`, `unhost` and a layer's `hosted`; absent from older services), `host_hide` (1: takes a host's `hide`, [Hosting from layers](#hosting-from-layers); absent from older services), `host_layout` (1: takes a host's `layout` and carries it in the `host` event, [The host's layout](#the-hosts-layout); absent from older services), `host_card` (1: takes a `host`'s `card_*` and carries them in the `host` event, [The host's turn card](#the-hosts-turn-card); absent from older services), `fresh_ms` (1: takes a video layer's `fresh_ms`; absent from older services), `canvas` (1: takes [canvases](#canvases) and the stencil fields), `curves` (1: takes the eased `interp`s, [above](#animations)), `nodes` (1: takes [pivots and parents](#part-hierarchies)), `draw` (1: takes [draw modes](#draw-modes-and-instances)), `instances` (1: takes instances above 1, [same place](#draw-modes-and-instances)), `cube` (1: takes [cube maps](#cube-maps)), `values` (1: takes [shared values](#shared-values)), `text` (1: takes [fonts and text layers](#text); 0 where the renderer refused their shaders; absent from older services), `attributes` (2: takes a part's `a_texcoord1`, `a_texcoord2` and `a_color1`, [Mesh geometry](#mesh-geometry-m); absent from older services), `shm_frames` (1: takes [shared frames](#shared-frames); absent from older services and off Linux), `scene_anim` (1: takes the [edit lines](#scene-edits) `--play` and `--skip`, the display able to play a file's animation sequences; 0 where it cannot; absent from older services), `over_order` (1: takes a `scene`'s `over_order`; absent from older services), `cutout` (1: takes [cut-outs](#cut-outs); 0 where the display can't cut layers (iDrive 8); absent from older services, which answer `unknown op`) | after the client's hello |
 | `layer` | `ref`, `state`, `reason` | the layer's state changed |
 | `target` | `target`, `state`, `holder`, `reason`, `retry_in_ms`, `rendering`, `guide_disabled`, `disabled`, optional `hud_wait`, `hud_over` (1, only while shown over stock HUD content, [High3 HUD](#high3-hud); absent otherwise and from older services) | a target's state, guarded HUD wait or `hud_over` changed |
 | `hud_context_expired` | `ref` | the standalone HUD's moving road layer expired, with separate timeouts negotiated |

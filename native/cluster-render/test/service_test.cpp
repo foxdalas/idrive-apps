@@ -4134,6 +4134,86 @@ static void canvases_to_an_older_service()
            old.sent("\"op\":\"bind\",\"ref\":" + std::to_string(shown)));
 }
 
+/* A part's second and third texture coordinates and second colour
+ * (a_texcoord1, a_texcoord2, a_color1): the hello says the service takes
+ * them, geometry with all six attributes reaches the renderer whole, a
+ * vertex shader reading one the geometry lacks is refused by name, and an
+ * M message's mask bits 8, 16 and 32 lay the arrays out after the colours. */
+static void extra_attributes()
+{
+    Rig r;
+    cr::Client c("g65", r.path);
+    Events e;
+    e.wire(c);
+    r.clients = {&c};
+    r.pump(50);
+    ok("attributes: the hello says the service takes a_texcoord1, a_texcoord2 and a_color1", c.takes_attributes2());
+    cr::LayerOptions ml;
+    ml.target = "panel";
+    ml.w = 400;
+    ml.h = 300;
+    const uint32_t box = c.mesh(ml, cr::MeshOptions());
+    cr::PartOptions po;
+    po.vs = "#version 300 es\nin vec3 a_position;\nin vec3 a_normal;\nin vec2 a_texcoord;\nin vec4 a_color;\n"
+            "in vec2 a_texcoord1;\nin vec2 a_texcoord2;\nin vec4 a_color1;\nuniform mat4 u_mvp;\nout vec4 v_c;\n"
+            "void main(){v_c=a_color*a_color1+vec4(a_texcoord+a_texcoord1+a_texcoord2,a_normal.x,0.0);"
+            "gl_Position=u_mvp*vec4(a_position,1.0);}";
+    po.fs = "#version 300 es\nprecision mediump float;\nin vec4 v_c;\nout vec4 o;\nvoid main(){o=v_c;}";
+    cr::Geometry g = cube();
+    const size_t v = g.positions.size() / 3;
+    g.texcoords.assign(v * 2, 0.25f);
+    g.colors.assign(v * 4, 1.0f);
+    g.texcoords1.assign(v * 2, 0.5f);
+    g.texcoords2.assign(v * 2, 0.75f);
+    g.colors1.assign(v * 4, 0.5f);
+    ok("attributes: a part reading all seven, given geometry with all seven",
+       c.part(box, 1, po) && c.geometry(box, 1, g));
+    r.pump(400);
+    FakeGraph *fg = r.gpu.graph("panel");
+    unsigned has = 0;
+    if (fg)
+        for (const auto &kv : fg->shown.parts)
+            has |= kv.second.attributes;
+    ok("attributes: the renderer has every attribute of it",
+       has == (crs::kAttrPosition | crs::kAttrNormal | crs::kAttrTexcoord | crs::kAttrColor | crs::kAttrTexcoord1 |
+               crs::kAttrTexcoord2 | crs::kAttrColor1));
+    ok("attributes: no error so far", e.errors.empty());
+
+    Raw raw(r.path);
+    raw.send("{\"op\":\"hello\",\"app\":\"raw\",\"proto\":1}");
+    raw.send("{\"op\":\"layer\",\"ref\":1,\"target\":\"panel\",\"kind\":\"mesh\"}");
+    raw.send("{\"op\":\"part\",\"ref\":1,\"part\":1,\"vs\":\"#version 300 es\\nin vec3 a_position;\\n"
+             "in vec4 a_color1;\\nvoid main(){gl_Position=vec4(a_position,1.0)*a_color1;}\",\"fs\":\"#version 300 "
+             "es\\nprecision mediump float;out vec4 o;void main(){o=vec4(1.0);}\"}");
+    raw.send("{\"op\":\"part\",\"ref\":1,\"part\":2,\"vs\":\"#version 300 es\\nin vec3 a_position;\\n"
+             "in vec2 a_texcoord2;\\nvoid main(){gl_Position=vec4(a_position,a_texcoord2.x);}\",\"fs\":\"#version "
+             "300 es\\nprecision mediump float;out vec4 o;void main(){o=vec4(1.0);}\"}");
+    /* three vertices: positions, then a_texcoord2 (mask 16) alone */
+    std::string tri;
+    for (float f : {0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f}) {
+        char b[4];
+        std::memcpy(b, &f, 4);
+        tri.append(b, 4);
+    }
+    const std::string idx = std::string("\0\0\1\0\2\0", 6);
+    raw.send_message(mesh_body(1, 1, 3, 3, 16, tri + idx));
+    raw.send_message(mesh_body(1, 2, 3, 3, 16, tri + idx));
+    raw.send_message(mesh_body(1, 2, 3, 3, 128, tri + idx));
+    r.pump(100);
+    const std::string ev = raw.events();
+    ok("attributes: a vertex shader reading a_color1 refused geometry without it, by name",
+       ev.find("reads a_color1, which the geometry lacks") != std::string::npos);
+    ok("attributes: a_texcoord2 alone, mask 16, taken",
+       ev.find("\"op\":\"mesh\",\"ref\":1,\"reason\":\"the part's vertex shader reads a_texcoord2") ==
+           std::string::npos);
+    ok("attributes: mask bit 128 refused", ev.find("32 (colors1)") != std::string::npos);
+    const crs::MeshLayer *rm = nullptr;
+    for (const crs::Layer *l : r.svc->compositor().layers())
+        if (std::string(l->kind()) == "mesh" && (!rm || l->id() > rm->id()))
+            rm = static_cast<const crs::MeshLayer *>(l);
+    ok("attributes: the service holds a_texcoord2's bytes after the positions", rm && rm->part_bytes(2) == 3 * 5 * 4 + 6);
+}
+
 /* Eased curves and part hierarchies over the socket with the C++ client:
  * the hello says the service takes them; a pivot numbered after the parts
  * following it, turned by an eased animation; all made again after a
@@ -5646,7 +5726,7 @@ int main()
     const std::string tri(3 * 12, '\0');
     const std::string idx = std::string("\0\0\1\0\2\0", 6);
     rawm.send_message(mesh_body(1, 1, 3, 3, 0, tri.substr(0, 10)));
-    rawm.send_message(mesh_body(1, 1, 3, 3, 8, tri + idx));
+    rawm.send_message(mesh_body(1, 1, 3, 3, 64, tri + idx));
     rawm.send_message(mesh_body(1, 1, 1000000, 3, 0, tri + idx));
     rawm.send_message(mesh_body(1, 1, 3, 4, 0, tri + idx + std::string(2, '\0')));
     rawm.send_message(mesh_body(1, 1, 3, 3, 0, tri + std::string("\0\0\1\0\7\0", 6)));
@@ -5888,6 +5968,7 @@ int main()
     canvases_over_socket();
     canvases_to_an_older_service();
     motion_over_socket();
+    extra_attributes();
     animations_after_a_reconnect();
     values_over_socket();
     text_helper();

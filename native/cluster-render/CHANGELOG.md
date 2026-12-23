@@ -10,6 +10,11 @@ panels, its lane row with the own-lane arrow, and its dock band, a
 full-width glow behind the lanes, above the cluster's own speed) can take
 part in a turn handoff.
 
+A mesh part can carry a second and third texture coordinate and a second
+colour (`a_texcoord1`, `a_texcoord2`, `a_color1`, mask bits 8, 16 and 32
+of a geometry message), so a converted 3D model keeps its full vertex
+format. The hello says `attributes: 2`.
+
 ## 0.11.8
 
 When the cluster disables the HUD slot, the HUD layer is hidden from

@@ -228,6 +228,9 @@ struct PartOptions {
  * empty), up to 65535 vertices and 196605 indices. */
 struct Geometry {
     std::vector<float> positions, normals, texcoords, colors;
+    /* a_texcoord1, a_texcoord2 (uv) and a_color1 (rgba): to a service
+     * whose hello has attributes 2 */
+    std::vector<float> texcoords1, texcoords2, colors1;
     std::vector<uint16_t> indices;
 };
 
@@ -555,6 +558,9 @@ public:
     bool takes_instances() const { return instances_; }
     /* The service's hello takes cube maps (cube()). */
     bool takes_cube() const { return cube_; }
+    /* The service's hello takes a_texcoord1, a_texcoord2 and a_color1
+     * (Geometry::texcoords1, texcoords2, colors1). */
+    bool takes_attributes2() const { return attributes_ >= 2; }
     /* The service's hello takes shared values (value(), link()). */
     bool takes_values() const { return values_; }
     /* The service's hello takes --play and --skip edit lines (edit()). */
@@ -706,6 +712,7 @@ private:
     bool draw_ = false;             /* and draw modes */
     bool instances_ = false;        /* and instances above 1 */
     bool cube_ = false;             /* and cube maps */
+    int attributes_ = 0;            /* the vertex attributes it takes: 2, the second ones too */
     bool values_ = false;           /* and shared values */
     bool shm_frames_ = false;       /* and video frames in shared memory (PROTOCOL.md "Shared frames") */
     bool bin_slot_ = false;         /* and binary S slot notifications */

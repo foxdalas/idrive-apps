@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
@@ -178,6 +179,7 @@ void Client::disconnect(int64_t now_ms)
     hud_wait.clear();
     trip_large_ = false;
     repeats_ = always_packed_ = preload_ = others_fps_ = render_state_ = samplers_ = host_layers_ = host_hide_ = host_layout_ = host_card_ = fresh_ms_ = canvas_ = curves_ = nodes_ = draw_ = instances_ = cube_ = values_ = shm_frames_ = bin_slot_ = scene_anim_ = over_order_ = text_ = false;
+    attributes_ = 0;
     shm_.clear();
     shm_due_.clear();
     if (cur_fd_ >= 0)
@@ -287,6 +289,7 @@ void Client::read_events()
             draw_ = j["draw"] == "1";
             instances_ = j["instances"] == "1";
             cube_ = j["cube"] == "1";
+            attributes_ = std::atoi(j["attributes"].c_str());
             values_ = j["values"] == "1";
             shm_frames_ = j["shm_frames"] == "1";
             bin_slot_ = j["bin_slot"] == "1";
@@ -1263,6 +1266,8 @@ bool Client::geometry(uint32_t ref, uint32_t part, const Geometry &g)
     const size_t v = g.positions.size() / 3;
     if (g.positions.size() % 3 || v < 1 || v > kMaxMeshVertices || (!g.normals.empty() && g.normals.size() != v * 3) ||
         (!g.texcoords.empty() && g.texcoords.size() != v * 2) || (!g.colors.empty() && g.colors.size() != v * 4) ||
+        (!g.texcoords1.empty() && g.texcoords1.size() != v * 2) ||
+        (!g.texcoords2.empty() && g.texcoords2.size() != v * 2) || (!g.colors1.empty() && g.colors1.size() != v * 4) ||
         g.indices.empty() || g.indices.size() > kMaxMeshIndices)
         return false;
     for (uint16_t i : g.indices)
@@ -1271,7 +1276,9 @@ bool Client::geometry(uint32_t ref, uint32_t part, const Geometry &g)
     std::string &m = it->second.parts[part].geometry;
     m = mesh_message(ref, part, (uint32_t)v, g.positions.data(), g.normals.empty() ? nullptr : g.normals.data(),
                      g.texcoords.empty() ? nullptr : g.texcoords.data(), g.colors.empty() ? nullptr : g.colors.data(),
-                     (uint32_t)g.indices.size(), g.indices.data());
+                     g.texcoords1.empty() ? nullptr : g.texcoords1.data(),
+                     g.texcoords2.empty() ? nullptr : g.texcoords2.data(),
+                     g.colors1.empty() ? nullptr : g.colors1.data(), (uint32_t)g.indices.size(), g.indices.data());
     if (!held(ref))
         queue_message(m);
     send_now();

@@ -30,6 +30,7 @@ struct MeshParams {
 struct MeshData {
     uint32_t vertices = 0;
     std::vector<float> position, normal, texcoord, color;
+    std::vector<float> texcoord1, texcoord2, color1;   /* a_texcoord1, a_texcoord2, a_color1 */
     std::vector<uint16_t> index;
 
     /* The attributes it carries (kAttr* bits). */

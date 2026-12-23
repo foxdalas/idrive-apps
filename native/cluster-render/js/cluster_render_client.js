@@ -132,9 +132,10 @@ function frameMessage(ref, id, rects, pixels) {
 
 /* A mesh message: u32 ref, part, vertices, indices, u8 mask, then the
  * float32 arrays and the u16 indices. */
+const MESH_ARRAYS = ['normals', 'texcoords', 'colors', 'texcoords1', 'texcoords2', 'colors1'];
 function meshMessage(ref, part, g) {
     const v = g.positions.length / 3;
-    const arrays = [g.positions, g.normals, g.texcoords, g.colors].filter((a) => a && a.length);
+    const arrays = [g.positions].concat(MESH_ARRAYS.map((k) => g[k])).filter((a) => a && a.length);
     const floats = arrays.reduce((n, a) => n + a.length, 0);
     const bodyLen = 17 + floats * 4 + g.indices.length * 2;
     const m = Buffer.allocUnsafe(5 + bodyLen);
@@ -144,8 +145,7 @@ function meshMessage(ref, part, g) {
     m.writeUInt32LE(part >>> 0, 9);
     m.writeUInt32LE(v, 13);
     m.writeUInt32LE(g.indices.length, 17);
-    m[21] = (g.normals && g.normals.length ? 1 : 0) | (g.texcoords && g.texcoords.length ? 2 : 0) |
-        (g.colors && g.colors.length ? 4 : 0);
+    m[21] = MESH_ARRAYS.reduce((mask, k, i) => mask | (g[k] && g[k].length ? 1 << i : 0), 0);
     let off = 22;
     arrays.forEach((a) => { for (let i = 0; i < a.length; i++, off += 4) m.writeFloatLE(a[i], off); });
     for (let i = 0; i < g.indices.length; i++, off += 2) m.writeUInt16LE(g.indices[i], off);
@@ -955,7 +955,9 @@ class ClusterRender extends EventEmitter {
     }
 
     /* g: positions (xyz), normals (xyz), texcoords (uv), colors (rgba) per
-     * vertex, the last three optional, and indices, as many as the part's
+     * vertex, the last three optional, texcoords1 and texcoords2 (uv) and
+     * colors1 (rgba), optional, to a service whose hello has attributes 2,
+     * and indices, as many as the part's
      * draw mode takes (whole triangles by default). The service takes a
      * part's new geometry at most once a second. */
     geometry(ref, part, g) {
@@ -964,7 +966,8 @@ class ClusterRender extends EventEmitter {
         const v = g.positions.length / 3;
         const per = (a, n) => !a || !a.length || a.length === v * n;
         if (!p || !(v >= 1 && v <= 65535 && Number.isInteger(v)) || !per(g.normals, 3) || !per(g.texcoords, 2) ||
-            !per(g.colors, 4) || !(g.indices.length >= 1 && g.indices.length <= 196605)) {
+            !per(g.colors, 4) || !per(g.texcoords1, 2) || !per(g.texcoords2, 2) || !per(g.colors1, 4) ||
+            !(g.indices.length >= 1 && g.indices.length <= 196605)) {
             return false;
         }
         for (let i = 0; i < g.indices.length; i++) if (!(g.indices[i] < v)) return false;

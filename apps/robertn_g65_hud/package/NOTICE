@@ -5,7 +5,9 @@ bfecc14c23053159a461fe39f8977fa9686d66bf. See LICENSES/bimmer-lab.txt
 and LICENSES/kit.txt. The new G65 integration is GPL-3.0-or-later.
 The navigation graphics and raster glyphs in hud/shud030.bin, the vehicle
 geometry used for the rear views in hud/vehicles.bin, the bend chevrons
-in hud/chevrons030.bin, the G65 display
+in hud/chevrons030.bin, the G65 manoeuvre arrows, lane icons and the BMW TN UI
+and BMW Numerals UI glyphs in hud/g65hud.bin, the G65 colour tokens in
+hud/palette.json, the G65 display
 masks in the desktop reference and the original artwork used for the
 launcher icon are BMW resources, outside the software licences. The source
 package uses the head unit's own SDK at install time.

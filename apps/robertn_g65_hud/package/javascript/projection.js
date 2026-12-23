@@ -10,7 +10,6 @@ const { navKey } = require('./hud_nav');
 const { Trace } = require('./trace030');
 const { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip, laneView } = require('./context030');
 const motion = require('./motion030');
-const Halo = require('./halo030');
 const Nav = require('./nav');
 const { CcpMotion } = require('./ccp030');
 const Dock = require('./dock030');
@@ -461,9 +460,8 @@ class Projection {
         }
         if (this.exit && (!previous || !previous.shown || this.exit.id !== id || !this.setting('motion') ||
             now < this.exit.at || now-this.exit.at >= motion.ENTER)) this.exit = null;
-        // The halo is baked in once per still, never per frame.
-        const still = previous && previous.stillKey === key ? previous.still :
-            Halo.halo(this.art.turn(m, street), TURN.w, TURN.h, Halo.PANEL);
+        // The G65 panels carry their own background (no halo).
+        const still = previous && previous.stillKey === key ? previous.still : this.art.turn(m, street);
         const elapsed = this.exit && Math.floor((now-this.exit.at)/50)*50;
         const pic = this._picture('turn', TURN, this.exit ? key+'@'+elapsed : key,
             () => this.exit ? motion.handoff(this.exit.before, still, elapsed, near ? .80 : .55) : still);
@@ -543,7 +541,7 @@ class Projection {
     _lanes(m) {
         if (!this.setting('lanes') || !m.lanes) return null;
         return laneView(m.lanes, { bar: this.setting('laneBargraph'), next: this.setting('laneSecondRow'),
-            ccp: this.setting('laneCcp'), room: m.native === true && !m.projected });
+            ccp: this.setting('laneCcp') });
     }
     _stopMotion(pic) {
         pic.at = null;

@@ -3,6 +3,7 @@
 // G65 donor viewport. This module has no socket, display service or vehicle
 // input. Only the settings page and the desktop checker use these pixels.
 const zlib = require('zlib');
+const G65 = require('../package/javascript/g65030');
 const palette = require('../package/javascript/tokens030').accents;
 const EMERGENCY = ['NoDisplay', 'PreWarning1', 'PreWarning2', 'DisplayEmergencyStop', 'DisplayWarningStop',
     'DisplayWarningStopHor', 'DisplayWarningStandstill', 'DisplayWarningStandstillAdcall'];
@@ -53,7 +54,7 @@ function viewport(input, source) {
         if (!Buffer.isBuffer(data) || data.length !== w * h * 4) throw new Error('Invalid RGBA');
         let p = 0;
         for (let j = 0; j < h; ++j) for (let i = 0; i < w; ++i, p += 4) {
-            if (data[p + 3]) blend(4 * ((y + j) * 800 + x + i), green ? 23 : data[p], green ? 242 : data[p + 1],
+            if (data[p + 3] && y + j < 240) blend(4 * ((y + j) * 800 + x + i), green ? 23 : data[p], green ? 242 : data[p + 1],
                 green ? 18 : data[p + 2], data[p + 3]);
         }
     };
@@ -86,7 +87,13 @@ function viewport(input, source) {
         const idle = get('idle', 800 * 72 * 4);
         insert(s.showSpeed ? idle.slice(0, 800 * 36 * 4) : idle, 800, s.showSpeed ? 36 : 72, 0, 154);
     }
-    if (s.maneuver) insert(s.maneuver, 320, 140, 470, 100);
+    if (s.maneuver) {
+        // The G65 panels and lane row at their own place in the frame (the
+        // own-lane arrow below 240 is cut off).
+        const T = G65.TURN, R = G65.ROW, n = T.w * T.h * 4;
+        insert(s.maneuver.slice(0, n), T.w, T.h, T.x, T.y);
+        insert(s.maneuver.slice(n), R.w, R.h, R.x, R.y);
+    }
     if (s.severity !== 'NoDisplay' && s.severity !== 'DisplayEmergencyStop') {
         insert(get('warning-mask', 800 * 240 * 4), 800, 240, 0, 0);
         insert(get('heart', 80 * 80 * 4), 80, 80, 360, 0);

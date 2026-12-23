@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
 
-// SlopeHudDiApp, ManeuverPanelView and LaneGuidingView. The panel's
-// top-left pivot is (17,15) relative to its padded 320 x 96 texture.
+// SlopeHudDiApp, ManeuverPanelView and LaneGuidingView, in the G65
+// frame (g65030.js): the turn layer's origin moves and scales with it.
+const G65 = require('./g65030');
 const ENTER = 500, EXIT = 150, LANES_IN = 1000;
-// Full sHUD enters from (-21,-43). The 030 slot needs a shorter
-// vertical travel to keep the first visible frame inside the grid.
-const START = { x: -21, y: -10, scale: .75 };
+// A new panel enters from the secondary panel's place: (-21,-43) at 0.75.
+const START = { x: -21, y: -43, scale: .75 };
 const progress = (ms, duration) => Math.min(1, Math.max(0, ms / duration));
 function pose(ms) {
     const t = progress(ms, ENTER);
@@ -15,34 +15,34 @@ function pose(ms) {
 }
 // SlopeHud's AnimatedContent on the manoeuvre uid: one 500 ms animation
 // in which the old panel fades out while it grows to 1.333 and moves 28 px
-// right and 57 px down, and the new one fades in from 0.75 scale 21 px to
-// the left (and, on High3, 10 px up). A confirmed successor shares one
-// 320 x 96 texture for it. Only the arrows move: the incoming distance and
-// street appear at once, with the new arrow; the old text goes at once.
-// The departing arrow is clipped at the texture's edge.
+// right and 57 px down, and the new one fades in from 0.75 scale at the
+// secondary panel's place. Both scale about the panel's top left corner.
+// The departing panel is clipped at the layer's edge.
 const EXIT_TO = { x: 28, y: 57, scale: 4 / 3 };
 function handoff(before, after, elapsed, floor) {
     if (elapsed >= ENTER) return after;
+    const W = G65.TURN.w, H = G65.TURN.h, P = G65.PRIMARY;
     const frame = Buffer.from(after);
     const u = progress(elapsed, ENTER), e = 1 - (1 - u) * (1 - u);
     const low = floor == null ? .55 : floor;
-    // Clear the icon cell, then draw the outgoing arrow and the incoming
-    // one over it.
-    for (let y = 0; y < 96; ++y) frame.fill(0, y * 320 * 4, (y * 320 + 82) * 4);
+    for (let y = P.y; y < P.y + P.h; ++y) frame.fill(0, (y * W + P.x) * 4, (y * W + P.x + P.w) * 4);
     const layers = [
-        { src: before, scale: 1 + (EXIT_TO.scale - 1) * u, cx: 46 + EXIT_TO.x * u, cy: 48 + EXIT_TO.y * u, alpha: .65 * (1 - u) },
-        { src: after, scale: START.scale + (1 - START.scale) * e, cx: 46 + START.x * (1 - e), cy: 48 + START.y * (1 - e),
+        { src: before, scale: 1 + (EXIT_TO.scale - 1) * u, dx: EXIT_TO.x * u, dy: EXIT_TO.y * u, alpha: .65 * (1 - u) },
+        { src: after, scale: START.scale + (1 - START.scale) * e, dx: START.x * (1 - e), dy: START.y * (1 - e),
             alpha: low + (1 - low) * u }
     ];
     for (const l of layers) {
         if (l.alpha <= 0) continue;
-        for (let y = 0; y < 96; ++y) {
-            const sy = Math.floor(48 + (y + .5 - l.cy) / l.scale);
-            if (sy < 0 || sy >= 96) continue;
-            for (let x = 0, j = y * 320 * 4; x < 82; ++x, j += 4) {
-                const sx = Math.floor(46 + (x + .5 - l.cx) / l.scale);
-                if (sx < 0 || sx >= 82) continue;
-                const i = (sy * 320 + sx) * 4, a = l.src[i + 3] * l.alpha / 255;
+        const ox = P.x + l.dx, oy = P.y + l.dy;
+        const y0 = Math.max(0, Math.floor(oy)), y1 = Math.min(H, Math.ceil(oy + P.h * l.scale));
+        const x0 = Math.max(0, Math.floor(ox)), x1 = Math.min(W, Math.ceil(ox + P.w * l.scale));
+        for (let y = y0; y < y1; ++y) {
+            const sy = Math.floor((y + .5 - oy) / l.scale);
+            if (sy < 0 || sy >= P.h) continue;
+            for (let x = x0, j = (y * W + x0) * 4; x < x1; ++x, j += 4) {
+                const sx = Math.floor((x + .5 - ox) / l.scale);
+                if (sx < 0 || sx >= P.w) continue;
+                const i = ((P.y + sy) * W + P.x + sx) * 4, a = l.src[i + 3] * l.alpha / 255;
                 if (!a) continue;
                 const b = frame[j + 3] / 255, out = a + b * (1 - a);
                 for (let c = 0; c < 3; ++c) frame[j + c] = Math.round((l.src[i + c] * a + frame[j + c] * b * (1 - a)) / out);

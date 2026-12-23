@@ -32,10 +32,17 @@ const colours = new Set();
 for (let i = 0; i < strip.length; i += 4) if (strip[i + 3] === 255) colours.add(strip.slice(i, i + 3).join());
 assert(colours.has('0,136,255'), 'CCP fill and bar in 0088FF');
 assert(colours.has('255,255,255'), 'recommended lane white');
+// Not recommended: 9DB6D7 at 55 % over the backplate (black, 60-80 %).
 let dim = 0;
 for (let y = 1; y < CCP_TOP - 1; ++y) for (let x = 0; x < ROW.w; ++x) {
     const i = (y * ROW.w + x) * 4;
-    if (strip[i + 3] === 140 && strip[i] === 157 && strip[i + 1] === 182 && strip[i + 2] === 215) dim++;
+    if (strip[i + 3] > 220 && strip[i + 2] > strip[i] + 30 && strip[i + 1] > strip[i] && strip[i] > 60) dim++;
 }
-assert(dim > 20, 'not recommended lane in 9DB6D7 at 55 %: ' + dim);
-console.log('PASS G65 colour tokens: 23 themes, overlay and scene tokens, lanes, CCP, bar, dock and halo');
+assert(dim > 40, 'not recommended lane in 9DB6D7 at 55 %: ' + dim);
+// The panel and backplate tokens.
+const G65 = require('../package/javascript/g65030');
+assert.deepStrictEqual(G65.C.panel, { angle: 300, stops: [[0, [0, 0, 0, 204]], [1, [0, 0, 0, 204]]] });
+assert.deepStrictEqual(G65.C.panelOutline.stops.map((s) => s[1][3]), [13, 38]);
+assert.deepStrictEqual(G65.C.backplate.stops.map((s) => s[1][3]), [153, 204]);
+assert.deepStrictEqual(Array.from(strip.slice(((10) * ROW.w + 40) * 4, ((10) * ROW.w + 40) * 4 + 4)), [0, 0, 0, 0], 'left of the backplate: clear');
+console.log('PASS G65 colour tokens: 23 themes, overlay and scene tokens, lanes, backplate, panels, CCP, bar, dock and halo');

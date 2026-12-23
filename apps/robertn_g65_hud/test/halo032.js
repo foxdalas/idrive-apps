@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
-// SlopeHud's legibility halo: soft black behind the panels (80 px) and
-// the chevrons (52 px), baked into the pictures once.
+// SlopeHud's legibility halo: soft black behind our context panels
+// (80 px) and the chevrons (52 px), baked into the pictures once. The G65
+// manoeuvre panels carry their own background instead.
 const assert = require('assert');
 const { halo, PANEL, CHEVRONS } = require('../package/javascript/halo030');
 const { Art030 } = require('../package/javascript/art030');
@@ -17,7 +18,11 @@ const box = (d, w, h, min) => {
     return [l, t, r, b];
 };
 const art = new Art030();
-const raw = art.turn({ kind: 'turn', dir: 'RIGHT', dist: '300', unit: 'm', road: 'First Street' }, true);
+const { Canvas } = require('../package/javascript/kit/canvas');
+const text = new Canvas(320, 96);
+art.line(text, '300 m', 82, 42, 221);
+art.line(text, 'First Street', 82, 70, 221);
+const raw = Buffer.from(text.d.buffer, text.d.byteOffset, text.d.byteLength);
 const lit = halo(raw, 320, 96, PANEL);
 assert.deepStrictEqual(box(lit, 320, 96), box(raw, 320, 96), 'the extent is unchanged');
 let added = 0, kept = true;
@@ -41,15 +46,15 @@ assert(dark(half) < dark(plain));
 assert(dark(context(art, layout(null, { kind: 'single', dist: '300', unit: 'm' }, true))) > 1000, 'behind a camera panel');
 assert.deepStrictEqual(box(plain, SOLO.w, SOLO.h).map((v) => v >= 1), [true, true, true, true]);
 
-// On the HUD: the turn layer gets the haloed still, drawn once per still.
+// On the HUD: the turn layer gets the G65 panels (no halo), drawn once per still.
 {
     const h = harness({ roadView: false, motion: false });
     h.nav.show = { kind: 'turn', dir: 'RIGHT', dist: '300', unit: 'm', road: 'First Street', routeEpoch: 1, src: 'events', uid: 2 };
     h.tick();
-    assert(h.last('turn').equals(halo(art.turn(h.hud.programme.turn, true), 320, 96, PANEL)));
+    assert(h.last('turn').equals(art.turn(h.hud.programme.turn, true)));
     const writes = h.ops.filter((o) => o[0] === 'pixels').length;
     for (let i = 0; i < 5; ++i) h.tick();
     assert.strictEqual(h.ops.filter((o) => o[0] === 'pixels').length, writes, 'no per-frame cost');
     h.ctx.cleanup();
 }
-console.log('PASS legibility halo: 80 px behind panels, 52 px behind chevrons, inside the extent, baked once');
+console.log('PASS legibility halo: 80 px behind context panels, 52 px behind chevrons, inside the extent, baked once; none on the G65 panels');

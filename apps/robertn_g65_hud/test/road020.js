@@ -62,7 +62,7 @@ assert.deepStrictEqual([turn.guidingStep,turn.combinedManeuverType,turn.maneuver
 assert.strictEqual(turn.secondShield,'E-15');
 const single = Object.assign({},turn,{secondShield:null});
 assert.notStrictEqual(navKey(turn),navKey(single));
-assert(!art.turn(turn).equals(art.turn(single)));
+assert(art.turn(turn).equals(art.turn(single)), 'the G65 panel draws the street as text, no shields');
 icons[2] = {text:'E-15'};
 assert(!decodeEvent({intersection:{description:{elements:icons}}}).secondShield);
 for (const event of ['guide.gs31','guide.last','view.preview','junction.shown']) assert(valid(event));
@@ -74,10 +74,11 @@ const variants = new Set();
 for (const info of ['NONE','BLOCKED','HOV','BUS','TOLL_CASH','TOLL_ETC','TOLL_ETC_CASH']) {
     const row = {lanes:[lanes[0],Object.assign({},lanes[1],{info})],markers:['SOLID','DASHED','SOLID']};
     const image = laneStrip(art,row);
-    assert(!image.equals(plain));
+    // The G65 row draws no lane markings: only the class changes it.
+    assert(info === 'NONE' ? image.equals(plain) : !image.equals(plain));
     variants.add(image.toString('base64'));
     row.markers[1] = 'SOLID';
-    assert(!image.equals(laneStrip(art,row)));
+    assert(image.equals(laneStrip(art,row)), 'no lane dividers in the G65 row');
 }
 assert.strictEqual(variants.size,7);
-console.log('PASS camera modes, verified previews, secondary junctions, shields, lane classes and dividers');
+console.log('PASS camera modes, verified previews, secondary junctions, shields, lane classes, no dividers');

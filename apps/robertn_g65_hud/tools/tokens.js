@@ -19,6 +19,7 @@ const KEEP = [
     'contentcolors_navigation_laneguiding_recommended', 'contentcolors_navigation_laneguiding_notrecommended',
     'contentcolors_navigation_laneguiding_bargraphfirstrowactive', 'contentcolors_navigation_laneguiding_bargraphfirstrowinactive',
     'contentcolors_navigation_laneguiding_ccpfill', 'contentcolors_navigation_laneguiding_ccpoutline',
+    'contentcolors_navigation_laneguiding_notrecommendedmiddle', 'surface_navigation_laneguiding_backplategradient',
     'contentcolors_navigation_roadbook_chevronactivefill', 'contentcolors_navigation_roadbook_warningyellow',
     'contentcolors_navigation_roadbook_warningred', 'contentcolors_navigation_route_primary',
     'surface_dock_defaultone', 'global_fn_black', 'global_fn_white', 'global_fn_green', 'global_fn_yellow',

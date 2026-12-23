@@ -6,48 +6,48 @@
 const assert = require('assert');
 const { Art030 } = require('../package/javascript/art030');
 const { laneStrip, ROW, TURN, CCP_TOP } = require('../package/javascript/context030');
+const G65 = require('../package/javascript/g65030');
 const nav = require('../package/javascript/nav');
 
-assert.deepStrictEqual([ROW.x, ROW.y, ROW.w, ROW.h], [460, 172, 220, 31]);
-assert(ROW.x > 458 && ROW.y + ROW.h <= 204 && ROW.x + ROW.w <= 680, 'clear of the High3 nodes and inside the grid');
+// LaneGuidingView in the G65 frame, unscaled at (0,0) of our slot.
+assert.deepStrictEqual([ROW.x, ROW.y, ROW.w, ROW.h], [512, 197, 288, 58], 'from (513,198), with a clear 1 px border');
+const X = 1, Y = 1;
+assert(ROW.y + ROW.h <= 286 && ROW.x + ROW.w <= 800, 'above the KOMBI speed area, inside the slot');
 const art = new Art030();
 const row = (n, extra) => Object.assign(nav.decodeLanes({ rows: [{ lanes: Array.from({ length: n }, (_, i) =>
     i === n - 1 ? { isHighlighted: true, directionsToFollow: ['STRAIGHT_ON'] } : { otherDirections: ['STRAIGHT_ON'] }) }] }), extra);
-// The height of the straight-on arrow: rows with coverage in one lane.
-function extent(px) {
+const at = (px, x, y) => Array.from(px.slice((y * ROW.w + x) * 4, (y * ROW.w + x) * 4 + 4));
+function extent(px, test, y0, y1) {
     let top = ROW.h, bottom = -1, left = ROW.w, right = -1;
-    for (let y = 0; y < ROW.h; ++y) for (let x = 0; x < ROW.w; ++x) if (px[(y * ROW.w + x) * 4 + 3] > 0) {
+    for (let y = y0 || 0; y < (y1 || ROW.h); ++y) for (let x = 0; x < ROW.w; ++x) if (test(at(px, x, y))) {
         top = Math.min(top, y); bottom = Math.max(bottom, y); left = Math.min(left, x); right = Math.max(right, x);
     }
     return { top, bottom, left, right };
 }
-// The donor's coverage at native size: a straight copy of rows 5..30.
-const donor = art.lanes(row(3));
+const white = (p) => p[0] > 240 && p[1] > 240 && p[2] > 240 && p[3] > 200;
+const plate = (p) => p[3] > 0;
+// The first icon at the G65's offset for the count (513 + offset); the
+// icons are 32 px, 36 apart (4 px between them), on a backplate with 2 px padding.
 for (const n of [2, 3, 4, 5, 6]) {
-    const strip = laneStrip(art, row(n)), e = extent(strip);
-    assert(e.top >= 1 && e.bottom <= 26 && e.left >= 1 && e.right <= ROW.w - 2, n + ' lanes inside ' + JSON.stringify(e));
-    assert(e.bottom - e.top >= 22, n + ' lanes: 32 px masks, ' + (e.bottom - e.top + 1) + ' rows of arrow');
+    const strip = laneStrip(art, row(n)), e = extent(strip, plate);
+    assert.strictEqual(e.left, X + G65.OFFSET[n] - 2, n + ' lanes: offset, less the padding');
+    assert.strictEqual(e.right, X + G65.OFFSET[n] + n * 36 - 4 + 2 - 1, n + ' lanes: width');
+    assert(e.top === Y && e.bottom === Y + 34, n + ' lanes: 35 high ' + JSON.stringify(e));
+    const arrow = extent(strip, white);
+    assert(arrow.left >= X + G65.OFFSET[n] + (n - 1) * 36 && arrow.right < X + G65.OFFSET[n] + (n - 1) * 36 + 32, n + ' lanes: the last icon in its cell');
+    assert(arrow.bottom - arrow.top >= 20, n + ' lanes: a 32 px icon');
 }
-{
-    const strip = laneStrip(art, row(3));
-    let same = true;
-    for (let y = 1; y <= 26; ++y) for (let x = 1; x < ROW.w - 1; ++x)
-        if (strip[(y * ROW.w + x) * 4 + 3] !== donor[((y + 4) * 320 + x + 57) * 4 + 3]) same = false;
-    assert(same, 'native size: the donor pixels unchanged');
-}
-// Seven lanes do not fit at 32 px: scaled to fit, still inside.
-const seven = extent(laneStrip(art, row(7)));
-assert(seven.left >= 1 && seven.right <= ROW.w - 2 && seven.bottom < 26, JSON.stringify(seven));
-// The own-lane arrow sits below the arrows, after a clear row: with it
-// on, the arrows are drawn at CCP_SCALE to make room inside the strip.
+// Seven lanes: from the left edge, inside.
+const seven = extent(laneStrip(art, row(7)), plate);
+assert(seven.left === X && seven.right < ROW.w - 1, JSON.stringify(seven));
+// The own-lane arrow (19 x 20) below the row, in the CCP tokens.
 const marked = laneStrip(art, row(4, { ccp: 3 }));
-let blue = 0;
-for (let y = CCP_TOP; y < ROW.h - 1; ++y) for (let x = 0; x < ROW.w; ++x)
-    if (marked[(y * ROW.w + x) * 4 + 2] > 200 && marked[(y * ROW.w + x) * 4] < 120) blue++;
-assert(blue > 12, 'own-lane arrow drawn');
+const blue = extent(marked, (p) => p[3] > 200 && p[0] === 0 && p[1] === 136 && p[2] === 255);
+assert(blue.top >= CCP_TOP && blue.bottom < CCP_TOP + 20 && blue.right - blue.left <= 18, 'own-lane arrow ' + JSON.stringify(blue));
+const cx = X + G65.OFFSET[4] + 3 * 36 + 16;
+assert(Math.abs((blue.left + blue.right) / 2 - cx) <= 1, 'under its lane');
 for (let x = 0; x < ROW.w; ++x) assert(!marked[((CCP_TOP - 1) * ROW.w + x) * 4 + 3], 'clear row above the own-lane arrow');
-const room = extent(laneStrip(art, row(4, { ccpRoom: true })));
-assert(room.bottom < CCP_TOP - 1 && room.bottom - room.top >= 15, 'room kept before the lane is known ' + JSON.stringify(room));
-// Below the turn: the turn's pictures end above the strip.
-assert(ROW.y > TURN.y + 74, 'the strip starts below the lowest turn row');
-console.log('PASS 32 px lane arrows at native size up to six lanes, scaled to fit beyond, marker below, inside the High3 strip');
+assert.deepStrictEqual(laneStrip(art, row(4)).slice(0, CCP_TOP * ROW.w * 4), marked.slice(0, CCP_TOP * ROW.w * 4), 'the lanes never move for it');
+// Below the turn: the panels end above the row.
+assert(ROW.y >= TURN.y + TURN.h, 'the row starts below the panels');
+console.log('PASS the G65 lane row: offsets by count, 32 px icons 36 apart on the backplate, the CCP arrow below, inside the slot');

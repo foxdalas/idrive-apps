@@ -1,4 +1,5 @@
 'use strict';
+const G65 = require('../package/javascript/g65030');
 // Pixel-level reference for the headless G65 viewport. Data in this file
 // never ships in the application and never goes to the display socket.
 const assert = require('assert');
@@ -30,7 +31,7 @@ function cases(art) {
     const nav = {};
     for (const k of Object.keys(maneuvers)) {
         const m = Object.assign({ road: 'First Street', dist: '150', unit: 'm' }, maneuvers[k]);
-        nav[k] = Buffer.concat([art.turn(m), art.lanes(m.lanes) || Buffer.alloc(320 * 44 * 4)]);
+        nav[k] = Buffer.concat([art.turn(m), art.lanes(m.lanes) || Buffer.alloc(G65.ROW.w * G65.ROW.h * 4)]);
         emit(k, { maneuver: nav[k] });
     }
     emit('unknown', { verified: false });

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+The HUD now draws the G65's own manoeuvre panels and lane row, in the
+G65's own places: its arrows and lane icons, the BMW TN UI and BMW
+Numerals UI fonts at the G65 sizes, its panel backgrounds and lane
+backplates, the countdown bar beside the lanes and the own-lane arrow
+below them, at full G65 size. The second manoeuvre sits above the first,
+smaller, as in the G65, and a new manoeuvre enters from there. Needs the
+matching Cluster renderer.
+
 New **Calls on the HUD** (on by default): a call card in the G65 style
 shows a ringing, dialled, active or held call with the caller and the
 call time. During a route it sits left of the turn arrow, which stays.
@@ -13,7 +21,7 @@ bend warnings, secondary text and the Road view scene. Lanes you should
 not take are drawn in the G65's grey-blue.
 
 While a turn is shown, the G65's dock band glows faintly across the
-HUD just below the lane arrows, as in the G65. It stays above the
+HUD behind the lane arrows, as in the G65. It stays above the
 cluster's own speed and speed limit. Needs the matching Cluster renderer.
 
 Bend chevrons now use the G65's own artwork for each of the four
@@ -21,8 +29,7 @@ tightness steps, included in the app.
 
 **Own lane marker (experimental)** is now the G65's own-lane arrow: it
 starts under your lane and glides over 2.5 s to the lane navigation
-wants you in. With motion off it goes there at once. With the setting
-on, the lane arrows are slightly smaller to make room for it.
+wants you in. With motion off it goes there at once.
 
 ## 0.2.8
 

@@ -31,6 +31,16 @@ function compose(art, model, get) {
     if (turn) copy(TURN, art.turn(turn, get('street')));
     if (road || panel) copy(turn ? COMPANION : SOLO, context(art, layout(road, panel, get('roadView'))));
     if (row) copy(ROW, row);
+    // The G65 dock band behind a turn, in the default theme's colour.
+    if (turn) {
+        const Dock = require('../package/javascript/dock030');
+        const { token } = require('../package/javascript/tokens030');
+        const band = Dock.band(token('surface_dock_defaultone').slice(0, 3)), D = Dock.DOCK;
+        const under = new Canvas(800, 240);
+        under.blit({ w: D.w, h: D.h, d: band }, D.x, D.y - 42);
+        under.blit({ w: 800, h: 240, d: cv.d }, 0, 0);
+        return Buffer.from(under.d);
+    }
     return Buffer.from(cv.d);
 }
 

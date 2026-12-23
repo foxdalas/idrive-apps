@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-On High3, the G65 HUD's dock band (a full-width glow below its lane
-strip, above the area of the cluster's own speed) can take part in a
-turn handoff with the turn.
+On High3, the G65 HUD's layers in the G65's own layout (its manoeuvre
+panels, its lane row with the own-lane arrow, and its dock band, a
+full-width glow below the lanes, above the cluster's own speed) can take
+part in a turn handoff.
 
 ## 0.11.8
 

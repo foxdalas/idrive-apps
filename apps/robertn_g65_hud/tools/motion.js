@@ -48,8 +48,9 @@ module.exports = function motionGallery(folder, art) {
         { isHighlighted: true, directionsToFollow: ['LEFT'] }, { otherDirections: ['STRAIGHT_ON'] }
     ] }] });
     const firstRow = sprite(ROW, laneStrip(art, lanes)), secondRow = sprite(ROW, laneStrip(art, second));
-    const nativeRow = { x: 470, y: 196, w: 320, h: 44 };
-    const reference = { turn: Object.assign({}, TURN, { x: 470, y: 100 }),
+    // The reference is the G65 frame itself, now drawn at its own place.
+    const nativeRow = ROW;
+    const reference = { turn: Object.assign({}, TURN),
         lanes: [sprite(nativeRow, art.lanes(lanes)), sprite(nativeRow, art.lanes(second))] };
     const road = example('Road').road;
     const companion = (panel) => sprite(COMPANION, context(art, layout(road, panel)));

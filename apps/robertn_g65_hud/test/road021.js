@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
+const G65 = require('../package/javascript/g65030');
 const assert = require('assert');
 const Projection = require('../package/javascript/projection');
 const { decodeEvent, roadPanel } = require('../package/javascript/nav');
@@ -46,9 +47,13 @@ const frames = new Set();
 for (let t=0;t<=500;t+=50) {
     const f=motion.handoff(a,b,t);
     frames.add(f.toString('base64'));
-    // The new text appears at once with the new arrow (one 500 ms animation).
-    for(let i=0;i<96;i++)
-        assert(f.slice((320*i+82)*4,(320*i+320)*4).equals(b.slice((320*i+82)*4,(320*i+320)*4)));
+    // The whole primary panel animates (one 500 ms animation): at the
+    // start the new one sits at the secondary panel's place, at 0.75.
+    if (t === 0) {
+        let top = G65.TURN.h;
+        for (let i = 0; i < G65.TURN.h && top === G65.TURN.h; i++) for (let x = 0; x < G65.TURN.w; x++) if (f[(i*G65.TURN.w+x)*4+3] && !a[(i*G65.TURN.w+x)*4+3]) { top = i; break; }
+        assert(top <= G65.PRIMARY.y - 43 + 1, 'enters from the secondary place: ' + top);
+    }
 }
 assert.strictEqual(frames.size,11);
 assert(motion.handoff(a,b,500).equals(b));
@@ -69,7 +74,7 @@ h._turn(turn,950,false);
 assert(h.exit && !image.equals(b));
 active=false;
 h._turn(turn,960,false);
-assert(!h.exit && image.equals(require('../package/javascript/halo030').halo(b,320,96,80)));
+assert(!h.exit && image.equals(b));
 active=true;
 // A successor 50 m away animates too, as in SlopeHud.
 h._turn(Object.assign({},turn,{uid:3,dist:'50'}),1000,true);
@@ -77,7 +82,8 @@ assert(h.exit && !image.equals(pic.still));
 console.log('PASS successor, interruption, urgent turns, lane changes, camera animation and landmarks');
 // Both arrows share the 500 ms: the old one fades out, the new one in.
 const blank = Buffer.alloc(a.length);
-const ink = (f) => { let n=0; for(let i=0;i<96;i++) for(let x=0;x<82;x++) n+=f[(i*320+x)*4+3]; return n; };
+const P = G65.PRIMARY, W = G65.TURN.w;
+const ink = (f) => { let n=0; for(let i=P.y;i<P.y+P.h;i++) for(let x=P.x;x<P.x+P.w;x++) n+=f[(i*W+x)*4+3]; return n; };
 const o=t=>ink(motion.handoff(a,blank,t)), n=t=>ink(motion.handoff(blank,b,t));
 for (let t=0;t<500;t+=50) assert.strictEqual(ink(motion.handoff(blank,blank,t)),0);
 assert(o(250)>0 && n(250)>0, 'both arrows at mid-animation');
@@ -99,7 +105,7 @@ assert(h.exit && !rendered[2].some(Boolean));
 h._turn(follow,2950,false);
 assert(rendered[2].some(Boolean));
 h._turn(follow,3300,false);
-assert(!h.exit && rendered[1].equals(require('../package/javascript/halo030').halo(art.turn(follow,true),320,96,80)));
+assert(!h.exit && rendered[1].equals(art.turn(follow,true)));
 
 // A refused blank must not advance the cached row to the blank state.
 strip.shown = pic.shown = true;

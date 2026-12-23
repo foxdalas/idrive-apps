@@ -58,8 +58,12 @@ inline int hud_instruction_part(const Rect &rect, bool standalone = false)
         // G65 HUD lane strips: 24 px arrows (0.2.7 and older), 32 px arrows.
         if (rect == Rect{464, 174, 210, 24} || rect == Rect{460, 172, 220, 31}) return 2;
         if (rect == Rect{124, 100, 224, 80}) return 4;
-        // The G65 dock band below the lane strip, inside the app's region (above y=204).
-        if (rect == Rect{0, 164, 800, 40}) return 8;
+        // The G65 frame unscaled at (0,0): the manoeuvre panels (primary at
+        // (487,115), secondary at (466,72)), the lane row from (513,198), each with a 1 px clear border,
+        // with the own-lane arrow below it, and the dock band at y=190.
+        if (rect == Rect{465, 71, 310, 110}) return 1;
+        if (rect == Rect{512, 197, 288, 58}) return 2;
+        if (rect == Rect{0, 190, 800, 40}) return 8;
     }
     return 0;
 }

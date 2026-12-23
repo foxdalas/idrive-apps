@@ -4198,10 +4198,16 @@ int main()
        !hud_instruction_part(R(124, 100, 224, 80)) &&
        !hud_instruction_part(R(124, 100, 225, 80), true) &&
        !hud_instruction_part(R(232, 100, 224, 80), true) &&
-       hud_instruction_part(R(0, 164, 800, 40), true) == 8 &&
-       !hud_instruction_part(R(0, 164, 800, 40)) &&
-       !hud_instruction_part(R(0, 164, 800, 41), true) &&
+       hud_instruction_part(R(465, 71, 310, 110), true) == 1 &&
+       !hud_instruction_part(R(465, 71, 310, 110)) &&
+       !hud_instruction_part(R(465, 71, 310, 111), true) &&
+       hud_instruction_part(R(512, 197, 288, 58), true) == 2 &&
+       !hud_instruction_part(R(512, 197, 288, 58)) &&
+       !hud_instruction_part(R(512, 197, 288, 59), true) &&
+       hud_instruction_part(R(0, 190, 800, 40), true) == 8 &&
+       !hud_instruction_part(R(0, 190, 800, 40)) &&
        !hud_instruction_part(R(0, 190, 800, 50), true) &&
+       !hud_instruction_part(R(0, 164, 800, 40), true) &&
        hud_instruction_part(R(82, 126, 320, 44)) == 2 &&
        hud_instruction_part(R(360, 96, 320, 96)) == 1);
     stock_turn_guard();

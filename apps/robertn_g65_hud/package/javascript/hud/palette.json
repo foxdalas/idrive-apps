@@ -37,6 +37,20 @@
   "contentcolors_navigation_laneguiding_bargraphfirstrowinactive": "#9db6d78c",
   "contentcolors_navigation_laneguiding_ccpfill": "#0088ffff",
   "contentcolors_navigation_laneguiding_ccpoutline": "#000000ff",
+  "contentcolors_navigation_laneguiding_notrecommendedmiddle": "#9db6d78c",
+  "surface_navigation_laneguiding_backplategradient": {
+   "angle": 132.0399933,
+   "stops": [
+    [
+     0,
+     "#00000099"
+    ],
+    [
+     1,
+     "#000000cc"
+    ]
+   ]
+  },
   "contentcolors_navigation_roadbook_chevronactivefill": {
    "angle": 180,
    "stops": [

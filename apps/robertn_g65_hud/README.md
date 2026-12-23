@@ -254,27 +254,35 @@ icon or severity to redraw. The cluster retains priority.
 
 ## What matches the G65 sHUD
 
-The reference is the windshield guidance panel in SlopeHudDiApp and the
-phone step selection in ProjectedModesApp, data set 4.62.12. The lower
-Panoramic Vision display is a separate surface. This port uses bitmap
-masks, BMW Numerals and BMW Type Next UI glyph metrics from the included
-artwork. Unsupported glyphs can cause a label to be omitted.
+The reference is the windshield guidance in SlopeHudDiApp and the phone
+step selection in ProjectedModesApp, data set 4.62.12. The G65's own 2D
+overlays are drawn from its own artwork, in its own layout: the G65's
+800 x 240 frame is placed unscaled at (0,0) of the 800 x 480 HUD slot.
+The panels and lane row come from `hud/g65hud.bin`, which
+`tools/bake-g65.py` bakes from the donor set (the G65 manoeuvre arrows,
+lane icons and fonts) and the app pins by SHA-256. Unsupported glyphs
+can cause a label to be omitted. The G65's road scene (road, lanes in
+perspective, vehicles, route carpet, ACC) is 3D in the G65; our
+schematic Road view stays as it is until the 3D port.
 
 | Element | G65 reference | High3 adaptation |
 | --- | --- | --- |
-| Approach | ManeuverPhase from navigation | 030 `guidingStep`, kept within one phase of the displayed distance. See below |
-| New turn | 500 ms, fade in, 75 to 100 percent, 21 px right and 43 px down | 500 ms at every distance, from 75 percent, 21 px left. Vertical travel is 10 px |
-| Replacement | Old cue fades, moves 28 px right and 57 px down, scales to 133 percent in 500 ms as the new cue arrives | One 500 ms animation for every confirmed successor, at any distance: the old arrow fades, moves 28 px right and 57 px down and grows to 133 percent while the new one enters. The motion setting turns it off. Other replacements discard the old cue immediately |
-| Lane arrows | Below the street, 32 px masks, 1000 ms fade in | 32 px masks at native size below the turn on the right (x 460–680, y 172–203), up to six lanes; seven lanes are scaled down to fit. Needs the matching Cluster renderer. Entrance takes 1000, 600 or 300 ms at the same thresholds as a new turn. Invalid or withdrawn data clears immediately |
-| Own-lane arrow | CCP arrow 19 x 20 px under a 35 px row of 32 px arrows, moving 2500 ms to the target lane | Same rule and 2500 ms, 11 x 8 px, and the arrows at 70 % (22 px) while it is on: the 31 px strip ends at y=203 and cannot grow below 204, nor upwards into the turn. Fill and outline from the G65 tokens (0088FF, black) |
-| Second panel | Always when navigation lists two manoeuvres, 0.75 scale, above left at (466,72) | Always, 0.75 scale, inside the turn picture on the right: High3 has no room above the turn |
+| Primary panel | ManeuverPanelView at (487,115), 286 x 65: arrow at (7,7) 52 x 52, text from 65, 221 wide, line 2 at 28; background maneuverPanelBackground, outline maneuverPanelOutline | Same place, size and tokens. The arrow is the G65 file for the manoeuvre (`maneuver/`, `_row` set, roundabouts by side and the nearest exit angle), baked at 52 px. Line 1 the distance (BMW Numerals UI 24/33) with its unit (BMW TN UI Medium 24/33, textcolors_unit); line 2 the street (BMW TN UI 22/30). Not in the donor set, so ours: a corner radius of 8 px, an outline of 1.5 px (the SHUD navigation icon border), the arrow dimmed to textcolors_secondary in the preannouncement, the line boxes laid out as Compose does with the fonts' hhea metrics, and a manoeuvre with no G65 file drawn with our own arrow. No route shields: the street is text |
+| Secondary panel | At (466,72), 0.75 scale | Same place and scale (about the panel's top left corner, which the entrance animation confirms), the arrow baked at 39 px and the gap to it as its label |
+| New turn | 500 ms, fade in, 75 to 100 percent, from 21 px left and 43 px up | The same, about the primary panel's top left corner |
+| Replacement | Old panel fades, moves 28 px right and 57 px down, scales to 133 percent in 500 ms as the new one arrives from the secondary place | The same for the primary panel, at any distance; the departing panel is cut at the layer's edge (y 181). The motion setting turns it off |
+| Lane row | LaneGuidingView from (513,198), 35 high, 32 px icons, offset by count (2-4: 54, 5: 36, 6: 15), 4 px between icons, 2 px padding, backplate gradient | Same, with the G65 lane icons (`laneguiding/`, first row) composed per lane: one icon, or two or three of the double and triple sets. Which `pos_up/mid/down` icon belongs to which combination is not in the donor set: gentler turns branch higher, a turn beside straight on branches low (double) or in the middle (triple). Seven lanes start at 2 px (no G65 offset); more lanes, lane classes (BUS, HOV, toll), a blocked lane and combinations with no G65 icon use our own drawing. No lane markings between lanes |
+| Bargraph | 11 x 30 in the bargraph tokens | 11 x 30 in its own backplate panel 4 px right of the lanes, inactive and active tokens; the outline tokens are references to other tokens and not resolved |
+| Next junction | second_row icons, bargraphSecondRow | The G65 second-row icons at 24 px in a backplate panel right of the bargraph when they fit; tinted textcolors_secondary (bargraphSecondRow is a reference, not resolved). Its place is not in the donor set |
+| Own-lane arrow | CCP arrow 19 x 20 px, ccpFill / ccpOutline, moving 2500 ms to the target lane | Same size, tokens and timing, directly below the lane row (y 234-253): below the G65's 240 px frame, as the donor set does not place it and our slot has room |
 | Phone label | First step, current road above 3 km, maneuver cue up to 3 km | Uses the displayed distance, which may be rounded. Uses current road when cue text is missing |
-| Road | Default segment entrance of 1000 ms | Same entrance duration. Schematic, up to three lanes |
-| Halo | Soft dark BlurBackground, 80 px behind panels, 52 px behind chevrons | Baked into the turn and context pictures once per picture, inside each picture's extent and feathered at its edges. On the HUD black adds no light: it only darkens BMW content underneath |
-| Lead vehicle | G65 sHUD Driving meshes and default 500 ms appearance | Seven pre-rendered rear views with adapted scale and lighting |
-| Dock | 50 px band at the bottom of the 800 x 240 viewport (y 190), the G65 mask in surface_dock_defaultone | The same mask and colour, its first 40 rows (all its coverage), at (0,164) 800 x 40: KOMBI's speed and limit sign own the bottom of the 800 x 480 slot (about x 157-397, y 286-377) and nothing of ours goes below y=204. Its top stays 8 px above the lanes, as in the G65. Shown with the turn, fading with it. Needs the matching Cluster renderer. The G65 dock also holds the ACC set speed (LdmDockedBlock); not shown here |
-| Colours | ID10 SHUD design tokens per theme (23 dark AG themes); manoeuvre description in the navigation's descriptionColor | The same tokens, in `hud/palette.json` (built by `tools/tokens.js`): lanes (recommended, not recommended at 55 %), CCP fill and outline, bargraph, dock, the halo's maneuverPanelBackground (#000000 at 0xCC), the roadbook warning yellow and red, text and secondary text, and the scene's tarmac, lane marking, guiding edge and ADAS green for Road view. 030 reports neither the theme nor day or night, and only the dark themes exist, so personal01 is used. 030 navigation sends no description colour: descriptions use textcolors_content. Tokens defined only as references to another token are not resolved. Our camera amber and shield outline have no G65 token |
-| Text | BMW TN UI 22/30 and 24/33, BMW Numerals UI 24/33 and 41/56 (OTF) | The bitmap glyphs of BMW Type Next UI and BMW Numerals in `hud/shud030.bin`; no OTF rasteriser runs on the head unit, so the OTF metrics are not applied |
+| Road | 3D scene | Our schematic, unchanged, until the 3D port |
+| Halo | Soft dark BlurBackground behind panels and chevrons | The G65 panels have their own background; the halo stays only behind our context panels and the chevrons |
+| Dock | 50 px band at the bottom of the 800 x 240 viewport (y 190), the G65 mask in surface_dock_defaultone | Same place, mask and colour, 40 rows (all its coverage). Shown with the turn, fading with it. The G65 dock also holds the ACC set speed (LdmDockedBlock); not shown here |
+| Layers | — | Each layer keeps a clear 1 px border, so the turn layer is (465,71) 310 x 110 and the row (512,197) 288 x 58; nothing moves. Needs the matching Cluster renderer |
+| Colours | ID10 SHUD design tokens per theme (23 dark AG themes); manoeuvre description in the navigation's descriptionColor | The same tokens, in `hud/palette.json` (built by `tools/tokens.js`), with gradients (CSS angles). 030 reports neither the theme nor day or night, and only the dark themes exist, so personal01 is used. 030 navigation sends no description colour: descriptions use textcolors_content. Tokens defined only as references to another token are not resolved. Our camera amber has no G65 token |
+| Text | BMW TN UI 22/30 and 24/33, BMW Numerals UI 24/33 and 41/56 (OTF) | The OTFs rasterised once at build time at those sizes, with the fonts' pair kerning, in `hud/g65hud.bin`; positions round to whole pixels. Arabic and Thai (they need shaping) are left out. Our context panels and the call card keep the bitmap glyphs of `hud/shud030.bin` |
+| KOMBI | — | KOMBI's own speed and limit sign stay in the slot below the G65 frame (about x 157-397, y 286-377); nothing of ours reaches them |
 | Camera | Full appearance and transitions unverified | Amber symbol with a 500 ms entrance and moving section brackets. Clear immediately on loss |
 
 With motion enabled, Road view adapts the G65 CameraStateUseCase
@@ -288,11 +296,10 @@ It does not recover road geometry or calibrated optical alignment.
 
 A successor transition requires the same route, a reliable advertised
 next event, a matching event ID and direction, and a visible settled
-instruction. Only the outgoing icon remains during its exit, inside the
-icon cell. The new distance, caption and lane recommendations appear
-with the new arrow. A suspension cancels this transition. The
-horizontal entrance travel is a High3 adaptation. Revised lane strips remove obsolete pixels
-immediately and fade in added coverage over one second.
+instruction. The whole primary panel animates; lane recommendations
+appear with the new panel. A suspension cancels this transition.
+Revised lane rows remove obsolete pixels immediately and fade in added
+coverage over one second.
 
 A burst of navigation updates schedules one immediate refresh. The
 50 ms timer continues to handle animation and expiry. A previously

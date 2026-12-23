@@ -2,8 +2,10 @@
 'use strict';
 // High3 desktop measurements in 800 x 480 overlay coordinates. These
 // limits describe the normal display. They do not measure windshield
-// visibility. The optional JSON is a local set of [left,top,right,bottom]
-// bounds, one per node from the High3 viewer, without the sport layouts.
+// visibility. The G65 panels and lane row are in the G65 frame, unscaled
+// at (0,0); everything stays clear of KOMBI's own speed and limit sign.
+// The optional JSON is a local set of [left,top,right,bottom] bounds of
+// stock nodes to stay clear of.
 const assert = require('assert');
 const fs = require('fs');
 const { TURN, ROW, SOLO, COMPANION, laneStrip, layout, context } = require('../package/javascript/context030');
@@ -11,7 +13,7 @@ const { pose } = require('../package/javascript/motion030');
 const { Art030 } = require('../package/javascript/art030');
 
 const stock = process.argv[2] ? Object.values(JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))) : [
-    [120, 183, 458, 380], [458, 205, 680, 380]
+    [157, 286, 397, 377]
 ];
 const art = new Art030();
 let minimum = Infinity, samples = 0;
@@ -33,10 +35,12 @@ function check(name, box, image) {
         top = Math.floor(py + Math.min(top - py, (top - py) * p.scale) + p.y);
     }
     left += x - 1; top += y - 1; right += x + 1; bottom += y + 1;
-    assert(left >= 120 && top >= 100 && right <= 680 && bottom <= 380, name + ' outside grid ' + [left,top,right,bottom]);
-    // The lane strip starts below the turn's lowest row (170).
-    if (box === ROW) assert(left >= 459 && top >= 171 && bottom <= 204, name + ' ' + [left, top, right, bottom]);
-    else assert(bottom <= 178, name + ' bottom ' + bottom);
+    assert(left >= 0 && top >= 0 && right <= 800 && bottom <= 286, name + ' outside the slot ' + [left,top,right,bottom]);
+    // The G65 frame: the panels end above the lane row (198), the row
+    // (with the own-lane arrow) above the KOMBI area; contexts as before.
+    if (box === ROW) assert(left >= 512 && top >= 197 && bottom <= 256, name + ' ' + [left, top, right, bottom]);
+    else if (box === TURN) assert(bottom <= 182, name + ' ' + [left, top, right, bottom]);
+    else assert(left >= 120 && top >= 100 && right <= 680 && bottom <= 178, name + ' outside grid ' + [left,top,right,bottom]);
     for (const [l, t, r, b] of stock) {
         const gap = Math.max(left - r, l - right, top - b, t - bottom);
         assert(gap > 0, name + ' overlaps a High3 node');

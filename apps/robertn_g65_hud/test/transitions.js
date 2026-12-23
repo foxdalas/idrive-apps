@@ -70,7 +70,10 @@ function labels(provider) {
     assert.strictEqual(ask('1.8', 'MILE_UK', 'Via Júlia', 1).road, near.road);
     assert.strictEqual(ask('100', 'METER', null, 2).road, far.road);
     const next = ask('80', 'METER', 'Park Avenue', 2);
-    assert.strictEqual(next.then, null);
+    assert.strictEqual(far.shield, 'B-10');
+    assert.strictEqual(near.then, null);
+    assert.strictEqual(next.then.gap, 80);
+    assert.strictEqual(next.then.dir, 'LEFT');
     assert.strictEqual(step(next), step(near));
     assert.notStrictEqual(step(ask('65', 'METER', 'Park Avenue', 3, 'LEFT')), step(next));
     t.field('phone', 'available', false, at);

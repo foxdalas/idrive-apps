@@ -139,7 +139,7 @@ artwork. Unsupported glyphs can cause a label to be omitted.
 | Element | G65 reference | High3 adaptation |
 | --- | --- | --- |
 | New turn | 500 ms, fade in, 75 to 100 percent, 21 px right and 43 px down | Same timing and horizontal motion. Vertical travel is 10 px to fit the grid |
-| Replacement | Old cue fades, moves 28 px right and 57 px down, scales to 133 percent in 500 ms as the new cue arrives | Retire the previous instruction immediately. Start the new one at 86% scale with a shorter translation and a visible opacity floor |
+| Replacement | Old cue fades, moves 28 px right and 57 px down, scales to 133 percent in 500 ms as the new cue arrives | Retire the previous instruction immediately. Start the new one at 86% scale with a shorter, eased translation over 500 ms |
 | Lane arrows | Below the street, 32 px masks, 1000 ms fade in | 24 px masks on the right, same entrance time. Invalid or withdrawn data clears immediately |
 | Phone label | First step, current road above 3 km, maneuver cue up to 3 km | Uses the displayed distance, which may be rounded. Uses current road when cue text is missing |
 | Road | Default segment entrance of 1000 ms | Same entrance duration. Schematic, up to three lanes |
@@ -162,6 +162,18 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   flags. It polls GuidanceEventList while routing. A route change discards
   previous queries. A phone step expires after three seconds. Confirmed
   lane recommendations follow the step until a change or an explicit clear.
+- A leading route icon with a readable number can become a shield.
+  On phone guidance a second instruction requires an ordered, reliable
+  step pair within 300 m of the first turn and at most 150 m apart.
+  The plus distance uses route distances before display rounding.
+  A roundabout without a known angle or driving side shows a ring and
+  the available exit number. A preferred lane must also be highlighted.
+- Road view requests BMW dangerous curves during native guidance only.
+  A confirmed left or right bend within 500 m and before the next turn
+  can appear with the default SlopeHudDiApp chevrons. They fade in over
+  500 ms with motion enabled and clear immediately on withdrawal. Data
+  expires after 1750 ms. Cameras take priority. Event availability on
+  the vehicle and bend severity are unverified.
 - `nav.js` also asks the BMW event list for speed and section cameras in
   a separate query, with or without a route. The app requires an affirmative
   `speedLimitWarningsEnabled` flag. This is a conservative filter. It cannot

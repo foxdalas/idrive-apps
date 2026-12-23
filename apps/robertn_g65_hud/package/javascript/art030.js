@@ -69,6 +69,17 @@ class Art030 {
         }
     }
 
+    unpack(g) {
+        if (!g.alpha) {
+            g.atlasW = g.w;
+            g.alpha = Buffer.alloc(g.w * g.h);
+            for (let i = 0; i < g.alpha.length; ++i) {
+                const b = this.buf[g.pos + (i >> 1)];
+                g.alpha[i] = (i % 2 ? b & 15 : b >> 4) * 17;
+            }
+        }
+    }
+
     // Exit and stop numbers use the same donor glyphs as the street name.
     // Only the digits need to be scaled to fit inside the arrow.
     badge(cv, n, x, y, height, color) {
@@ -78,14 +89,7 @@ class Art030 {
         const scale = Math.min(height / 18, height * 1.4 / width);
         let left = x - width * scale / 2;
         for (const g of digits) {
-            if (!g.alpha) {
-                g.atlasW = g.w;
-                g.alpha = Buffer.alloc(g.w * g.h);
-                for (let i = 0; i < g.alpha.length; ++i) {
-                    const b = this.buf[g.pos + (i >> 1)];
-                    g.alpha[i] = (i % 2 ? b & 15 : b >> 4) * 17;
-                }
-            }
+            this.unpack(g);
             cv._blit(g, 0, 0, g.w, g.h, left + g.x * scale, y + (9 + g.y) * scale, scale, color);
             left += g.step * scale;
         }
@@ -146,22 +150,70 @@ class Art030 {
         return 0;
     }
 
+    // Smaller companion labels use the same donor glyph metrics. Fit
+    // complete tokens only, including the unit and the leading plus.
+    compact(cv, text, x, baseline, width, scale, color, left) {
+        const glyphs = Array.from(text, c => this.road.get(c));
+        if (glyphs.some(g => !g)) return 0;
+        const advance = glyphs.reduce((n,g) => n + g.step, 0);
+        scale = Math.min(scale, width / advance);
+        if (scale < (left ? .84 : .72)) return 0;
+        let pen = x + (left ? 0 : (width - advance * scale) / 2);
+        for (const g of glyphs) {
+            if (g.w && g.h) {
+                this.unpack(g);
+                cv._blit(g, 0, 0, g.w, g.h, pen + g.x * scale, baseline + g.y * scale, scale, color);
+            }
+            pen += g.step * scale;
+        }
+        return advance * scale;
+    }
+
+    streetLabel(cv, text, x, base, width) {
+        const natural = Array.from(text).reduce((n,c) => n + (this.road.has(c) ? this.road.get(c).step : Infinity), 0);
+        if (natural > width && this.compact(cv, text, x, base-1, width, 1, WHITE, true)) return;
+        this.line(cv, text, x, base, width);
+    }
+
+    street(cv, road, shield, x, base, width) {
+        if (shield && road.indexOf(shield) === 0 && /^[A-Z0-9 -]{1,7}$/.test(shield)) {
+            const rest = road.slice(shield.length).replace(/^ *\/? */, '');
+            const size = Math.ceil(Array.from(shield).reduce((n,c) => n + this.road.get(c).step, 0) * .86) + 14;
+            if (size <= width && (!rest || width - size >= 52)) {
+                cv.strokeRoundRect(x+1, base-21, size-2, 25, 5, 1.8, '#b8dafa');
+                this.compact(cv, shield, x, base-1, size, .86, WHITE);
+                if (rest) this.streetLabel(cv, rest, x+size+8, base, width-size-8);
+                return;
+            }
+        }
+        this.streetLabel(cv, road, x, base, width);
+    }
+
     turn(m, street) {
         const cv = new Canvas(320, 96), index = maskIndex(m);
         if (index >= 0) this.mask(cv, TURNS + 52 * 52 * index, 52, 24, 22, WHITE);
-        else arrows.drawArrow(cv, m, 50, 48, 0.63, WHITE, DIM, this);
+        else arrows.drawArrow(cv, m, 50, 48, m.kind === 'roundabout' ? .76 : .63, WHITE, DIM, this);
         const number = m.dist != null && m.unit ? String(m.dist) : '';
         const road = street !== false && m.road || '';
         const base = number && road ? 42 : 57;
-        // Reserve the right edge only when the list proves a close second
-        // turn. Never guess its distance or reuse the first row's lanes.
         const next = m.then && !m.then.unreliable && m.then.kind !== 'follow' ? m.then : null;
-        const width = next ? 164 : 221;
+        const gap = next && next.gap;
+        let label = '';
+        if (Number.isFinite(gap) && gap >= 1 && gap <= 150) {
+            if (m.unit === 'km' || m.unit === 'm') label = '+' + Math.round(gap) + ' m';
+            else if (m.unit === 'yd' || (m.unit === 'mi' && m.uk)) label = '+' + Math.round(gap/.9144) + ' yd';
+            else if (m.unit === 'ft' || m.unit === 'mi') label = '+' + Math.round(gap/.3048) + ' ft';
+        }
+        const width = label ? 132 : next ? 164 : 221;
         const distance = number && this.distance(cv, number, m.unit, 82, base, width);
-        if (road) this.line(cv, road, 82, distance ? 70 : 57, width);
+        // Keep the primary distance intact if the companion would crowd it.
+        if (number && !distance && next) return this.turn(Object.assign({}, m, { then:null }), street);
+        if (road) this.street(cv, road, m.shield, 82, distance ? 70 : 57, width);
         if (next) {
-            cv.fillRect(252, 27, 1, 42, [156, 190, 235, 112]);
-            arrows.drawArrow(cv, next, 279, 48, 0.44, [202, 221, 247, 235], DIM, this);
+            const ink = [202, 221, 247, 235];
+            cv.fillRect(label ? 221 : 252, 24, 1, 49, [156, 190, 235, 112]);
+            arrows.drawArrow(cv, next, label ? 267 : 279, label ? 36 : 48, .44, ink, DIM, this);
+            if (label) this.compact(cv, label, 225, 73, 84, .83, ink);
         }
         return bytes(cv);
     }
@@ -173,13 +225,17 @@ class Art030 {
         const step = 36;
         const inset = list.length <= 4 ? 54 : list.length === 5 ? 36 : list.length === 6 ? 15 : 0;
         const first = 43 + inset + 16;
+        // Preserve the full-row index even when only seven lanes fit.
+        const best = row.lanes[row.rec];
+        const emphasize = best && best.hi && row.lanes.filter(l => l.hi).length > 1;
         list.forEach((lane, i) => {
+            const ink = emphasize && lane !== best ? [255,255,255,182] : WHITE;
             const cx = first + i * step;
             const selected = (lane.follows || [lane.follow]).filter((d) => d && d !== 'NONE');
             const all = Array.from(new Set((lane.others || []).concat(selected)));
             const plain = all.every((d) => ['LEFT', 'RIGHT', 'STRAIGHT_ON'].indexOf(d) >= 0);
             if (lane.info === 'ELLIPSIS' || !all.length || (all.length > 1 && !plain) || !Number.isInteger(LANE[all[0]])) {
-                arrows.drawLaneArrows(cv, lane, cx, 18, 0.97, lane.hi ? WHITE : DIM, DIM);
+                arrows.drawLaneArrows(cv, lane, cx, 18, 0.97, lane.hi ? ink : DIM, DIM);
                 return;
             }
             const straight = all.indexOf('STRAIGHT_ON') >= 0;
@@ -188,7 +244,7 @@ class Art030 {
                 if (all.length === 2) idx = d === 'STRAIGHT_ON' ? 5 : (straight ? 6 : 8) + (d === 'RIGHT' ? 1 : 0);
                 if (all.length === 3) idx = d === 'STRAIGHT_ON' ? 10 : d === 'LEFT' ? 11 : 12;
                 this.mask(cv, LANES + idx * 1024, 32, cx - 16, 2,
-                    lane.hi && selected.indexOf(d) >= 0 ? WHITE : DIM);
+                    lane.hi && selected.indexOf(d) >= 0 ? ink : DIM);
             }
         });
         if (window.cutL || window.cutR) {

@@ -314,11 +314,18 @@ function roundaboutGeom(m) {
     return { c: c, R: R, path: path, tip: path[path.length - 1], back: P.back };
 }
 function drawRoundabout(cv, m, cx, cy, s, col, dim, art) {
+    // With no measured angle do not invent a four-way exit direction.
+    if (!isNum(m.exitAngle)) {
+        cv.arc(cx, cy, 25*s, 32*s, 0, 360, col);
+        cv.line(cx, cy+30*s, cx, cy+38*s, 8*s, col);
+        art.badge(cv, m.exit, cx, cy, 23*s, col);
+        return;
+    }
     const G = roundaboutGeom(m), W = 9 * s;
     const X = (p) => cx + p[0] * s, Y = (p) => cy + p[1] * s;
     cv.arc(X(G.c), Y(G.c), (G.R - 4) * s, (G.R + 4) * s, 0, 360, dim);
     arrowPath(cv, G.path, X, Y, s * RB_HEAD_S, W, col);
-    if (s >= 0.5) art.badge(cv, m.exit, X(G.c), Y(G.c), 14 * s, col);
+    art.badge(cv, m.exit, X(G.c), Y(G.c), 16 * s, col);
 }
 
 /** Arrival: a chequered flag; LEFT / RIGHT: a small arrow on the ground towards that side (CENTER, NOT_DIGITIZED: none). */
@@ -426,6 +433,6 @@ function laneWindow(L) {
 // texture owns the lanes. Service timestamps never invalidate either.
 function navKey(m) {
     const shape = (t) => t && [t.kind, t.dir, t.geom, t.exit, t.exitAngle, t.side, t.flag, t.stop, t.unreliable];
-    return JSON.stringify([shape(m), m.dist, m.unit, m.road, shape(m.then)]);
+    return JSON.stringify([shape(m), m.dist, m.unit, m.uk, m.road, m.shield, shape(m.then), m.then && m.then.gap]);
 }
 module.exports = { laneWindow, drawLaneArrows, drawArrow, navKey };

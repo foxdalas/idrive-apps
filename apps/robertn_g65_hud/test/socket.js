@@ -118,7 +118,7 @@ async function turns(h, ctx, host, states) {
     await until(() => picture().nextAnim > animation, 'next step motion');
     assert(picture().opts.opacity >= .80 && picture().opts.opacity < 1);
     assert.deepStrictEqual(Array.from(picture().anims.values(), (a) => a.keys), [
-        '0:-12,-7,0 180:-4,-2,0 500:0,0,0','0:0.86,0.86,1 180:0.96,0.96,1 500:1,1,1'
+        '0:-12,-7,0 100:-6,-4,0 220:-2,-1,0 340:-0.5,-0.25,0 500:0,0,0','0:0.86,0.86,1 100:0.928,0.928,1 220:0.975,0.975,1 340:0.995,0.995,1 500:1,1,1'
     ]);
     ctx.settings.set('motion', false);
     assert.strictEqual(picture().opts.opacity, 1);
@@ -246,10 +246,15 @@ async function context030(h, ctx, host) {
     assert(h.client.context030);
     assert(!settings.get('roadView'));
     assert(!ctx.handlers.cyclicSceneUpdate);
+    let bends = reply();
     let response = reply(camera('speedCamera', '350', 4)), cameras = 0, turns = 0, haveStep = false;
     ctx.signals.call = (proxy, method, params, timeout) => {
         assert.strictEqual(method, 'queryContent');
         const types = params.viewConfigs[0].viewport.includedTypes;
+        if (types.indexOf('INCLUDE_DANGEROUS_CURVES') >= 0) {
+            assert.strictEqual(timeout, 250);
+            return Promise.resolve(bends);
+        }
         if (types.indexOf('INCLUDE_SPEED_CAMERA') >= 0) {
             assert.strictEqual(timeout, 350);
             cameras++;
@@ -328,6 +333,12 @@ async function context030(h, ctx, host) {
         assert(turns > 0);
         settings.set('bmwCameras', false);
         await until(() => !h.programme.panel && h.programme.road, 'camera disabled');
+        bends = reply(camera('dangerousCurve', '90', 4, { dangerousCurveDirection: 'RIGHT' }));
+        await until(() => h.programme.panel && h.programme.panel.kind === 'curve', 'typed bend before the turn', 3500);
+        assert.strictEqual(h.programme.panel.side, 'right');
+        assert.strictEqual(h.pictures.get('turn').ref, turn);
+        bends = reply();
+        await until(() => !h.programme.panel, 'withdrawn bend', 2500);
         clearInterval(interval);
         await until(() => h.pictures.has('row') && !h.pictures.has('context'), 'stale traffic restores lane row', 600);
         assert.strictEqual(h.pictures.get('turn').ref, turn);

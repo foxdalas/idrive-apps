@@ -17,8 +17,8 @@ function pose(ms) {
 // forward while the new direction is already in force.
 function tracks(replace) {
     if (replace) return [
-        { property:'translate', keys:[[0,-12,-7,0],[180,-4,-2,0],[ENTER,0,0,0]] },
-        { property:'scale', keys:[[0,.86,.86,1],[180,.96,.96,1],[ENTER,1,1,1]] }
+        { property:'translate', keys:[[0,-12,-7,0],[100,-6,-4,0],[220,-2,-1,0],[340,-.5,-.25,0],[ENTER,0,0,0]] },
+        { property:'scale', keys:[[0,.86,.86,1],[100,.928,.928,1],[220,.975,.975,1],[340,.995,.995,1],[ENTER,1,1,1]] }
     ];
     return [
         { property: 'translate', keys: [[0, START.x, START.y, 0], [ENTER, 0, 0, 0]] },

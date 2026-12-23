@@ -246,6 +246,12 @@ and parks navigation. Failure to load before that first grant allows
 up to three retries under the same conditions. The client has no access
 to the resident HUD scene.
 
+High3 can keep 0x01000200 (class 0, map 0) in 0x302 after the HMI
+unmaps it, with the slot either available or disabled. This exact
+retained row counts as empty, so it neither blocks an offer nor
+releases a shown HUD. A mapped 0x01000200 or any other content in
+0x301 or 0x302 still blocks the offer.
+
 With a confirmed High3 turn, a reduced cluster lane strip (0x01000312)
 alone does not release 0x323. A parked turn card (0x01000361, class 0,
 map 3) may stay behind the granted turn. A repeated 0x01000210 event

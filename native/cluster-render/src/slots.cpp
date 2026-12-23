@@ -250,6 +250,13 @@ static bool is_guidance(uint64_t content)
     }
 }
 
+// After a route ends High3 can keep the inactive HUD roadbook ID in 302,
+// unmapped, enabled or not (23 Dec, 14:48:34-15:01:38). Nothing shows.
+static bool retained_roadbook(uint64_t slot, const SlotInfo &r)
+{
+    return slot == 0x302 && r.status <= 1 && r.content == 0x01000200 && !r.klass && !r.map_status;
+}
+
 // High3 disables the empty roadbook bank (302, 301, 300) as a consequence
 // of showing our BRM in 323. Waiting for 300 to be enabled at that point
 // releases our own scene, re-enables 300 and repeats every quiet interval.
@@ -268,6 +275,10 @@ bool SlotManager::hud_owns_navigation(int i, int64_t now_ms, bool handoff, bool 
         if (d == disabled_.end() || d->second < t.last_request_ms || rows == slots_.end() || rows->second.empty())
             return false;
         for (const auto &r : rows->second) {
+            // After guidance ends High3 can retain the old ID in the
+            // disabled 302 row. It is empty only for this exact tuple.
+            if (id == 0x302 && !r.status && retained_roadbook(id, r))
+                continue;
             const bool known = id == 0x300 &&
                 ((r.content == 0x01000210 && !r.klass) || (r.content == 0x01000211 && r.klass == 1024));
             if (r.status || (r.content && !known) || (r.map_status && !(handoff && known && r.map_status == 3)))
@@ -399,7 +410,8 @@ bool SlotManager::hud_normal(int i) const
         if (f == slots_.end() || f->second.empty())
             return false;
         for (const auto &r : f->second)
-            if (r.status != 1 || r.map_status || (r.content && (slot != 0x323 || r.content != specs_[i].scene_id)))
+            if (!retained_roadbook(slot, r) &&
+                (r.status != 1 || r.map_status || (r.content && (slot != 0x323 || r.content != specs_[i].scene_id))))
                 return false;
     }
     return true;
@@ -458,7 +470,7 @@ bool SlotManager::hud_handoff(int i, int64_t now_ms)
         if (f == slots_.end() || f->second.empty())
             return false;
         for (const auto &r : f->second) {
-            if (!r.content && !r.map_status && r.status <= 1)
+            if ((!r.content && !r.map_status && r.status <= 1) || retained_roadbook(slot, r))
                 continue;
             if (slot == 0x323 && r.content == specs_[i].scene_id && r.map_status <= 1)
                 continue;

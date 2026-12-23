@@ -5572,6 +5572,41 @@ static void hud_auto()
 
 // On High3, showing the BRM slot disables the three empty navigation
 // slots. Both orders of the own-slot report relative to that tick occur.
+// Replay 2026-12-23 14:48:34-15:01:38 UTC. After a route restart the HMI
+// registered 0x1000200 in 0x302 and kept it unmapped (map 0) while the
+// ordinary roadbook pair stayed in 300. No 030 offer was made for 13 min.
+static void hud_roadbook_unmapped_neighbour()
+{
+    const uint64_t road = 0x01000210, phone = 0x01000211;
+    for (int mapped = 0; mapped < 2; ++mapped) {
+        FakePort port;
+        FakeScenes scenes;
+        SlotManager m{&port, &scenes};
+        TargetSpec hud;
+        hud.name = "hud"; hud.slot = 0x323; hud.scene_id = kPanelScene;
+        hud.width = 800; hud.height = 480;
+        hud.yield_slots = {0x300, 0x321, 0x322};
+        m.add(hud);
+        int64_t now = 100000;
+        const auto run = [&](int ms) { for (int d = 0; d < ms; d += 10) m.tick(now += 10); };
+        calls.clear();
+        m.on_other_foreground(road, now);
+        m.on_slots({{0x300, 2, phone, 1024, 3}, {0x300, 2, road, 0, 1},
+                    {0x301, 1}, {0x302, mapped ? 2u : 1u, 0x01000200, 0, mapped ? 1u : 0u},
+                    {0x321, 1}, {0x322, 1}, {0x323, 1}}, now);
+        m.want(0, true, false, false, true);
+        m.hud_instruction(0, 47);
+        run(1600);
+        const auto actions = joined();
+        if (!mapped)
+            ok("HUD: an unmapped stock row in 302 does not block the ordinary 030 offer",
+               m.requested(0) && m.hud_hidden(0) && actions.find("request hud") != std::string::npos);
+        else
+            ok("HUD: a mapped stock row in 302 still blocks the 030 offer",
+               !m.requested(0) && actions.find("request hud") == std::string::npos);
+    }
+}
+
 static void hud_roadbook_030()
 {
     const uint64_t road = 0x01000210, phone = 0x01000211;
@@ -5901,7 +5936,10 @@ static void hud_after_popup_030()
 static void hud_high3_interlock()
 {
     const uint64_t road = 0x01000210, phone = 0x01000211;
-    for (bool late : {false, true}) {
+    // On 23 Dec the inactive roadbook ID remained in 302 after guidance.
+    for (int scenario = 0; scenario < 4; ++scenario) {
+        const bool late = scenario & 1;
+        const uint64_t retained = scenario >= 2 ? 0x01000200 : 0;
         FakePort port;
         FakeScenes scenes;
         SlotManager m{&port, &scenes};
@@ -5913,7 +5951,7 @@ static void hud_high3_interlock()
         int64_t now = 100000;
         const auto run = [&](int ms) { for (int d = 0; d < ms; d += 10) m.tick(now += 10); };
         const auto empty = [&](unsigned s) {
-            m.on_slots({{0x302, s}, {0x301, s}, {0x300, s, phone, 1024, 0}, {0x300, s, road}}, now);
+            m.on_slots({{0x302, s, retained}, {0x301, s}, {0x300, s, phone, 1024, 0}, {0x300, s, road}}, now);
         };
         const auto own = [&]() { m.on_slots({{0x323, 2, kPanelScene, 0, 1}}, now); };
         const auto clear = [&]() {
@@ -5933,7 +5971,7 @@ static void hud_high3_interlock()
         ok("HUD asks after the quiet interval", requested());
         m.on_shown(kPanelScene, now);
         run(10);
-        m.on_slots({{0x302, 0}}, now);
+        m.on_slots({{0x302, 0, retained}}, now);
         m.on_slots({{0x301, 0}}, now);
         run(20);
         m.on_slots({{0x300, 0, phone, 1024, 0}, {0x300, 0, road}}, now);
@@ -5944,6 +5982,12 @@ static void hud_high3_interlock()
         ok(late ? "HUD keeps marker with a delayed 323 row" : "HUD keeps marker with an immediate 323 row",
            m.status(0).state == TargetState::Shown && feedback.find("release hud") == std::string::npos &&
            feedback.find("request hud") == std::string::npos);
+        if (retained) {
+            m.on_slots({{0x302, 0, retained, late ? 1u : 0u, late ? 0u : 1u}}, now);
+            run(10);
+            ok("HUD rejects a mapped or different-class 302 entry", released());
+            continue;
+        }
         if (late)
             m.on_other_foreground(road, now);
         else
@@ -6084,6 +6128,7 @@ int main()
     hud_auto();
     hud_high3_interlock();
     hud_roadbook_030();
+    hud_roadbook_unmapped_neighbour();
     hud_after_popup_030();
     hud_compact_030();
     {

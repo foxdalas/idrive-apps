@@ -2777,7 +2777,14 @@ static void hud_arbitration_030()
         ok("HUD 030: a full KOMBI grant exposes exactly our instruction and its optional row",
            slots.requested(hi) && !slots.hud_hidden(hi) && displayed() == (provider == 1 ? 2u : 1u) &&
            guide.status() == "turn" && r.port.taken_over.empty());
+        // A reduced cluster lane strip alone is a cluster-only layout
+        // change: the confirmed High3 instruction stays (PROTOCOL.md).
         slots.on_turn_visibility(0x01000312, 1);
+        tick(80);
+        ok("HUD 030: a reduced cluster lane strip alone keeps the granted instruction",
+           slots.requested(hi) && !slots.hud_hidden(hi) && displayed() == (provider == 1 ? 2u : 1u) &&
+           guide.status() == "turn");
+        slots.on_turn_visibility(crs::kGuideWarning, 1);
         tick(80);
         ok("HUD 030: Check Control immediately removes the slot", !slots.requested(hi));
         ok("HUD 030: no image displayed during Check Control", displayed() == 0);

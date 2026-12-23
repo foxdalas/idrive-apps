@@ -17,6 +17,10 @@ const MARKER = { x: 0, y: 104, w: 800, h: 72 };
 // the same route's step returns without a new layer or an entrance.
 const HOLD_MS = 2000;
 const SOFT = ['no-turn', 'context'];
+// States with nothing on the glass. The 500 ms heartbeat renewal still fits.
+const QUIET = new Set(['off', 'connecting', 'unsupported', 'waiting-hud', 'hud-off', 'hud-mode', 'waiting-alerts',
+    'warning', 'vehicle', 'busy', 'no-marker', 'no-fix', 'error']);
+const QUIET_MS = 250;
 const STATES = {
     off: 'Off', connecting: 'Waiting for Cluster renderer', unsupported: 'Needs 030 High3 and Cluster renderer 0.11.2',
     'waiting-hud': 'Waiting for HUD selection', 'hud-off': 'BMW HUD is off', 'hud-mode': 'BMW HUD mode in use',
@@ -178,7 +182,13 @@ class Projection {
         this.sources.start();
         this.ctx.settings.onChange(() => { this.nextClaim = 0; this._tick(); });
         this.client.connect();
-        this.tickTimer = setInterval(() => this._tick(), 50);
+        // While nothing can be drawn and nothing moves, a timer tick only
+        // renews the heartbeat and polls the claim; any change of a source,
+        // a setting, the renderer or the navigation ticks at once anyway.
+        this.tickTimer = setInterval(() => {
+            if (this.idleUntil && Nav.mono() < this.idleUntil && !this.sources.traffic.road) return;
+            this._tick();
+        }, 50);
     }
     stop() {
         this.started = false;
@@ -302,11 +312,16 @@ class Projection {
                 }
             } else this._remove('context');
             if (p.state === 'marker') this._picture('marker', MARKER, 'position', () => this.art.marker());
+            this.idleUntil = this._quiet(p) ? now + (this.sources.traffic.trace ? 100 : QUIET_MS) : 0;
             this._status();
         } catch (e) {
             this.log.error('HUD tick: ' + (e.stack || e));
             this._fail('tick');
         }
+    }
+    _quiet(p) {
+        return QUIET.has(p.state) && !p.road && !p.panel && !this.pictures.size && !this.cameraPose &&
+            !this.sources.traffic.road && !(this.directions && this.directions.routing());
     }
     _heartbeat(now) {
         if (!this.client.g65) return;

@@ -74,6 +74,10 @@ class Sources030 {
         if (this.brake !== 0 || this.emergency !== 0) return 'waiting-alerts';
         return this.vehicle.hold() ? 'vehicle' : '';
     }
+    // Everything block() and positionReady() depend on.
+    signature() {
+        return this.mode + '|' + this.brake + '|' + this.emergency + '|' + this.vehicle.hold() + '|' + this.positionReady();
+    }
     positionReady() {
         const age = this.now() - this.fixed;
         return this.fixed !== null && age >= 0 && age < 2500;
@@ -102,9 +106,15 @@ class Sources030 {
         let closed = false, subscription;
         const changed = (fn) => (v) => {
             if (closed || this.stopped) return;
-            fn(v);
             // Cyclic traffic is sampled by the regular HUD tick.
-            if (!periodic) this.changed();
+            if (periodic) return fn(v);
+            // A repeated notification that changes nothing the HUD decides
+            // on must not run a whole HUD tick (position and alert fields
+            // repeat several times a second). A real change still ticks at
+            // once, so a BMW warning withdraws the HUD synchronously.
+            const before = this.signature();
+            fn(v);
+            if (this.signature() !== before) this.changed();
         };
         const hooks = {};
         Object.keys(handlers).forEach((key) => { hooks[key] = changed(handlers[key]); });

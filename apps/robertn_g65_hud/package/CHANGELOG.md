@@ -13,6 +13,10 @@ without a new fade-in. The road timing baseline follows slow clock
 drift. The renderer lease is renewed even while a picture is being
 written.
 
+Use less CPU while nothing is shown: repeated vehicle notifications no
+longer run a display update, and the update rate drops from 20 to 4
+per second until there is a route, a road view or a picture.
+
 ## 0.2.5
 
 Scale the lane and vehicles independently. Smooth the distance response

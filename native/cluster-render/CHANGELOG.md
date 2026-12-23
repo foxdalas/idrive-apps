@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+The C++ client's `cr::Geometry` keeps `indices` fifth: the new
+`texcoords1`, `texcoords2` and `colors1` come after it, so code that fills
+it as a five-member aggregate sends its indices as before.
+
 A client gone with a canvas sharing another's buffers now takes both: the
 one shared stayed behind before, holding its memory and a canvas slot for
 the run.

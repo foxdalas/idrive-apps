@@ -4290,6 +4290,38 @@ static void frame_guard_over_socket()
     ok("frame guard: no error", e.errors.empty());
 }
 
+/* cr::Geometry as an aggregate of its first five members, as written
+ * before the extra attributes came, still means positions, normals,
+ * texcoords, colors and indices: drawn as such. */
+static void legacy_geometry_aggregate()
+{
+    const cr::Geometry g{{0, 0, 0, 1, 0, 0, 0, 1, 0}, {}, {}, {}, {0, 1, 2}};
+    ok("geometry: the five-member aggregate's fifth is the indices",
+       g.indices.size() == 3 && g.texcoords1.empty() && g.texcoords2.empty() && g.colors1.empty());
+    Rig r;
+    cr::Client c("legacy", r.path);
+    Events e;
+    e.wire(c);
+    r.clients = {&c};
+    r.pump(50);
+    cr::LayerOptions lo;
+    lo.target = "panel";
+    lo.w = 100;
+    lo.h = 100;
+    const uint32_t m = c.mesh(lo, cr::MeshOptions());
+    cr::PartOptions po;
+    po.vs = "#version 100\nattribute vec3 a_position;uniform mat4 u_mvp;void main(){gl_Position=u_mvp*vec4(a_position,1.0);}";
+    po.fs = "#version 100\nprecision mediump float;void main(){gl_FragColor=vec4(1.0);}";
+    ok("geometry: the legacy aggregate taken by the client", c.part(m, 1, po) && c.geometry(m, 1, g));
+    r.pump(300);
+    FakeGraph *fg = r.gpu.graph("panel");
+    bool drawn = false;
+    if (fg)
+        for (const auto &kv : fg->shown.parts)
+            drawn = drawn || kv.second.indices == 3;
+    ok("geometry: drawn as one triangle", drawn && e.errors.empty());
+}
+
 /* A client gone takes its canvases, the ones sharing another's buffers
  * before the one they share: ten owners in a row, each with a shared pair
  * of 4 samples, leave no canvas and no pixel memory behind, and the next
@@ -6394,6 +6426,7 @@ int main()
     instance_arrays();
     canvas_passes();
     shared_canvases_owner_gone();
+    legacy_geometry_aggregate();
     frame_guard_over_socket();
     animations_after_a_reconnect();
     values_over_socket();

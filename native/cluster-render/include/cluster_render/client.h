@@ -236,10 +236,12 @@ struct PartOptions {
  * empty), up to 65535 vertices and 196605 indices. */
 struct Geometry {
     std::vector<float> positions, normals, texcoords, colors;
-    /* a_texcoord1, a_texcoord2 (uv) and a_color1 (rgba): to a service
-     * whose hello has attributes 2 */
-    std::vector<float> texcoords1, texcoords2, colors1;
     std::vector<uint16_t> indices;
+    /* a_texcoord1, a_texcoord2 (uv) and a_color1 (rgba): to a service
+     * whose hello has attributes 2. After indices, so an aggregate of the
+     * first five ({positions, normals, texcoords, colors, indices}) means
+     * what it did before they came. */
+    std::vector<float> texcoords1{}, texcoords2{}, colors1{};
 };
 
 /* A part's drawn state (Client::part_set()). */

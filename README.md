@@ -6,43 +6,32 @@ Check the settings and display with the vehicle parked.
 
 | What to install | Components from this branch |
 | --- | --- |
-| Windshield directions | G65 HUD 0.2.6 and Cluster renderer 0.11.6 |
-| Cluster card and ETA | Maps on cluster (card preview) 0.11.11, waze-on-cluster 0.20.1 and Cluster renderer 0.11.6 |
+| Windshield directions | G65 HUD 0.2.7 and Cluster renderer 0.11.7 |
+| Cluster card and ETA | Maps on cluster (card preview) 0.11.11, waze-on-cluster 0.20.1 and Cluster renderer 0.11.7 |
 | Both | All four components with one shared renderer |
 
-## Cluster renderer 0.11.6
+## Cluster renderer 0.11.7
 
-Update both Cluster renderer and G65 HUD. On High3, an inactive navigation
-entry left in slot 0x302 after guidance ends no longer causes the renderer
-to release the HUD. Active navigation in that slot still takes priority.
+Update Cluster renderer first, then G65 HUD. **Show over BMW HUD content**
+is on by default. On High3, the app can request a turn while BMW navigation,
+a pop-up or the media list is visible. The turn appears only if KOMBI grants
+the slot and moves the previous content out of view. If it refuses, the
+renderer yields for that episode. Turn the setting off to keep BMW pop-ups
+in front. The app does not replace BMW warning graphics.
 
-A repeated instruction can briefly hide the HUD turn while cluster
-lanes are visible. The renderer keeps the confirmed grant for up to
-250 ms and resumes if BMW parks the instruction. A parked turn card
-blocks a pending handoff.
-After a pop-up, the standalone app can request the slot with a ready
-turn even if compact phone guidance was left in front. It waits for
-a grant and confirmation that the old instruction has been parked.
-A confirmed turn can stay through a cluster lane layout change or a
-parked turn card. BMW warnings and active pop-ups retain priority.
+## G65 HUD 0.2.7
 
-## G65 HUD 0.2.6
-
-During a brief gap in guidance, the arrow and lane row stay hidden for
-up to two seconds. If the same instruction returns, it can resume without
-replaying the entrance. Expired lane recommendations are discarded.
-A delayed camera query no longer slows the main turn poll. Late road
-data hides vehicles until fresh data arrives. The app also does less
-work while the HUD is idle.
-
-Road view now scales observed vehicles independently of lane width.
-Use the updated offline checker for geometry rejection fields and
-HUD interruptions. BMW popup handling and alert priority are unchanged.
+Road view buffers 400 ms of observations to smooth uneven delivery.
+The app drops expired vehicles and withdraws ACC indicators when the
+source stops confirming them. New options include the next junction's
+lane row, a countdown bar and an experimental own-lane marker (off by
+default). The bar and marker require BMW guidance. A recalculation
+symbol can appear for up to 20 seconds while BMW updates the route.
 
 While parked, open HUD log and choose Save logs. Connect to the car
 hotspot and scan the download code. This uses the optional archive
 service from waze-on-cluster. Offline codes only contain recent events.
-After a timing gap, Road view waits for 500 ms of steady data before
+After a long outage, Road view waits for at least 500 ms of steady data before
 returning. Turn guidance does not wait for the road.
 
 A delayed BMW reply no longer disables landmark or junction queries
@@ -68,7 +57,7 @@ These features were checked offline, not on a vehicle.
 While parked, open HUD log and choose Save logs. Connect to the car
 hotspot and scan the download code. This uses the optional archive
 service from waze-on-cluster. Offline codes only contain recent events.
-After a timing gap, Road view waits for 500 ms of steady data before
+After a long outage, Road view waits for at least 500 ms of steady data before
 returning. Turn guidance does not wait for the road.
 
 A delayed BMW reply no longer disables landmark or junction queries
@@ -195,7 +184,7 @@ Priority BMW messages can still interrupt the display.
 ## Road replay (optional)
 
 When parked, enable **Record road data in logs** alongside Road view.
-Only the two new components, G65 HUD 0.2.6 and Cluster renderer 0.11.6,
+Only the two new components, G65 HUD 0.2.7 and Cluster renderer 0.11.7,
 are needed for recording. Switch recording off after the trip.
 The setting persists. The rotating renderer log can include relative
 positions, relative speed, selected ACC gap, anonymous track numbers,
@@ -221,4 +210,4 @@ See the [offline replay tool](https://github.com/foxdalas/idrive-apps/tree/card-
 
 ## Corresponding source
 
-Built from [the combined preview source](https://github.com/foxdalas/idrive-apps/tree/e22ac78808494f76a7a6cafd3129dfff606717da) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud robertn_waze_cluster waze-on-cluster cluster-render` with the project build dependencies. This branch unpacks the four artifacts and points the native component manifest at the prebuilt files for the Store's repo tree format. See LICENSE and bundled third-party notices.
+Built from [the combined preview source](https://github.com/foxdalas/idrive-apps/tree/5c82cf9900e10401fe4d7f29af877928a9029051) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud robertn_waze_cluster waze-on-cluster cluster-render` with the project build dependencies. This branch unpacks the four artifacts and points the native component manifest at the prebuilt files for the Store's repo tree format. See LICENSE and bundled third-party notices.

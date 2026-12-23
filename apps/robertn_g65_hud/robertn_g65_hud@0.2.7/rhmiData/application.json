@@ -1,0 +1,53 @@
+{
+  "schemaVersion": "1.3.0",
+  "application": {
+    "uuid": "51ee1058-ecda-542a-95b7-bae5cb120d2f",
+    "type": "OnlineApp",
+    "name": "robertn_g65_hud",
+    "vendor": "foxdalas",
+    "version": "0.2.7",
+    "defaultLanguage": "en_GB",
+    "stringBundleUuid": "6b802d90-f05d-5fe7-b12a-7eb0cbbf796f",
+    "resourceBundleUuid": "9564872d-99da-5c60-96db-3e93346e6854",
+    "entryPoints": [
+      {
+        "name": "ROBERTN_G65_HUD_ENTRY",
+        "uuid": "af174225-e5a5-5851-8006-6e844d02118e",
+        "textId": "SID_ROBERTN_G65_HUD_TITLE",
+        "icon": "robertn_g65_hud_icon.png",
+        "insertionStateId": 20974,
+        "insertionFocusId": 2,
+        "insertionMode": "INSERT_BELOW",
+        "insertionOrder": 0,
+        "insertionPriority": 0,
+        "previewType": "NONE",
+        "bookmarkable": true,
+        "private": false,
+        "appearance": "DEFAULT",
+        "isGroupHeader": false,
+        "insertionGroup": 0
+      }
+    ],
+    "uiDescriptions": [
+      {
+        "applicationFilePath": "./uiDescriptions/ID7/application.xml",
+        "uiDescriptionFilePath": "./uiDescriptions/ID7/uiDescription.json",
+        "hmi": [
+          "ID7"
+        ]
+      }
+    ],
+    "variantGroups": [
+      {
+        "stringsPath": "./variantGroups/Common/texts",
+        "resourcesPath": "./variantGroups/Common/images",
+        "hmi": [
+          "ID7"
+        ],
+        "brands": [
+          "BMW"
+        ]
+      }
+    ]
+  }
+}

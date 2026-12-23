@@ -11,6 +11,7 @@ const { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip, laneView } = req
 const motion = require('./motion030');
 const Halo = require('./halo030');
 const Nav = require('./nav');
+const { CcpMotion } = require('./ccp030');
 
 const laneCore = (l) => JSON.stringify([l.lanes, l.rec, l.markers, l.next]);
 const turnId = (m) => [m.routeEpoch,m.src,m.projected,m.uid,motion.step(m),m.dir,m.exit,m.exitAngle,m.side].join('|');
@@ -88,6 +89,7 @@ class Projection {
         if (!this.art.vehicles) this.log.warn('Road view disabled: vehicle artwork unavailable');
         this.programme = { state: 'connecting' };
         this.pictures = new Map();
+        this.ccp = new CcpMotion();
         this.listeners = [];
         this.sources = new Sources030(ctx, () => this._tick());
         this.adas = new Adas030(ctx, () => Nav.mono());
@@ -139,7 +141,7 @@ class Projection {
                 // pop-up. On return show the latest instruction directly.
                 try {
                     if (!pic.shown && pic.name === 'row' && this.revision) {
-                        this._write(pic, this.laneKey, this.row);
+                        this._write(pic, this.laneKey + '#' + this.rowFrame, this.row);
                         this.revision = null;
                     }
                     if (!pic.shown && pic.name === 'turn' && this.exit) {
@@ -468,17 +470,27 @@ class Projection {
         else if (resume) this._stopMotion(pic);
         else this._motion(pic, now);
         const laneKey = this._laneKey(m);
+        const lanes = laneKey ? this._lanes(m) : null;
+        // The own-lane arrow's frame: it redraws the strip only while it
+        // moves (2.5 s for each new car lane or target), never at rest.
+        const ccp = this.ccp || (this.ccp = new CcpMotion());
+        const frame = lanes ? ccp.frame(lanes, now, this.setting('motion')) : ccp.reset();
+        const frameKey = frame ? frame.key : '';
         const revised = this.laneKey !== laneKey;
         const current = this.pictures.get('row');
         if (revised) {
             // A countdown step or a lane position alone redraws at once,
             // without the one-second revision fade.
-            const core = laneKey && laneCore(this._lanes(m));
+            const core = laneKey && laneCore(lanes);
             this.revision = current && current.shown && current.at == null && this.row && !passed &&
                 this.setting('motion') && core !== this.laneCore ? { before:this.row, at:now } : null;
             this.laneCore = core;
-            this.row = laneKey ? laneStrip(this.art, this._lanes(m)) : null;
+            this.row = laneKey ? laneStrip(this.art, lanes, frame) : null;
             this.laneKey = laneKey;
+            this.rowFrame = frameKey;
+        } else if (this.row && frameKey !== this.rowFrame) {
+            this.row = laneStrip(this.art, lanes, frame);
+            this.rowFrame = frameKey;
         }
         if (!this.row) {
             this.revision = null;
@@ -497,7 +509,8 @@ class Projection {
             return;
         }
         const first = !current;
-        const strip = this._picture('row', ROW, this.revision ? laneKey+'@'+age : laneKey,
+        const rowKey = laneKey + '#' + frameKey;
+        const strip = this._picture('row', ROW, this.revision ? rowKey+'@'+age : rowKey,
             () => this.revision ? motion.revise(this.revision.before,this.row,age,near) : this.row);
         strip.blank = false;
         strip.near = near;
@@ -518,7 +531,7 @@ class Projection {
     _lanes(m) {
         if (!this.setting('lanes') || !m.lanes) return null;
         return laneView(m.lanes, { bar: this.setting('laneBargraph'), next: this.setting('laneSecondRow'),
-            ccp: this.setting('laneCcp') });
+            ccp: this.setting('laneCcp'), room: m.native === true && !m.projected });
     }
     _stopMotion(pic) {
         pic.at = null;
@@ -591,7 +604,8 @@ class Projection {
         this.held = null;
         this.pictures.forEach((v, key) => this._remove(key));
         this.exit = this.revision = null;
-        this.laneKey = this.row = this.laneCore = null;
+        this.laneKey = this.row = this.laneCore = this.rowFrame = null;
+        if (this.ccp) this.ccp.reset();
     }
     _hide() {
         // A lapsed step is never shown: transparent, still holding 323.
@@ -608,7 +622,8 @@ class Projection {
         this._remove('turn');
         this._remove('row');
         this.exit = this.revision = null;
-        this.laneKey = this.row = this.laneCore = null;
+        this.laneKey = this.row = this.laneCore = this.rowFrame = null;
+        if (this.ccp) this.ccp.reset();
     }
     drawn() {
         const primary = this.pictures.get(this.programme.state === 'turn' ? 'turn' : this.programme.state);

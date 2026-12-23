@@ -5,7 +5,7 @@
 // an arrow.
 const assert = require('assert');
 const { Art030 } = require('../package/javascript/art030');
-const { laneStrip, layout, context, TURN, ROW, SOLO } = require('../package/javascript/context030');
+const { laneStrip, layout, context, TURN, ROW, SOLO, CCP_TOP } = require('../package/javascript/context030');
 const { decodeLanes } = require('../package/javascript/nav');
 
 const art = new Art030();
@@ -31,21 +31,15 @@ for (const a of dirs) for (const b of dirs) for (const n of [2, 3, 7, 10]) for (
     clear(laneStrip(art, row), ROW.w, ROW.h, name);
     const extra = laneStrip(art, Object.assign({}, row, { bar: .4, ccp: n - 1, next: NEXT }));
     clear(extra, ROW.w, ROW.h, name + '+extras');
-    // The marker: blue only in rows 28-29, with a clear row 27 above it.
-    const columns = new Set();
-    for (let y = 0; y < ROW.h; ++y) for (let x = 0; x < ROW.w; ++x) {
-        const i = (y * ROW.w + x) * 4;
-        if (extra[i + 3] && extra[i + 2] > 200 && extra[i] < 120) {
-            assert(y === 28 || y === 29, name + ' marker row ' + y);
-            columns.add(x);
-        }
+    // The own-lane arrow: alone in rows CCP_TOP..29, below a clear row,
+    // with the arrows above that row.
+    let below = 0;
+    for (let y = CCP_TOP - 1; y < ROW.h; ++y) for (let x = 0; x < ROW.w; ++x) {
+        const a = extra[(y * ROW.w + x) * 4 + 3];
+        if (y === CCP_TOP - 1) assert(!a, name + ' row above the own-lane arrow is clear at x=' + x);
+        else if (a) below++;
     }
-    if (n <= 7) {
-        assert(columns.size > 0, name + ' marker drawn');
-        // Above the marker (and one pixel to each side) row 27 is clear.
-        for (const x of columns) for (const dx of [-1, 0, 1])
-            assert(!extra[(27 * ROW.w + x + dx) * 4 + 3], name + ' marker touches an arrow at x=' + (x + dx));
-    }
+    if (n <= 7) assert(below > 20, name + ' own-lane arrow drawn');
 }
 
 // Turn pictures, including long labels.

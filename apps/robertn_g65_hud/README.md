@@ -16,7 +16,7 @@ In mgu Store, refresh `foxdalas/idrive-apps` on `card-preview`. Update
    check **Show G65 HUD** after updating. A disabled layout in a saved
    driving profile leaves the new master switch off until you enable it.
 3. **BMW camera alerts**, **Lane countdown bar** and **Next junction
-   lanes** start on. **Own lane marker (experimental)**, **Road view
+   lanes** start on. **Own lane marker (experimental)** (the G65's moving own-lane arrow), **Road view
    (experimental)** and **Position marker without a route** start off.
    **ACC status in road view** starts on and only applies with Road view. Road view needs fresh
    signals. An empty picture cannot indicate that the road is clear.
@@ -226,6 +226,7 @@ artwork. Unsupported glyphs can cause a label to be omitted.
 | New turn | 500 ms, fade in, 75 to 100 percent, 21 px right and 43 px down | 500 ms at every distance, from 75 percent, 21 px left. Vertical travel is 10 px |
 | Replacement | Old cue fades, moves 28 px right and 57 px down, scales to 133 percent in 500 ms as the new cue arrives | One 500 ms animation for every confirmed successor, at any distance: the old arrow fades, moves 28 px right and 57 px down and grows to 133 percent while the new one enters. The motion setting turns it off. Other replacements discard the old cue immediately |
 | Lane arrows | Below the street, 32 px masks, 1000 ms fade in | 32 px masks at native size below the turn on the right (x 460–680, y 172–203), up to six lanes; seven lanes are scaled down to fit. Needs the matching Cluster renderer. Entrance takes 1000, 600 or 300 ms at the same thresholds as a new turn. Invalid or withdrawn data clears immediately |
+| Own-lane arrow | CCP arrow 19 x 20 px under a 35 px row of 32 px arrows, moving 2500 ms to the target lane | Same rule and 2500 ms, 11 x 8 px, and the arrows at 70 % (22 px) while it is on: the 31 px strip ends at y=203 and cannot grow below 204, nor upwards into the turn. Fill 0088FF (laneGuidingCcpFill); the outline is our own light one until the colour tokens |
 | Second panel | Always when navigation lists two manoeuvres, 0.75 scale, above left at (466,72) | Always, 0.75 scale, inside the turn picture on the right: High3 has no room above the turn |
 | Phone label | First step, current road above 3 km, maneuver cue up to 3 km | Uses the displayed distance, which may be rounded. Uses current road when cue text is missing |
 | Road | Default segment entrance of 1000 ms | Same entrance duration. Schematic, up to three lanes |
@@ -326,10 +327,22 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   came in a row; two values without a 0 could be a 1-based count. It
   hides 3 s after the last confirming notification. 3 s without a
   valid in-range index (255 and other values do not count) starts the
-  learning over. 255 is unknown. It sits below the arrows with a clear
-  pixel row between. Any value outside the row
+  learning over. 255 is unknown. Any value outside the row
   disables it until the next route. The convention is unverified on a car.
   The renderer log records `index=<raw>/<lanes>` on the lane status line.
+  It is drawn as SlopeHud's CCP arrow: a blue arrowhead with a light
+  outline, 11 x 8 px below the arrows after a clear row. The strip cannot
+  grow below y=203, so with the setting on, on BMW's own route, the lane
+  arrows are drawn at 70 % to make room, also before the lane is known.
+  The arrow starts under the car's lane and moves over 2.5 s to the
+  target lane: `recommendedCarPositionLaneIndex`, else the first
+  highlighted (BEST) lane, else the nearest lane with a direction of its
+  own (POSSIBLE). It appears at 75 % opacity, is opaque after 15 % of the
+  time, travels between 15 and 85 % and then rests under the target.
+  This timing split is our reading of SlopeHud's keyframes. It moves
+  once for each new car lane or target; the strip is redrawn only while
+  it moves. With motion off it jumps. A car lane outside the seven drawn
+  lanes shows no arrow, and a target outside them is not used.
 - With street names enabled, BMW Road view can show a named junction
   within 500 m before the main turn. Cameras and bends take priority.
   The same Road view cell can show a tunnel, toll or border symbol

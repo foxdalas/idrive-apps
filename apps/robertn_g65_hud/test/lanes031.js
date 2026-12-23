@@ -155,7 +155,7 @@ function guidance() {
     // A position outside the seven-lane window draws nothing.
     const wide = nav.decodeLanes({ rows: [{ lanes: Array.from({ length: 10 }, (_, i) =>
         i === 9 ? { isHighlighted: true, directionToFollow: 5 } : { otherDirections: [1] }) }] });
-    assert(laneStrip(art, Object.assign({}, wide, { ccp: 0 })).equals(laneStrip(art, wide)));
+    assert(laneStrip(art, Object.assign({}, wide, { ccp: 0 })).equals(laneStrip(art, Object.assign({}, wide, { ccpRoom: true }))));
     assert(!laneStrip(art, Object.assign({}, wide, { ccp: 9 })).equals(laneStrip(art, wide)));
 }
 // Route owner, not the lane source: on a CarPlay or Android Auto route

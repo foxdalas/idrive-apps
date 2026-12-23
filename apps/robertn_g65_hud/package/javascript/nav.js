@@ -586,7 +586,8 @@ function Tracker() {
             if (!m) return null;
             // lanes stay with their turn (the car may send them only when they change); rows: [], the route ending or
             // a new turn clear them
-            m = Object.assign({}, m, { lanes: lanes.select(m, now, guide() === 'BMW' && !phonesMismatch(route)), t: m === turn ? turnAt : dartAt, src: m === turn ? 'events' : 'dart' });
+            const native = guide() === 'BMW' && !phonesMismatch(route);
+            m = Object.assign({}, m, { lanes: lanes.select(m, now, native), native, t: m === turn ? turnAt : dartAt, src: m === turn ? 'events' : 'dart' });
             // A projected pair needs ordered step IDs: the phone may list
             // the step just taken after the new one.
             if (guide() === 'CAR_PLAY' || guide() === 'ANDROID_AUTO') {

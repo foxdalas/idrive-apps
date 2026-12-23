@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**Own lane marker (experimental)** is now the G65's own-lane arrow: it
+starts under your lane and glides over 2.5 s to the lane navigation
+wants you in. With motion off it goes there at once. With the setting
+on, the lane arrows are slightly smaller to make room for it.
+
 ## 0.2.8
 
 The turn's approach phase now follows BMW navigation's guiding step, as

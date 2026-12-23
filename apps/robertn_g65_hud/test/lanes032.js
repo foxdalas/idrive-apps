@@ -5,7 +5,7 @@
 // stays inside its High3 rectangle, below the turn.
 const assert = require('assert');
 const { Art030 } = require('../package/javascript/art030');
-const { laneStrip, ROW, TURN, MARKER_Y } = require('../package/javascript/context030');
+const { laneStrip, ROW, TURN, CCP_TOP } = require('../package/javascript/context030');
 const nav = require('../package/javascript/nav');
 
 assert.deepStrictEqual([ROW.x, ROW.y, ROW.w, ROW.h], [460, 172, 220, 31]);
@@ -38,12 +38,16 @@ for (const n of [2, 3, 4, 5, 6]) {
 // Seven lanes do not fit at 32 px: scaled to fit, still inside.
 const seven = extent(laneStrip(art, row(7)));
 assert(seven.left >= 1 && seven.right <= ROW.w - 2 && seven.bottom < 26, JSON.stringify(seven));
-// The own lane marker sits below the arrows, after a clear row.
+// The own-lane arrow sits below the arrows, after a clear row: with it
+// on, the arrows are drawn at CCP_SCALE to make room inside the strip.
 const marked = laneStrip(art, row(4, { ccp: 3 }));
 let blue = 0;
-for (let x = 0; x < ROW.w; ++x) for (const y of [MARKER_Y, MARKER_Y + 1]) if (marked[(y * ROW.w + x) * 4 + 2] > 200 && marked[(y * ROW.w + x) * 4] < 120) blue++;
-assert(blue > 4, 'marker drawn');
-for (let x = 0; x < ROW.w; ++x) assert(!marked[((MARKER_Y - 1) * ROW.w + x) * 4 + 3], 'clear row above the marker');
+for (let y = CCP_TOP; y < ROW.h - 1; ++y) for (let x = 0; x < ROW.w; ++x)
+    if (marked[(y * ROW.w + x) * 4 + 2] > 200 && marked[(y * ROW.w + x) * 4] < 120) blue++;
+assert(blue > 12, 'own-lane arrow drawn');
+for (let x = 0; x < ROW.w; ++x) assert(!marked[((CCP_TOP - 1) * ROW.w + x) * 4 + 3], 'clear row above the own-lane arrow');
+const room = extent(laneStrip(art, row(4, { ccpRoom: true })));
+assert(room.bottom < CCP_TOP - 1 && room.bottom - room.top >= 15, 'room kept before the lane is known ' + JSON.stringify(room));
 // Below the turn: the turn's pictures end above the strip.
 assert(ROW.y > TURN.y + 74, 'the strip starts below the lowest turn row');
 console.log('PASS 32 px lane arrows at native size up to six lanes, scaled to fit beyond, marker below, inside the High3 strip');

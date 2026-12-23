@@ -9,6 +9,7 @@
 const { Canvas } = require('./kit/canvas');
 const { bytes, laneGeometry } = require('./art030');
 const Halo = require('./halo030');
+const { target: ccpTarget } = require('./ccp030');
 const TURN = { x: 360, y: 96, w: 320, h: 96, px: 17, py: 15, fps: 20, hud_instruction: 1 };
 // The lane strip below the turn, right of the High3 node that starts at
 // x=458 below y=183, ending above y=205 and below the turn's lowest row
@@ -468,10 +469,15 @@ function context(art, plan) {
 // (LaneGuidingView). Its content spans rows 5..30; from four lanes up it
 // is centred on x=167. Keep that point at the strip's CENTRE and
 // the native 32 px size while the row fits; a wider row (seven lanes)
-// is scaled down to fit. Arrows take rows 1..26, the own lane marker rows
-// 28..29 below a clear row 27. The outer rows always stay empty.
+// is scaled down to fit. Arrows take rows 1..26. The outer rows always
+// stay empty.
+//
+// SlopeHud's CCP arrow is 19 x 20 px under a 32 px row. The strip cannot
+// grow: it already ends at y=203. With the own-lane arrow on (BMW's own
+// route), the arrows are drawn at CCP_SCALE, rows 1..19, and the CCP
+// arrow takes rows CCP_TOP..29 below a clear row, the same proportion.
 const DONOR = { w: 320, h: 44, cx: 167, top: 5, rows: 26 };
-const CENTRE = 110, MARKER_Y = 28;
+const CENTRE = 110, CCP_SCALE = .7, CCP_TOP = 21, CCP_H = 9;
 // The strip's mapping for a donor buffer: scale and the extent it needs.
 function placement(source) {
     let lo = DONOR.w, hi = -1;
@@ -482,10 +488,14 @@ function placement(source) {
     return { scale: Math.min(1, left > 0 ? (CENTRE - 1) / left : 1, right > 0 ? (ROW.w - 1 - CENTRE) / right : 1) };
 }
 const toStrip = (x, scale) => CENTRE + (x - DONOR.cx) * scale;
-function laneStrip(art, lanes) {
+// lanes.ccp: the car's lane (full-row index); lanes.ccpRoom: keep room for
+// it while it is unknown, so the arrows do not change size when it comes.
+// frame: the arrow's place and opacity now (ccp030.js); none: at rest.
+function laneStrip(art, lanes, frame) {
     const source = art.lanes(lanes);
     if (!source) return null;
-    const { scale } = placement(source);
+    const room = lanes.ccpRoom || lanes.ccp != null;
+    const scale = Math.min(placement(source).scale, room ? CCP_SCALE : 1);
     const out = resample(source, scale);
     if (lanes.ccp == null && lanes.bar == null && !lanes.next) return out;
     // Extras draw at the strip's own pitch, after the arrows.
@@ -495,13 +505,14 @@ function laneStrip(art, lanes) {
     const canvas = new Canvas(0, 0);
     canvas.w = ROW.w; canvas.h = ROW.h; canvas.d = out;
     const bottom = 1 + Math.ceil(DONOR.rows * scale);
-    // SlopeHudDiApp CcpArrow: a blue fill with a light outline under the
-    // car's own lane. Shown only for a visible lane of the window.
-    const w = lanes.ccp == null ? -1 : lanes.ccp - g.from;
-    if (w >= 0 && w < g.count) {
-        const cx = at(w);
-        // Two rows below a clear one, above the clear bottom row.
-        canvas.triangle([[cx - 4.5, MARKER_Y + 1.95], [cx, MARKER_Y + .05], [cx + 4.5, MARKER_Y + 1.95]], CCP);
+    // SlopeHudDiApp CcpArrow: a blue fill with a light outline, from the
+    // car's own lane to the target lane. Shown only inside the window.
+    const own = lanes.ccp == null ? -1 : lanes.ccp - g.from;
+    if (own >= 0 && own < g.count) {
+        const aim = ccpTarget(lanes);
+        const f = frame || { pos: aim === null ? lanes.ccp : aim, alpha: 1 };
+        const w = f.pos - g.from;
+        if (w >= 0 && w <= g.count - 1) ccpArrow(canvas, at(w), f.alpha);
     }
     // LaneGuidingView Bargraph: a narrow bar right of the lanes whose
     // active part drains towards the junction.
@@ -524,7 +535,18 @@ function laneStrip(art, lanes) {
     }
     return out;
 }
-const CCP = [0, 136, 255, 255];
+// A navigation cursor pointing ahead: a notched arrowhead, the outline
+// drawn first and the fill inset by a pixel.
+function ccpArrow(cv, x, alpha) {
+    const cx = Math.floor(x) + .5;
+    const top = CCP_TOP + .9, bottom = CCP_TOP + CCP_H - .6, half = 5.5, notch = 2.5, flat = .8;
+    const shape = (d) => [[[cx, top + d], [cx + flat, top + d], [cx + half - d, bottom - d * .6], [cx, bottom - notch - d * .3]],
+        [[cx - flat, top + d], [cx, top + d], [cx, bottom - notch - d * .3], [cx - half + d, bottom - d * .6]]];
+    const a = (c) => c.slice(0, 3).concat(Math.round(c[3] * alpha));
+    for (const t of shape(0)) cv.convex(t, a(CCP_OUTLINE));
+    for (const t of shape(1.2)) cv.convex(t, a(CCP));
+}
+const CCP = [0, 136, 255, 255], CCP_OUTLINE = [214, 234, 255, 255];
 const BAR_TRACK = [255, 255, 255, 70];
 // Area-filter the donor content rows into the strip: white coverage only.
 function resample(source, scale) {
@@ -586,12 +608,16 @@ function secondRow(art, lanes, scale) {
 }
 // Drop the optional parts of a lane row that are switched off. The
 // result keys the strip, so a disabled element never redraws it.
+// on.room: BMW's own route with the own-lane arrow on, so the strip keeps
+// the arrow's room before the car's lane is known.
 function laneView(lanes, on) {
-    if ((on.bar || lanes.bar == null) && (on.next || !lanes.next) && (on.ccp || lanes.ccp == null)) return lanes;
+    const room = !!(on.ccp && on.room);
+    if ((on.bar || lanes.bar == null) && (on.next || !lanes.next) && (on.ccp || lanes.ccp == null) && !room) return lanes;
     const out = Object.assign({}, lanes);
     if (!on.bar) delete out.bar;
     if (!on.next) delete out.next;
     if (!on.ccp) delete out.ccp;
+    if (room) out.ccpRoom = true;
     return out;
 }
-module.exports = { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip, laneView, SQUEEZE_BY, warningTint, MARKER_Y };
+module.exports = { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip, laneView, SQUEEZE_BY, warningTint, CCP_TOP, CCP_H, CCP_SCALE };

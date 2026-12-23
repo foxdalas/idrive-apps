@@ -313,9 +313,14 @@ every `hud_alive` while it runs, and leaves the field out otherwise. Only
 then is its layer at exactly (148,277) 322 x 110 accepted with
 `hud_instruction: 1` and counted as a handoff part (16) beside the turn:
 an opaque box over KOMBI's speed and limit sign, its outline and its
-label. Without the flag, a layer at that rectangle is refused as a HUD
-instruction and, like any other visible layer, makes the target
-ineligible. The flag changes nothing else.
+label. On a guarded HUD that rectangle is reserved: any other layer
+there (another client, a plain image, a video or text, or this client
+without the flag) is refused. The cover lives on a lease: the moment a
+hello or `hud_alive` comes without the flag, when the last one with it
+is 500 ms old, or when the client's HUD heartbeat lapses, the service
+removes the client's layer at that rectangle and sends
+`{"ev":"hud_test_expired","ref":N}`. The client then forgets the ref.
+While the test runs the app sends `hud_alive` at least every 100 ms.
 
 ### Shared frames
 

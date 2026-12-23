@@ -168,6 +168,14 @@ class Projection {
             }
         });
         client.on('expired', (ref) => {
+            const cover = this.pictures.get('cover');
+            if (cover && cover.ref === ref) {
+                // The renderer's lease on the speed-test cover ran out (a
+                // stall) or our flag dropped: the next allowed tick makes a new one.
+                this.pictures.delete('cover');
+                this.log.info('speed test: cover removed by the renderer');
+                return;
+            }
             const pic = this.pictures.get('context');
             if (!pic || pic.ref !== ref) return;
             this._event('road.expired');
@@ -369,7 +377,8 @@ class Projection {
             if (p.state === 'marker') this._picture('marker', MARKER, 'position', () => this.art.marker());
             this._dock();
             this._speedTest();
-            this.idleUntil = this._quiet(p) ? now + (this.sources.traffic.trace ? 100 : QUIET_MS) : 0;
+            // The speed-test cover's renderer lease is 500 ms: no idle ticks while it is up.
+            this.idleUntil = this._quiet(p) && !this.coverAllowed ? now + (this.sources.traffic.trace ? 100 : QUIET_MS) : 0;
             this._status();
         } catch (e) {
             this.log.error('HUD tick: ' + (e.stack || e));
@@ -432,8 +441,8 @@ class Projection {
             else if (this.sources.emergency === 0) state = 'waiting-brake';
         }
         if (this.moving === moving && this.sentState === state && this.sentOver === this.client.overStock &&
-            this.sentTest === this.client.hudTest &&
-            this.pulsed !== undefined && now - this.pulsed < (moving || this.sources.traffic.trace ? 100 : 500)) return;
+            this.sentTest === this.client.hudTest && this.pulsed !== undefined &&
+            now - this.pulsed < (moving || this.sources.traffic.trace || this.client.hudTest ? 100 : 500)) return;
         const traffic = this.sources.traffic;
         const fields = Object.assign({}, this.directions.laneStatus());
         if (traffic.active) {

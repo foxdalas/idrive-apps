@@ -70,7 +70,9 @@ with a 6 px margin), a 2 px dim white outline just outside it and the
 word TEST to its right. Any evidence of motion (0.3 m/s or more either
 way, or a moving direction) removes the box at once and switches the
 setting off. The app tells the renderer the test runs only while the box
-is allowed. The log has the setting going on and off,
+is allowed, at least every 100 ms; the renderer removes the box at once
+when that stops, or after 500 ms without it, and lets nothing else draw
+in its rectangle. The log has the setting going on and off,
 each time the box is shown or hidden and why (`speed test: ...`).
 
 On the HUD black adds no light, so the box shows nothing by itself. Look

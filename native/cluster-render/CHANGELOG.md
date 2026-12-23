@@ -4,6 +4,9 @@
 
 For a test in the G65 HUD, its box over the cluster's own speed can stand
 beside its turn over BMW content, only while the app says the test runs.
+The box goes at once when the app stops saying so, stops answering, or
+has not said so for half a second, and nothing else can draw in its
+place.
 
 On High3, the G65 HUD's layers in the G65's own layout (its manoeuvre
 panels, its lane row with the own-lane arrow, and its dock band, a

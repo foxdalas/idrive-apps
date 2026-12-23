@@ -140,7 +140,7 @@ class ClusterRender extends EventEmitter {
             } else if (ev && this.layers.has(ev.ref)) {
                 if (ev.ev === 'layer') this.emit('layer', ev.ref, ev.state, ev.reason);
                 else if (ev.ev === 'error') this.emit('refused', ev.op, ev.ref, ev.reason);
-                else if (ev.ev === 'hud_context_expired') {
+                else if (ev.ev === 'hud_context_expired' || ev.ev === 'hud_test_expired') {
                     this.layers.delete(ev.ref);
                     this.emit('expired', ev.ref);
                 }

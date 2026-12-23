@@ -50,6 +50,8 @@ struct Shown {
 
 constexpr Rect kHudTestCover{148, 277, 322, 110};
 constexpr int kHudTestPart = 16;
+// The cover goes when its client's hud_test=1 is older than this.
+constexpr int64_t kHudTestLeaseMs = 500;
 
 // Only fixed High3 rectangles can take part in an instruction handoff.
 // Maps and the previous standalone release retain the original layout.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.6
+
 Keep the turn arrow and lane row through a step that lapses for one
 poll. They become transparent for up to 2 s and return without a new
 entrance. A failed camera or curve query no longer delays the turn

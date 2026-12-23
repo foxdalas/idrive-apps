@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.6
+
 On High3, offer and keep G65 HUD turns when slot 0x302 still lists
 the unmapped navigation ID after a route restart. Before this, the
 HUD could stay hidden for the rest of the route.

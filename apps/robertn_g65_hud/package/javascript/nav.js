@@ -296,7 +296,14 @@ function decodeDart(v) {
  *   index, markers: the lines between lanes (DASHED / SOLID), one more than lanes.
  */
 function decodeLanes(v) {
-    const row = isObj(v) && Array.isArray(v.rows) ? v.rows[0] : null;
+    const first = decodeRow(isObj(v) && Array.isArray(v.rows) ? v.rows[0] : null);
+    // rows[1]: the following junction. Kept only when it is valid on its
+    // own; it never stands in for a missing or rejected first row.
+    const second = first && decodeRow(v.rows[1]);
+    if (second) first.next = second;
+    return first;
+}
+function decodeRow(row) {
     if (!isObj(row) || row.unreliable || !Array.isArray(row.lanes) ||
         row.lanes.length < 2 || row.lanes.length > 16) return null;
     // Keep the entire row for the seven-lane window, including muted arrows.
@@ -558,7 +565,7 @@ function Tracker() {
             if (!m) return null;
             // lanes stay with their turn (the car may send them only when they change); rows: [], the route ending or
             // a new turn clear them
-            m = Object.assign({}, m, { lanes: lanes.select(m), t: m === turn ? turnAt : dartAt, src: m === turn ? 'events' : 'dart' });
+            m = Object.assign({}, m, { lanes: lanes.select(m, now), t: m === turn ? turnAt : dartAt, src: m === turn ? 'events' : 'dart' });
             // Keep the first projected step except for an explicit, close
             // pair of ordered instructions with a measured separation.
             if (guide() === 'CAR_PLAY' || guide() === 'ANDROID_AUTO') {

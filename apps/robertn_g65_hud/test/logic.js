@@ -167,9 +167,11 @@ function projectedLanes(provider, phone) {
     const two = row('RIGHT', 62);
     two.rows.push(row('LEFT', 50).rows[0]);
     send('phone', two, 9);
-    assert.deepStrictEqual(read().lanes, expected, 'uncalibrated fields never change pixels');
+    // A valid second row rides along; a phone row never carries a bar or a lane position.
+    assert.deepStrictEqual(read().lanes, Object.assign({}, expected, { next: nav.decodeLanes({ rows: [two.rows[1]] }) }),
+        'uncalibrated phone fields never change pixels');
     assert.deepStrictEqual(t.laneStatus(), { lane_src: 'phone', mirror_diff: 1, trend: 'up',
-        bar_min: 40, bar_max: 62, lane_rows: 2, lane_pos: 'within' });
+        bar_min: 40, bar_max: 62, lane_rows: 2, lane_pos: 'within', lane_idx: 1, lane_n: 2 });
     send('phone', { rows: [] }, 10);
     send('guidance', row('RIGHT', 30), 11);
     assert(!read().lanes, 'explicit phone withdrawal wins');

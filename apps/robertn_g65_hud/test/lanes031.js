@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+'use strict';
+// Lane row extras: the second row, the countdown bar and the car's own
+// lane. Each appears only on consistent data and goes with its source.
+const assert = require('assert');
+const nav = require('../package/javascript/nav');
+const Lanes030 = require('../package/javascript/lanes030');
+const { Art030 } = require('../package/javascript/art030');
+const { laneStrip, laneView, ROW } = require('../package/javascript/context030');
+
+const art = new Art030();
+const LANES = [{ otherDirections: ['STRAIGHT_ON'] }, { otherDirections: ['STRAIGHT_ON'] },
+    { isHighlighted: true, directionsToFollow: ['RIGHT'] }];
+const NEXT = [{ isHighlighted: true, directionsToFollow: ['LEFT'] }, { otherDirections: ['STRAIGHT_ON'] }];
+const msg = (bar, ccp, next) => ({ carPositionLaneIndex: ccp,
+    rows: [{ lanes: LANES, bargraphProgress: bar }].concat(next ? [{ lanes: next }] : []) });
+const turn = { kind: 'turn', dir: 'RIGHT' };
+
+// Second row: decoded only when valid on its own, never instead of the first.
+{
+    assert.deepStrictEqual(nav.decodeLanes(msg(0, 0, NEXT)).next, nav.decodeLanes({ rows: [{ lanes: NEXT }] }));
+    assert(!nav.decodeLanes(msg(0, 0, [{ otherDirections: ['LEFT'] }, { otherDirections: ['RIGHT'] }])).next,
+        'a second row without a recommendation is dropped');
+    assert(!nav.decodeLanes(msg(0, 0, [{ isHighlighted: true, directionsToFollow: ['LEFT'] }])).next, 'one lane');
+    assert(!('next' in nav.decodeLanes(msg(0, 0))));
+    assert.strictEqual(nav.decodeLanes({ rows: [{ lanes: [{}] }, { lanes: NEXT }] }), null);
+}
+
+function guidance() {
+    const l = new Lanes030();
+    const feed = (v, now) => l.update('guidance', v, nav.decodeLanes(v), false, now);
+    return { l, feed, read: (now) => l.select(turn, now) };
+}
+
+// The 23 December drive: a CarPlay route, the index always outside 0..n
+// and a bar flat at 0. Nothing extra is drawn, the diagnostics stay.
+{
+    const l = new Lanes030();
+    for (let t = 0; t < 60; ++t) {
+        const v = msg(0, 7);
+        l.update('phone', v, nav.decodeLanes(v), true, t * 1000);
+        const row = l.select(turn, t * 1000);
+        assert(row && row.bar === undefined && row.ccp === undefined);
+    }
+    const s = l.report();
+    assert.strictEqual(s.trend, 'flat');
+    assert.strictEqual(s.lane_pos, 'outside');
+    assert.deepStrictEqual([s.lane_idx, s.lane_n], [7, 3]);
+    // The same values on BMW guidance draw nothing either.
+    const g = guidance();
+    for (let t = 0; t < 60; ++t) g.feed(msg(0, 7), t * 1000);
+    assert.strictEqual(g.read(60000).bar, undefined);
+    assert.strictEqual(g.read(60000).ccp, undefined);
+}
+
+// Countdown: two same-direction changes, monotone, quantised, leased.
+{
+    const g = guidance();
+    g.feed(msg(200, null), 0);
+    assert.strictEqual(g.read(0).bar, undefined, 'one sample is no trend');
+    g.feed(msg(190, null), 1000);
+    assert.strictEqual(g.read(1000).bar, undefined, 'one change is not yet a trend');
+    g.feed(msg(160, null), 2000);
+    const shown = JSON.stringify(g.read(2000));
+    assert.strictEqual(g.read(2000).bar, Math.round(160 / 255 * 16) / 16);
+    g.feed(msg(158, null), 2500);
+    assert.strictEqual(JSON.stringify(g.read(2500)), shown, 'a small step keeps the key');
+    g.feed(msg(158, null), 2600);
+    assert(g.read(2500 + Lanes030.BAR_MS - 100).bar !== undefined, "a repeat does not renew, the last change counts");
+    assert.strictEqual(g.read(2500 + Lanes030.BAR_MS).bar, undefined, 'a frozen bar expires');
+    g.feed(msg(170, null), 6000);
+    assert.strictEqual(g.read(6000).bar, undefined, 'a reversal is mixed and hidden');
+    g.feed(msg(100, null), 7000);
+    assert.strictEqual(g.read(7000).bar, undefined, 'mixed stays hidden for this junction');
+    // A new junction (another layout) starts over; a rising value drains.
+    const v = (bar) => ({ rows: [{ lanes: NEXT, bargraphProgress: bar }] });
+    for (const [bar, t] of [[10, 8000], [60, 9000], [120, 10000]]) g.l.update('guidance', v(bar), nav.decodeLanes(v(bar)), false, t);
+    assert.strictEqual(g.l.select({ kind: 'turn', dir: 'LEFT' }, 10000).bar, Math.round((1 - 120 / 255) * 16) / 16);
+    // A withdrawn row takes the bar with it.
+    g.feed({ rows: [] }, 11000);
+    assert.strictEqual(g.read(11000), null);
+    // Invalid values never draw.
+    const h = guidance();
+    for (const [bar, t] of [[300, 0], [-1, 1000], ['x', 2000]]) h.feed(msg(bar, null), t);
+    assert.strictEqual(h.read(2000).bar, undefined);
+}
+
+// Own lane: only after two different in-range values on this route,
+// stable for two notifications, never after an out-of-range value.
+{
+    const g = guidance();
+    for (let t = 0; t < 5; ++t) g.feed(msg(0, 2), t * 1000);
+    assert.strictEqual(g.read(5000).ccp, undefined, 'a constant index proves nothing');
+    g.feed(msg(0, 1), 5000);
+    assert.strictEqual(g.read(5000).ccp, undefined, 'a changed index waits one notification');
+    g.feed(msg(0, 1), 6000);
+    assert.strictEqual(g.read(6000).ccp, 1);
+    g.feed(msg(0, 255), 7000);
+    assert.strictEqual(g.read(7000).ccp, undefined, '255 is unknown');
+    g.feed(msg(0, 2), 8000);
+    g.feed(msg(0, 2), 9000);
+    assert.strictEqual(g.read(9000).ccp, 2);
+    g.feed(msg(0, 3), 10000);
+    g.feed(msg(0, 2), 11000);
+    g.feed(msg(0, 2), 12000);
+    assert.strictEqual(g.read(12000).ccp, undefined, 'one out-of-range value disables it for the route');
+    g.l.reset();
+    g.feed(msg(0, 0), 13000); g.feed(msg(0, 1), 14000); g.feed(msg(0, 1), 15000);
+    assert.strictEqual(g.read(15000).ccp, 1, 'a new route learns again');
+    // A phone row never carries a position, even with a live index.
+    const l = new Lanes030();
+    for (const [i, t] of [[0, 0], [1, 1000], [1, 2000]]) l.update('phone', msg(0, i), nav.decodeLanes(msg(0, i)), true, t);
+    assert.strictEqual(l.select(turn, 2000).ccp, undefined);
+}
+
+// Rendering: each element changes pixels, its setting removes it, and
+// the strip keeps its size. A too-wide second row is left out.
+{
+    const base = nav.decodeLanes(msg(0, 0, NEXT));
+    const plain = laneStrip(art, laneView(base, { next: false }));
+    const all = laneStrip(art, Object.assign({}, base, { bar: .5, ccp: 2 }));
+    assert.strictEqual(all.length, ROW.w * ROW.h * 4);
+    for (const extra of [{ bar: .5 }, { ccp: 2 }, {}]) {
+        const strip = laneStrip(art, Object.assign({}, base, extra));
+        assert(!strip.equals(plain), JSON.stringify(extra));
+    }
+    assert(!laneStrip(art, Object.assign({}, base, { bar: .25 })).equals(laneStrip(art, Object.assign({}, base, { bar: .75 }))));
+    const off = laneView(Object.assign({}, base, { bar: .5, ccp: 2 }), { bar: false, next: false, ccp: false });
+    assert.deepStrictEqual(Object.keys(off).sort(), ['lanes', 'markers', 'rec']);
+    assert(laneStrip(art, off).equals(plain));
+    const same = Object.assign({}, base);
+    assert.strictEqual(laneView(same, { bar: true, next: true, ccp: true }), same, 'no copy when nothing is off');
+    // Seven lanes leave no room beside the first row.
+    const seven = nav.decodeLanes({ rows: [{ lanes: Array.from({ length: 7 }, (_, i) =>
+        i === 6 ? { isHighlighted: true, directionToFollow: 5 } : { otherDirections: [1] }) }, { lanes: NEXT }] });
+    assert(seven.next);
+    assert(laneStrip(art, seven).equals(laneStrip(art, laneView(seven, { next: false }))));
+    // A position outside the seven-lane window draws nothing.
+    const wide = nav.decodeLanes({ rows: [{ lanes: Array.from({ length: 10 }, (_, i) =>
+        i === 9 ? { isHighlighted: true, directionToFollow: 5 } : { otherDirections: [1] }) }] });
+    assert(laneStrip(art, Object.assign({}, wide, { ccp: 0 })).equals(laneStrip(art, wide)));
+    assert(!laneStrip(art, Object.assign({}, wide, { ccp: 9 })).equals(laneStrip(art, wide)));
+}
+console.log('PASS second lane row, countdown bar and own lane: gated, leased, keyed and switchable');

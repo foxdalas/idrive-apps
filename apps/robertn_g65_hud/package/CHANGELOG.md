@@ -9,6 +9,14 @@ BMW's content in front, the app gives way until that content goes, and
 the status says "BMW refused, yielding". BMW safety warnings always
 stay. Switch the setting off for the previous behaviour.
 
+The lane row can show the lanes of the following junction, smaller,
+beside the current ones, and a countdown bar that empties as you
+approach the junction. The bar appears only on BMW navigation, once
+its value moves steadily, and disappears when it stops. An optional
+blue marker under your own lane (Own lane marker, off by default)
+appears only when BMW navigation reports a lane position that has
+proven consistent on the route. Each can be switched off separately.
+
 ## 0.2.6
 
 Keep the turn arrow and lane row through a step that lapses for one

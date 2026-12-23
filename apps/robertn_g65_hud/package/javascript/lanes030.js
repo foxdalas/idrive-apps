@@ -11,10 +11,21 @@ function opposite(m, row) {
     return row.lanes.some((l) => l.hi && l.follows.length && l.follows.every((dir) => dir.endsWith(other)));
 }
 
+// The countdown bar lives as long as BMW keeps moving it. A bar that has
+// not changed for BAR_MS (a stop, a frozen provider) is withdrawn.
+const BAR_MS = 3000;
+// Two same-direction changes establish a trend before anything is drawn.
+const BAR_MOVES = 2;
+const CCP_UNKNOWN = 255;
+
 class Lanes030 {
     constructor() { this.reset(); }
     reset() {
         this.projected = false;
+        // carPositionLaneIndex convention, learned per route: values seen
+        // in range, and whether any value contradicted a 0-based index.
+        this.ccpSeen = new Set();
+        this.ccpBad = false;
         this.clear();
     }
     // Rows received at or before 'at' belong to an earlier junction.
@@ -37,6 +48,8 @@ class Lanes030 {
         this.stats = null;
         this.last = null;
         this.mirrored = false;
+        this.bar = null;
+        this.ccp = null;
     }
     update(src, v, row, phoneRoute, now) {
         if (src === 'phone') {
@@ -54,8 +67,12 @@ class Lanes030 {
         if (!row) {
             this.stats = null;
             this.last = null;
+            this.bar = this.ccp = null;
             return;
         }
+        // Only BMW's own guidance can carry a usable lane position or
+        // countdown. A projected phone row never draws either.
+        if (src === 'guidance') this._track(v, row, now);
         // Observe the two uncalibrated UInt8 fields only. Neither selects a
         // lane, sets the distance or controls any pixel on the windscreen.
         const n = row.lanes.length, i = v.carPositionLaneIndex;
@@ -75,19 +92,74 @@ class Lanes030 {
         }
         s.lane_pos = pos;
         s.lane_rows = Math.min(v.rows.length, 2);
+        // The raw index and the lane count, for the convention on a car.
+        s.lane_idx = Number.isInteger(i) && i >= 0 && i <= 255 ? i : -1;
+        s.lane_n = n;
         this.stats = s;
     }
-    select(m) {
+    _track(v, row, now) {
+        const at = typeof now === 'number' ? now : Infinity;
+        const sig = JSON.stringify(row.lanes);
+        // A new lane layout is a new junction: its countdown starts over.
+        let b = this.bar && this.bar.sig === sig ? this.bar : { sig, last: null, trend: 'flat', moves: 0, shown: 1, at };
+        const value = v.rows[0].bargraphProgress;
+        if (!Number.isInteger(value) || value < 0 || value > 255) b = null;
+        else if (b.last === null) { b.last = value; b.at = at; }
+        else if (value !== b.last && b.trend !== 'mixed') {
+            const dir = value > b.last ? 'up' : 'down';
+            if (b.trend === 'flat' || b.trend === dir) { b.trend = dir; b.moves++; }
+            else b.trend = 'mixed';
+            b.last = value;
+            b.at = at;
+            // Remaining share of the approach. Monotone: never refills.
+            const left = dir === 'down' ? value / 255 : 1 - value / 255;
+            if (b.trend !== 'mixed') b.shown = Math.min(b.shown, left);
+        }
+        this.bar = b;
+        const n = row.lanes.length, i = v.carPositionLaneIndex;
+        let ccp = null;
+        if (Number.isInteger(i) && i !== CCP_UNKNOWN) {
+            if (i < 0 || i >= n) this.ccpBad = true;
+            else {
+                this.ccpSeen.add(i);
+                ccp = { index: i, stable: !!(this.ccp && this.ccp.index === i && this.ccp.sig === sig), sig };
+            }
+        }
+        this.ccp = ccp;
+    }
+    // Remaining approach in 0..1, quantised so a creeping value does not
+    // redraw the strip on every notification. null: nothing to draw.
+    bargraph(now) {
+        const b = this.bar;
+        if (!b || this.projected || this.source !== 'guidance' || b.trend === 'mixed' || b.trend === 'flat' ||
+            b.moves < BAR_MOVES || !(typeof now !== 'number' || (now >= b.at && now - b.at < BAR_MS))) return null;
+        return Math.round(b.shown * 16) / 16;
+    }
+    // The car's own lane, only once the field has shown itself live on
+    // this route (two different in-range values) and never out of range.
+    position() {
+        const c = this.ccp;
+        if (!c || !c.stable || this.projected || this.source !== 'guidance' || this.ccpBad || this.ccpSeen.size < 2) return null;
+        return c.index;
+    }
+    select(m, now) {
         const row = this.projected ? this.phone : this.guidance;
         if (opposite(m, row)) {
             this.source = 'conflict';
             this.ahead = row;
             return null;
         }
-        return row;
+        if (!row) return row;
+        const bar = this.bargraph(now), ccp = this.position();
+        if (bar === null && ccp === null) return row;
+        const out = Object.assign({}, row);
+        if (bar !== null) out.bar = bar;
+        if (ccp !== null && row.lanes[ccp] && !['BLOCKED', 'ELLIPSIS'].includes(row.lanes[ccp].info)) out.ccp = ccp;
+        return out;
     }
     report() {
         return Object.assign({ lane_src: this.source, mirror_diff: this.mirrored ? 1 : 0 }, this.stats);
     }
 }
 module.exports = Lanes030;
+module.exports.BAR_MS = BAR_MS;

@@ -7,7 +7,7 @@
 // keep all role changes independent of phone guidance. Only TURN can
 // request a roadbook handoff. SOLO is ordinary content.
 const { Canvas } = require('./kit/canvas');
-const { bytes } = require('./art030');
+const { bytes, laneGeometry } = require('./art030');
 const TURN = { x: 360, y: 96, w: 320, h: 96, px: 17, py: 15, fps: 20, hud_instruction: 1 };
 const ROW = { x: 464, y: 174, w: 210, h: 24, fps: 20, hud_instruction: 1 };
 const SOLO = { x: 232, y: 100, w: 224, h: 80, fps: 20 };
@@ -333,6 +333,75 @@ function context(art, plan) {
 // margins, then box-filter each 4 x 4 group into 3 x 3 pixels. This keeps
 // diagonal tips, dim secondary directions and both edge ellipses.
 function laneStrip(art, lanes) {
+    const out = filterLanes(art, lanes);
+    if (!out) return null;
+    if (lanes.ccp == null && lanes.bar == null && !lanes.next) return out;
+    // Extras draw at the strip's own pitch, unfiltered, after the arrows.
+    const g = laneGeometry(lanes);
+    const at = (i) => (g.first + i * g.step - 20) * .75;
+    let right = at(g.count - 1) + 12;
+    const canvas = new Canvas(0, 0);
+    canvas.w = ROW.w; canvas.h = ROW.h; canvas.d = out;
+    // SlopeHudDiApp CcpArrow: a blue fill with a light outline under the
+    // car's own lane. Shown only for a visible lane of the window.
+    const w = lanes.ccp == null ? -1 : lanes.ccp - g.from;
+    if (w >= 0 && w < g.count) {
+        const cx = at(w);
+        canvas.triangle([[cx - 5, 23.6], [cx, 18.6], [cx + 5, 23.6]], [232, 244, 255, 255]);
+        canvas.triangle([[cx - 3, 23], [cx, 20.2], [cx + 3, 23]], CCP);
+    }
+    // LaneGuidingView Bargraph: a narrow bar right of the lanes whose
+    // active part drains towards the junction.
+    if (lanes.bar != null && right + 7 <= ROW.w) {
+        const x = Math.round(right + 3), top = 2, bottom = 22, fill = Math.round((bottom - top) * lanes.bar);
+        canvas.fillRect(x, top, 3, bottom - top, BAR_TRACK);
+        if (fill > 0) canvas.fillRect(x, bottom - fill, 3, fill, [255, 255, 255, 255]);
+        right = x + 3;
+    }
+    // The following junction, at two thirds of this strip's scale, only
+    // when it fits beside the first row. Never squeeze the first row.
+    const next = lanes.next && secondRow(art, lanes.next);
+    if (next && right + 9 + next.w <= ROW.w) {
+        const x = Math.round(right + 5);
+        canvas.fillRect(x, 4, 1, 16, [156, 190, 235, 112]);
+        for (let y = 0; y < next.h; ++y) for (let i = 0; i < next.w; ++i) {
+            const a = next.d[y * next.w + i];
+            if (a) canvas._blend(x + 4 + i, 4 + y, [202, 221, 247, 255], a / 255);
+        }
+    }
+    return out;
+}
+const CCP = [0, 136, 255, 255];
+const BAR_TRACK = [255, 255, 255, 70];
+// Second row: the strip's 3/4 donor scale reduced by 2/3 (1/2 overall),
+// cropped to its lanes. Coverage only, tinted like the companion arrow.
+function secondRow(art, lanes) {
+    const strip = filterLanes(art, Object.assign({}, lanes, { next: null }));
+    if (!strip) return null;
+    const g = laneGeometry(lanes);
+    const x0 = Math.max(0, Math.floor((g.first - 18 - 20) * .75)), x1 = Math.min(ROW.w, Math.ceil((g.first + (g.count - 1) * g.step + 18 - 20) * .75));
+    const w = Math.floor((x1 - x0) * 2 / 3), h = 16, d = new Uint8Array(w * h);
+    for (let y = 0; y < h; ++y) for (let x = 0; x < w; ++x) {
+        let sum = 0;
+        for (let v = 0; v < 3; ++v) for (let u = 0; u < 3; ++u) {
+            const sx = x0 + Math.floor((x * 3 + u) / 2), sy = Math.floor((y * 3 + v) / 2);
+            sum += strip[(sy * ROW.w + sx) * 4 + 3];
+        }
+        d[y * w + x] = Math.round(sum / 9);
+    }
+    return { w, h, d };
+}
+// Drop the optional parts of a lane row that are switched off. The
+// result keys the strip, so a disabled element never redraws it.
+function laneView(lanes, on) {
+    if ((on.bar || lanes.bar == null) && (on.next || !lanes.next) && (on.ccp || lanes.ccp == null)) return lanes;
+    const out = Object.assign({}, lanes);
+    if (!on.bar) delete out.bar;
+    if (!on.next) delete out.next;
+    if (!on.ccp) delete out.ccp;
+    return out;
+}
+function filterLanes(art, lanes) {
     const source = art.lanes(lanes);
     if (!source) return null;
     const out = Buffer.alloc(ROW.w * ROW.h * 4);
@@ -351,4 +420,4 @@ function laneStrip(art, lanes) {
     }
     return out;
 }
-module.exports = { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip };
+module.exports = { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip, laneView };

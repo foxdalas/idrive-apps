@@ -14,5 +14,10 @@
   "SID_ROBERTN_G65_HUD_HUD_LOG_TITLE": "HUD log",
   "SID_ROBERTN_G65_HUD_HUD_LOG": "HUD log",
   "SID_ROBERTN_G65_HUD_SET_RECORDROAD": "Record road data in logs",
-  "SID_ROBERTN_G65_HUD_SET_OVERSTOCK": "Show over BMW HUD content"
+  "SID_ROBERTN_G65_HUD_SET_OVERSTOCK": "Show over BMW HUD content",
+  "SID_ROBERTN_G65_HUD_SET_NAVDIRECTIONS": "Turn guidance",
+  "SID_ROBERTN_G65_HUD_SET_LANEBARGRAPH": "Lane countdown bar",
+  "SID_ROBERTN_G65_HUD_SET_LANESECONDROW": "Next junction lanes",
+  "SID_ROBERTN_G65_HUD_SET_LANECCP": "Own lane marker (experimental)",
+  "SID_ROBERTN_G65_HUD_SET_ACCSTATUS": "ACC status in road view"
 }

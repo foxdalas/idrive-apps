@@ -15,8 +15,10 @@ In mgu Store, refresh `foxdalas/idrive-apps` on `card-preview`. Update
    **Street names** and **Lane guidance**. If an old layout was disabled,
    check **Show G65 HUD** after updating. A disabled layout in a saved
    driving profile leaves the new master switch off until you enable it.
-3. **BMW camera alerts** starts on. **Road view (experimental)** and
-   **Position marker without a route** start off. Road view needs fresh
+3. **BMW camera alerts**, **Lane countdown bar** and **Next junction
+   lanes** start on. **Own lane marker (experimental)**, **Road view
+   (experimental)** and **Position marker without a route** start off.
+   **ACC status in road view** starts on and only applies with Road view. Road view needs fresh
    signals. An empty picture cannot indicate that the road is clear.
    **Show over BMW HUD content** starts on: see below.
 4. To stop the app's display, clear **Show G65 HUD**. **Start with the car**
@@ -270,6 +272,20 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   The plus distance uses route distances before display rounding.
   A roundabout without a known angle or driving side shows a ring and
   the available exit number. A preferred lane must also be highlighted.
+- A second `currentLaneGuiding` row that is valid on its own appears at
+  half scale right of the first row when it fits. Seven lanes leave no
+  room, and it is omitted. **Next junction lanes** switches it off.
+- The countdown bar uses `bargraphProgress` from BMW navigation only. It
+  needs two changes in the same direction on the same lane layout, never
+  refills, and hides on a reversal or after 3 s without a change. The
+  remaining share is drawn in 16 steps. Phone rows never draw it: on the
+  CarPlay drive of 23 December the value stayed at 0.
+- **Own lane marker** reads `carPositionLaneIndex` from BMW navigation
+  only, as a 0-based index like `recommendedCarPositionLaneIndex`. It
+  appears after two different in-range values on the route and two equal
+  notifications in a row. 255 is unknown. Any value outside the row
+  disables it until the next route. The convention is unverified on a car.
+  The renderer log records `index=<raw>/<lanes>` on the lane status line.
 - With street names enabled, BMW Road view can show a named junction
   within 500 m before the main turn. Cameras and bends take priority.
   The same Road view cell can show a tunnel, toll or border symbol

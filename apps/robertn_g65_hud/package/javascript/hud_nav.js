@@ -426,7 +426,7 @@ function laneWindow(L) {
     else mid = hi.length ? hi[0] : (n - 1) / 2;
     const from = Math.max(0, Math.min(n - LANES_MAX, Math.round(mid - (LANES_MAX - 1) / 2)));
     return { lanes: L.lanes.slice(from, from + LANES_MAX), rec: L.rec, markers: (L.markers || []).slice(from, from + LANES_MAX + 1),
-        cutL: from > 0, cutR: from + LANES_MAX < n };
+        cutL: from > 0, cutR: from + LANES_MAX < n, from };
 }
 
 // Fingerprint only the features drawn into the turn image. A separate

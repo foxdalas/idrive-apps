@@ -49,6 +49,15 @@ function maskIndex(m) {
     return -1;
 }
 
+// LaneGuidingView, origin (513,198) with a 32 px mask and 4 px gap. The
+// centre of the first visible lane in the 320 px donor buffer, the pitch
+// and the full-row index of the first visible lane.
+function laneGeometry(row) {
+    const window = arrows.laneWindow(row), n = window.lanes.length;
+    const inset = n <= 4 ? 54 : n === 5 ? 36 : n === 6 ? 15 : 0;
+    return { window, step: 36, first: 43 + inset + 16, from: window.from || 0, count: n };
+}
+
 class Art030 {
     constructor(file, vehicleFile) {
         this.buf = fs.readFileSync(file || path.join(__dirname, 'hud/shud030.bin'));
@@ -309,11 +318,7 @@ class Art030 {
 
     lanes(row) {
         if (!row || !row.lanes || !row.lanes.some((l) => l.hi && l.follow !== 'NONE')) return null;
-        const cv = new Canvas(320, 44), window = arrows.laneWindow(row), list = window.lanes;
-        // LaneGuidingView, origin (513,198) with a 32 px mask and 4 px gap.
-        const step = 36;
-        const inset = list.length <= 4 ? 54 : list.length === 5 ? 36 : list.length === 6 ? 15 : 0;
-        const first = 43 + inset + 16;
+        const cv = new Canvas(320, 44), { window, step, first } = laneGeometry(row), list = window.lanes;
         // Preserve the full-row index even when only seven lanes fit.
         const best = row.lanes[row.rec];
         const emphasize = best && best.hi && row.lanes.filter(l => l.hi).length > 1;
@@ -375,4 +380,4 @@ class Art030 {
         return bytes(cv);
     }
 }
-module.exports = { Art030, maskIndex, bytes, palette };
+module.exports = { Art030, maskIndex, bytes, palette, laneGeometry };

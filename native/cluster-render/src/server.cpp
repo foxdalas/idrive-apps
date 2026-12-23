@@ -1507,6 +1507,15 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
                             " rows=" + (str(j, "lane_rows") == "2" ? "2+" : str(j, "lane_rows") == "1" ? "1" : "0") +
                             " bar=" + std::to_string(static_cast<int>(lo)) + ".." +
                             std::to_string(static_cast<int>(hi)) + "/" + trend + " position=" + pos;
+                    // The raw carPositionLaneIndex and the lane count, to
+                    // learn the index convention on a car. Numbers only.
+                    double idx = -1, count = 0;
+                    std::string ignored;
+                    if (j.count("lane_idx") && num(j, "lane_idx", -1, 255, &idx, &ignored) &&
+                        num(j, "lane_n", 0, 16, &count, &ignored) && idx == static_cast<int>(idx) &&
+                        count == static_cast<int>(count))
+                        lanes += " index=" + std::to_string(static_cast<int>(idx)) + "/" +
+                                 std::to_string(static_cast<int>(count));
                 }
                 // Optional cumulative counts only. Never log object IDs,
                 // coordinates, sampled timestamps or arbitrary IPC text.

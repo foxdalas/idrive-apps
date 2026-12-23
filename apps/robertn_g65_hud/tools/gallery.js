@@ -94,6 +94,9 @@ const scenes = {
     left: ['Левый поворот', Object.assign({}, right, { dir: 'LEFT', road: 'Lake Street' })],
     uturn: ['Разворот', Object.assign({}, right, { dir: 'UTURN_LEFT', dist: '50' })],
     arrival: ['Финиш', { kind: 'destination', flag: true, dist: '100', unit: 'm', road: 'Destination' }],
+    countdown: ['Обратный отсчёт полосы', right, Object.assign(decodeLanes({ rows: [LANES.rows[0], { lanes: [
+        { isHighlighted: true, directionsToFollow: ['LEFT'] }, { otherDirections: ['STRAIGHT_ON'] }] }] }), { bar: .5, ccp: 2 }),
+        'Справа от полос столбик отсчёта до манёвра (только навигация BMW, после двух шагов в одну сторону). Синяя метка под полосой: своя полоса (экспериментально, выключено по умолчанию). Дальше мельче полосы следующего перекрёстка.'],
     marker: ['Маркер позиции', null, null, 'Выключен по умолчанию. Обозначает наличие свежих координат GNSS. Стрелка неподвижна и не указывает направление поездки.']
 
 };

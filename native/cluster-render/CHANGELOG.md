@@ -9,6 +9,9 @@ the way. If the car keeps BMW's content in front, the HUD gives way as
 before until that content goes, with no repeated attempts. BMW warnings
 always stay on top.
 
+The G65 HUD status line also logs the raw lane position index and the
+lane count, to learn how a car numbers its lanes.
+
 ## 0.11.6
 
 On High3, offer and keep G65 HUD turns when slot 0x302 still lists

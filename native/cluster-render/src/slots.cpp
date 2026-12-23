@@ -443,7 +443,7 @@ bool SlotManager::hud_hidden(int i) const
 std::string SlotManager::over_rows_text() const
 {
     std::string s;
-    for (uint64_t slot : {0x300, 0x302, 0x321, 0x322, 0x323}) {
+    for (uint64_t slot : {0x300, 0x301, 0x302, 0x321, 0x322, 0x323}) {
         char b[24];
         std::snprintf(b, sizeof b, "%sslot 0x%llx ", s.empty() ? "" : "; ", (unsigned long long)slot);
         s += b + rows_text(slot);
@@ -463,6 +463,32 @@ bool SlotManager::over_bank_clear() const
         for (const auto &r : rows->second)
             if (r.map_status)
                 return false;
+    }
+    return true;
+}
+
+// Within the 030 offer, 301 and 302 for the whole of an attempt: each row
+// exactly empty (content 0, class 0, map 0), disabled once granted and
+// at most available before; 302's retained roadbook; or 302's latched
+// navigation (status 0 and parked or unmapped once granted). Anything
+// else, a class on an empty row included, ends the attempt.
+bool SlotManager::over_bank_exact(int i, bool granted) const
+{
+    const auto &t = t_[i];
+    for (uint64_t slot : {0x301, 0x302}) {
+        const auto rows = slots_.find(slot);
+        if (rows == slots_.end() || rows->second.empty())
+            return false;
+        for (const auto &r : rows->second) {
+            if (retained_roadbook(slot, r))
+                continue;
+            if (!r.content && !r.klass && !r.map_status && (granted ? !r.status : r.status <= 1))
+                continue;
+            if (slot == 0x302 && t.hud_ep[0].state == Target::HudEpisode::State::Pending && over_row(0, r) &&
+                (granted ? !r.status && (r.map_status == 0 || r.map_status == 3) : r.map_status != 2))
+                continue;
+            return false;
+        }
     }
     return true;
 }
@@ -564,7 +590,7 @@ bool SlotManager::hud_over_evidence(int i) const
     if (!granted)
         return false;
     // Nothing the attempt did not latch may show in the navigation bank.
-    if (t.hud_offer ? !hud_owns_navigation(i, t.shown_ms, true) : !over_bank_clear())
+    if (t.hud_offer ? !hud_owns_navigation(i, t.shown_ms, true) || !over_bank_exact(i, true) : !over_bank_clear())
         return false;
     for (int k = 0; k < 3; ++k) {
         const auto &ep = t.hud_ep[k];
@@ -755,7 +781,7 @@ bool SlotManager::hud_over_fail(int i, int64_t now_ms)
             why = "not granted, our scene parked";
         else if (row && !hud_parked_card(i, *row))
             why = "contradictory 323 rows";
-        else if (!t.hud_offer && !over_bank_clear())
+        else if (t.hud_offer ? !over_bank_exact(i, t.hud_over_granted) : !over_bank_clear())
             why = "BMW content in the navigation bank";
         else if (!t.hud_over_granted && late)
             why = hud_over_reasserted(i) ? "occupant not parked in time" : "323 not granted in time";

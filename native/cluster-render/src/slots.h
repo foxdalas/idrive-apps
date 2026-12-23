@@ -1043,6 +1043,7 @@ private:
     bool hud_over_on(int i) const;
     std::string over_rows_text() const;
     bool over_bank_clear() const;
+    bool over_bank_exact(int i, bool granted) const;
     int over_present(int k) const;
     bool over_new(int i, int k) const;
     bool over_held(int i, int k) const;

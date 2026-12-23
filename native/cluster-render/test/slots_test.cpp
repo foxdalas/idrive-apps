@@ -6074,11 +6074,14 @@ static void hud_over_warning_content()
  * pop-up, 5 takeover off. Times are ms from the pop-up's fetch. */
 static void hud_over_drive_popup()
 {
-    for (int mode = 0; mode < 6; ++mode) {
+    // 6, 7 (Codex review 46ae3f5, extra.cpp modes 2/5): granted, but 301
+    // turns class 512 at the confirmation or while shown.
+    for (int mode = 0; mode < 8; ++mode) {
         OverRig r;
         auto &m = r.m;
         auto &n = r.now;
         const uint64_t road = OverRig::road, phone = OverRig::phone, p = OverRig::popup;
+        const bool grant = mode == 1 || mode >= 6;
         m.want(0, true, false, false, true);
         r.owner(47, mode != 5);
         m.on_other_foreground(road, n);
@@ -6138,14 +6141,23 @@ static void hud_over_drive_popup()
         const bool early = first_request >= 0;
         m.on_slots({{0x323, 1, kPanelScene, 0, 0}}, n);
         until(3500);
-        if (mode == 1 && m.requested(0)) {
+        bool shown_before_change = false, hidden_at_change = false;
+        if (grant && m.requested(0)) {
             ok("hud over drive: transparent until KOMBI's evidence", visible == 0);
             m.on_shown(kPanelScene, n);
             until(3550);
             m.on_turn_visibility(phone, 3);
             m.on_turn_visibility(p, 3);
-            m.on_slots({{0x300, 0, phone, 1024, 3}, {0x300, 0, road, 0, 3}, {0x301, 0}, {0x302, 0},
+            m.on_slots({{0x300, 0, phone, 1024, 3}, {0x300, 0, road, 0, 3},
+                        SlotInfo{0x301, 0, 0, mode == 6 ? 512u : 0u, 0}, {0x302, 0},
                         {0x321, 2, p, 0, 3}, {0x323, 2, kPanelScene, 0, 1}}, n);
+            until(3650);
+            if (mode == 7) {
+                shown_before_change = m.requested(0) && !m.hud_hidden(0);
+                m.on_slots({{0x301, 0, 0, 512, 0}}, n);
+                hidden_at_change = m.hud_hidden(0);
+                visible = 0;
+            }
         }
         until(40379);
         const long reqs = (long)std::count(calls.begin(), calls.end(), "request hud");
@@ -6164,6 +6176,13 @@ static void hud_over_drive_popup()
         } else if (mode == 1) {
             ok("hud over drive: one request, then visible on KOMBI's grant and parking",
                reqs == 1 && visible > 0 && m.requested(0) && m.hud_over_shown(0));
+        } else if (mode == 6) {
+            ok("hud over drive: 301 class 512 at the confirmation: never shown, released, refused",
+               reqs == 1 && visible == 0 && !m.requested(0) && std::string(m.hud_wait(0)) == "refused");
+        } else if (mode == 7) {
+            ok("hud over drive: 301 class 512 while shown: hidden at once, released, refused",
+               shown_before_change && hidden_at_change && reqs == 1 && visible == 0 && !m.requested(0) &&
+               std::string(m.hud_wait(0)) == "refused");
         } else {
             static const char *const names[] = {"", "",
                                                 "hud over drive: a disabled 301 with content still blocks",

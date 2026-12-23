@@ -8,6 +8,13 @@ const { ClusterRender: Client } = require('../../../native/cluster-render/js/clu
 const { wait, until } = F;
 const manifest = require('../package/manifest.json');
 
+// Refresh the default test service once per suite. An explicit binary
+// can come from an isolated build with a different host toolchain.
+if (!process.env.HUD_TEST_SERVICE) {
+    const dir = require('path').resolve(__dirname, '../../../native/cluster-render');
+    require('child_process').execFileSync('make', ['-C', dir, 'build/host/host_service'], { stdio: 'inherit' });
+}
+
 // The installer builds the unit's field list from the manifest. A test bus
 // that accepts every subscription could hide a missing field in the app.
 function checkSubscriptions(ctx) {

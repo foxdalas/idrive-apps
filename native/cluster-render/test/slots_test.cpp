@@ -5575,7 +5575,7 @@ static void hud_auto()
 static void hud_roadbook_030()
 {
     const uint64_t road = 0x01000210, phone = 0x01000211;
-    for (int scenario = 0; scenario < 20; ++scenario) {
+    for (int scenario = 0; scenario < 23; ++scenario) {
         FakePort port;
         FakeScenes scenes;
         SlotManager m{&port, &scenes};
@@ -5620,7 +5620,7 @@ static void hud_roadbook_030()
         ok("HUD: one ordinary request in 323, with no pixels over 300",
            m.requested(0) && m.hud_hidden(0) && actions.find("request hud") != std::string::npos &&
            actions.find("take-over") == std::string::npos && actions.find("unmap") == std::string::npos);
-        if (scenario >= 17) {
+        if (scenario >= 17 && scenario <= 19) {
             // 030 failed to fetch the newly published scene after 98 ms.
             // No mapping was denied. Preserve all requirements for a grant.
             for (int attempt = 0; attempt <= SlotManager::kFreshRetries; ++attempt) {
@@ -5673,6 +5673,13 @@ static void hud_roadbook_030()
         m.on_slots({{0x300, 0, phone, 1024, 3}, {0x300, 0, road, 0, 3}, {0x301, 0}, {0x302, 0}}, now);
         run(30);
         ok("HUD: a parked roadbook without the 323 row remains hidden", m.hud_hidden(0));
+        if (scenario == 20) {
+            m.on_slots({{0x323, 2, kPanelScene, 0, 1}, {0x323, 2, 0x01000361, 0, 3}}, now);
+            run(50);
+            ok("HUD: a parked card before confirmation blocks the pending offer",
+               !m.requested(0) && has(joined(), "release hud"));
+            continue;
+        }
         m.on_slots({{0x323, 2, kPanelScene, 0, 1}}, now);
         run(2200);
         ok("HUD: KOMBI grants our HUD only with both slot and visibility evidence",
@@ -5693,16 +5700,23 @@ static void hud_roadbook_030()
             ok("HUD: keep 323 when only the stock turn card is parked", m.requested(0) && !m.hud_hidden(0));
             m.hud_instruction(0, 48);
         }
-        if (scenario == 12 || scenario == 13 || scenario == 17) m.on_other_foreground(road, now);
-        if (scenario == 12 || scenario == 13 || scenario == 17) {
+        if (scenario >= 21) {
+            m.on_turn_visibility(0x01000312, 1);
+            m.on_slots({{0x101, 2, 0x01000312, 1024, 1}}, now);
+            run(50);
+        }
+        if (scenario == 12 || scenario == 13 || scenario == 17 || scenario >= 21) {
+            m.on_other_foreground(road, now);
             run(100);
             ok("HUD: transient roadbook hides pixels without surrendering 323", m.requested(0) && m.hud_hidden(0));
-            if (scenario == 12) {
+            if (scenario == 12 || scenario == 21) {
                 m.on_turn_visibility(road, 3);
                 run(1500);
                 ok("HUD: a parked repeat resumes without release or request", m.requested(0) && !m.hud_hidden(0) &&
                    !has(joined(), "release hud"));
                 m.on_slots({{0x323, 2, kPanelScene, 0, 1}, {0x323, 2, 0x01000362, 0, 3}}, now);
+            } else if (scenario == 22) {
+                m.on_turn_visibility(0x01000314, 1);
             } else if (scenario == 13) {
                 m.on_other_foreground(road, now);
                 run(150);

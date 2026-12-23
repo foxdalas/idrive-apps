@@ -296,6 +296,7 @@ bool SlotManager::hud_parked_card(int i, const SlotInfo &r) const
     const auto &t = t_[i];
     return r.slot == 0x323 && r.status == 2 && r.content == 0x01000361 && !r.klass && r.map_status == 3 &&
            t.hud_owner && t.requested && t.status.state == TargetState::Shown &&
+           !t.hud_unconfirmed && (!t.hud_offer || t.hud_confirmed) &&
            specs_[i].guarded_hud() && specs_[i].scene_id == 0x01000400 && named(i);
 }
 
@@ -306,7 +307,7 @@ bool SlotManager::hud_warning(int i) const
     // guidance unless an actual warning or HUD conflict is reported.
     const auto &t = t_[i];
     const bool keep = t.hud_owner && !t.hud_unconfirmed && (!t.hud_offer || t.hud_confirmed) &&
-                      hud_owns_navigation(i, t.shown_ms, true);
+                      hud_owns_navigation(i, t.shown_ms, true, t.hud_recheck_ms >= 0);
     if (visible_turns_.count(kGuideWarning) || (!keep && visible_turns_.count(0x01000312)))
         return true;
     for (uint64_t id : {0x101, 0x103, 0x105}) {

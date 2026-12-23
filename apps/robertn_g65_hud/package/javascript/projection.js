@@ -9,6 +9,7 @@ const { navKey } = require('./hud_nav');
 const { Trace } = require('./trace030');
 const { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip, laneView } = require('./context030');
 const motion = require('./motion030');
+const Halo = require('./halo030');
 const Nav = require('./nav');
 
 const laneCore = (l) => JSON.stringify([l.lanes, l.rec, l.markers, l.next]);
@@ -424,7 +425,9 @@ class Projection {
         }
         if (this.exit && (!previous || !previous.shown || this.exit.id !== id || !this.setting('motion') ||
             now < this.exit.at || now-this.exit.at >= motion.ENTER || !(metres > 80))) this.exit = null;
-        const still = previous && previous.stillKey === key ? previous.still : this.art.turn(m, street);
+        // The halo is baked in once per still, never per frame.
+        const still = previous && previous.stillKey === key ? previous.still :
+            Halo.halo(this.art.turn(m, street), TURN.w, TURN.h, Halo.PANEL);
         const elapsed = this.exit && Math.floor((now-this.exit.at)/50)*50;
         const pic = this._picture('turn', TURN, this.exit ? key+'@'+elapsed : key,
             () => this.exit ? motion.handoff(this.exit.before, still, elapsed) : still);

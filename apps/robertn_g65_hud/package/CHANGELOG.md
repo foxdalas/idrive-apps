@@ -17,6 +17,9 @@ When you approach a bend faster than BMW navigation's estimated speed
 for it, its chevrons turn yellow, then red, and grow by up to 30 %, as
 the G65's warning does. Without that estimate nothing changes.
 
+Turns, bend chevrons and camera notices have a soft dark halo behind
+them, as in the G65, so they stay legible over BMW content on the HUD.
+
 ## 0.2.7
 
 Road view flickers far less. It is drawn 0.4 s behind the car's

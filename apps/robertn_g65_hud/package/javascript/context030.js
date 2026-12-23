@@ -8,6 +8,7 @@
 // request a roadbook handoff. SOLO is ordinary content.
 const { Canvas } = require('./kit/canvas');
 const { bytes, laneGeometry } = require('./art030');
+const Halo = require('./halo030');
 const TURN = { x: 360, y: 96, w: 320, h: 96, px: 17, py: 15, fps: 20, hud_instruction: 1 };
 const ROW = { x: 464, y: 174, w: 210, h: 24, fps: 20, hud_instruction: 1 };
 const SOLO = { x: 232, y: 100, w: 224, h: 80, fps: 20 };
@@ -438,6 +439,10 @@ function panelImage(art, plan) {
             if (entry < 1) for (let i=3; i<part.w*(plan.panel.kind === 'inside' ? 56 : 45)*4; i+=4)
                 part.d[i] = Math.round(part.d[i]*(.7+.3*entry));
         }
+        // SlopeHud's halo: 52 px behind the chevrons, 80 px behind a panel.
+        const bend = plan.panel.kind === 'curve';
+        part.d.set(Halo.halo(part.d, part.w, part.h, bend ? Halo.CHEVRONS : Halo.PANEL,
+            bend && plan.bendAlpha != null ? plan.bendAlpha : 1));
         panelCache = { key, art, part };
     }
     return panelCache.part;

@@ -226,6 +226,7 @@ artwork. Unsupported glyphs can cause a label to be omitted.
 | Lane arrows | Below the street, 32 px masks, 1000 ms fade in | 24 px masks on the right. Entrance takes 1000, 600 or 300 ms at the same thresholds as a new turn. Invalid or withdrawn data clears immediately |
 | Phone label | First step, current road above 3 km, maneuver cue up to 3 km | Uses the displayed distance, which may be rounded. Uses current road when cue text is missing |
 | Road | Default segment entrance of 1000 ms | Same entrance duration. Schematic, up to three lanes |
+| Halo | Soft dark BlurBackground, 80 px behind panels, 52 px behind chevrons | Baked into the turn and context pictures once per picture, inside each picture's extent and feathered at its edges. On the HUD black adds no light: it only darkens BMW content underneath |
 | Lead vehicle | G65 sHUD Driving meshes and default 500 ms appearance | Seven pre-rendered rear views with adapted scale and lighting |
 | Camera | Full appearance and transitions unverified | Amber symbol with a 500 ms entrance and moving section brackets. Clear immediately on loss |
 

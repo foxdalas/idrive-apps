@@ -68,7 +68,7 @@ h._turn(turn,950,false);
 assert(h.exit && !image.equals(b));
 active=false;
 h._turn(turn,960,false);
-assert(!h.exit && image.equals(b));
+assert(!h.exit && image.equals(require('../package/javascript/halo030').halo(b,320,96,80)));
 active=true;
 h._turn(Object.assign({},turn,{uid:3,dist:'50'}),1000,true);
 assert(!h.exit && image.equals(pic.still));
@@ -96,7 +96,7 @@ assert(h.exit && !rendered[2].some(Boolean));
 h._turn(follow,2950,false);
 assert(rendered[2].some(Boolean));
 h._turn(follow,3300,false);
-assert(!h.exit && rendered[1].equals(art.turn(follow,true)));
+assert(!h.exit && rendered[1].equals(require('../package/javascript/halo030').halo(art.turn(follow,true),320,96,80)));
 
 // A refused blank must not advance the cached row to the blank state.
 strip.shown = pic.shown = true;

@@ -35,7 +35,7 @@ assert(draw(25).equals(draw(0)), 'below 30 nothing changes');
 const ink = (px) => { let r = 0, g = 0, b = 0; for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 200 && px[i] > px[i + 2] + 80) { r++; if (px[i + 1] < 90) g++; } return { warm: r, red: g }; };
 assert(ink(draw(60)).warm > 300 && ink(draw(60)).red === 0, 'yellow at 60');
 assert(ink(draw(100)).red > 300, 'red at 100');
-const extent = (px) => { let n = 0; for (let y = 0; y < 50; ++y) for (let x = 0; x < 112; ++x) if (px[(y * 224 + x) * 4 + 3]) n++; return n; };
+const extent = (px) => { let n = 0; for (let y = 0; y < 50; ++y) for (let x = 0; x < 112; ++x) if (px[(y * 224 + x) * 4 + 3] > 160) n++; return n; };
 assert(extent(draw(70)) > extent(draw(0)) * 1.4, 'enlarged by 30 %');
 
 (async () => {

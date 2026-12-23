@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.5
+
 Scale the lane and vehicles independently. Smooth the distance response
 of motorcycles. Check all four front boundaries and include field-level
 diagnostics when geometry recording is enabled.

@@ -174,6 +174,11 @@ class ClusterRender extends EventEmitter {
         this._pump();
         return true;
     }
+    /** True while the layer's latest texture still waits for a drain. */
+    queued(ref) {
+        const l = this.layers.get(ref);
+        return !!(l && l.pending);
+    }
     _pump() {
         // Only the latest complete texture is useful. Drop or expiry
         // removes any pending frame before a future drain can send it.

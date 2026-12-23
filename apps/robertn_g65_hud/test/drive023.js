@@ -23,7 +23,8 @@ function hudWith() {
     const c = hud.client;
     Object.assign(c, { ready: true, g65: true, blocked: false,
         image: (o) => { const r = next++; ops.push(['image', r]); return r; },
-        pixels: (r) => { ops.push(['pixels', r]); return true; },
+        pixels: (r) => { ops.push(['pixels', r]); if (c.blocked) c.waiting.add(r); return true; },
+        waiting: new Set(), queued: (r) => c.waiting.has(r),
         drop: (r) => ops.push(['drop', r]), opacity: (r, a) => ops.push(['opacity', r, a]),
         animate: (r) => ops.push(['animate', r]), stopAnimations() {}, heartbeat() {}, close() {}, connect() {} });
     const nav = { show: null, routing: () => true, view: () => ({ show: nav.show, giveWay: false }),
@@ -79,6 +80,57 @@ function lapse() {
     nav.show = step({ routeEpoch: 4 }); tick(50);
     assert.notStrictEqual(hud.pictures.get('turn').ref, old, 'a new route starts a new layer');
     hud.stop && hud.sources.stop();
+}
+
+// Codex review of fec045b: a held layer must stay transparent through
+// layer callbacks and with motion off, must not appear before its new
+// pixels are sent, and a changed instruction must start new layers.
+function heldStaysHidden() {
+    for (const motionOn of [true, false]) {
+        const { hud, ops, nav, tick, ctx } = hudWith();
+        ctx.settings.set('motion', motionOn);
+        nav.show = step();
+        for (let i = 0; i < 30; ++i) tick(50);
+        const refs = [hud.pictures.get('turn').ref, hud.pictures.get('row').ref];
+        nav.show = null;
+        tick(50);
+        assert(hud.held, 'held');
+        ops.length = 0;
+        // An OEM pop-up interrupts both layers and returns while held.
+        for (const ref of refs) { hud.client.emit('layer', ref, 'hidden'); hud.client.emit('layer', ref, 'shown'); }
+        tick(50);
+        const shown = ops.filter((o) => o[0] === 'opacity' && refs.includes(o[1]) && o[2] > motion.MIN);
+        assert.deepStrictEqual(shown, [], 'a held layer never becomes visible (motion ' + motionOn + ')');
+        // Resume while the socket is blocked: new distance pixels queued.
+        hud.client.blocked = true;
+        nav.show = step({ dist: '350' });
+        tick(50);
+        assert(!ops.some((o) => o[0] === 'opacity' && refs.includes(o[1]) && o[2] > motion.MIN),
+            'not shown before its new texture is sent (motion ' + motionOn + ')');
+        hud.client.blocked = false;
+        hud.client.waiting.clear();
+        tick(50);
+        const last = (r) => ops.filter((o) => o[0] === 'opacity' && o[1] === r).pop();
+        assert.strictEqual(last(refs[0])[2], 1, 'arrow shown once sent');
+        assert.strictEqual(last(refs[1])[2], 1, 'lanes shown once sent');
+        assert(!ops.some((o) => o[0] === 'image' || o[0] === 'animate'), 'same layers, no entrance');
+    }
+    for (const change of [{ uid: 8 }, { dir: 'LEFT' }, { lanes: { lanes: [lanes.lanes[1], lanes.lanes[0]] } }]) {
+        const { hud, ops, nav, tick } = hudWith();
+        nav.show = step();
+        for (let i = 0; i < 30; ++i) tick(50);
+        const refs = [hud.pictures.get('turn').ref, hud.pictures.get('row').ref];
+        nav.show = null;
+        tick(50);
+        ops.length = 0;
+        nav.show = step(change);
+        tick(50);
+        assert(!refs.some((r) => ops.some((o) => o[0] === 'opacity' && o[1] === r && o[2] > motion.MIN)),
+            'pre-gap pixels never shown for ' + JSON.stringify(change));
+        assert(refs.every((r) => ops.some((o) => o[0] === 'drop' && o[1] === r)),
+            'held layers released for ' + JSON.stringify(change));
+        assert.notStrictEqual(hud.pictures.get('turn').ref, refs[0], 'a changed step starts a new layer');
+    }
 }
 
 function lanesBeforePromotion() {
@@ -137,6 +189,7 @@ async function backoff() {
 
 const only = process.env.ONLY;
 if (!only || only === 'lapse') lapse();
+if (!only || only === 'held') heldStaysHidden();
 if (!only || only === 'lanes') lanesBeforePromotion();
 (!only || only === 'backoff' ? backoff() : Promise.resolve()).then(() => {
     console.log('PASS lapsed step hold, lane row before promotion, primary poll without backoff');

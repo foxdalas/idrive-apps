@@ -1,0 +1,108 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 Robert Nisipeanu */
+#include "frame_guard.h"
+
+#include <algorithm>
+#include <cstdio>
+
+#include "log.h"
+
+namespace crs {
+
+const uint32_t FrameGuard::kFps[FrameGuard::kLevels] = {0, 30, 20, 15, 10};
+
+void FrameGuard::configure(const FrameGuardConfig &c)
+{
+    cfg_ = c;
+    if (!cfg_.display_fps)
+        cfg_.display_fps = 60;
+    recover_ms_ = cfg_.recover_ms;
+}
+
+void FrameGuard::trim(int64_t now_ms)
+{
+    while (!window_.empty() && window_.front().ms <= now_ms - kWindowMs) {
+        gpu_ -= window_.front().gpu;
+        cpu_ -= window_.front().cpu;
+        window_.pop_front();
+    }
+    if (window_.empty())
+        gpu_ = cpu_ = 0;
+}
+
+uint64_t FrameGuard::gpu_px_per_s() const { return (uint64_t)(gpu_ * 1000.0 / kWindowMs); }
+
+uint64_t FrameGuard::cpu_us_per_s() const { return (uint64_t)(cpu_ * 1000.0 / kWindowMs); }
+
+void FrameGuard::set(int level, int64_t now_ms, const std::string &why)
+{
+    const bool down = level > level_;
+    level_ = level;
+    reason_ = why;
+    generation_++;
+    window_.clear();
+    gpu_ = cpu_ = 0;
+    since_ms_ = now_ms;
+    if (down) {
+        if (step_up_ms_ >= 0 && now_ms - step_up_ms_ < kProbationMs)
+            recover_ms_ = std::min<int64_t>(recover_ms_ * 2, kRecoverMaxMs);
+        step_down_ms_ = now_ms;
+        log_warn("frame guard: canvases drawn %s: %s", fps() ? (std::to_string(fps()) + " a second").c_str()
+                                                             : "every frame", why.c_str());
+    } else {
+        step_up_ms_ = now_ms;
+        log_info("frame guard: canvases drawn %s: %s", fps() ? (std::to_string(fps()) + " a second").c_str()
+                                                             : "every frame", why.c_str());
+    }
+}
+
+bool FrameGuard::sample(int64_t now_ms, uint64_t cpu_us, uint64_t every_frame_px, uint64_t drawn_px)
+{
+    if (last_ms_ < 0 || since_ms_ < 0) {
+        last_ms_ = since_ms_ = now_ms;
+        return false;
+    }
+    const int64_t dt = now_ms - last_ms_;
+    last_ms_ = now_ms;
+    Sample s;
+    s.ms = now_ms;
+    s.gpu = (double)every_frame_px * cfg_.display_fps * (double)(dt > 0 ? dt : 0) / 1000.0 + (double)drawn_px;
+    s.cpu = (double)cpu_us;
+    window_.push_back(s);
+    gpu_ += s.gpu;
+    cpu_ += s.cpu;
+    trim(now_ms);
+    if (step_down_ms_ >= 0 && now_ms - step_down_ms_ >= kSettledMs)
+        recover_ms_ = cfg_.recover_ms;
+    const bool full = now_ms - since_ms_ >= kWindowMs;
+    const uint64_t gpu = gpu_px_per_s(), cpu = cpu_us_per_s();
+    char why[160];
+    if (full && level_ + 1 < kLevels && (step_down_ms_ < 0 || now_ms - step_down_ms_ >= kCooldownMs)) {
+        if (cfg_.gpu_px && gpu > cfg_.gpu_px) {
+            std::snprintf(why, sizeof why, "the display's GPU %.1f Mpx/s over %.1f", gpu / 1e6, cfg_.gpu_px / 1e6);
+            set(level_ + 1, now_ms, why);
+            return true;
+        }
+        if (cfg_.cpu_us && cpu > cfg_.cpu_us) {
+            std::snprintf(why, sizeof why, "the head unit's CPU %llu ms/s over %llu", (unsigned long long)(cpu / 1000),
+                          (unsigned long long)(cfg_.cpu_us / 1000));
+            set(level_ + 1, now_ms, why);
+            return true;
+        }
+    }
+    if (full && level_ > 0 && now_ms - since_ms_ >= recover_ms_) {
+        /* what the level above would cost: the canvases drawn that much more often */
+        const double up = rate(level_ - 1) / rate(level_);
+        const bool gpu_ok = !cfg_.gpu_px || gpu * up <= cfg_.gpu_px * kHeadroom;
+        const bool cpu_ok = !cfg_.cpu_us || cpu * up <= cfg_.cpu_us * kHeadroom;
+        if (gpu_ok && cpu_ok) {
+            std::snprintf(why, sizeof why, "back within budget (GPU %.1f Mpx/s, CPU %llu ms/s)", gpu / 1e6,
+                          (unsigned long long)(cpu / 1000));
+            set(level_ - 1, now_ms, why);
+            return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace crs

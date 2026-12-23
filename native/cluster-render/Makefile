@@ -61,7 +61,7 @@ T = $(BUILD)/target
 H = $(BUILD)/host
 
 KIT_SRC  = kit/dirty_tiles.cpp kit/yuv_atlas.cpp kit/block_pack.cpp
-CORE_SRC = src/slots.cpp src/governor.cpp src/stack.cpp src/recv_buffer.cpp src/layer.cpp src/map_upload.cpp src/stage_times.cpp src/video_layer.cpp \
+CORE_SRC = src/slots.cpp src/governor.cpp src/frame_guard.cpp src/stack.cpp src/recv_buffer.cpp src/layer.cpp src/map_upload.cpp src/stage_times.cpp src/video_layer.cpp \
            src/video_composite.cpp src/mesh_layer.cpp src/occlusion.cpp src/asset.cpp src/canvas.cpp src/curves.cpp src/compositor.cpp src/scene_file.cpp \
            src/scene_edit.cpp src/text_layer.cpp \
            src/server.cpp src/service.cpp src/dcsm2_port.cpp src/dcsm27_port.cpp src/ramses_console.cpp \
@@ -76,11 +76,11 @@ CLIENT_SRC = client/client.cpp client/protocol.cpp client/text.cpp
 	test-ramses test-ramses27 test-dlt clean
 
 KIT_TESTS = $(H)/map_upload_test $(H)/yuv_atlas_test $(H)/frame_clock_test $(H)/block_pack_test
-CPP_TESTS = $(H)/log_test $(H)/stage_times_test $(H)/slots_test $(H)/governor_test $(H)/ceiling_test $(H)/compositor_test $(H)/video_composite_test \
+CPP_TESTS = $(H)/log_test $(H)/stage_times_test $(H)/slots_test $(H)/governor_test $(H)/frame_guard_test $(H)/ceiling_test $(H)/compositor_test $(H)/video_composite_test \
 	$(H)/occlusion_test $(H)/widget_memory_test \
 	$(H)/service_test $(H)/idle_memory_test \
 	$(H)/dcsm2_port_test $(H)/ramses_console_test $(H)/ramses_dlt_test $(H)/dcsm27_port_test $(H)/generation_test $(H)/holds_test \
-	$(H)/head_unit_test $(H)/refused_test $(H)/recv_buffer_test $(H)/scene_test $(H)/settings_test $(H)/text_gl_check \
+	$(H)/head_unit_test $(H)/refused_test $(H)/recv_buffer_test $(H)/scene_test $(H)/settings_test $(H)/text_gl_check $(H)/pipeline_gl_check \
 	$(H)/loss_guard_test
 
 all: test
@@ -91,8 +91,9 @@ all: test
 OCC_PART_IDS = 0 1 2 3 4 5 6 7
 IDLE_PARTS = alone clients session
 KIT_RUNS = $(patsubst $(H)/%_test,run-%,$(KIT_TESTS))
-CPP_RUNS = $(patsubst $(H)/%_test,run-%,$(filter-out $(H)/occlusion_test $(H)/idle_memory_test $(H)/text_gl_check,$(CPP_TESTS))) \
-	$(addprefix run-occlusion.,$(OCC_PART_IDS)) $(addprefix run-idle_memory.,$(IDLE_PARTS)) run-text_gl_check
+CPP_RUNS = $(patsubst $(H)/%_test,run-%,$(filter-out $(H)/occlusion_test $(H)/idle_memory_test $(H)/text_gl_check $(H)/pipeline_gl_check,$(CPP_TESTS))) \
+	$(addprefix run-occlusion.,$(OCC_PART_IDS)) $(addprefix run-idle_memory.,$(IDLE_PARTS)) run-text_gl_check \
+	run-pipeline_gl_check
 RUN_JOBS ?= $(JOBS)
 
 test:
@@ -119,6 +120,9 @@ run-refused: $(H)/refused_test
 
 run-text_gl_check: $(H)/text_gl_check
 	$(H)/text_gl_check
+
+run-pipeline_gl_check: $(H)/pipeline_gl_check
+	$(H)/pipeline_gl_check
 
 test-js: $(H)/host_service
 	$(NODE) js/test/client_test.js $(H)/host_service
@@ -186,6 +190,9 @@ $(H)/ramses_dlt_test: $(O)/test/ramses_dlt_test.o $(O)/src/ramses_dlt.o $(O)/src
 $(H)/governor_test: $(O)/test/governor_test.o $(O)/src/governor.o $(O)/src/log.o
 	$(CXX) $(CXXFLAGS) -o $@ $^ -lpthread
 
+$(H)/frame_guard_test: $(O)/test/frame_guard_test.o $(O)/src/frame_guard.o $(O)/src/log.o
+	$(CXX) $(CXXFLAGS) -o $@ $^ -lpthread
+
 $(H)/ceiling_test: $(O)/test/ceiling_test.o $(O)/src/ceiling_memory.o $(O)/src/link_trace.o $(O)/src/link_probe.o $(O)/src/governor.o \
 		$(O)/src/log.o
 	$(CXX) $(CXXFLAGS) -o $@ $^ -lpthread
@@ -241,6 +248,10 @@ $(H)/settings_test: $(O)/test/settings_test.o $(O)/src/settings.o $(O)/src/confi
 # The text layers' glyph runs drawn on the host, EGL loaded at run time
 # (skipped without it).
 $(H)/text_gl_check: $(O)/test/text_gl_check.o $(CORE_OBJ)
+	$(CXX) $(CXXFLAGS) -o $@ $^ -ldl -lpthread
+
+# The canvas passes of the G65 HUD drawn on the host, likewise.
+$(H)/pipeline_gl_check: $(O)/test/pipeline_gl_check.o $(CORE_OBJ)
 	$(CXX) $(CXXFLAGS) -o $@ $^ -ldl -lpthread
 
 $(H)/service_test: $(O)/test/service_test.o $(CORE_OBJ) $(O)/client/client.o $(O)/client/text.o

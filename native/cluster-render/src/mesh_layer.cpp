@@ -2,21 +2,21 @@
  * Copyright (C) 2026 Robert Nisipeanu */
 #include "mesh_layer.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
+#include <cstdlib>
 
 #include "log.h"
 
 namespace crs {
 
-unsigned MeshData::attributes() const
-{
-    return kAttrPosition | (normal.empty() ? 0 : kAttrNormal) | (texcoord.empty() ? 0 : kAttrTexcoord) |
-           (color.empty() ? 0 : kAttrColor);
-}
+unsigned MeshData::attributes() const { return geometry_attributes(geometry()); }
 
 size_t MeshData::bytes() const
 {
-    return (position.size() + normal.size() + texcoord.size() + color.size()) * 4 + index.size() * 2;
+    return (position.size() + normal.size() + texcoord.size() + color.size() + texcoord1.size() + texcoord2.size() +
+            color1.size()) * 4 + index.size() * 2;
 }
 
 Geometry MeshData::geometry() const
@@ -28,6 +28,9 @@ Geometry MeshData::geometry() const
     g.normal = normal.empty() ? nullptr : normal.data();
     g.texcoord = texcoord.empty() ? nullptr : texcoord.data();
     g.color = color.empty() ? nullptr : color.data();
+    g.texcoord1 = texcoord1.empty() ? nullptr : texcoord1.data();
+    g.texcoord2 = texcoord2.empty() ? nullptr : texcoord2.data();
+    g.color1 = color1.empty() ? nullptr : color1.data();
     g.index = index.data();
     return g;
 }
@@ -37,15 +40,89 @@ MeshLayer::MeshLayer(uint32_t id, int target, uint64_t seq, crk::UploadPacer &pa
 {
 }
 
+uint32_t uniform_vectors(const std::string &src, const std::map<std::string, uint32_t> &sizes)
+{
+    /* words, with [ ] ; as words of their own; comments and # lines gone */
+    std::vector<std::string> w;
+    std::string cur;
+    auto flush = [&]() {
+        if (!cur.empty())
+            w.push_back(cur);
+        cur.clear();
+    };
+    for (size_t i = 0; i < src.size(); i++) {
+        const char c = src[i];
+        if (src.compare(i, 2, "//") == 0 || (c == '#' && (i == 0 || src[i - 1] == '\n'))) {
+            flush();
+            const size_t nl = src.find('\n', i);
+            i = nl == std::string::npos ? src.size() : nl;
+        } else if (src.compare(i, 2, "/*") == 0) {
+            flush();
+            const size_t end = src.find("*/", i + 2);
+            i = end == std::string::npos ? src.size() : end + 1;
+        } else if (std::isalnum((unsigned char)c) || c == '_') {
+            cur += c;
+        } else {
+            flush();
+            if (c == '[' || c == ']' || c == ';' || c == ',')
+                w.push_back(std::string(1, c));
+        }
+    }
+    flush();
+    auto width = [](const std::string &t) -> int {
+        static const struct { const char *name; int vectors; } types[] = {
+            {"float", 1}, {"int", 1},   {"uint", 1},  {"bool", 1},  {"vec2", 1},  {"vec3", 1},  {"vec4", 1},
+            {"ivec2", 1}, {"ivec3", 1}, {"ivec4", 1}, {"uvec2", 1}, {"uvec3", 1}, {"uvec4", 1}, {"bvec2", 1},
+            {"bvec3", 1}, {"bvec4", 1}, {"mat2", 2},  {"mat3", 3},  {"mat4", 4},  {"mat2x2", 2}, {"mat3x3", 3},
+            {"mat4x4", 4}, {"mat2x3", 2}, {"mat2x4", 2}, {"mat3x2", 3}, {"mat3x4", 3}, {"mat4x2", 4}, {"mat4x3", 4}};
+        for (const auto &x : types)
+            if (t == x.name)
+                return x.vectors;
+        return t.compare(0, 7, "sampler") == 0 ? 0 : -1;
+    };
+    uint64_t n = 0;
+    for (size_t i = 0; i < w.size(); i++) {
+        if (w[i] != "uniform")
+            continue;
+        size_t k = i + 1;
+        while (k < w.size() && (w[k] == "highp" || w[k] == "mediump" || w[k] == "lowp"))
+            k++;
+        if (k >= w.size())
+            break;
+        const int each = width(w[k]);
+        if (each < 0)
+            continue;   /* a struct or a block: the effect's own (none here) */
+        /* name [N] , name [N] ... ; */
+        for (k++; k < w.size() && w[k] != ";";) {
+            const std::string name = w[k++];
+            uint64_t elements = 1;
+            if (k + 2 < w.size() && w[k] == "[") {
+                const std::string &size = w[k + 1];
+                char *end = nullptr;
+                const unsigned long v = std::strtoul(size.c_str(), &end, 10);
+                auto it = sizes.find(name);
+                elements = end && *end == 0 && !size.empty() ? v : it != sizes.end() ? it->second : 1024;
+                k += 3;
+            }
+            n += elements * (uint64_t)each;
+            if (k < w.size() && w[k] == ",")
+                k++;
+        }
+        i = k;
+    }
+    return n > UINT32_MAX ? UINT32_MAX : (uint32_t)n;
+}
+
 bool MeshLayer::create(uint32_t number, Part &p)
 {
     p.handle = p.pivot ? g_->node(view_) : g_->part(view_, p.effect, p.look);
-    if (!p.handle || !g_->pose(p.handle, p.pose)) {
+    if (!p.handle || !g_->pose(p.handle, p.pose) || (!p.pivot && !apply_draw(p))) {
         log_error("layer %u: part %u refused", id_, number);
         return false;
     }
     p.uniforms.dirty_all();
     p.upload = p.have;
+    p.rank = -1;
     return true;
 }
 
@@ -70,6 +147,7 @@ bool MeshLayer::add_part(uint32_t part, int effect, unsigned attributes, const P
     p.pivot = effect == 0;
     p.attributes = attributes;
     p.look = look;
+    p.count = look.instances;
     p.parent = parent;
     if (g_ && (!create(part, p) || (parent && !g_->parent(p.handle, up->second.handle)))) {
         if (p.handle)
@@ -78,6 +156,8 @@ bool MeshLayer::add_part(uint32_t part, int effect, unsigned attributes, const P
         *err = std::string("the renderer refused the ") + (effect ? "part" : "pivot");
         return false;
     }
+    if (effect)
+        rerank();
     return true;
 }
 
@@ -85,9 +165,119 @@ uint64_t MeshLayer::drawn_indices(uint32_t except) const
 {
     uint64_t n = 0;
     for (const auto &kv : parts_)
-        if (kv.first != except && kv.second.have)
-            n += (uint64_t)kv.second.data.index.size() * kv.second.look.instances;
+        if (kv.first != except)
+            n += kv.second.drawn();
     return n;
+}
+
+bool MeshLayer::apply_draw(const Part &p)
+{
+    /* as made: visible, every instance */
+    if (p.visible && p.count == p.look.instances)
+        return true;
+    return g_->part_draw(p.handle, p.visible, p.count);
+}
+
+bool MeshLayer::within(uint32_t part, uint64_t drawn, std::string *err, uint64_t target_room) const
+{
+    if (drawn > kMaxPartIndices) {
+        *err = "a part draws at most 196605 indices: its indices times its instances drawn";
+        return false;
+    }
+    if (drawn_indices(part) + drawn > kMaxLayerIndices) {
+        *err = "a mesh layer's parts draw at most 393216 indices together";
+        return false;
+    }
+    if (drawn_indices(part) + drawn > target_room) {
+        *err = "a target's mesh layers draw at most 786432 indices together";
+        return false;
+    }
+    return true;
+}
+
+bool MeshLayer::set_draw(uint32_t part, bool visible, uint32_t count, std::string *err, uint64_t target_room)
+{
+    auto it = parts_.find(part);
+    if (it == parts_.end()) {
+        *err = "no such part";
+        return false;
+    }
+    Part &p = it->second;
+    if (p.pivot) {
+        *err = "a pivot draws nothing";
+        return false;
+    }
+    if (count > p.look.instances) {
+        *err = "count is 0 to the part's instances (" + std::to_string(p.look.instances) + ")";
+        return false;
+    }
+    if (p.visible == visible && p.count == count)
+        return true;
+    if (!within(part, p.have && visible ? (uint64_t)p.data.index.size() * count : 0, err, target_room))
+        return false;
+    p.visible = visible;
+    p.count = count;
+    if (g_ && p.handle && !g_->part_draw(p.handle, visible, count)) {
+        refusal_ = "the renderer refused part " + std::to_string(part) + "'s instance count";
+        log_error("layer %u: %s", id_, refusal_.c_str());
+    }
+    return true;
+}
+
+bool MeshLayer::set_order(uint32_t part, int32_t order, std::string *err)
+{
+    auto it = parts_.find(part);
+    if (it == parts_.end() || it->second.pivot) {
+        *err = it == parts_.end() ? "no such part" : "a pivot draws nothing";
+        return false;
+    }
+    if (it->second.order != order) {
+        it->second.order = order;
+        rerank();
+    }
+    return true;
+}
+
+int32_t MeshLayer::rank(uint32_t part) const
+{
+    std::vector<std::pair<int32_t, uint32_t>> v;
+    for (const auto &kv : parts_)
+        if (!kv.second.pivot)
+            v.push_back({kv.second.order, kv.first});
+    std::sort(v.begin(), v.end());
+    for (size_t i = 0; i < v.size(); i++)
+        if (v[i].second == part)
+            return (int32_t)i;
+    return -1;
+}
+
+void MeshLayer::rerank()
+{
+    if (!g_)
+        return;
+    std::vector<std::pair<int32_t, uint32_t>> v;
+    for (const auto &kv : parts_)
+        if (!kv.second.pivot && kv.second.handle)
+            v.push_back({kv.second.order, kv.first});
+    std::sort(v.begin(), v.end());
+    for (size_t i = 0; i < v.size(); i++) {
+        Part &p = parts_[v[i].second];
+        if (p.rank == (int32_t)i)
+            continue;
+        p.rank = (int32_t)i;
+        if (!g_->part_order(p.handle, p.rank))
+            log_warn("layer %u: part %u not ordered", id_, v[i].second);
+    }
+}
+
+bool MeshLayer::draw_state(uint32_t part, bool *visible, uint32_t *count) const
+{
+    auto it = parts_.find(part);
+    if (it == parts_.end())
+        return false;
+    *visible = it->second.visible;
+    *count = it->second.count;
+    return true;
 }
 
 size_t MeshLayer::part_bytes(uint32_t part) const
@@ -116,23 +306,11 @@ bool MeshLayer::set_geometry(uint32_t part, MeshData &&data, int64_t now_ms, std
         *err = std::string("the part's indices are ") + kinds[(int)p.look.draw];
         return false;
     }
-    const uint64_t drawn = (uint64_t)indices * p.look.instances;
-    if (drawn > kMaxPartIndices) {
-        *err = "a part draws at most 196605 indices: its indices times its instances";
+    if (!within(part, p.visible ? (uint64_t)indices * p.count : 0, err, target_room))
         return false;
-    }
-    if (drawn_indices(part) + drawn > kMaxLayerIndices) {
-        *err = "a mesh layer's parts draw at most 393216 indices together";
-        return false;
-    }
-    if (drawn_indices(part) + drawn > target_room) {
-        *err = "a target's mesh layers draw at most 786432 indices together";
-        return false;
-    }
-    static const struct { unsigned bit; const char *name; } attrs[] = {
-        {kAttrNormal, "a_normal"}, {kAttrTexcoord, "a_texcoord"}, {kAttrColor, "a_color"}};
-    for (const auto &a : attrs)
-        if ((p.attributes & a.bit) && !(data.attributes() & a.bit)) {
+    const unsigned carries = data.attributes();
+    for (const VertexAttribute &a : kVertexAttributes)
+        if ((p.attributes & a.bit) && !(carries & a.bit)) {
             *err = std::string("the part's vertex shader reads ") + a.name + ", which the geometry lacks";
             return false;
         }
@@ -210,6 +388,7 @@ bool MeshLayer::attach(Graph *g, int64_t, std::string *err)
         detach(true);
         return false;
     }
+    rerank();
     drawn_ = false;
     refusal_.clear();
     start_animations();

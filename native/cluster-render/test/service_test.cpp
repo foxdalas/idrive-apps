@@ -4134,6 +4134,453 @@ static void canvases_to_an_older_service()
            old.sent("\"op\":\"bind\",\"ref\":" + std::to_string(shown)));
 }
 
+/* A part's second and third texture coordinates and second colour
+ * (a_texcoord1, a_texcoord2, a_color1): the hello says the service takes
+ * them, geometry with all six attributes reaches the renderer whole, a
+ * vertex shader reading one the geometry lacks is refused by name, and an
+ * M message's mask bits 8, 16 and 32 lay the arrays out after the colours. */
+static void extra_attributes()
+{
+    Rig r;
+    cr::Client c("g65", r.path);
+    Events e;
+    e.wire(c);
+    r.clients = {&c};
+    r.pump(50);
+    ok("attributes: the hello says the service takes a_texcoord1, a_texcoord2 and a_color1", c.takes_attributes2());
+    cr::LayerOptions ml;
+    ml.target = "panel";
+    ml.w = 400;
+    ml.h = 300;
+    const uint32_t box = c.mesh(ml, cr::MeshOptions());
+    cr::PartOptions po;
+    po.vs = "#version 300 es\nin vec3 a_position;\nin vec3 a_normal;\nin vec2 a_texcoord;\nin vec4 a_color;\n"
+            "in vec2 a_texcoord1;\nin vec2 a_texcoord2;\nin vec4 a_color1;\nuniform mat4 u_mvp;\nout vec4 v_c;\n"
+            "void main(){v_c=a_color*a_color1+vec4(a_texcoord+a_texcoord1+a_texcoord2,a_normal.x,0.0);"
+            "gl_Position=u_mvp*vec4(a_position,1.0);}";
+    po.fs = "#version 300 es\nprecision mediump float;\nin vec4 v_c;\nout vec4 o;\nvoid main(){o=v_c;}";
+    cr::Geometry g = cube();
+    const size_t v = g.positions.size() / 3;
+    g.texcoords.assign(v * 2, 0.25f);
+    g.colors.assign(v * 4, 1.0f);
+    g.texcoords1.assign(v * 2, 0.5f);
+    g.texcoords2.assign(v * 2, 0.75f);
+    g.colors1.assign(v * 4, 0.5f);
+    ok("attributes: a part reading all seven, given geometry with all seven",
+       c.part(box, 1, po) && c.geometry(box, 1, g));
+    r.pump(400);
+    FakeGraph *fg = r.gpu.graph("panel");
+    unsigned has = 0;
+    if (fg)
+        for (const auto &kv : fg->shown.parts)
+            has |= kv.second.attributes;
+    ok("attributes: the renderer has every attribute of it",
+       has == (crs::kAttrPosition | crs::kAttrNormal | crs::kAttrTexcoord | crs::kAttrColor | crs::kAttrTexcoord1 |
+               crs::kAttrTexcoord2 | crs::kAttrColor1));
+    ok("attributes: no error so far", e.errors.empty());
+
+    Raw raw(r.path);
+    raw.send("{\"op\":\"hello\",\"app\":\"raw\",\"proto\":1}");
+    raw.send("{\"op\":\"layer\",\"ref\":1,\"target\":\"panel\",\"kind\":\"mesh\"}");
+    raw.send("{\"op\":\"part\",\"ref\":1,\"part\":1,\"vs\":\"#version 300 es\\nin vec3 a_position;\\n"
+             "in vec4 a_color1;\\nvoid main(){gl_Position=vec4(a_position,1.0)*a_color1;}\",\"fs\":\"#version 300 "
+             "es\\nprecision mediump float;out vec4 o;void main(){o=vec4(1.0);}\"}");
+    raw.send("{\"op\":\"part\",\"ref\":1,\"part\":2,\"vs\":\"#version 300 es\\nin vec3 a_position;\\n"
+             "in vec2 a_texcoord2;\\nvoid main(){gl_Position=vec4(a_position,a_texcoord2.x);}\",\"fs\":\"#version "
+             "300 es\\nprecision mediump float;out vec4 o;void main(){o=vec4(1.0);}\"}");
+    /* three vertices: positions, then a_texcoord2 (mask 16) alone */
+    std::string tri;
+    for (float f : {0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f}) {
+        char b[4];
+        std::memcpy(b, &f, 4);
+        tri.append(b, 4);
+    }
+    const std::string idx = std::string("\0\0\1\0\2\0", 6);
+    raw.send_message(mesh_body(1, 1, 3, 3, 16, tri + idx));
+    raw.send_message(mesh_body(1, 2, 3, 3, 16, tri + idx));
+    raw.send_message(mesh_body(1, 2, 3, 3, 128, tri + idx));
+    r.pump(100);
+    const std::string ev = raw.events();
+    ok("attributes: a vertex shader reading a_color1 refused geometry without it, by name",
+       ev.find("reads a_color1, which the geometry lacks") != std::string::npos);
+    ok("attributes: a_texcoord2 alone, mask 16, taken",
+       ev.find("\"op\":\"mesh\",\"ref\":1,\"reason\":\"the part's vertex shader reads a_texcoord2") ==
+           std::string::npos);
+    ok("attributes: mask bit 128 refused", ev.find("32 (colors1)") != std::string::npos);
+    const crs::MeshLayer *rm = nullptr;
+    for (const crs::Layer *l : r.svc->compositor().layers())
+        if (std::string(l->kind()) == "mesh" && (!rm || l->id() > rm->id()))
+            rm = static_cast<const crs::MeshLayer *>(l);
+    ok("attributes: the service holds a_texcoord2's bytes after the positions", rm && rm->part_bytes(2) == 3 * 5 * 4 + 6);
+}
+
+/* The frame guard (README.md "Frame guard") over the socket: a canvas
+ * drawn every frame past a GPU budget of 1 Mpx/s is paced at 30 a second
+ * once the window is full, the client told (frame_cap) and the status
+ * saying so; the renderer then draws it about 30 times a second; a canvas
+ * drawn once and the layers on screen are not paced. */
+static void frame_guard_over_socket()
+{
+    Rig r;
+    r.sc.frame_guard.gpu_px = 1000000;
+    r.start();
+    cr::Client c("g65", r.path);
+    Events e;
+    e.wire(c);
+    std::string cap_target, cap_reason;
+    unsigned cap_fps = 999;
+    c.on_frame_cap = [&](const std::string &t, unsigned fps, const std::string &why) {
+        cap_target = t;
+        cap_fps = fps;
+        cap_reason = why;
+    };
+    r.clients = {&c};
+    r.pump(50);
+    cr::CanvasOptions co;
+    co.target = "panel";
+    co.w = 320;
+    co.h = 160;
+    const uint32_t cv = c.canvas(co);
+    cr::CanvasOptions still = co;
+    still.once = true;
+    const uint32_t sv = c.canvas(still);
+    cr::LayerOptions in;
+    in.w = 320;
+    in.h = 160;
+    c.effect_in(cv, in, cr::EffectOptions{"#version 100\nprecision mediump float;\nvoid main(){gl_FragColor=vec4(1.0);}",
+                                          "", 0});
+    cr::LayerOptions lo;
+    lo.target = "panel";
+    lo.klass = "overlay";
+    lo.w = 320;
+    lo.h = 160;
+    const uint32_t shown = c.effect(lo, cr::EffectOptions{"#version 100\nprecision mediump float;\n"
+                                                          "uniform sampler2D u_a;\nuniform sampler2D u_b;\nvarying vec2 v_uv;\n"
+                                                          "void main(){gl_FragColor=texture2D(u_a,v_uv)+texture2D(u_b,v_uv);}",
+                                                          "", 0});
+    c.bind(shown, "u_a", cv);
+    c.bind(shown, "u_b", sv);
+    r.pump(2000);
+    FakeGraph *g = r.gpu.graph("panel");
+    auto find = [&](bool once) -> const FakeCanvas * {
+        if (g)
+            for (const auto &kv : g->shown.canvases)
+                if (kv.second.spec.once == once)
+                    return &kv.second;
+        return nullptr;
+    };
+    ok("frame guard: drawn every frame before the window is full", find(false) && !find(false)->paced && cap_fps == 999);
+    r.pump(4000);
+    g = r.gpu.graph("panel");
+    const FakeCanvas *fc = find(false);
+    ok("frame guard: past the budget, the canvas paced, the client told 30 a second and why",
+       fc && fc->paced && cap_target == "panel" && cap_fps == 30 && cap_reason.find("the display's GPU") != std::string::npos);
+    ok("frame guard: the canvas drawn once not paced", find(true) && !find(true)->paced);
+    const int before = fc ? fc->redraws : 0;
+    r.pump(2000);
+    g = r.gpu.graph("panel");
+    fc = find(false);
+    const int drawn = fc ? fc->redraws - before : 0;
+    ok("frame guard: paced, the renderer draws it about 30 times a second", drawn >= 54 && drawn <= 62);
+    if (drawn < 54 || drawn > 62)
+        std::printf("     %d redraws in 2 s\n", drawn);
+    const std::string st = r.svc->server().status_text(r.now);
+    ok("frame guard: the status says so",
+       st.find("frames panel: canvases drawn 30 a second") != std::string::npos);
+    ok("frame guard: no error", e.errors.empty());
+}
+
+/* The G65 passes (PROTOCOL.md "Canvas passes"): the road canvas, 800x240
+ * with depth and 4 samples, and the driving canvas sharing its buffers fit
+ * a client's half of the pixel memory together (7,680,000 bytes) where two
+ * of their own would not; a share of another kind, of a canvas that
+ * shares, or of none is refused, and the canvas shared is dropped only
+ * after the one sharing it. A layer's parts are drawn by their order, then
+ * their numbers, the renderer told each part's place. */
+static void canvas_passes()
+{
+    Rig r;
+    cr::Client c("g65", r.path);
+    Events e;
+    e.wire(c);
+    r.clients = {&c};
+    r.pump(50);
+    Raw hello(r.path);
+    hello.send("{\"op\":\"hello\",\"app\":\"raw\",\"proto\":1}");
+    r.pump(20);
+    const std::string h = hello.events();
+    ok("passes: the hello gives canvas_samples, canvas_share and part_order",
+       h.find("\"canvas_samples\":4") != std::string::npos && h.find("\"canvas_share\":1") != std::string::npos &&
+           h.find("\"part_order\":1") != std::string::npos);
+    cr::CanvasOptions road;
+    road.target = "panel";
+    road.w = 800;
+    road.h = 240;
+    road.depth = true;
+    road.samples = 4;
+    road.clear[3] = 1;
+    const uint32_t rc = c.canvas(road);
+    cr::CanvasOptions driving = road;
+    driving.clear[3] = 0;
+    driving.share = rc;
+    const uint32_t dc = c.canvas(driving);
+    /* the HUD frame on screen: the road, then the driving canvas over it */
+    cr::LayerOptions frame;
+    frame.target = "panel";
+    frame.klass = "overlay";
+    frame.y = 46;
+    frame.w = 800;
+    frame.h = 240;
+    const uint32_t shown = c.effect(frame, cr::EffectOptions{"#version 100\nprecision mediump float;\n"
+                                                             "uniform sampler2D u_road;\nuniform sampler2D u_drive;\n"
+                                                             "varying vec2 v_uv;\nvoid main(){vec4 d=texture2D(u_drive,v_uv);"
+                                                             "gl_FragColor=d+texture2D(u_road,v_uv)*(1.0-d.a);}",
+                                                             "", 0});
+    c.bind(shown, "u_road", rc);
+    c.bind(shown, "u_drive", dc);
+    r.pump(300);
+    FakeGraph *g = r.gpu.graph("panel");
+    int rh = 0, dh = 0;
+    if (g)
+        for (const auto &kv : g->shown.canvases)
+            (kv.second.spec.share ? dh : rh) = kv.first;
+    ok("passes: both canvases made, 4 samples, the second drawing in the first's buffers",
+       rc && dc && rh && dh && g->shown.canvases.at(rh).spec.samples == 4 && g->shown.canvases.at(dh).spec.share == rh &&
+           g->shown.canvases.at(dh).spec.clear[3] == 0.0f);
+    ok("passes: no error so far", e.errors.empty());
+    cr::CanvasOptions third = road;
+    c.canvas(third);
+    r.pump(100);
+    ok("passes: a third of its own goes past the client's half of the pixel memory",
+       e.errors.size() == 1 && e.errors[0].find("a client's canvases together are at most half") != std::string::npos);
+    Raw raw(r.path);
+    raw.send("{\"op\":\"hello\",\"app\":\"raw\",\"proto\":1}");
+    raw.send("{\"op\":\"canvas\",\"ref\":1,\"target\":\"panel\",\"w\":100,\"h\":50,\"samples\":4}");
+    raw.send("{\"op\":\"canvas\",\"ref\":2,\"target\":\"panel\",\"w\":100,\"h\":50,\"share\":1}");
+    raw.send("{\"op\":\"canvas\",\"ref\":3,\"target\":\"panel\",\"w\":100,\"h\":50,\"samples\":4,\"share\":1}");
+    raw.send("{\"op\":\"canvas\",\"ref\":4,\"target\":\"panel\",\"w\":100,\"h\":50,\"samples\":4,\"share\":3}");
+    raw.send("{\"op\":\"canvas\",\"ref\":5,\"target\":\"panel\",\"w\":100,\"h\":50,\"share\":9}");
+    raw.send("{\"op\":\"canvas\",\"ref\":6,\"target\":\"panel\",\"w\":100,\"h\":50,\"samples\":2}");
+    raw.send("{\"op\":\"drop\",\"ref\":1}");
+    raw.send("{\"op\":\"drop\",\"ref\":3}");
+    raw.send("{\"op\":\"drop\",\"ref\":1}");
+    r.pump(200);
+    const std::string ev = raw.events();
+    auto count = [&](const std::string &what) {
+        int n = 0;
+        for (size_t at = ev.find(what); at != std::string::npos; at = ev.find(what, at + 1))
+            n++;
+        return n;
+    };
+    ok("passes: a share of another kind refused",
+       ev.find("\"ref\":2,\"reason\":\"a canvas shares one of its own that shares none") != std::string::npos);
+    ok("passes: a share of a canvas that shares refused",
+       ev.find("\"ref\":4,\"reason\":\"a canvas shares one of its own that shares none") != std::string::npos);
+    ok("passes: a share of no canvas refused",
+       ev.find("\"ref\":5,\"reason\":\"share is the ref of a canvas of the client's") != std::string::npos);
+    ok("passes: 2 samples refused", ev.find("a canvas's samples are 1 or 4") != std::string::npos);
+    ok("passes: the canvas shared dropped only after the one sharing it",
+       count("canvas in use: the canvases sharing it go first") == 1 && count("\"op\":\"drop\"") == 1);
+
+    /* part order */
+    cr::LayerOptions in;
+    in.w = 800;
+    in.h = 240;
+    const uint32_t m = c.mesh_in(dc, in, cr::MeshOptions());
+    cr::PartOptions po;
+    po.vs = "#version 300 es\nin vec3 a_position;uniform mat4 u_mvp;void main(){gl_Position=u_mvp*vec4(a_position,1.0);}";
+    po.fs = "#version 300 es\nprecision mediump float;out vec4 o;void main(){o=vec4(1.0);}";
+    for (uint32_t k = 1; k <= 3; k++)
+        c.part(m, k, po) && c.geometry(m, k, cube());
+    cr::PartSet first;
+    first.order = -5;
+    c.part_set(m, 3, first);
+    r.pump(300);
+    g = r.gpu.graph("panel");
+    std::vector<std::pair<int32_t, int>> ranks;   /* rank, made */
+    if (g)
+        for (const auto &kv : g->shown.parts)
+            if (kv.second.look.instances <= 1 && !kv.second.pivot)
+                ranks.push_back({kv.second.rank, kv.first});
+    std::sort(ranks.begin(), ranks.end(), [](const std::pair<int32_t, int> &a, const std::pair<int32_t, int> &b) {
+        return a.second < b.second;
+    });
+    ok("passes: part 3 at order -5 drawn first, then 1 and 2",
+       ranks.size() == 3 && ranks[2].first == 0 && ranks[0].first == 1 && ranks[1].first == 2);
+    r.svc.reset();
+    r.start();
+    r.pump(3000);
+    g = r.gpu.graph("panel");
+    ranks.clear();
+    int shares = 0;
+    if (g) {
+        for (const auto &kv : g->shown.parts)
+            if (!kv.second.pivot)
+                ranks.push_back({kv.second.rank, kv.first});
+        for (const auto &kv : g->shown.canvases)
+            shares += kv.second.spec.share != 0 && g->shown.canvases.count(kv.second.spec.share);
+    }
+    std::sort(ranks.begin(), ranks.end(), [](const std::pair<int32_t, int> &a, const std::pair<int32_t, int> &b) {
+        return a.second < b.second;
+    });
+    ok("passes: after a service restart, the share and the order made again",
+       shares == 1 && ranks.size() == 3 && ranks[2].first == 0 && ranks[0].first == 1 && ranks[1].first == 2);
+}
+
+/* Instance data as uniform arrays (PROTOCOL.md "Instance data"): the hello
+ * gives the uniform vectors a part's shaders may take; a part of 41
+ * instances whose vertex shader reads 6 vec4s each from one array by
+ * gl_InstanceID (246 vectors and u_mvp's 4) is taken with its array, one a
+ * vector past the budget is refused before the display sees it; a part
+ * draws only the instances in use (count), hidden draws nothing, the index
+ * bounds count what is drawn, a layer takes more than 16 parts, and all of
+ * it comes back after a service restart. */
+static void instance_arrays()
+{
+    Rig r;
+    cr::Client c("g65", r.path);
+    Events e;
+    e.wire(c);
+    r.clients = {&c};
+    r.pump(50);
+    Raw hello(r.path);
+    hello.send("{\"op\":\"hello\",\"app\":\"raw\",\"proto\":1}");
+    r.pump(20);
+    const std::string h = hello.events();
+    ok("instances: the hello gives part_set and the uniform vectors",
+       h.find("\"part_set\":1") != std::string::npos && h.find("\"uniform_vectors\":256") != std::string::npos &&
+           h.find("\"fragment_uniform_vectors\":224") != std::string::npos);
+    cr::LayerOptions ml;
+    ml.target = "panel";
+    ml.w = 800;
+    ml.h = 240;
+    const uint32_t road = c.mesh(ml, cr::MeshOptions());
+    auto lane_vs = [](int vectors) {
+        return std::string("#version 300 es\nin vec3 a_position;\nuniform mat4 u_mvp;\n"
+                           "uniform vec4 u_seg[") + std::to_string(vectors) + "];\n"
+               "void main(){vec4 a=u_seg[gl_InstanceID*6];gl_Position=u_mvp*vec4(a_position+a.xyz,1.0);}";
+    };
+    cr::PartOptions po;
+    po.vs = lane_vs(246);
+    po.fs = "#version 300 es\nprecision mediump float;\nuniform vec4 u_color;\nout vec4 o;\nvoid main(){o=u_color;}";
+    cr::RenderState look;
+    look.instances = 41;
+    ok("instances: 41 lane pieces of 6 vectors each in one part", c.part(road, 1, po, look) && c.geometry(road, 1, cube()));
+    std::vector<float> seg(246 * 4);
+    for (size_t i = 0; i < seg.size(); i++)
+        seg[i] = (float)i;
+    c.uniform(road, "u_seg", cr::UniformType::Vec4, seg, 1);
+    cr::PartSet ps;
+    ps.count = 10;
+    ok("instances: 10 of them drawn", c.part_set(road, 1, ps));
+    /* 30 parts more: a layer takes past 16 */
+    bool many = true;
+    for (uint32_t k = 2; k <= 31; k++)
+        many = c.part(road, k, po, look) && c.geometry(road, k, cube()) && many;
+    r.pump(400);
+    FakeGraph *g = r.gpu.graph("panel");
+    auto lane = [&]() -> const FakePart * {
+        if (g)
+            for (const auto &kv : g->shown.parts)
+                if (kv.second.look.instances == 41 && kv.second.uniforms.count("u_seg"))
+                    return &kv.second;
+        return nullptr;
+    };
+    const FakePart *p1 = lane();
+    ok("instances: the renderer draws 10 of 41, its array whole",
+       p1 && p1->count == 10 && p1->visible && p1->uniforms.at("u_seg").size() == 984 &&
+           p1->uniforms.at("u_seg")[983] == 983.0f);
+    size_t parts = 0;
+    if (g)
+        for (const auto &kv : g->shown.parts)
+            parts += kv.second.look.instances == 41;
+    ok("instances: 31 parts in one mesh layer", many && parts == 31);
+    ok("instances: no error so far", e.errors.empty());
+    ps.visible = false;
+    ps.count = 0;
+    c.part_set(road, 1, ps);
+    r.pump(100);
+    p1 = lane();
+    ok("instances: hidden at none, it draws nothing", p1 && !p1->visible && p1->count == 0);
+    ps.visible = true;
+    ps.count = 41;
+    c.part_set(road, 1, ps);
+    r.svc.reset();
+    r.start();
+    r.pump(3000);
+    g = r.gpu.graph("panel");
+    p1 = lane();
+    ok("instances: after a service restart, all 41 drawn again", p1 && p1->visible && p1->count == 41);
+
+    Raw raw(r.path);
+    raw.send("{\"op\":\"hello\",\"app\":\"raw\",\"proto\":1}");
+    raw.send("{\"op\":\"layer\",\"ref\":1,\"target\":\"panel\",\"kind\":\"mesh\"}");
+    auto part_json = [](int part, const std::string &vs, const std::string &extra) {
+        std::string q;
+        for (char ch : vs)
+            q += ch == '\n' ? std::string("\\n") : std::string(1, ch);
+        return "{\"op\":\"part\",\"ref\":1,\"part\":" + std::to_string(part) + ",\"vs\":\"" + q +
+               "\",\"fs\":\"#version 300 es\\nprecision mediump float;out vec4 o;void main(){o=vec4(1.0);}\"" + extra +
+               "}";
+    };
+    raw.send(part_json(1, lane_vs(253), ",\"instances\":42"));
+    raw.send("{\"op\":\"part\",\"ref\":1,\"part\":2,\"node\":1}");
+    raw.send("{\"op\":\"part_set\",\"ref\":1,\"part\":9,\"count\":1}");
+    raw.send("{\"op\":\"part_set\",\"ref\":1,\"part\":2,\"count\":1}");
+    r.pump(100);
+    const std::string ev = raw.events();
+    ok("instances: a vertex shader of 257 vectors refused by its count",
+       ev.find("the part's vertex shader's uniforms take 257 vectors; the display takes 256") != std::string::npos);
+    ok("instances: part_set of no such part refused",
+       ev.find("\"op\":\"part_set\",\"ref\":1,\"reason\":\"no such part") != std::string::npos);
+    ok("instances: part_set of a pivot refused", ev.find("a pivot draws nothing") != std::string::npos);
+
+    /* 65,535 indices (through the client, which never blocks): 3 instances
+     * fill a part's bound, 4 go past it; two such parts fill the layer's */
+    cr::Geometry big;
+    big.positions = {0, 0, 0, 1, 0, 0, 0, 1, 0};
+    for (int i = 0; i < 65535; i++)
+        big.indices.push_back((uint16_t)(i % 3));
+    const uint32_t wide = c.mesh(ml, cr::MeshOptions());
+    po.vs = lane_vs(6);
+    look.instances = 4;
+    cr::PartSet none;
+    none.count = 0;
+    c.part(wide, 1, po, look);
+    c.part_set(wide, 1, none);
+    c.geometry(wide, 1, big);
+    look.instances = 3;
+    c.part(wide, 2, po, look);
+    c.geometry(wide, 2, big);
+    r.pump(300);
+    ok("instances: geometry at count 0 taken", e.errors.empty());
+    cr::PartSet four;
+    four.count = 4;
+    c.part_set(wide, 1, four);
+    r.pump(100);
+    ok("instances: 4 of 65535 indices refused",
+       e.errors.size() == 1 && e.errors[0].find("a part draws at most 196605 indices: its indices times its instances drawn") !=
+                                   std::string::npos);
+    cr::PartSet five;
+    five.count = 5;
+    ok("instances: the client refuses nothing it can't tell, the service a count past the part's instances",
+       c.part_set(wide, 1, five));
+    r.pump(100);
+    ok("instances: count 5 of 4 refused",
+       e.errors.size() == 2 && e.errors[1].find("count is 0 to the part's instances (4)") != std::string::npos);
+    cr::PartSet three;
+    three.count = 3;
+    c.part_set(wide, 1, three);
+    r.pump(300);
+    ok("instances: two parts of 196605 indices drawn fill the layer's bound and are taken", e.errors.size() == 2);
+    g = r.gpu.graph("panel");
+    int drawn3 = 0;
+    if (g)
+        for (const auto &kv : g->shown.parts)
+            drawn3 += kv.second.indices == 65535 && kv.second.count == 3 && kv.second.visible;
+    ok("instances: the renderer draws both at 3", drawn3 == 2);
+}
+
 /* Eased curves and part hierarchies over the socket with the C++ client:
  * the hello says the service takes them; a pivot numbered after the parts
  * following it, turned by an eased animation; all made again after a
@@ -5646,7 +6093,7 @@ int main()
     const std::string tri(3 * 12, '\0');
     const std::string idx = std::string("\0\0\1\0\2\0", 6);
     rawm.send_message(mesh_body(1, 1, 3, 3, 0, tri.substr(0, 10)));
-    rawm.send_message(mesh_body(1, 1, 3, 3, 8, tri + idx));
+    rawm.send_message(mesh_body(1, 1, 3, 3, 64, tri + idx));
     rawm.send_message(mesh_body(1, 1, 1000000, 3, 0, tri + idx));
     rawm.send_message(mesh_body(1, 1, 3, 4, 0, tri + idx + std::string(2, '\0')));
     rawm.send_message(mesh_body(1, 1, 3, 3, 0, tri + std::string("\0\0\1\0\7\0", 6)));
@@ -5888,6 +6335,10 @@ int main()
     canvases_over_socket();
     canvases_to_an_older_service();
     motion_over_socket();
+    extra_attributes();
+    instance_arrays();
+    canvas_passes();
+    frame_guard_over_socket();
     animations_after_a_reconnect();
     values_over_socket();
     text_helper();

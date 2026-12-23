@@ -177,6 +177,14 @@ struct CanvasOptions {
     float clear[4] = {0, 0, 0, 0};
     bool once = false;       /* drawn again only when what is in it changes */
     SamplerOptions sampler;  /* no mipmaps */
+    /* To a service whose hello has canvas_samples 4: 4, drawn with 2x2
+     * samples a pixel, resolved to their average (PROTOCOL.md "Canvas
+     * samples"). */
+    unsigned samples = 1;
+    /* To a service whose hello has canvas_share: the ref of a canvas of
+     * this client's, made before, of the same target, w, h, samples, depth
+     * and once, that shares none: this one draws in its buffers. */
+    uint32_t share = 0;
 };
 
 /* A font's table over an r8 asset (PROTOCOL.md "Text"): glyphs
@@ -228,7 +236,17 @@ struct PartOptions {
  * empty), up to 65535 vertices and 196605 indices. */
 struct Geometry {
     std::vector<float> positions, normals, texcoords, colors;
+    /* a_texcoord1, a_texcoord2 (uv) and a_color1 (rgba): to a service
+     * whose hello has attributes 2 */
+    std::vector<float> texcoords1, texcoords2, colors1;
     std::vector<uint16_t> indices;
+};
+
+/* A part's drawn state (Client::part_set()). */
+struct PartSet {
+    bool visible = true;
+    int count = -1;             /* instances drawn, 0 to its instances; -1: not sent */
+    int32_t order = INT32_MIN;  /* -1000 to 1000 (hello part_order); INT32_MIN: not sent */
 };
 
 /* A part's place: translation, rotation (degrees about x, y, z), scale. */
@@ -440,6 +458,11 @@ public:
      * second. False when it is out of range. */
     bool geometry(uint32_t ref, uint32_t part, const Geometry &g);
     void transform(uint32_t ref, uint32_t part, const Transform &t);
+    /* To a service whose hello has part_set: whether the part draws, how
+     * many of its instances (0 to its instances; -1: as it was) and, with
+     * hello part_order, its draw order in the layer. Sent again after a
+     * reconnect. */
+    bool part_set(uint32_t ref, uint32_t part, const PartSet &ps);
     /* Returns the animation's number (0: refused here); playing it again
      * means stop() and animate(). */
     uint32_t animate(uint32_t ref, const AnimationOptions &a);
@@ -492,6 +515,10 @@ public:
     std::function<void(const std::string &op, uint32_t ref, const std::string &reason)> on_error;
     /* The shared upload cap changed (governor): KB/s now, the ceiling, why. */
     std::function<void(unsigned cap_kb, unsigned max_kb, const std::string &reason)> on_budget;
+    /* The service's frame guard draws the client's canvases on target at
+     * most fps times a second (0: every frame again), and why (PROTOCOL.md
+     * "Frame guard"). */
+    std::function<void(const std::string &target, unsigned fps, const std::string &reason)> on_frame_cap;
     /* The answer to request_status(): the service's status text. */
     std::function<void(const std::string &text)> on_status;
     /* A target hosted, moved, shown, hidden or not hosted any more (h.into
@@ -555,6 +582,9 @@ public:
     bool takes_instances() const { return instances_; }
     /* The service's hello takes cube maps (cube()). */
     bool takes_cube() const { return cube_; }
+    /* The service's hello takes a_texcoord1, a_texcoord2 and a_color1
+     * (Geometry::texcoords1, texcoords2, colors1). */
+    bool takes_attributes2() const { return attributes_ >= 2; }
     /* The service's hello takes shared values (value(), link()). */
     bool takes_values() const { return values_; }
     /* The service's hello takes --play and --skip edit lines (edit()). */
@@ -568,6 +598,7 @@ private:
         std::string json;        /* its part message */
         std::string geometry;    /* its M message; empty: none yet */
         std::string transform;   /* its transform message; empty: none */
+        std::string draw;        /* its part_set message; empty: none */
         uint64_t made = 0;       /* the order parts were made in */
     };
     struct Layer {
@@ -706,6 +737,7 @@ private:
     bool draw_ = false;             /* and draw modes */
     bool instances_ = false;        /* and instances above 1 */
     bool cube_ = false;             /* and cube maps */
+    int attributes_ = 0;            /* the vertex attributes it takes: 2, the second ones too */
     bool values_ = false;           /* and shared values */
     bool shm_frames_ = false;       /* and video frames in shared memory (PROTOCOL.md "Shared frames") */
     bool bin_slot_ = false;         /* and binary S slot notifications */

@@ -17,8 +17,10 @@
  * - 'M': a mesh part's geometry:
  *       u32 ref | u32 part | u32 vertices | u32 indices | u8 mask |
  *       f32 positions (xyz) | [f32 normals (xyz)] | [f32 texcoords (uv)] |
- *       [f32 colors (rgba)] | u16 indices
- *   all little-endian; mask 1: normals, 2: texcoords, 4: colors;
+ *       [f32 colors (rgba)] | [f32 texcoords1 (uv)] | [f32 texcoords2 (uv)] |
+ *       [f32 colors1 (rgba)] | u16 indices
+ *   all little-endian; mask 1: normals, 2: texcoords, 4: colors, 8: second
+ *   texcoords, 16: third texcoords, 32: second colors;
  * - 'S': a shared-memory video frame slot notification:
  *       u32 ref | u32 slot
  *   little-endian.
@@ -65,7 +67,9 @@ struct FrameHeader {
 };
 
 /* An M message's mask bits, and its bounds. */
-const uint8_t kMeshNormals = 1, kMeshTexcoords = 2, kMeshColors = 4;
+const uint8_t kMeshNormals = 1, kMeshTexcoords = 2, kMeshColors = 4, kMeshTexcoords1 = 8, kMeshTexcoords2 = 16,
+              kMeshColors1 = 32;
+const uint8_t kMeshMask = 63;
 const uint32_t kMaxMeshVertices = 65535;
 const uint32_t kMaxMeshIndices = 3 * 65535;
 const size_t kMaxMeshBytes = 4u << 20;
@@ -76,6 +80,7 @@ struct MeshHeader {
     uint32_t ref = 0, part = 0, vertices = 0, indices = 0;
     uint8_t mask = 0;
     const uint8_t *position = nullptr, *normal = nullptr, *texcoord = nullptr, *color = nullptr, *index = nullptr;
+    const uint8_t *texcoord1 = nullptr, *texcoord2 = nullptr, *color1 = nullptr;
 };
 
 /* A whole message: the 4-byte length, the type and the body. */
@@ -95,6 +100,11 @@ bool parse_frame(const char *body, size_t n, FrameHeader *out);
  * texcoord and color may be null. */
 std::string mesh_message(uint32_t ref, uint32_t part, uint32_t vertices, const float *position, const float *normal,
                          const float *texcoord, const float *color, uint32_t indices, const uint16_t *index);
+/* The same with the second and third texture coordinates and the second
+ * colour (each may be null): mask bits 8, 16 and 32. */
+std::string mesh_message(uint32_t ref, uint32_t part, uint32_t vertices, const float *position, const float *normal,
+                         const float *texcoord, const float *color, const float *texcoord1, const float *texcoord2,
+                         const float *color1, uint32_t indices, const uint16_t *index);
 /* False with *err when the body is malformed: counts out of bounds, sizes
  * that do not add up, a value that is not finite, or an index past the
  * vertices. Whether the index count fits the part's draw mode is the

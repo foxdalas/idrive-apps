@@ -126,6 +126,7 @@ private:
         std::map<std::string, std::string> hosting_sent;   /* by target: its last hosting event (its host from layers) */
         std::map<uint32_t, std::string> frame_error;  /* by ref: the last frame error sent */
         bool budget_sent_valid = false;
+        std::map<int, uint64_t> frame_cap_sent;   /* target -> its frame guard's generation sent */
         uint64_t budget_cap_sent = 0;
         std::string budget_reason_sent;
         uint32_t fps_cap_sent = 0;   /* the fps of its last fps_cap event; 0: none or none sent */
@@ -195,6 +196,9 @@ public:
 private:
     /* set, uniform, bind, part, transform, animate and stop. */
     void op_on_layer(Client &c, const std::string &op, uint32_t ref, Layer *l, const cr::Json &j);
+    /* A part's visible and count (PROTOCOL.md "Instance data"), from a part
+     * or part_set message; false with *err. */
+    bool part_set(Client &c, Layer *l, uint32_t part, const cr::Json &j, std::string *err);
     void op_uniform(Client &c, uint32_t ref, Layer *l, const cr::Json &j);
     bool apply(Layer *l, const cr::Json &j, std::string *err);
     /* The loss guard's name for c's app: its hello's, "?" for none. */

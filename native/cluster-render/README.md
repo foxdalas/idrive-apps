@@ -258,6 +258,20 @@ Every client's layers on a target are drawn in that target's scene.
   since) and the shown map's slot lists it, the map is unmapped and mapped again (no
   fetch), which shows the area again; logged as `INCIDENT` lines.
 
+### Frame guard
+
+What the display's GPU draws for the service's canvases, and what the
+head unit's CPU spends rendering a target, are held to budgets
+(`frame_budget_mpx_per_s` 125, `frame_budget_cpu_ms_per_s` 150 in
+`cluster-render.conf`) by drawing those canvases less often: every frame,
+then 30, 20, 15 and 10 times a second, stepped down after a full 5 s window
+over budget and back up after a minute well within it, as the upload
+governor steps (`src/frame_guard.h`). The cluster sends no GPU time back,
+so the GPU's share is modelled from the pixels drawn; only a car shows what
+it really takes. Stock content and layers drawn on a target directly are
+never slowed, and no priority is raised. A client hears of each step
+(`frame_cap`), and the status has a `frames` line.
+
 ### Upload budget
 
 Every head-unit participant shares one link to the KOMBI, and too much
@@ -419,7 +433,7 @@ Timing costs a few clock reads a step and is always on.
 | image | RGBA rectangles that changed | one persistent RGBA8 buffer, written in those rectangles at most `fps` a second |
 | effect | a fragment shader (GLSL ES 1.00, or 3.00 with a vertex shader of its own), uniforms (arrays too), binds to assets, its blending and colour mask | a quad drawn by it; `u_time` at `time_fps`, or from the renderer's own clock |
 | text | a font once (an `r8` atlas and its glyph table), then strings | the line laid out (advances, kerning, alignment, UTF-8), two triangles a glyph in vertex buffers the scene keeps, rewritten in place when the string changes, at most 30 times a second within the budget; up to 256 glyphs a layer |
-| mesh | parts: shaders, geometry (`M`), transforms, uniforms, binds to assets, each part's depth test, blending and colour mask | a render pass of its own over its rect, with its own perspective or orthographic camera; geometry replaced at most once a second within the budget; depth cleared, never colour |
+| mesh | parts: shaders, geometry (`M`: positions, normals, up to three texture coordinates and two colours a vertex), transforms, uniforms, binds to assets, each part's depth test, blending and colour mask | a render pass of its own over its rect, with its own perspective or orthographic camera; geometry replaced at most once a second within the budget; depth cleared, never colour |
 
 Beside the layers:
 
@@ -477,6 +491,21 @@ Beside the layers:
   off, and with them the GLSL ES 3.00 shader for distance-field text. On
   iDrive 8 they are off (`id8_instancing = 0`): whether its cluster draws
   them is not known.
+- **Instance data:** per-instance data goes in uniform arrays a GLSL ES
+  3.00 vertex shader indexes by `gl_InstanceID`; a part draws only the
+  instances in use (`part_set` `count`), a hidden one costs the GPU
+  nothing, and a part's shaders are held to the uniform vectors every
+  GLES 3.0 GPU links (`uniform_vectors`, `fragment_uniform_vectors` in
+  `cluster-render.conf`), so a large set such as the G65 road's 1,600 lane
+  pieces is split over parts of one mesh layer (up to 256 parts a layer,
+  PROTOCOL.md "Instance data").
+- **Canvas passes:** canvases are drawn in the order made, each cleared,
+  drawn and resolved before the next; one can draw in another's colour and
+  depth buffers (`share`) and keep its own picture; a canvas of `samples`
+  4 is supersampled 2x2 and resolved to the average of its samples, the
+  equivalent of 4x multisampling, and a mesh layer's parts draw in the
+  order given (`order`): the G65 HUD's road and driving passes,
+  PROTOCOL.md "Canvas passes" and "Canvas samples".
 - **Part hierarchies:** a mesh part can follow another part or a pivot that
   draws nothing, so one animation turns a whole assembly (PROTOCOL.md "Part
   hierarchies").

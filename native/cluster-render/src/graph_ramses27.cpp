@@ -8,6 +8,7 @@
 #include <memory>
 #include <unordered_map>
 
+#include "canvas_copy.h"
 #include "log.h"
 #include "ramses-client-api/AnimatedProperty.h"
 #include "ramses-client-api/Animation.h"
@@ -254,7 +255,8 @@ const struct {
     const char *name;
     unsigned bit;
 } kAttributes[] = {{"a_position", kAttrPosition}, {"a_normal", kAttrNormal}, {"a_texcoord", kAttrTexcoord},
-                   {"a_color", kAttrColor}};
+                   {"a_color", kAttrColor},       {"a_texcoord1", kAttrTexcoord1}, {"a_texcoord2", kAttrTexcoord2},
+                   {"a_color1", kAttrColor1}};
 
 unsigned effect_attributes(const ramses::Effect &fx)
 {
@@ -835,6 +837,7 @@ public:
         p.geo = geo;
         p.effect = fx;
         p.effect_id = effect;
+        p.count = look.instances;
         p.depth = look.depth_test() != DepthFunc::Off || look.depth_writes();
         parts_[next_] = p;
         clear_depth(v->second, view);
@@ -894,36 +897,38 @@ public:
             return false;
         Part &p = it->second;
         const unsigned reads = cached_attributes(p.effect_id, *p.effect);
-        const unsigned has = kAttrPosition | (g.normal ? kAttrNormal : 0) | (g.texcoord ? kAttrTexcoord : 0) |
-                             (g.color ? kAttrColor : 0);
+        const unsigned has = geometry_attributes(g);
         if (!(reads & kAttrPosition) || (reads & ~has))
             return false;
         auto array = [this](ramses::EDataType t, uint32_t n, const void *data) {
             return scene_->createArrayResource(t, n, data);
         };
         ramses::ArrayResource *pos = array(ramses::EDataType::Vector3F, g.vertices, g.position);
-        ramses::ArrayResource *nor = reads & kAttrNormal ? array(ramses::EDataType::Vector3F, g.vertices, g.normal) : nullptr;
-        ramses::ArrayResource *uv =
-            reads & kAttrTexcoord ? array(ramses::EDataType::Vector2F, g.vertices, g.texcoord) : nullptr;
-        ramses::ArrayResource *col = reads & kAttrColor ? array(ramses::EDataType::Vector4F, g.vertices, g.color) : nullptr;
         ramses::ArrayResource *idx = array(ramses::EDataType::UInt16, g.indices, g.index);
         std::vector<ramses::ArrayResource *> res;
-        for (ramses::ArrayResource *r : {pos, nor, uv, col, idx})
+        for (ramses::ArrayResource *r : {pos, idx})
             if (r)
                 res.push_back(r);
         ramses::AttributeInput in;
-        bool good = pos && idx && (!(reads & kAttrNormal) || nor) && (!(reads & kAttrTexcoord) || uv) &&
-                    (!(reads & kAttrColor) || col) && ok(p.effect->findAttributeInput("a_position", in)) &&
+        bool good = pos && idx && ok(p.effect->findAttributeInput("a_position", in)) &&
                     ok(p.geo->setInputBuffer(in, *pos)) && ok(p.geo->setIndices(*idx)) &&
                     ok(p.mesh->setIndexCount(g.indices));   /* bound before its indices existed */
-        if (good && nor)
-            good = ok(p.effect->findAttributeInput("a_normal", in)) && ok(p.geo->setInputBuffer(in, *nor));
-        if (good && uv)
-            good = ok(p.effect->findAttributeInput("a_texcoord", in)) && ok(p.geo->setInputBuffer(in, *uv));
-        if (good && col)
-            good = ok(p.effect->findAttributeInput("a_color", in)) && ok(p.geo->setInputBuffer(in, *col));
-        if (good && !p.grouped)
-            good = p.grouped = ok(views_[p.view].group->addMeshNode(*p.mesh, part));
+        /* Every other attribute the vertex shader reads, of its width. */
+        for (const VertexAttribute &a : kVertexAttributes) {
+            if (!good || !(reads & a.bit))
+                continue;
+            const ramses::EDataType t = a.width == 2   ? ramses::EDataType::Vector2F
+                                        : a.width == 3 ? ramses::EDataType::Vector3F
+                                                       : ramses::EDataType::Vector4F;
+            ramses::ArrayResource *r = array(t, g.vertices, g.*a.data);
+            if (r)
+                res.push_back(r);
+            good = r && ok(p.effect->findAttributeInput(a.name, in)) && ok(p.geo->setInputBuffer(in, *r));
+        }
+        if (good) {
+            p.have = true;
+            good = regroup(part, p);
+        }
         if (!good) {
             log_error("ramses: part geometry of %u vertices refused", g.vertices);
             /* A binding left half set would point at what is destroyed. */
@@ -931,6 +936,7 @@ public:
                 views_[p.view].group->removeMeshNode(*p.mesh);
                 p.grouped = false;
             }
+            p.have = false;
             for (ramses::ArrayResource *r : res)
                 scene_->destroy(*r);
             for (ramses::ArrayResource *r : p.res)
@@ -961,6 +967,30 @@ public:
             it->second.has_pose = true;
         }
         return good;
+    }
+
+    bool part_order(int part, int32_t rank) override
+    {
+        auto it = parts_.find(part);
+        if (it == parts_.end() || !it->second.mesh)
+            return false;
+        it->second.ranked = true;
+        it->second.rank = rank;
+        return regroup(part, it->second);
+    }
+
+    bool part_draw(int part, bool visible, uint32_t count) override
+    {
+        auto it = parts_.find(part);
+        if (it == parts_.end() || !it->second.mesh)
+            return false;
+        Part &p = it->second;
+        if (count && count != p.count && !ok(p.mesh->setInstanceCount(count)))
+            return false;
+        p.visible = visible;
+        p.count = count ? count : p.count;
+        p.zero = !count;
+        return regroup(part, p);
     }
 
     void drop_part(int part) override
@@ -1046,25 +1076,39 @@ public:
      * its own, below the target's and above the canvases made before. */
     int canvas(const CanvasSpec &c) override
     {
-        if (!c.w || !c.h || sampling_mips(c.sampler.sampling))
+        if (!c.w || !c.h || sampling_mips(c.sampler.sampling) || (c.samples != 1 && c.samples != 4))
             return 0;
-        ramses::RenderBuffer *color = scene_->createRenderBuffer(c.w, c.h, ramses::ERenderBufferType_Color,
-                                                                 ramses::ERenderBufferFormat_RGBA8,
-                                                                 ramses::ERenderBufferAccessMode_ReadWrite);
+        /* 4 samples: drawn at twice each side, resolved by the copy */
+        const uint32_t scale = c.samples == 4 ? 2 : 1, bw = c.w * scale, bh = c.h * scale;
+        const Surface *owner = nullptr;
+        if (c.share) {
+            auto o = canvases_.find(c.share);
+            if (o == canvases_.end() || o->second.borrowed || o->second.w != c.w || o->second.h != c.h ||
+                o->second.scale != scale || (o->second.depth != nullptr) != c.depth || o->second.once != c.once)
+                return 0;
+            owner = &o->second;
+        }
+        ramses::RenderBuffer *color =
+            owner ? owner->color
+                  : scene_->createRenderBuffer(bw, bh, ramses::ERenderBufferType_Color, ramses::ERenderBufferFormat_RGBA8,
+                                               ramses::ERenderBufferAccessMode_ReadWrite);
         ramses::RenderBuffer *depth =
-            c.depth ? scene_->createRenderBuffer(c.w, c.h, ramses::ERenderBufferType_DepthStencil,
-                                                 ramses::ERenderBufferFormat_Depth24_Stencil8,
-                                                 ramses::ERenderBufferAccessMode_WriteOnly)
-                    : nullptr;
+            owner ? owner->depth
+                  : c.depth ? scene_->createRenderBuffer(bw, bh, ramses::ERenderBufferType_DepthStencil,
+                                                         ramses::ERenderBufferFormat_Depth24_Stencil8,
+                                                         ramses::ERenderBufferAccessMode_WriteOnly)
+                            : nullptr;
         ramses::RenderTargetDescription desc;
-        ramses::RenderTarget *rt = nullptr;
-        if (color && (!c.depth || depth) && ok(desc.addRenderBuffer(*color)) &&
+        ramses::RenderTarget *rt = owner ? owner->rt : nullptr;
+        if (!owner && color && (!c.depth || depth) && ok(desc.addRenderBuffer(*color)) &&
             (!depth || ok(desc.addRenderBuffer(*depth))))
             rt = scene_->createRenderTarget(desc);
         ramses::TextureSampler *smp = nullptr;   /* on the copy, below */
         Surface sf;
         sf.w = c.w;
         sf.h = c.h;
+        sf.scale = scale;
+        sf.borrowed = owner != nullptr;
         if (canvas_seq_ == kCanvasSlots)
             renumber_canvases();
         sf.base = kCanvasBase + canvas_seq_++ * kCanvasSpan;
@@ -1084,7 +1128,7 @@ public:
         seg.pass = sf.cam2d ? scene_->createRenderPass() : nullptr;
         seg.group = seg.pass ? scene_->createRenderGroup() : nullptr;
         const bool good = seg.group && ok(sf.cam2d->setFrustum(0.0f, (float)c.w, 0.0f, (float)c.h, 0.1f, 10.0f)) &&
-                          ok(sf.cam2d->setViewport(0, 0, c.w, c.h)) && ok(seg.pass->setCamera(*sf.cam2d)) &&
+                          ok(sf.cam2d->setViewport(0, 0, bw, bh)) && ok(seg.pass->setCamera(*sf.cam2d)) &&
                           ok(seg.pass->addRenderGroup(*seg.group)) && ok(seg.pass->setRenderTarget(rt)) &&
                           ok(seg.pass->setClearFlags(ramses::EClearFlags_All)) &&
                           ok(seg.pass->setClearColor(c.clear[0], c.clear[1], c.clear[2], c.clear[3])) &&
@@ -1096,9 +1140,11 @@ public:
             if (seg.pass) scene_->destroy(*seg.pass);
             if (sf.cam2d) scene_->destroy(*sf.cam2d);
             if (smp) scene_->destroy(*smp);
-            if (rt) scene_->destroy(*rt);
-            if (depth) scene_->destroy(*depth);
-            if (color) scene_->destroy(*color);
+            if (!owner) {
+                if (rt) scene_->destroy(*rt);
+                if (depth) scene_->destroy(*depth);
+                if (color) scene_->destroy(*color);
+            }
             return 0;
         }
         seg.render_order = sf.base;
@@ -1136,10 +1182,12 @@ public:
             buffers_.erase(b);
         }
         destroy_copy(sf);
-        scene_->destroy(*sf.rt);
-        if (sf.depth)
-            scene_->destroy(*sf.depth);
-        scene_->destroy(*sf.color);
+        if (!sf.borrowed) {   /* the canvases sharing it are dropped first (Compositor) */
+            scene_->destroy(*sf.rt);
+            if (sf.depth)
+                scene_->destroy(*sf.depth);
+            scene_->destroy(*sf.color);
+        }
         canvases_.erase(it);
     }
 
@@ -1156,6 +1204,24 @@ public:
         for (auto &kv : views_)
             if (kv.second.surface == canvas)
                 good = ok(kv.second.pass->setEnabled(on)) && good;
+        return good;
+    }
+
+    bool pace_canvas(int canvas, bool paced) override
+    {
+        auto it = canvases_.find(canvas);
+        if (it == canvases_.end() || it->second.once)
+            return false;
+        Surface &sf = it->second;
+        if (sf.paced == paced)
+            return true;
+        sf.paced = paced;
+        bool good = ok(sf.copy_pass->setRenderOnce(paced));
+        for (Segment &seg : sf.segments)
+            good = ok(seg.pass->setRenderOnce(paced)) && good;
+        for (auto &kv : views_)
+            if (kv.second.surface == canvas)
+                good = ok(kv.second.pass->setRenderOnce(paced)) && good;
         return good;
     }
 
@@ -1184,6 +1250,9 @@ public:
         out->enabled = sf.copy_pass->isEnabled() && sf.segments[0].pass->isEnabled();
         out->first_order = sf.segments[0].pass->getRenderOrder();
         out->copy_order = sf.copy_pass->getRenderOrder();
+        out->color_w = sf.color->getWidth();
+        out->color_h = sf.color->getHeight();
+        out->borrowed = sf.borrowed;
         return true;
     }
 
@@ -1269,7 +1338,7 @@ public:
         auto it = canvases_.find(canvas);
         if (it == canvases_.end())
             return false;
-        if (!it->second.once)
+        if (!it->second.once && !it->second.paced)
             return true;
         bool good = true;
         for (Segment &seg : it->second.segments)
@@ -1357,6 +1426,9 @@ private:
         ramses::RenderBuffer *color = nullptr, *depth = nullptr;
         bool once = false;
         bool enabled = true;   /* enable_canvas() */
+        uint32_t scale = 1;    /* what it draws in is scale times its sides (4 samples: 2) */
+        bool borrowed = false; /* rt, color and depth another canvas's (CanvasSpec::share) */
+        bool paced = false;    /* pace_canvas() */
         /* The copy: color turned over into shown, which layers sample. */
         ramses::RenderBuffer *shown = nullptr;
         ramses::RenderTarget *shown_rt = nullptr;
@@ -1375,9 +1447,10 @@ private:
      * pass of the canvas; replacing, not blending. */
     bool make_copy(Surface &sf, const CanvasSpec &c)
     {
-        if (!copy_fx_)
-            copy_fx_ = compile(*scene_, kCopyVs, kCopyFs);
-        ramses::Effect *fx = copy_fx_;
+        ramses::Effect *&made = sf.scale == 1 ? copy_fx_ : copy4_fx_;
+        if (!made)
+            made = sf.scale == 1 ? compile(*scene_, kCopyVs, kCopyFs) : compile(*scene_, kCopy4Vs, kCopy4Fs);
+        ramses::Effect *fx = made;
         ramses::AttributeInput ain;
         ramses::UniformInput uin;
         sf.shown = scene_->createRenderBuffer(c.w, c.h, ramses::ERenderBufferType_Color, ramses::ERenderBufferFormat_RGBA8, ramses::ERenderBufferAccessMode_ReadWrite);
@@ -1435,12 +1508,33 @@ private:
         ramses::Effect *effect = nullptr;
         int effect_id = 0;
         bool depth = false, grouped = false;
+        bool have = false, visible = true, zero = false;   /* regroup() */
+        uint32_t count = 1;                               /* instances drawn (part_draw()) */
+        bool ranked = false;                              /* part_order() given */
+        int32_t rank = 0, grouped_rank = 0;
         std::vector<ramses::ArrayResource *> res;
         ramses::Node *pivot = nullptr;   /* a node(): draws nothing */
         Pose last_pose;
         bool has_pose = false;
     };
     ramses::Node &node_of(Part &p) { return p.mesh ? *(ramses::Node *)p.mesh : *p.pivot; }
+    /* In its view's render group while it has geometry, is visible and
+     * draws an instance (graph_ramses19.cpp's regroup()). */
+    bool regroup(int handle, Part &p)
+    {
+        const bool want = p.have && p.visible && !p.zero;
+        const int32_t rank = p.ranked ? p.rank : handle;
+        if (want == p.grouped && (!want || rank == p.grouped_rank))
+            return true;
+        ramses::RenderGroup &g = *views_[p.view].group;
+        if (p.grouped && want && !ok(g.removeMeshNode(*p.mesh)))
+            return false;
+        p.grouped_rank = rank;
+        if (want)
+            return p.grouped = ok(g.addMeshNode(*p.mesh, rank));
+        p.grouped = !ok(g.removeMeshNode(*p.mesh));
+        return !p.grouped;
+    }
     /* Its state (AnimTable) and the objects of the one playing. */
     struct Anim : AnimState {
         ramses::AnimationSequence *seq = nullptr;
@@ -1547,7 +1641,7 @@ private:
      * reaching past the target's edge is cut, not squeezed. */
     bool frame(View &v)
     {
-        const uint32_t sw = surf(v.surface).w, sh = surf(v.surface).h;
+        const uint32_t sw = surf(v.surface).w, sh = surf(v.surface).h, k = surf(v.surface).scale;
         const int64_t x0 = std::max<int64_t>(v.r.x, 0), x1 = std::min<int64_t>((int64_t)v.r.x + v.r.w, sw);
         const int64_t y0 = std::max<int64_t>(v.r.y, 0), y1 = std::min<int64_t>((int64_t)v.r.y + v.r.h, sh);
         const bool good = ok(v.cam->setTranslation(v.camera.t[0], v.camera.t[1], v.camera.t[2])) &&
@@ -1564,7 +1658,8 @@ private:
         const float t = top - 2.0f * top * (float)(y0 - v.r.y) / (float)v.r.h;
         const float b = top - 2.0f * top * (float)(y1 - v.r.y) / (float)v.r.h;
         return good && ok(v.cam->setFrustum(l, rr, b, t, v.p.near, v.p.far)) &&
-               ok(v.cam->setViewport((int32_t)x0, (int32_t)(sh - y1), (uint32_t)(x1 - x0), (uint32_t)(y1 - y0))) &&
+               ok(v.cam->setViewport((int32_t)(x0 * k), (int32_t)((sh - y1) * k), (uint32_t)(x1 - x0) * k,
+                                     (uint32_t)(y1 - y0) * k)) &&
                ok(v.root->setVisibility(visible(v.shown)));
     }
 
@@ -1575,7 +1670,7 @@ private:
         if (!canvas)
             return true;
         const Surface &sf = canvases_.at(canvas);
-        return ok(pass->setRenderTarget(sf.rt)) && (!sf.once || ok(pass->setRenderOnce(true))) &&
+        return ok(pass->setRenderTarget(sf.rt)) && (!(sf.once || sf.paced) || ok(pass->setRenderOnce(true))) &&
                (sf.enabled || ok(pass->setEnabled(false)));
     }
 
@@ -1890,7 +1985,7 @@ private:
     static constexpr const char *kCopyFs = "#version 100\nprecision mediump float;\nuniform sampler2D u_src;\n"
                                            "varying vec2 v_p;\nvoid main() {\n"
                                            "    gl_FragColor = texture2D(u_src, vec2(v_p.x, 1.0 - v_p.y));\n}\n";
-    ramses::Effect *copy_fx_ = nullptr;
+    ramses::Effect *copy_fx_ = nullptr, *copy4_fx_ = nullptr;
 
     ramses::RamsesClient &client_;
     Ramses27Gpu &gpu_;

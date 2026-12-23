@@ -10,6 +10,38 @@ panels, its lane row with the own-lane arrow, and its dock band, a
 full-width glow behind the lanes, above the cluster's own speed) can take
 part in a turn handoff.
 
+A mesh part can carry a second and third texture coordinate and a second
+colour (`a_texcoord1`, `a_texcoord2`, `a_color1`, mask bits 8, 16 and 32
+of a geometry message), so a converted 3D model keeps its full vertex
+format. The hello says `attributes: 2`.
+
+Per-instance data in uniform arrays: a part draws only the instances in
+use (`count`, sent with the part or later with the new `part_set`), and a
+hidden part costs the cluster's GPU nothing. A mesh layer takes up to 256
+parts (16 before), a client's mesh layers 1,024 together, and the index
+bounds count what is drawn. A part whose shaders declare more uniform
+vectors than every GLES 3.0 GPU links (256 vertex, 224 fragment; the hello
+says both, `cluster-render.conf` raises them) is refused before it can
+fail on the cluster. PROTOCOL.md "Instance data" shows how to split the
+G65 road's 1,600 lane pieces over parts.
+
+Canvas passes: a canvas can draw in the buffers of one made before it
+(`share`), each keeping its own picture, so the G65 HUD's road and driving
+passes take one depth buffer; a canvas of `samples` 4 is drawn at twice
+each side and resolved to the exact average of its four samples, the
+equivalent of the G65's 4x multisampling, both canvases together within a
+client's half of the pixel memory; and a mesh layer's parts draw in the
+order given (`order`). The hello says `canvas_share`, `canvas_samples` and
+`part_order`. PROTOCOL.md "Canvas passes" maps the G65 passes.
+
+A frame guard holds what a target's canvases cost a second, the cluster's
+GPU by the pixels they draw and the head unit's CPU by the service's
+render of the target, to budgets in `cluster-render.conf`: past one, the
+service's own canvases are drawn less often (30, 20, 15, then 10 a second)
+and come back once well within it; stock content and the service's
+priority are never touched. Clients get a `frame_cap` event, and the
+status a `frames` line.
+
 ## 0.11.8
 
 When the cluster disables the HUD slot, the HUD layer is hidden from

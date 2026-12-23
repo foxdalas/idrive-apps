@@ -175,6 +175,7 @@
 
 #include "asset.h"
 #include "canvas.h"
+#include "frame_guard.h"
 #include "governor.h"
 #include "graph.h"
 #include "layer.h"
@@ -329,6 +330,25 @@ public:
     /* A part's geometry, within the service's memory; false with *err. */
     bool geometry(uint64_t owner, uint32_t layer, uint32_t part, MeshData &&data, int64_t now_ms,
                   std::string *err);
+    /* Whether a mesh layer's part draws and how many of its instances
+     * (MeshLayer::set_draw()); false with *err. */
+    bool part_draw(uint64_t owner, uint32_t layer, uint32_t part, bool visible, uint32_t count, std::string *err);
+    /* A client's mesh layers' parts together, at most (beside each layer's
+     * MeshLayer::kMaxParts). */
+    static const uint32_t kClientParts = 1024;
+    /* How often a target with canvases drawn every frame is rendered, at
+     * least, so the frame guard samples their cost. */
+    static const int64_t kGuardSampleMs = 500;
+    /* The uniform vectors a part's vertex and fragment shaders may declare
+     * (uniform_vectors(), mesh_layer.h); cluster-render.conf
+     * uniform_vectors, fragment_uniform_vectors. */
+    void set_uniform_vectors(uint32_t vertex, uint32_t fragment)
+    {
+        vertex_vectors_ = vertex;
+        fragment_vectors_ = fragment;
+    }
+    uint32_t vertex_uniform_vectors() const { return vertex_vectors_; }
+    uint32_t fragment_uniform_vectors() const { return fragment_vectors_; }
 
     /* A font (text_layer.h) over the client's r8 asset, its table in the
      * service's memory, at most kClientFonts a client; dropped as an asset
@@ -354,7 +374,9 @@ public:
      * with LayerParams::canvas. Bound, dropped and listed as an asset
      * (bind(), remove_asset()); dropped only with no layer in it or
      * sampling it. 0 with *err when refused. */
-    uint32_t add_canvas(uint64_t owner, int target, const CanvasSpec &spec, std::string *err);
+    /* share: a canvas of the client's whose buffers this one draws in
+     * (CanvasSpec::share), of the same kind; 0: none. */
+    uint32_t add_canvas(uint64_t owner, int target, const CanvasSpec &spec, std::string *err, uint32_t share = 0);
     const Canvas *canvas(uint32_t id) const;
     std::vector<const Canvas *> canvases() const;
     static const uint32_t kClientCanvases = 4, kCanvases = 8;
@@ -594,6 +616,15 @@ public:
     /* The byte budget the targets without the HUD's share write from. */
     const crk::UploadPacer &pacer() const { return pacer_; }
     const Governor &governor() const { return governor_; }
+    /* Each target's frame guard (frame_guard.h), and its configuration. */
+    void set_frame_guard(const FrameGuardConfig &c);
+    const FrameGuard *frame_guard(int target) const
+    {
+        return target >= 0 && target < (int)targets_.size() ? &targets_[target].guard : nullptr;
+    }
+    /* What the frame guards' levels and reasons are at: changes when one
+     * does (the frame_cap events, the status). */
+    uint64_t frame_guard_generation() const;
     /* A flush taking this long is evidence of a link falling behind
      * (INFERRED: the RAMSES client sends the flush's scene actions through
      * vsomeip, which blocks once its queue to the display backs up). */
@@ -722,6 +753,8 @@ private:
         std::map<int, Host> hosts;   /* by hosted target */
     };
     struct Target {
+        FrameGuard guard;        /* its canvases' cost (frame_guard.h) */
+        uint64_t drawn_px = 0;   /* pixels of its canvases redrawn in the last render_target() */
         bool flushing = false;   /* slots_->flushing() at the last render() */
         int64_t key_tokens = 0;  /* its key bucket's bytes (refill_keys()) */
         std::unique_ptr<Graph> graph;
@@ -981,6 +1014,14 @@ private:
     int64_t file_tick_ms_ = 0;
     int fade_ms_ = 0;
     bool instancing_ = true;
+    uint32_t vertex_vectors_ = kVertexUniformVectors, fragment_vectors_ = kFragmentUniformVectors;
+    FrameGuardConfig guard_cfg_;
+    /* What the target's mesh layers but m draw leave of kMaxTargetIndices. */
+    uint64_t target_room(const MeshLayer *m) const;
+    uint32_t client_parts(uint64_t owner) const;
+    /* The target's canvases' cost since the last, to its frame guard;
+     * cpu_us its render's. Paces them when the guard's level moves. */
+    void guard_frames(int ti, Target &t, int64_t now_ms, uint64_t cpu_us);
     /* Bytes written this second, flushed or not: the link counts as
      * carrying load (for the governor's evidence and healthy time) from
      * kLoadBytes a second. */

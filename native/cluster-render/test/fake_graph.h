@@ -79,6 +79,7 @@ struct FakeCanvas {
     CanvasSpec spec;
     int redraws = 0;   /* redraw() calls */
     bool enabled = true;   /* enable_canvas() */
+    bool paced = false;    /* pace_canvas() */
 };
 
 struct FakePart {
@@ -92,6 +93,10 @@ struct FakePart {
     int poses = 0;        /* pose() calls */
     bool pivot = false;   /* a node(): draws nothing */
     int parent = 0;       /* the part or node it follows; 0: the view */
+    bool visible = true;  /* part_draw() */
+    uint32_t count = 1;   /* instances drawn (part_draw()); its look's until then */
+    int draws = 0;        /* part_draw() calls */
+    int32_t rank = -1;    /* part_order(); -1: none given */
     std::map<std::string, int> links;   /* uniform -> value (link()) */
     std::map<std::string, int> textures;
     std::map<std::string, std::vector<float>> uniforms;
@@ -384,6 +389,7 @@ public:
         p.view = view;
         p.effect = effect;
         p.look = look;
+        p.count = look.instances;
         pending.parts[next] = p;
         return next++;
     }
@@ -392,8 +398,7 @@ public:
         auto it = pending.parts.find(part);
         if (it == pending.parts.end())
             return false;
-        const unsigned has_attrs = kAttrPosition | (g.normal ? kAttrNormal : 0) | (g.texcoord ? kAttrTexcoord : 0) |
-                                   (g.color ? kAttrColor : 0);
+        const unsigned has_attrs = geometry_attributes(g);
         unsigned reads = kAttrPosition;
         if (effect_attributes && effect_attributes->count(it->second.effect))
             reads = effect_attributes->at(it->second.effect);
@@ -404,8 +409,10 @@ public:
         it->second.indices = g.indices;
         it->second.attributes = has_attrs;
         it->second.geometries++;
-        geometry_bytes += (size_t)g.vertices * 4 * (3 + (g.normal ? 3 : 0) + (g.texcoord ? 2 : 0) + (g.color ? 4 : 0)) +
-                          (size_t)g.indices * 2;
+        size_t floats = 3;
+        for (const VertexAttribute &a : kVertexAttributes)
+            floats += g.*a.data ? a.width : 0;
+        geometry_bytes += (size_t)g.vertices * 4 * floats + (size_t)g.indices * 2;
         return true;
     }
     bool pose(int part, const Pose &p) override
@@ -517,6 +524,24 @@ public:
         pending.parts[next] = p;
         return next++;
     }
+    bool part_order(int part, int32_t rank) override
+    {
+        auto it = pending.parts.find(part);
+        if (it == pending.parts.end() || it->second.pivot)
+            return false;
+        it->second.rank = rank;
+        return true;
+    }
+    bool part_draw(int part, bool visible, uint32_t count) override
+    {
+        auto it = pending.parts.find(part);
+        if (it == pending.parts.end() || it->second.pivot || count > it->second.look.instances)
+            return false;
+        it->second.visible = visible;
+        it->second.count = count;
+        it->second.draws++;
+        return true;
+    }
     bool parent(int part, int parent) override
     {
         auto c = pending.parts.find(part);
@@ -528,8 +553,15 @@ public:
     }
     int canvas(const CanvasSpec &c) override
     {
-        if (refuse_canvases || !c.w || !c.h || sampling_mips(c.sampler.sampling))
+        if (refuse_canvases || !c.w || !c.h || sampling_mips(c.sampler.sampling) || (c.samples != 1 && c.samples != 4))
             return 0;
+        if (c.share) {   /* as the backends: an earlier canvas of the same kind, not itself sharing */
+            auto o = pending.canvases.find(c.share);
+            if (o == pending.canvases.end() || o->second.spec.share || o->second.spec.w != c.w ||
+                o->second.spec.h != c.h || o->second.spec.samples != c.samples || o->second.spec.depth != c.depth ||
+                o->second.spec.once != c.once)
+                return 0;
+        }
         pending.canvases[next].spec = c;
         pending.buffers[next] = fake_buffer(TexFormat::RGBA8, c.w, c.h, {}, c.sampler);
         return next++;
@@ -549,6 +581,14 @@ public:
         if (it == pending.canvases.end())
             return false;
         it->second.redraws++;
+        return true;
+    }
+    bool pace_canvas(int c, bool paced) override
+    {
+        auto it = pending.canvases.find(c);
+        if (it == pending.canvases.end() || it->second.spec.once)
+            return false;
+        it->second.paced = paced;
         return true;
     }
     bool enable_canvas(int c, bool on) override
@@ -814,14 +854,20 @@ public:
         unsigned a = 0;
         const struct { const char *name; unsigned bit; } names[] = {
             {"a_position", kAttrPosition}, {"a_normal", kAttrNormal}, {"a_texcoord", kAttrTexcoord},
-            {"a_color", kAttrColor}};
+            {"a_color", kAttrColor}, {"a_texcoord1", kAttrTexcoord1}, {"a_texcoord2", kAttrTexcoord2},
+            {"a_color1", kAttrColor1}};
+        /* "in vec2 a_texcoord" is no declaration of a_texcoord1 */
+        auto declares = [&v](const std::string &d) {
+            for (size_t at = v.find(d); at != std::string::npos; at = v.find(d, at + 1))
+                if (at + d.size() == v.size() || !(std::isalnum((unsigned char)v[at + d.size()]) || v[at + d.size()] == '_'))
+                    return true;
+            return false;
+        };
         for (const auto &n : names)
-            if (v.find(std::string("attribute vec3 ") + n.name) != std::string::npos ||
-                v.find(std::string("attribute vec2 ") + n.name) != std::string::npos ||
-                v.find(std::string("in vec3 ") + n.name) != std::string::npos || /* GLSL ES 3.00 */
-                v.find(std::string("in vec2 ") + n.name) != std::string::npos || v.find(std::string("in vec4 ") + n.name) != std::string::npos ||
-                v.find(std::string("attribute vec4 ") + n.name) != std::string::npos)
-                a |= n.bit;
+            for (const char *decl : {"attribute vec2 ", "attribute vec3 ", "attribute vec4 ", "in vec2 ", "in vec3 ",
+                                     "in vec4 "}) /* GLSL ES 1.00 and 3.00 */
+                if (declares(std::string(decl) + n.name))
+                    a |= n.bit;
         effects[next_effect] = fs;
         attrs[next_effect] = a;
         sources[next_effect] = std::string(vs) + "\n" + fs;

@@ -49,8 +49,9 @@ lacks.
 | `text` | `ref` (a text layer), any of `text`, `align`, `spacing`, `size`, `color` ([below](#text)) |
 | `value` | `ref`, `target`, `type` (`float` default, `vec2`, `vec3`, `vec4`), `v` ([below](#shared-values)); sent again with its ref, `v` alone: set |
 | `link` | `ref` (an effect or mesh layer), `part` (a mesh layer's), `name` (the shader's uniform), `value` (a value's ref on the same target; 0: unlinked) ([below](#shared-values)) |
-| `part` | `ref` (a mesh layer), `part` (1 or more), `vs`, `fs`, `depth` (1 default: tested less-or-equal and written; 0), `cull` (`back` default, `front`, `none`), `blend` (`alpha` default, `add`, `none`), and the rest of its render state ([below](#render-state)); or `node` 1 and no shaders: a pivot ([below](#part-hierarchies)); `parent` (a part made before it, [below](#part-hierarchies)); `draw` and `instances` ([below](#draw-modes-and-instances)) |
+| `part` | `ref` (a mesh layer), `part` (1 or more), `vs`, `fs`, `depth` (1 default: tested less-or-equal and written; 0), `cull` (`back` default, `front`, `none`), `blend` (`alpha` default, `add`, `none`), and the rest of its render state ([below](#render-state)); or `node` 1 and no shaders: a pivot ([below](#part-hierarchies)); `parent` (a part made before it, [below](#part-hierarchies)); `draw` and `instances` ([below](#draw-modes-and-instances)); `count` and `visible` ([below](#instance-data)) |
 | `transform` | `ref`, `part`, any of `tx`, `ty`, `tz`, `rx`, `ry`, `rz` (degrees, right-handed), `sx`, `sy`, `sz` |
+| `part_set` | `ref`, `part`, any of `visible` (0/1), `count` (instances drawn, 0 to the part's `instances`) ([below](#instance-data)), `order` (-1000 to 1000, [Canvas passes](#canvas-passes)); to a service whose hello has `part_set` 1 |
 | `animate` | `ref`, `part`, `anim`, `property`, `name`, `keys`, `loop`, `interp` ([below](#animations)); `ref` a value's: `property` `value` or none, no `part` or `name` |
 | `stop` | `ref`, `anim` |
 | `scene` | `ref`, `target`, `file`, `res`, `sha256`, `contend`, `layers`, `layers_order`, `over_order` ([below](#scene-files)); sent again with its ref, another file in place |
@@ -372,7 +373,11 @@ be mat4:
 model, view, projection) and `u_normal` (the inverse transpose of `u_mv`).
 A part's vertex shader reads `vec3 a_position` (an `attribute`, or `in` in
 GLSL ES 3.00) and any of `vec3 a_normal`, `vec2 a_texcoord`, `vec4
-a_color`; its geometry must carry every attribute it reads.
+a_color`, and, to a service whose hello has `attributes` 2, `vec2
+a_texcoord1`, `vec2 a_texcoord2` and `vec4 a_color1` (a second and third
+texture coordinate and a second colour, so a converted mesh keeps its whole
+vertex format); its geometry must carry every attribute it reads (else
+`the part's vertex shader reads a_color1, which the geometry lacks`).
 
 ### Uniforms
 
@@ -389,11 +394,20 @@ not have is dropped.
 ```
 u32 ref | u32 part | u32 vertices | u32 indices | u8 mask |
 f32 positions (xyz per vertex) |
-[f32 normals (xyz)]    mask 1
-[f32 texcoords (uv)]   mask 2
-[f32 colors (rgba)]    mask 4
+[f32 normals (xyz)]      mask 1    a_normal
+[f32 texcoords (uv)]     mask 2    a_texcoord
+[f32 colors (rgba)]      mask 4    a_color
+[f32 texcoords1 (uv)]    mask 8    a_texcoord1  (hello attributes 2)
+[f32 texcoords2 (uv)]    mask 16   a_texcoord2  (hello attributes 2)
+[f32 colors1 (rgba)]     mask 32   a_color1     (hello attributes 2)
 u16 indices (as the part's draw mode takes them)
 ```
+
+The arrays come in this order, each present only with its bit; an older
+service refuses bits 8, 16 and 32 (`mesh mask bits are 1 (normals), 2
+(texcoords) and 4 (colors)`), and every service refuses bits 64 and 128.
+The C++ client's `Geometry` has `texcoords1`, `texcoords2`, `colors1`
+(`takes_attributes2()`), the Node client's geometry the same keys.
 
 All little-endian. 1 to 65535 vertices; 1 to 196605 indices, as many as
 the part's draw mode takes (whole triangles by default), each less than the
@@ -483,13 +497,77 @@ renderer would hold up the whole target's scene, every app's content on
 it, until it gave up on the effect.
 
 What a frame draws is bounded, in indices drawn (a part's indices times its
-instances): a part at most 196,605 (65,535 triangles, as many as one part's
+instances, or with `part_set` 1 its `count` while it is visible): a part at most 196,605 (65,535 triangles, as many as one part's
 geometry holds without instances), a mesh layer's parts together 393,216,
 and every mesh layer on a target, of every client, on screen and in
 canvases, 786,432 (262,144 triangles). Geometry past one of them is refused
-(`a part draws at most 196605 indices: ...`, `a mesh layer's parts draw at
+(`a part draws at most 196605 indices: its indices times its instances drawn`, `a mesh layer's parts draw at
 most 393216 indices together`, `a target's mesh layers draw at most 786432
 indices together`).
+
+### Instance data
+
+Send these only to a service whose hello has `part_set` 1. A part's
+`count` (sent with its `part`, or later with `part_set`) is how many of its
+`instances` are drawn now, 0 to `instances` (default all), and `visible`
+(1 default) whether it draws at all; both are kept and made again in each
+new scene. A part hidden or at `count` 0 is out of its layer's render group:
+it costs the GPU nothing and what follows it ([below](#part-hierarchies))
+still draws. The [index bounds](#draw-modes-and-instances) count what is
+drawn, a part's indices times its `count` while visible: geometry may be
+sent at `count` 0, and a `part_set` that would draw past a bound is refused
+with the bound's reason, nothing changed.
+
+Per-instance data is uniform arrays indexed by `gl_InstanceID` in a GLSL ES
+3.00 vertex shader (there are no per-instance attributes): `uniform` with
+`type` and `part`, up to 1,024 numbers an array, 32 uniforms and 4,096
+numbers a part ([Uniforms](#uniforms)). Every GPU links only so many
+uniform vectors a stage: the hello's `uniform_vectors` (vertex, 256 as
+shipped: GLSL ES 3.00's least) and `fragment_uniform_vectors` (224).
+A part's shaders are counted from their declarations when the part comes,
+a `float`, `int`, `bool` or vector one vector, a `matN` N, an array its
+elements times that (an array sized by a define, its size as compiled),
+samplers none, comments and `#` lines left out so every `#if` branch counts;
+past either, the part is refused (`the part's vertex shader's uniforms take
+257 vectors; the display takes 256`) and nothing reaches the display, whose
+renderer would otherwise fail on the shader and hold up the target's scene.
+`cluster-render.conf` raises both once the cluster's GPU limits are known.
+
+A mesh layer has at most 256 parts, a client's mesh layers 1,024 together
+(past it: `a client's mesh layers have at most 1024 parts together`).
+
+**Splitting a large set.** Pack each instance's data into vec4s, so no
+vector is half empty (a vec3 array takes a whole vector an element), and
+put as many instances in one part as its vertex shader's vectors allow:
+
+    per part = floor((uniform_vectors - other vectors of the stage) / vectors an instance)
+
+with `u_mvp` and any other matrix 4 vectors each. Make
+`ceil(cap / per part)` parts of that many `instances`, the same shaders and
+geometry, in one mesh layer (so they share its depth), each sent its slice
+of the arrays, and set each part's `count` to the instances of its slice in
+use (the last one fewer, the rest 0 and drawn nothing). A frame then sends
+only the slices that changed and the counts: the renderer does the per-vertex
+work on the cluster's GPU. At the shipped 256 vectors, with `u_mvp`:
+
+| G65 set | Floats an instance | Vectors | Per part | Parts at the cap |
+|---|---:|---:|---:|---|
+| lane segments (8 vec3) | 24 | 6 | 42 | 1,600: 39 |
+| boundary backgrounds (4 vec3) | 12 | 3 | 84 | 1,600: 20 |
+| markings (4 vec3 + 7 floats) | 19 | 5 | 50 | 1,600: 32 |
+| highlight | 17 | 5 | 50 | 200: 4 |
+| road mask | 19 | 5 | 50 | 100: 2 |
+| LSA, LCW, RGA, ALC, carpet | up to 20 | 5 | 50 | 50: 1 |
+
+Each array stays within 1,024 numbers (42 instances of 6 vectors: 1,008).
+With a GPU known to link 1,024 vectors (`uniform_vectors = 1024`), a lane
+part holds 170 and 10 parts carry 1,600.
+
+```json
+{"op":"part","ref":4,"part":1,"vs":"#version 300 es\nin vec3 a_position;uniform mat4 u_mvp;uniform vec4 u_seg[252];...","fs":"...","instances":42,"count":0}
+{"op":"uniform","ref":4,"part":1,"name":"u_seg","type":"vec4","v":"..."}
+{"op":"part_set","ref":4,"part":1,"count":17}
+```
 
 ### Part hierarchies
 
@@ -802,6 +880,8 @@ it never reads a picture not drawn yet.
 | `clear` | `0 0 0 0` | the RGBA (0-1) it is cleared to at the start of each frame it is drawn |
 | `once` | 0 | 1: drawn once, and again only with the flush that changes something in it (a layer in it written, moved, shown or hidden; an asset or a canvas a layer in it samples written or drawn), and when its target is shown again after being parked or locked; its layers' animations and `time` do not move it in between |
 | `sampling`, `wrap`, `wrap_u`, `wrap_v`, `anisotropy` | `nearest`, `clamp`, 1 | as an asset's, without mipmaps |
+| `samples` | 1 | 4: drawn with 2x2 samples a pixel ([below](#canvas-samples)); to a service whose hello has `canvas_samples` 4 |
+| `share` | — | the `ref` of a canvas of the client's made before it, drawn in that one's buffers ([below](#canvas-passes)); to a service whose hello has `canvas_share` 1 |
 
 - **Drawn** by the display's renderer, in passes of the canvas's own,
   before the target's own passes and after those of the canvases made
@@ -825,22 +905,119 @@ it never reads a picture not drawn yet.
   write is sent. Its pixels twice (what its passes draw, and the copy
   layers sample: the picture turned so that its first row is its top, as
   an asset's), and once more with `depth`, count in the
-  service's pixel memory. A client's canvases together take at most half
+  service's pixel memory; with `samples` 4 what its passes draw counts four
+  times, and with `share` not at all (the table [below](#canvas-samples)). A client's canvases together take at most half
   of it (8,192 KB of the usual 16 MB): its canvases alone cannot fill it,
   though its canvases, assets and layers together still can. A canvas
   the display draws every frame costs its GPU while something shown samples
   it: a still picture takes `once`.
 - **Limits:** a client has at most 4 canvases and all clients together 8
   (past either: `too many canvases`), and a target's canvases together at
-  most 2048x2048 pixels.
+  most 2048x2048 pixels drawn (a canvas of `samples` 4 four times its
+  pixels).
 - **Dropped** only with no layer drawn in it or sampling it (`canvas in
-  use`); a client gone takes its layers first, then its canvases.
+  use`) and no canvas sharing it (`canvas in use: the canvases sharing it
+  go first`); a client gone takes its layers first, then its canvases.
 - **Made again** in each new scene of its target, with its layers, as
   assets are. The client libraries make canvases with the assets after a
   reconnect, before the layers, and hold a canvas, the layers drawn in it
   and binds of it until the service's hello has `canvas` 1: an older
   service, which knows no `canvas` field, would draw such a layer on the
   target itself.
+
+### Canvas passes
+
+A scene of several passes into one off-screen target, each resolved and
+composited in a fixed order (the G65 HUD's road, then what drives over
+it), is canvases and the layers drawn in them:
+
+- **Order.** A frame draws canvases in the order they were made, each
+  whole (its first pass clearing it, its layers by `class`, `z` and age,
+  then its copy: what layers sample), then the target's own layers by
+  `class`, `z` and age. A layer samples only canvases already drawn in that
+  frame ([above](#canvases)). Within a mesh layer, parts are drawn by
+  their `order` (`part` or `part_set`, -1000 to 1000, 0 by default; to a
+  service whose hello has `part_order` 1), then by their numbers; a part
+  hidden, at `count` 0 or without geometry keeps its place for when it
+  draws again.
+- **Clear.** A canvas's first pass clears its colour to `clear`, and its
+  depth and stencil, every frame it is drawn. A mesh layer's pass clears
+  depth when one of its parts tests it: its parts share one depth buffer,
+  and one mesh layer does not depth-test against another's.
+- **Sharing buffers.** A canvas with `share` draws in the colour and depth
+  buffers of a canvas of the client's made before it, of the same target,
+  `w`, `h`, `samples`, `depth` and `once`, that shares none (else `a
+  canvas shares one of its own that shares none, on its target, of the same
+  w, h, samples, depth and once`; a ref that is no canvas: `share is the
+  ref of a canvas of the client's`). The other canvas's copy is made
+  before this one's first pass clears them, so each keeps its own picture
+  to be sampled, and only that picture is this canvas's own memory.
+- **Blending.** What a canvas holds is premultiplied ([above](#canvases)):
+  composite it with `blend` `premultiplied` (`blend_src` `one`,
+  `blend_dst` `one_minus_src_alpha`). Where a pass must keep the target's
+  alpha apart from its colour, set the alpha factors and operations of
+  its own ([Render state](#render-state)).
+
+The G65 driving frame (800x240, on the HUD target at y 46):
+
+| Step | Made as | Clear | Draws |
+|---|---|---|---|
+| 1 | canvas R: `w` 800, `h` 240, `depth` 1, `samples` 4 | `0 0 0 1` | a mesh layer: the road's parts |
+| 2 | canvas D: the same with `share` R | `0 0 0 0` | a mesh layer: the elements as parts, `order` by their G65 render order (205 to 430) |
+| 3 | on the target, a mesh layer | — | the masking path, its fragment shader sampling R at its screen position (`blend_src` `src_alpha`, `blend_dst` `one_minus_src_alpha`, `blend_src_alpha` `one`, `blend_dst_alpha` `one`) |
+| 4 | on the target, an effect layer at y 46 | — | D, `blend` `premultiplied` (`blend_src_alpha` `one`, `blend_dst_alpha` `one`) |
+
+### Canvas samples
+
+Send `samples` 4 only to a service whose hello has `canvas_samples` 4. Such
+a canvas's passes draw in buffers of twice its `w` and `h` (2x2 samples a
+pixel, on an ordered grid), its layers' rects, views and quads in its own
+pixels as any canvas's, and its copy makes each pixel layers sample the
+plain average of its four samples, read exactly: the box resolve of a GPU's
+4x multisampling, with each sample shaded (supersampling; a shader's
+`gl_FragCoord` is in the larger buffer's pixels, and lines and points are
+as many of those pixels wide). The display's GPU draws four times the
+pixels into it.
+
+The renderer supersamples instead of multisampling: what the cluster's
+RAMSES 19 renderer takes for a multisampled render buffer cannot be read
+by a sampler, so its resolve would be a blit pass (unproven on the cluster)
+into a buffer that still has to be turned over by a copy, and the
+multisampled depth buffer has to be held besides. In bytes, for the G65
+frame (800x240, `depth` 1):
+
+| | Supersampled (`samples` 4) | Multisampled (not offered) |
+|---|---:|---:|
+| what the passes draw in, colour | 3,072,000 | 3,072,000 |
+| depth and stencil | 3,072,000 | 3,072,000 |
+| resolve | — | 768,000 |
+| what layers sample | 768,000 | 768,000 |
+| canvas R | 6,912,000 | 7,680,000 |
+| canvas D sharing R's buffers | 768,000 | 1,536,000 |
+| both | 7,680,000 | 9,216,000 |
+
+Both supersampled canvases fit a client's half of the pixel memory (8,388,608
+of the usual 16 MB); multisampled they would not, so the limit needs no
+change and the stock cluster keeps the other half.
+
+### Frame guard
+
+The service holds what each target's canvases cost a second to a budget
+(`cluster-render.conf` `frame_*`; README.md "Frame guard"): the display's
+GPU by the pixels they draw (each draw a canvas's `w` x `h` x `samples`
+and its copy's `w` x `h`; one drawn every frame counted at
+`frame_display_fps`, 60), and the head unit's CPU by the service's own
+render of the target. A full 5 s window over either steps the target's
+canvases (not drawn `once`) down from every frame to 30, 20, 15 and 10
+draws a second, at least 15 s apart; a level comes back up after
+`frame_recover_ms` (60 s) with the cost at the level above within 80% of
+the budget. A canvas so paced keeps its picture between draws, as one drawn
+`once` does, and what its layers change shows at its next draw. Nothing
+else slows: not the layers drawn on the target itself, not the stock
+cluster's content, and the service's priority never changes. Each change
+comes as a `frame_cap` event to every client and a `frames` line of the
+status. The G65 frame (two 800x240 canvases of `samples` 4, 1.92 Mpx a
+draw) is 115 Mpx/s every frame at 60, within the shipped 125.
 
 ### Scene files
 
@@ -1330,11 +1507,12 @@ Every JSON message has `ev`.
 
 | ev | Fields | When |
 |---|---|---|
-| `hello` | `proto`, `backend` (`id7`, or `id8` on iDrive 8), `targets` (`map:1088x480,panel:1920x720,hud:800x480`, `hud:480x240` once the service has found the F Series HUD: then a client with anything on `hud` is closed and connects again, so lay out from each hello's sizes, README.md "Targets"; on iDrive 8 `map:874x749,hud:353x203,guide:702x213,widget:2240x896,popup:2240x896`, then any a drop-in adds, README.md "iDrive 8"), `repeat` (1: takes `repeat`), `always_packed` (1: takes a video layer's `always_packed`; absent from older services), `host_edge` (1: takes a `host`'s `edge_*`; absent from older services), `preload` (1: knows a layer's `preload`; absent from older services), `others_fps` (1: knows a layer's `others_fps`; absent from older services), `render_state` (1: takes the [render state](#render-state) fields), `samplers` (1: takes the [mipmaps and samplers](#mipmaps-and-samplers) fields), `host_layers` (1: takes `host` with `into`, `unhost` and a layer's `hosted`; absent from older services), `host_hide` (1: takes a host's `hide`, [Hosting from layers](#hosting-from-layers); absent from older services), `host_layout` (1: takes a host's `layout` and carries it in the `host` event, [The host's layout](#the-hosts-layout); absent from older services), `host_card` (1: takes a `host`'s `card_*` and carries them in the `host` event, [The host's turn card](#the-hosts-turn-card); absent from older services), `fresh_ms` (1: takes a video layer's `fresh_ms`; absent from older services), `canvas` (1: takes [canvases](#canvases) and the stencil fields), `curves` (1: takes the eased `interp`s, [above](#animations)), `nodes` (1: takes [pivots and parents](#part-hierarchies)), `draw` (1: takes [draw modes](#draw-modes-and-instances)), `instances` (1: takes instances above 1, [same place](#draw-modes-and-instances)), `cube` (1: takes [cube maps](#cube-maps)), `values` (1: takes [shared values](#shared-values)), `text` (1: takes [fonts and text layers](#text); 0 where the renderer refused their shaders; absent from older services), `shm_frames` (1: takes [shared frames](#shared-frames); absent from older services and off Linux), `scene_anim` (1: takes the [edit lines](#scene-edits) `--play` and `--skip`, the display able to play a file's animation sequences; 0 where it cannot; absent from older services), `over_order` (1: takes a `scene`'s `over_order`; absent from older services), `cutout` (1: takes [cut-outs](#cut-outs); 0 where the display can't cut layers (iDrive 8); absent from older services, which answer `unknown op`) | after the client's hello |
+| `hello` | `proto`, `backend` (`id7`, or `id8` on iDrive 8), `targets` (`map:1088x480,panel:1920x720,hud:800x480`, `hud:480x240` once the service has found the F Series HUD: then a client with anything on `hud` is closed and connects again, so lay out from each hello's sizes, README.md "Targets"; on iDrive 8 `map:874x749,hud:353x203,guide:702x213,widget:2240x896,popup:2240x896`, then any a drop-in adds, README.md "iDrive 8"), `repeat` (1: takes `repeat`), `always_packed` (1: takes a video layer's `always_packed`; absent from older services), `host_edge` (1: takes a `host`'s `edge_*`; absent from older services), `preload` (1: knows a layer's `preload`; absent from older services), `others_fps` (1: knows a layer's `others_fps`; absent from older services), `render_state` (1: takes the [render state](#render-state) fields), `samplers` (1: takes the [mipmaps and samplers](#mipmaps-and-samplers) fields), `host_layers` (1: takes `host` with `into`, `unhost` and a layer's `hosted`; absent from older services), `host_hide` (1: takes a host's `hide`, [Hosting from layers](#hosting-from-layers); absent from older services), `host_layout` (1: takes a host's `layout` and carries it in the `host` event, [The host's layout](#the-hosts-layout); absent from older services), `host_card` (1: takes a `host`'s `card_*` and carries them in the `host` event, [The host's turn card](#the-hosts-turn-card); absent from older services), `fresh_ms` (1: takes a video layer's `fresh_ms`; absent from older services), `canvas` (1: takes [canvases](#canvases) and the stencil fields), `curves` (1: takes the eased `interp`s, [above](#animations)), `nodes` (1: takes [pivots and parents](#part-hierarchies)), `draw` (1: takes [draw modes](#draw-modes-and-instances)), `instances` (1: takes instances above 1, [same place](#draw-modes-and-instances)), `cube` (1: takes [cube maps](#cube-maps)), `values` (1: takes [shared values](#shared-values)), `text` (1: takes [fonts and text layers](#text); 0 where the renderer refused their shaders; absent from older services), `attributes` (2: takes a part's `a_texcoord1`, `a_texcoord2` and `a_color1`, [Mesh geometry](#mesh-geometry-m); absent from older services), `part_set` (1: takes a part's `count` and `visible` and the `part_set` op, [Instance data](#instance-data)), `part_order` (1: takes a part's `order`, [Canvas passes](#canvas-passes)), `canvas_samples` (4: takes a canvas's `samples` 4, [Canvas samples](#canvas-samples)), `canvas_share` (1: takes a canvas's `share`, [Canvas passes](#canvas-passes)), `uniform_vectors` and `fragment_uniform_vectors` (the uniform vectors a part's vertex and fragment shader may take, [same place](#instance-data)), `shm_frames` (1: takes [shared frames](#shared-frames); absent from older services and off Linux), `scene_anim` (1: takes the [edit lines](#scene-edits) `--play` and `--skip`, the display able to play a file's animation sequences; 0 where it cannot; absent from older services), `over_order` (1: takes a `scene`'s `over_order`; absent from older services), `cutout` (1: takes [cut-outs](#cut-outs); 0 where the display can't cut layers (iDrive 8); absent from older services, which answer `unknown op`) | after the client's hello |
 | `layer` | `ref`, `state`, `reason` | the layer's state changed |
 | `target` | `target`, `state`, `holder`, `reason`, `retry_in_ms`, `rendering`, `guide_disabled`, `disabled`, optional `hud_wait`, `hud_over` (1, only while shown over stock HUD content, [High3 HUD](#high3-hud); absent otherwise and from older services) | a target's state, guarded HUD wait or `hud_over` changed |
 | `hud_context_expired` | `ref` | the standalone HUD's moving road layer expired, with separate timeouts negotiated |
 | `budget` | `cap_kb_per_s`, `max_kb_per_s`, `floor_kb_per_s`, `reason` | the upload cap changed |
+| `frame_cap` | `target`, `fps` (0: every frame again), `reason` | the [frame guard](#frame-guard) draws the target's canvases at most `fps` times a second |
 | `quarantine` | `reason` | in place of the hello, to an app the [loss guard](README.md#loss-guard) keeps off the display until the next ignition cycle; nothing the client sends on that connection reaches the display. A client may stop sending until it reconnects |
 | `fps_cap` | `fps` (0: not held any more), `app` (the client whose layer holds it; empty with 0) | another client's `others_fps` holds this client's video layers to `fps` updates a second, at another rate, or no longer ([above](#bandwidth-for-a-layer)) |
 | `shm` | `ref`, `ok` (1: the layer's frames may go through its shared buffer), `reason` (why not, with 0) | the answer to `shm` |

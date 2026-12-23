@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
@@ -121,6 +122,8 @@ void Client::replay(bool canvases)
                     queue_message(p->geometry);
                 if (!p->transform.empty())
                     queue(p->transform);
+                if (!p->draw.empty())
+                    queue(p->draw);
             }
             for (const auto &u : l.uniforms)
                 queue(u.second);
@@ -178,6 +181,7 @@ void Client::disconnect(int64_t now_ms)
     hud_wait.clear();
     trip_large_ = false;
     repeats_ = always_packed_ = preload_ = others_fps_ = render_state_ = samplers_ = host_layers_ = host_hide_ = host_layout_ = host_card_ = fresh_ms_ = canvas_ = curves_ = nodes_ = draw_ = instances_ = cube_ = values_ = shm_frames_ = bin_slot_ = scene_anim_ = over_order_ = text_ = false;
+    attributes_ = 0;
     shm_.clear();
     shm_due_.clear();
     if (cur_fd_ >= 0)
@@ -287,6 +291,7 @@ void Client::read_events()
             draw_ = j["draw"] == "1";
             instances_ = j["instances"] == "1";
             cube_ = j["cube"] == "1";
+            attributes_ = std::atoi(j["attributes"].c_str());
             values_ = j["values"] == "1";
             shm_frames_ = j["shm_frames"] == "1";
             bin_slot_ = j["bin_slot"] == "1";
@@ -346,6 +351,8 @@ void Client::read_events()
         } else if (ev == "budget" && on_budget) {
             on_budget((unsigned)std::strtoul(j["cap_kb_per_s"].c_str(), nullptr, 10),
                       (unsigned)std::strtoul(j["max_kb_per_s"].c_str(), nullptr, 10), j["reason"]);
+        } else if (ev == "frame_cap" && on_frame_cap) {
+            on_frame_cap(j["target"], (unsigned)std::strtoul(j["fps"].c_str(), nullptr, 10), j["reason"]);
         } else if (ev == "quarantine") {
             quarantine = j["reason"].empty() ? std::string("quarantined") : j["reason"];
             if (on_quarantine)
@@ -652,6 +659,10 @@ std::string Client::layer_json(uint32_t ref, const Layer &l) const
             kv.push_back({"depth", "1"});
         if (l.co.once)
             kv.push_back({"once", "1"});
+        if (l.co.samples == 4)
+            kv.push_back({"samples", "4"});
+        if (l.co.share)
+            kv.push_back({"share", num(l.co.share)});
         kv.push_back({"clear", json_quote(num(l.co.clear[0]) + " " + num(l.co.clear[1]) + " " + num(l.co.clear[2]) +
                                           " " + num(l.co.clear[3]))});
         const std::pair<const char *, const std::string *> named[] = {{"sampling", &l.co.sampler.sampling},
@@ -899,8 +910,13 @@ bool Client::set_text_style(uint32_t ref, const TextLayerOptions &to)
 
 uint32_t Client::canvas(const CanvasOptions &co)
 {
-    if (!co.w || !co.h || co.w > 2048 || co.h > 2048)
+    if (!co.w || !co.h || co.w > 2048 || co.h > 2048 || (co.samples != 1 && co.samples != 4))
         return 0;
+    if (co.share) {
+        auto sh = layers_.find(co.share);
+        if (sh == layers_.end() || sh->second.kind != "canvas" || sh->second.co.share)
+            return 0;
+    }
     Layer l;
     l.kind = "canvas";
     l.co = co;
@@ -1263,6 +1279,8 @@ bool Client::geometry(uint32_t ref, uint32_t part, const Geometry &g)
     const size_t v = g.positions.size() / 3;
     if (g.positions.size() % 3 || v < 1 || v > kMaxMeshVertices || (!g.normals.empty() && g.normals.size() != v * 3) ||
         (!g.texcoords.empty() && g.texcoords.size() != v * 2) || (!g.colors.empty() && g.colors.size() != v * 4) ||
+        (!g.texcoords1.empty() && g.texcoords1.size() != v * 2) ||
+        (!g.texcoords2.empty() && g.texcoords2.size() != v * 2) || (!g.colors1.empty() && g.colors1.size() != v * 4) ||
         g.indices.empty() || g.indices.size() > kMaxMeshIndices)
         return false;
     for (uint16_t i : g.indices)
@@ -1271,9 +1289,29 @@ bool Client::geometry(uint32_t ref, uint32_t part, const Geometry &g)
     std::string &m = it->second.parts[part].geometry;
     m = mesh_message(ref, part, (uint32_t)v, g.positions.data(), g.normals.empty() ? nullptr : g.normals.data(),
                      g.texcoords.empty() ? nullptr : g.texcoords.data(), g.colors.empty() ? nullptr : g.colors.data(),
-                     (uint32_t)g.indices.size(), g.indices.data());
+                     g.texcoords1.empty() ? nullptr : g.texcoords1.data(),
+                     g.texcoords2.empty() ? nullptr : g.texcoords2.data(),
+                     g.colors1.empty() ? nullptr : g.colors1.data(), (uint32_t)g.indices.size(), g.indices.data());
     if (!held(ref))
         queue_message(m);
+    send_now();
+    return true;
+}
+
+bool Client::part_set(uint32_t ref, uint32_t part, const PartSet &ps)
+{
+    auto it = layers_.find(ref);
+    if (it == layers_.end() || !it->second.parts.count(part) || ps.count < -1 || ps.count > 256)
+        return false;
+    std::vector<std::pair<std::string, std::string>> kv = {
+        {"op", json_quote("part_set")}, {"ref", num(ref)}, {"part", num(part)}, {"visible", flag(ps.visible)}};
+    if (ps.count >= 0)
+        kv.push_back({"count", num((uint32_t)ps.count)});
+    if (ps.order != INT32_MIN)
+        kv.push_back({"order", num(ps.order)});
+    std::string &m = it->second.parts[part].draw;
+    m = json_object(kv);
+    queue_for(ref, m);
     send_now();
     return true;
 }

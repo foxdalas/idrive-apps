@@ -228,9 +228,20 @@ void put_floats(std::string *s, const float *v, size_t n)
 #endif
 }
 
+/* The optional attributes in their order in the body: mask bit, floats a
+ * vertex. */
+const struct {
+    uint8_t bit;
+    uint32_t width;
+} kMeshArrays[] = {{kMeshNormals, 3},    {kMeshTexcoords, 2},  {kMeshColors, 4},
+                   {kMeshTexcoords1, 2}, {kMeshTexcoords2, 2}, {kMeshColors1, 4}};
+
 uint32_t mesh_floats(uint8_t mask)
 {
-    return 3 + (mask & kMeshNormals ? 3 : 0) + (mask & kMeshTexcoords ? 2 : 0) + (mask & kMeshColors ? 4 : 0);
+    uint32_t n = 3;
+    for (const auto &a : kMeshArrays)
+        n += mask & a.bit ? a.width : 0;
+    return n;
 }
 
 }  // namespace
@@ -238,8 +249,18 @@ uint32_t mesh_floats(uint8_t mask)
 std::string mesh_message(uint32_t ref, uint32_t part, uint32_t vertices, const float *position, const float *normal,
                          const float *texcoord, const float *color, uint32_t indices, const uint16_t *index)
 {
-    const uint8_t mask = (uint8_t)((normal ? kMeshNormals : 0) | (texcoord ? kMeshTexcoords : 0) |
-                                   (color ? kMeshColors : 0));
+    return mesh_message(ref, part, vertices, position, normal, texcoord, color, nullptr, nullptr, nullptr, indices,
+                        index);
+}
+
+std::string mesh_message(uint32_t ref, uint32_t part, uint32_t vertices, const float *position, const float *normal,
+                         const float *texcoord, const float *color, const float *texcoord1, const float *texcoord2,
+                         const float *color1, uint32_t indices, const uint16_t *index)
+{
+    const float *const arrays[] = {normal, texcoord, color, texcoord1, texcoord2, color1};
+    uint8_t mask = 0;
+    for (size_t k = 0; k < 6; k++)
+        mask |= arrays[k] ? kMeshArrays[k].bit : 0;
     std::string body;
     body.reserve(17 + (size_t)vertices * mesh_floats(mask) * 4 + (size_t)indices * 2);
     put32(&body, ref);
@@ -248,12 +269,9 @@ std::string mesh_message(uint32_t ref, uint32_t part, uint32_t vertices, const f
     put32(&body, indices);
     body.push_back((char)mask);
     put_floats(&body, position, (size_t)vertices * 3);
-    if (normal)
-        put_floats(&body, normal, (size_t)vertices * 3);
-    if (texcoord)
-        put_floats(&body, texcoord, (size_t)vertices * 2);
-    if (color)
-        put_floats(&body, color, (size_t)vertices * 4);
+    for (size_t k = 0; k < 6; k++)
+        if (arrays[k])
+            put_floats(&body, arrays[k], (size_t)vertices * kMeshArrays[k].width);
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
     if (indices)
         body.append(reinterpret_cast<const char *>(index), (size_t)indices * sizeof(uint16_t));
@@ -277,8 +295,9 @@ bool parse_mesh(const char *body, size_t n, MeshHeader *out, std::string *err)
     m.vertices = get32(p + 8);
     m.indices = get32(p + 12);
     m.mask = p[16];
-    if (m.mask & ~(kMeshNormals | kMeshTexcoords | kMeshColors)) {
-        *err = "mesh mask bits are 1 (normals), 2 (texcoords) and 4 (colors)";
+    if (m.mask & ~kMeshMask) {
+        *err = "mesh mask bits are 1 (normals), 2 (texcoords), 4 (colors), 8 (texcoords1), 16 (texcoords2) and 32 "
+               "(colors1)";
         return false;
     }
     if (m.vertices < 1 || m.vertices > kMaxMeshVertices) {
@@ -327,16 +346,12 @@ bool parse_mesh(const char *body, size_t n, MeshHeader *out, std::string *err)
     const unsigned char *a = f;
     m.position = a;
     a += (size_t)m.vertices * 12;
-    if (m.mask & kMeshNormals) {
-        m.normal = a;
-        a += (size_t)m.vertices * 12;
-    }
-    if (m.mask & kMeshTexcoords) {
-        m.texcoord = a;
-        a += (size_t)m.vertices * 8;
-    }
-    if (m.mask & kMeshColors)
-        m.color = a;
+    const uint8_t **const slots[] = {&m.normal, &m.texcoord, &m.color, &m.texcoord1, &m.texcoord2, &m.color1};
+    for (size_t k = 0; k < 6; k++)
+        if (m.mask & kMeshArrays[k].bit) {
+            *slots[k] = a;
+            a += (size_t)m.vertices * kMeshArrays[k].width * 4;
+        }
     m.index = idx;
     *out = m;
     return true;

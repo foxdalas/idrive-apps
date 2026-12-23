@@ -34,7 +34,9 @@ public:
     static const uint32_t kMaxSide = 2048;
     static const uint64_t kMaxTargetPixels = 2048 * 2048;
 
-    Canvas(uint32_t id, int target, const CanvasSpec &spec);
+    /* share: the canvas whose buffers it draws in (CanvasSpec::share),
+     * attached before it; null: its own. */
+    Canvas(uint32_t id, int target, const CanvasSpec &spec, const Canvas *share = nullptr);
     ~Canvas();
     /* Why such a canvas cannot be. */
     static const char *spec_error(const CanvasSpec &spec);
@@ -42,12 +44,19 @@ public:
     uint32_t id() const { return id_; }
     int target() const { return target_; }
     const CanvasSpec &spec() const { return spec_; }
-    uint64_t pixels() const { return (uint64_t)spec_.w * spec_.h; }
+    /* What its passes draw: its pixels times its samples. */
+    uint64_t pixels() const { return (uint64_t)spec_.w * spec_.h * spec_.samples; }
     /* What it holds of the display's memory, counted in the service's
-     * pixel memory: RGBA8 twice (what its passes draw, and the copy layers
-     * sample), and as much again for a depth-stencil buffer. */
-    static uint64_t memory(const CanvasSpec &s) { return (uint64_t)s.w * s.h * 4 * (s.depth ? 3 : 2); }
-    uint64_t memory() const { return memory(spec_); }
+     * pixel memory: RGBA8 the copy layers sample, and unless it shares
+     * another's (shared), what its passes draw in: RGBA8 times its samples,
+     * and as much again for a depth-stencil buffer. */
+    static uint64_t memory(const CanvasSpec &s, bool shared)
+    {
+        const uint64_t px = (uint64_t)s.w * s.h;
+        return px * 4 + (shared ? 0 : px * 4 * s.samples * (s.depth ? 2 : 1));
+    }
+    uint64_t memory() const { return memory(spec_, share_ != nullptr); }
+    const Canvas *share() const { return share_; }
 
     /* Made in a published scene; false when the renderer refuses it. */
     bool attach(Graph *g);
@@ -66,11 +75,20 @@ public:
     /* Drawn in the next flush: every frame while enabled, or once and
      * touched since it was last drawn. */
     bool due() const { return handle_ && (spec_.once ? dirty_ : enabled_); }
+    /* Not drawn once: drawn at most fps times a second while enabled (the
+     * frame guard), drawn once and redrawn on stage(); 0: every frame. */
+    void pace(uint32_t fps);
+    uint32_t paced() const { return fps_; }
+    /* What the display's GPU draws each time it is drawn: what its passes
+     * draw and its copy. */
+    uint64_t draw_pixels() const { return pixels() + (uint64_t)spec_.w * spec_.h; }
+    /* Milliseconds to its next paced redraw; -1: none due by time. */
+    int64_t wake_in_ms(int64_t now_ms) const;
     /* A canvas drawn every frame drawn or not (Graph::enable_canvas); true
      * when that changed. One drawn once is always enabled. */
     bool enable(bool on);
-    /* Its redraw, when due; the caller flushes. */
-    Stage stage();
+    /* Its redraw, when due (paced: its time come); the caller flushes. */
+    Stage stage(int64_t now_ms = 0);
     void committed(bool ok);
 
 private:
@@ -78,11 +96,14 @@ private:
     uint32_t id_;
     int target_;
     CanvasSpec spec_;
+    const Canvas *share_;
     Graph *g_ = nullptr;
     int handle_ = 0;
     std::unique_ptr<Adapter> adapter_;
     std::string refused_;
     bool dirty_ = false, staged_ = false, enabled_ = true;
+    uint32_t fps_ = 0;
+    int64_t drawn_ms_ = -1;   /* its last paced redraw */
 };
 
 }  // namespace crs

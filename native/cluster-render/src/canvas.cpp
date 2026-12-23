@@ -57,6 +57,12 @@ public:
     int part(int view, int effect, const PartLook &look) override { return g_->part(view, effect, look); }
     int node(int view) override { return g_->node(view); }
     bool parent(int part, int parent) override { return g_->parent(part, parent); }
+    bool part_draw(int part, bool visible, uint32_t instances) override
+    {
+        return g_->part_draw(part, visible, instances);
+    }
+    bool part_order(int part, int32_t rank) override { return g_->part_order(part, rank); }
+    bool pace_canvas(int canvas, bool paced) override { return g_->pace_canvas(canvas, paced); }
     bool geometry(int part, const Geometry &g) override { return g_->geometry(part, g); }
     bool pose(int part, const Pose &p) override { return g_->pose(part, p); }
     void drop_part(int part) override { g_->drop_part(part); }
@@ -74,7 +80,10 @@ private:
     int canvas_;
 };
 
-Canvas::Canvas(uint32_t id, int target, const CanvasSpec &spec) : id_(id), target_(target), spec_(spec) {}
+Canvas::Canvas(uint32_t id, int target, const CanvasSpec &spec, const Canvas *share)
+    : id_(id), target_(target), spec_(spec), share_(share)
+{
+}
 
 Canvas::~Canvas() {}
 
@@ -88,6 +97,8 @@ const char *Canvas::spec_error(const CanvasSpec &s)
         return "a canvas has no mip levels: sample it nearest, bilinear or one way each";
     if (s.sampler.anisotropy < 1 || s.sampler.anisotropy > 16)
         return "anisotropy is 1 to 16";
+    if (s.samples != 1 && s.samples != 4)
+        return "a canvas's samples are 1 or 4";
     for (float c : s.clear)
         if (!(c >= 0.0f && c <= 1.0f))
             return "clear is four numbers from 0 to 1";
@@ -97,7 +108,9 @@ const char *Canvas::spec_error(const CanvasSpec &s)
 bool Canvas::attach(Graph *g)
 {
     g_ = g;
-    handle_ = g->canvas(spec_);
+    CanvasSpec made = spec_;
+    made.share = share_ ? share_->buffer() : 0;
+    handle_ = share_ && !made.share ? 0 : g->canvas(made);
     if (!handle_) {
         g_ = nullptr;
         refused_ = "the renderer refused the " + std::to_string(spec_.w) + "x" + std::to_string(spec_.h) + " canvas";
@@ -107,7 +120,31 @@ bool Canvas::attach(Graph *g)
     refused_.clear();
     adapter_.reset(new Adapter(g, handle_));
     dirty_ = enabled_ = true;
+    drawn_ms_ = -1;
+    if (fps_ && !g_->pace_canvas(handle_, true))
+        log_warn("canvas %u: not paced", id_);
     return true;
+}
+
+void Canvas::pace(uint32_t fps)
+{
+    if (spec_.once || fps == fps_)
+        return;
+    const bool was = fps_ != 0;
+    fps_ = fps;
+    drawn_ms_ = -1;
+    if (g_ && was != (fps != 0) && !g_->pace_canvas(handle_, fps != 0))
+        log_warn("canvas %u: not %s", id_, fps ? "paced" : "drawn every frame again");
+}
+
+int64_t Canvas::wake_in_ms(int64_t now_ms) const
+{
+    if (!g_ || !fps_ || !enabled_)
+        return -1;
+    if (drawn_ms_ < 0)
+        return 1;
+    const int64_t at = drawn_ms_ + 1000 / fps_;
+    return at > now_ms ? at - now_ms : 1;
 }
 
 bool Canvas::enable(bool on)
@@ -132,9 +169,18 @@ void Canvas::detach(bool drop)
     staged_ = false;
 }
 
-Stage Canvas::stage()
+Stage Canvas::stage(int64_t now_ms)
 {
     staged_ = false;
+    if (g_ && fps_ && enabled_) {
+        if (drawn_ms_ >= 0 && now_ms - drawn_ms_ < 1000 / fps_)
+            return Stage::Idle;
+        if (!g_->redraw(handle_))
+            return Stage::Failed;
+        drawn_ms_ = now_ms;
+        staged_ = true;
+        return Stage::Wrote;
+    }
     if (!g_ || !dirty_ || !spec_.once)
         return Stage::Idle;
     if (!g_->redraw(handle_))

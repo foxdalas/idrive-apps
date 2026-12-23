@@ -33,6 +33,8 @@ Service::Service(Gpu *gpu, Port *port, const ServiceConfig &cfg) : cfg_(cfg), sl
     comp_->set_file_tick_ms(1000 / std::max(1, cfg_.fps));
     comp_->set_fade_ms(cfg_.fade_ms);
     comp_->set_instancing(cfg_.instancing);
+    comp_->set_uniform_vectors(cfg_.vertex_uniform_vectors, cfg_.fragment_uniform_vectors);
+    comp_->set_frame_guard(cfg_.frame_guard);
     slots_.set_scenes(comp_.get());
     Governor *gov = &comp_->governor();
     slots_.on_evidence = [this, gov](Evidence e, const std::string &detail, int64_t now_ms) {
@@ -190,7 +192,7 @@ void Service::write_status(int64_t now_ms)
     stamp.slots = slots_.status_generation();
     stamp.port = slots_.port().status_generation();
     stamp.server = server_->status_generation();
-    stamp.gov = comp_->governor().generation();
+    stamp.gov = comp_->governor().generation() + comp_->frame_guard_generation();
     stamp.memory = memory_->generation();
     stamp.console_live = slots_.console_live(now_ms);
     if (stamp == status_stamp_)

@@ -142,6 +142,8 @@ Compositor::~Compositor()
 bool Compositor::init(std::string *err)
 {
     targets_.resize(slots_->targets().size());
+    for (Target &t : targets_)
+        t.guard.configure(guard_cfg_);
     atlas_fx_ = gpu_->effect(kQuadVertexShader, crk::kAtlasFragmentShader, err);
     if (atlas_fx_)
         block_fx_ = gpu_->effect(kQuadVertexShader, crk::kBlockFragmentShader, err);
@@ -761,9 +763,31 @@ bool Compositor::add_part(uint64_t owner, uint32_t layer, uint32_t part, const s
         *err = "instances are off on this cluster (cluster-render.conf)";
         return false;
     }
+    if (client_parts(owner) >= kClientParts) {
+        *err = "a client's mesh layers have at most " + std::to_string(kClientParts) + " parts together";
+        return false;
+    }
     if (!vs.empty() || !fs.empty()) {   /* else a pivot */
         if (!(fx = compile(vs, fs, err)))
             return false;
+        /* Within what every GPU links (uniform_vectors()): a stage past it
+         * would fail on the display, holding up the target's scene. An
+         * array sized by a define takes its size as compiled. */
+        std::map<std::string, uint32_t> sizes;
+        std::vector<EffectInput> compiled;
+        if (gpu_->inputs(fx, &compiled))
+            for (const EffectInput &in : compiled)
+                sizes[in.name] = in.elements;
+        const uint32_t v = uniform_vectors(vs, sizes), f = uniform_vectors(fs, sizes);
+        if (v > vertex_vectors_ || f > fragment_vectors_) {
+            drop_effect(fx);
+            const bool vert = v > vertex_vectors_;
+            *err = std::string("the part's ") + (vert ? "vertex" : "fragment") + " shader's uniforms take " +
+                   std::to_string(vert ? v : f) + " vectors; the display takes " +
+                   std::to_string(vert ? vertex_vectors_ : fragment_vectors_) +
+                   " (hello uniform_vectors, fragment_uniform_vectors)";
+            return false;
+        }
         attrs = gpu_->attributes(fx);
         if (!(attrs & kAttrPosition)) {
             drop_effect(fx);
@@ -798,6 +822,58 @@ bool Compositor::geometry(uint64_t owner, uint32_t layer, uint32_t part, MeshDat
         return false;
     }
     MeshLayer *m = static_cast<MeshLayer *>(e.layer.get());
+    const size_t bytes = e.pixel_bytes - m->part_bytes(part) + data.bytes();
+    if (memory() - e.pixel_bytes + bytes > limits_.pixel_bytes) {
+        *err = "the service's pixel memory is full";
+        return false;
+    }
+    if (!m->set_geometry(part, std::move(data), now_ms, err, target_room(m)))
+        return false;
+    e.pixel_bytes = bytes;
+    return true;
+}
+
+void Compositor::set_frame_guard(const FrameGuardConfig &c)
+{
+    for (Target &t : targets_)
+        t.guard.configure(c);
+    guard_cfg_ = c;
+}
+
+uint64_t Compositor::frame_guard_generation() const
+{
+    uint64_t g = 0;
+    for (const Target &t : targets_)
+        g += t.guard.generation();
+    return g;
+}
+
+void Compositor::guard_frames(int ti, Target &t, int64_t now_ms, uint64_t cpu_us)
+{
+    uint64_t every = 0;
+    bool any = false;
+    for (const auto &ck : canvases_) {
+        const Canvas &cv = *ck.second.canvas;
+        if (cv.target() != ti || !cv.attached() || cv.spec().once)
+            continue;
+        any = true;
+        if (!cv.paced() && cv.due())
+            every += cv.draw_pixels();
+    }
+    /* only the service's own canvases slow down: none, nothing to guard */
+    if (!any)
+        return;
+    if (!t.guard.sample(now_ms, cpu_us, every, t.drawn_px))
+        return;
+    status_gen_++;
+    for (auto &ck : canvases_)
+        if (ck.second.canvas->target() == ti)
+            ck.second.canvas->pace(t.guard.fps());
+    t.dirty = true;
+}
+
+uint64_t Compositor::target_room(const MeshLayer *m) const
+{
     /* what the target's other mesh layers draw, on screen or in a canvas */
     uint64_t others = 0;
     auto count = [&](const std::map<uint32_t, Entry> &in) {
@@ -809,18 +885,44 @@ bool Compositor::geometry(uint64_t owner, uint32_t layer, uint32_t part, MeshDat
     count(layers_);
     for (const auto &ck : canvases_)
         count(ck.second.layers);
-    const size_t bytes = e.pixel_bytes - m->part_bytes(part) + data.bytes();
-    if (memory() - e.pixel_bytes + bytes > limits_.pixel_bytes) {
-        *err = "the service's pixel memory is full";
+    return others < kMaxTargetIndices ? kMaxTargetIndices - others : 0;
+}
+
+bool Compositor::part_draw(uint64_t owner, uint32_t layer, uint32_t part, bool visible, uint32_t count,
+                           std::string *err)
+{
+    Entry *en = find(layer);
+    if (!en || en->owner != owner) {
+        *err = "no such layer";
         return false;
     }
-    if (!m->set_geometry(part, std::move(data), now_ms, err, others < kMaxTargetIndices ? kMaxTargetIndices - others : 0))
+    if (en->layer->layer_kind() != LayerKind::Mesh) {
+        *err = "parts are for mesh layers";
         return false;
-    e.pixel_bytes = bytes;
+    }
+    MeshLayer *m = static_cast<MeshLayer *>(en->layer.get());
+    if (!m->set_draw(part, visible, count, err, target_room(m)))
+        return false;
+    touch(m);
     return true;
 }
 
-uint32_t Compositor::add_canvas(uint64_t owner, int target, const CanvasSpec &spec, std::string *err)
+uint32_t Compositor::client_parts(uint64_t owner) const
+{
+    uint32_t n = 0;
+    auto count = [&](const std::map<uint32_t, Entry> &in) {
+        for (const auto &kv : in)
+            if (kv.second.owner == owner && kv.second.layer->layer_kind() == LayerKind::Mesh)
+                n += (uint32_t)static_cast<const MeshLayer *>(kv.second.layer.get())->parts();
+    };
+    count(layers_);
+    for (const auto &ck : canvases_)
+        count(ck.second.layers);
+    return n;
+}
+
+uint32_t Compositor::add_canvas(uint64_t owner, int target, const CanvasSpec &spec, std::string *err,
+                                uint32_t share)
 {
     if (target < 0 || target >= (int)targets_.size()) {
         *err = "unknown target";
@@ -830,8 +932,25 @@ uint32_t Compositor::add_canvas(uint64_t owner, int target, const CanvasSpec &sp
         *err = e;
         return 0;
     }
+    const Canvas *with = nullptr;
+    if (share) {
+        auto sh = canvases_.find(share);
+        if (sh == canvases_.end() || sh->second.owner != owner) {
+            *err = "share is a canvas of the client's";
+            return 0;
+        }
+        with = sh->second.canvas.get();
+        const CanvasSpec &o = with->spec();
+        if (with->share() || with->target() != target || o.w != spec.w || o.h != spec.h ||
+            o.samples != spec.samples || o.depth != spec.depth || o.once != spec.once) {
+            *err = "a canvas shares one of its own that shares none, on its target, of the same w, h, samples, "
+                   "depth and once";
+            return 0;
+        }
+    }
     uint32_t mine = 0;
-    uint64_t pixels = (uint64_t)spec.w * spec.h, own = Canvas::memory(spec);
+    const uint64_t mem = Canvas::memory(spec, with != nullptr);
+    uint64_t pixels = (uint64_t)spec.w * spec.h * spec.samples, own = mem;
     for (const auto &kv : canvases_) {
         mine += kv.second.owner == owner;
         if (kv.second.owner == owner)
@@ -853,13 +972,14 @@ uint32_t Compositor::add_canvas(uint64_t owner, int target, const CanvasSpec &sp
                std::to_string(limits_.pixel_bytes / 2 / 1024) + " KB)";
         return 0;
     }
-    if (memory() + Canvas::memory(spec) > limits_.pixel_bytes) {
+    if (memory() + mem > limits_.pixel_bytes) {
         *err = "the service's pixel memory is full";
         return 0;
     }
     const uint32_t id = next_id_++;
     CanvasEntry &ce = canvases_[id];
-    ce.canvas.reset(new Canvas(id, target, spec));
+    ce.canvas.reset(new Canvas(id, target, spec, with));
+    ce.canvas->pace(targets_[target].guard.fps());
     ce.owner = owner;
     Target &t = targets_[target];
     if (t.graph) {
@@ -1364,8 +1484,13 @@ bool Compositor::remove_asset(uint64_t owner, uint32_t id, std::string *err)
     }
     auto cv = canvases_.find(id);
     if (cv != canvases_.end() && cv->second.owner == owner) {
-        if (!cv->second.layers.empty() || sampled(id)) {
-            *err = cv->second.layers.empty() ? "canvas in use" : "canvas in use: its layers go first";
+        bool shared = false;
+        for (const auto &ck : canvases_)
+            shared = shared || ck.second.canvas->share() == cv->second.canvas.get();
+        if (!cv->second.layers.empty() || sampled(id) || shared) {
+            *err = !cv->second.layers.empty() ? "canvas in use: its layers go first"
+                   : shared                   ? "canvas in use: the canvases sharing it go first"
+                                              : "canvas in use";
             return false;
         }
         Target &t = targets_[cv->second.canvas->target()];
@@ -2786,10 +2911,14 @@ void Compositor::render(int64_t now_ms)
     render_order_.insert(render_order_.end(), render_later_.begin(), render_later_.end());
     refill_keys(now_ms);
     for (int ti : render_order_) {
-        if (targets_[ti].file && !targets_[ti].graph)
+        if (targets_[ti].file && !targets_[ti].graph) {
             render_file(ti, targets_[ti], now_ms);
-        else
-            render_target(ti, targets_[ti], now_ms);
+            continue;
+        }
+        const int64_t t0 = clock_us_();
+        targets_[ti].drawn_px = 0;
+        render_target(ti, targets_[ti], now_ms);
+        guard_frames(ti, targets_[ti], now_ms, (uint64_t)std::max<int64_t>(0, clock_us_() - t0));
     }
     /* Video objects waiting for another target's flush to drop buffers. */
     for (const Target &t : targets_)
@@ -2910,9 +3039,10 @@ void Compositor::render_target(int ti, Target &t, int64_t now_ms)
             Canvas &cv = *ck.second.canvas;
             if (cv.target() != ti)
                 continue;
-            const Stage s = cv.stage();
+            const Stage s = cv.stage(now_ms);
             if (s == Stage::Idle)
                 continue;
+            t.drawn_px += cv.draw_pixels();
             staged_canvases.push_back(&cv);
             wrote = wrote || s == Stage::Wrote;
             failed = failed || s == Stage::Failed;
@@ -3572,10 +3702,18 @@ int64_t Compositor::wake_in_ms(int64_t now_ms) const
         if (slots_->flushing(kv.second.layer->target()))
             at(kv.second.layer->wake_in_ms(now_ms));
     if (!canvases_.empty())
-        for (const auto &ck : canvases_)
+        for (const auto &ck : canvases_) {
             for (const auto &kv : ck.second.layers)
                 if (slots_->flushing(kv.second.layer->target()))
                     at(kv.second.layer->wake_in_ms(now_ms));
+            const Canvas &cv = *ck.second.canvas;
+            if (slots_->flushing(cv.target())) {
+                at(cv.wake_in_ms(now_ms));
+                /* drawn every frame: its cost sampled for the frame guard */
+                if (!cv.spec().once && !cv.paced() && cv.due())
+                    at(kGuardSampleMs);
+            }
+        }
     for (size_t ti = 0; ti < targets_.size(); ti++) {
         const Target &t = targets_[ti];
         if (t.composite && slots_->flushing((int)ti))

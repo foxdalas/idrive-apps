@@ -319,8 +319,11 @@ inline PartLook quad_look()
 }
 
 /* Vertex attributes, as bits of a mask: what a part's geometry carries and
- * what its vertex shader reads (a_position, a_normal, a_texcoord, a_color). */
-const unsigned kAttrNormal = 1, kAttrTexcoord = 2, kAttrColor = 4, kAttrPosition = 8;
+ * what its vertex shader reads (a_position, a_normal, a_texcoord, a_color,
+ * and the second and third texture coordinates and the second colour,
+ * a_texcoord1, a_texcoord2, a_color1). */
+const unsigned kAttrNormal = 1, kAttrTexcoord = 2, kAttrColor = 4, kAttrPosition = 8, kAttrTexcoord1 = 16,
+               kAttrTexcoord2 = 32, kAttrColor1 = 64;
 
 /* A part's vertices and triangles. Positions and normals are xyz, texture
  * coordinates uv, colours rgba, one per vertex; an attribute it lacks is
@@ -328,8 +331,31 @@ const unsigned kAttrNormal = 1, kAttrTexcoord = 2, kAttrColor = 4, kAttrPosition
 struct Geometry {
     uint32_t vertices = 0, indices = 0;
     const float *position = nullptr, *normal = nullptr, *texcoord = nullptr, *color = nullptr;
+    const float *texcoord1 = nullptr, *texcoord2 = nullptr, *color1 = nullptr;
     const uint16_t *index = nullptr;
 };
+
+/* Every attribute but a_position: its bit, its name in a vertex shader,
+ * its floats a vertex, and where a Geometry holds it. */
+struct VertexAttribute {
+    unsigned bit;
+    const char *name;
+    uint32_t width;
+    const float *Geometry::*data;
+};
+const VertexAttribute kVertexAttributes[] = {
+    {kAttrNormal, "a_normal", 3, &Geometry::normal},          {kAttrTexcoord, "a_texcoord", 2, &Geometry::texcoord},
+    {kAttrColor, "a_color", 4, &Geometry::color},             {kAttrTexcoord1, "a_texcoord1", 2, &Geometry::texcoord1},
+    {kAttrTexcoord2, "a_texcoord2", 2, &Geometry::texcoord2}, {kAttrColor1, "a_color1", 4, &Geometry::color1}};
+/* The attributes g carries (kAttr* bits, a_position's included). */
+inline unsigned geometry_attributes(const Geometry &g)
+{
+    unsigned bits = kAttrPosition;
+    for (const VertexAttribute &a : kVertexAttributes)
+        if (g.*a.data)
+            bits |= a.bit;
+    return bits;
+}
 
 /* Value: a shared value's (Graph::value), its node a value's handle. */
 enum class Animated { Rotate, Translate, Scale, Uniform, Value };
@@ -594,6 +620,16 @@ struct CanvasSpec {
     float clear[4] = {0, 0, 0, 0};
     Sampler sampler;
     bool once = false;
+    /* 1, or 4: drawn at twice each side (2x2 samples a pixel, ordered
+     * grid), and each pixel of what layers sample the average of its four
+     * (PROTOCOL.md "Canvas samples"). */
+    uint32_t samples = 1;
+    /* A canvas made before in the same graph, of the same sides, samples,
+     * depth and once, that is not itself sharing: this one's passes draw in
+     * its colour and depth buffers (after its copy pass, so it keeps its
+     * picture) and only what layers sample is this one's own. 0: its own
+     * buffers. Given to Graph::canvas() as the other's handle. */
+    int share = 0;
 };
 
 /* Canvases' render orders (Graph::canvas): a block of kCanvasSpan each,
@@ -613,6 +649,8 @@ struct CanvasReadback {
     int depth_format = -1, depth_type = -1, depth_access = -1;
     bool copy_writes_alpha = false, copy_blends = true, enabled = false;
     int32_t first_order = 0, copy_order = 0;
+    uint32_t color_w = 0, color_h = 0;   /* what its passes draw in */
+    bool borrowed = false;                /* those buffers another canvas's */
 };
 
 /* One target's scene. */
@@ -713,6 +751,15 @@ public:
     /* The part (or node) it follows as the library holds it, 0 for the
      * view; false where the backend cannot say (tests). */
     virtual bool read_parent(int, int *) { return false; }
+    /* Whether the part draws, and how many of its instances (1 to its
+     * look's instances; 0 draws nothing): instance data indexed by
+     * gl_InstanceID is drawn only as far as it is in use, and a part
+     * hidden or at 0 costs the GPU nothing. False where the backend has
+     * no such state. */
+    virtual bool part_draw(int, bool, uint32_t) { return false; }
+    /* The part's place in its view's draw order: lower first (its layer's
+     * rank of it, MeshLayer). False where the backend has none. */
+    virtual bool part_order(int, int32_t) { return false; }
 
     /* Plays a by the renderer, nothing sent per frame, on:
      * - a quad: Rotate 1 value (degrees clockwise about its pivot), Translate
@@ -812,6 +859,10 @@ public:
     /* A canvas not drawn once: drawn each frame while enabled (as it is
      * made), not drawn at all while not, keeping its last picture. */
     virtual bool enable_canvas(int, bool) { return false; }
+    /* A canvas not drawn once, paced (the frame guard, frame_guard.h):
+     * drawn once, and again only on redraw(), as one drawn once is; not
+     * paced: drawn each frame again. False where the backend cannot. */
+    virtual bool pace_canvas(int, bool) { return false; }
     /* What the library holds for the canvas; false where it cannot say. */
     virtual bool read_canvas(int, CanvasReadback *) const { return false; }
     virtual int quad_in(int canvas, int effect, const Rect &r) { return canvas ? 0 : quad(effect, r); }

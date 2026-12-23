@@ -49,8 +49,9 @@ lacks.
 | `text` | `ref` (a text layer), any of `text`, `align`, `spacing`, `size`, `color` ([below](#text)) |
 | `value` | `ref`, `target`, `type` (`float` default, `vec2`, `vec3`, `vec4`), `v` ([below](#shared-values)); sent again with its ref, `v` alone: set |
 | `link` | `ref` (an effect or mesh layer), `part` (a mesh layer's), `name` (the shader's uniform), `value` (a value's ref on the same target; 0: unlinked) ([below](#shared-values)) |
-| `part` | `ref` (a mesh layer), `part` (1 or more), `vs`, `fs`, `depth` (1 default: tested less-or-equal and written; 0), `cull` (`back` default, `front`, `none`), `blend` (`alpha` default, `add`, `none`), and the rest of its render state ([below](#render-state)); or `node` 1 and no shaders: a pivot ([below](#part-hierarchies)); `parent` (a part made before it, [below](#part-hierarchies)); `draw` and `instances` ([below](#draw-modes-and-instances)) |
+| `part` | `ref` (a mesh layer), `part` (1 or more), `vs`, `fs`, `depth` (1 default: tested less-or-equal and written; 0), `cull` (`back` default, `front`, `none`), `blend` (`alpha` default, `add`, `none`), and the rest of its render state ([below](#render-state)); or `node` 1 and no shaders: a pivot ([below](#part-hierarchies)); `parent` (a part made before it, [below](#part-hierarchies)); `draw` and `instances` ([below](#draw-modes-and-instances)); `count` and `visible` ([below](#instance-data)) |
 | `transform` | `ref`, `part`, any of `tx`, `ty`, `tz`, `rx`, `ry`, `rz` (degrees, right-handed), `sx`, `sy`, `sz` |
+| `part_set` | `ref`, `part`, any of `visible` (0/1), `count` (instances drawn, 0 to the part's `instances`) ([below](#instance-data)); to a service whose hello has `part_set` 1 |
 | `animate` | `ref`, `part`, `anim`, `property`, `name`, `keys`, `loop`, `interp` ([below](#animations)); `ref` a value's: `property` `value` or none, no `part` or `name` |
 | `stop` | `ref`, `anim` |
 | `scene` | `ref`, `target`, `file`, `res`, `sha256`, `contend`, `layers`, `layers_order`, `over_order` ([below](#scene-files)); sent again with its ref, another file in place |
@@ -496,13 +497,77 @@ renderer would hold up the whole target's scene, every app's content on
 it, until it gave up on the effect.
 
 What a frame draws is bounded, in indices drawn (a part's indices times its
-instances): a part at most 196,605 (65,535 triangles, as many as one part's
+instances, or with `part_set` 1 its `count` while it is visible): a part at most 196,605 (65,535 triangles, as many as one part's
 geometry holds without instances), a mesh layer's parts together 393,216,
 and every mesh layer on a target, of every client, on screen and in
 canvases, 786,432 (262,144 triangles). Geometry past one of them is refused
-(`a part draws at most 196605 indices: ...`, `a mesh layer's parts draw at
+(`a part draws at most 196605 indices: its indices times its instances drawn`, `a mesh layer's parts draw at
 most 393216 indices together`, `a target's mesh layers draw at most 786432
 indices together`).
+
+### Instance data
+
+Send these only to a service whose hello has `part_set` 1. A part's
+`count` (sent with its `part`, or later with `part_set`) is how many of its
+`instances` are drawn now, 0 to `instances` (default all), and `visible`
+(1 default) whether it draws at all; both are kept and made again in each
+new scene. A part hidden or at `count` 0 is out of its layer's render group:
+it costs the GPU nothing and what follows it ([below](#part-hierarchies))
+still draws. The [index bounds](#draw-modes-and-instances) count what is
+drawn, a part's indices times its `count` while visible: geometry may be
+sent at `count` 0, and a `part_set` that would draw past a bound is refused
+with the bound's reason, nothing changed.
+
+Per-instance data is uniform arrays indexed by `gl_InstanceID` in a GLSL ES
+3.00 vertex shader (there are no per-instance attributes): `uniform` with
+`type` and `part`, up to 1,024 numbers an array, 32 uniforms and 4,096
+numbers a part ([Uniforms](#uniforms)). Every GPU links only so many
+uniform vectors a stage: the hello's `uniform_vectors` (vertex, 256 as
+shipped: GLSL ES 3.00's least) and `fragment_uniform_vectors` (224).
+A part's shaders are counted from their declarations when the part comes,
+a `float`, `int`, `bool` or vector one vector, a `matN` N, an array its
+elements times that (an array sized by a define, its size as compiled),
+samplers none, comments and `#` lines left out so every `#if` branch counts;
+past either, the part is refused (`the part's vertex shader's uniforms take
+257 vectors; the display takes 256`) and nothing reaches the display, whose
+renderer would otherwise fail on the shader and hold up the target's scene.
+`cluster-render.conf` raises both once the cluster's GPU limits are known.
+
+A mesh layer has at most 256 parts, a client's mesh layers 1,024 together
+(past it: `a client's mesh layers have at most 1024 parts together`).
+
+**Splitting a large set.** Pack each instance's data into vec4s, so no
+vector is half empty (a vec3 array takes a whole vector an element), and
+put as many instances in one part as its vertex shader's vectors allow:
+
+    per part = floor((uniform_vectors - other vectors of the stage) / vectors an instance)
+
+with `u_mvp` and any other matrix 4 vectors each. Make
+`ceil(cap / per part)` parts of that many `instances`, the same shaders and
+geometry, in one mesh layer (so they share its depth), each sent its slice
+of the arrays, and set each part's `count` to the instances of its slice in
+use (the last one fewer, the rest 0 and drawn nothing). A frame then sends
+only the slices that changed and the counts: the renderer does the per-vertex
+work on the cluster's GPU. At the shipped 256 vectors, with `u_mvp`:
+
+| G65 set | Floats an instance | Vectors | Per part | Parts at the cap |
+|---|---:|---:|---:|---|
+| lane segments (8 vec3) | 24 | 6 | 42 | 1,600: 39 |
+| boundary backgrounds (4 vec3) | 12 | 3 | 84 | 1,600: 20 |
+| markings (4 vec3 + 7 floats) | 19 | 5 | 50 | 1,600: 32 |
+| highlight | 17 | 5 | 50 | 200: 4 |
+| road mask | 19 | 5 | 50 | 100: 2 |
+| LSA, LCW, RGA, ALC, carpet | up to 20 | 5 | 50 | 50: 1 |
+
+Each array stays within 1,024 numbers (42 instances of 6 vectors: 1,008).
+With a GPU known to link 1,024 vectors (`uniform_vectors = 1024`), a lane
+part holds 170 and 10 parts carry 1,600.
+
+```json
+{"op":"part","ref":4,"part":1,"vs":"#version 300 es\nin vec3 a_position;uniform mat4 u_mvp;uniform vec4 u_seg[252];...","fs":"...","instances":42,"count":0}
+{"op":"uniform","ref":4,"part":1,"name":"u_seg","type":"vec4","v":"..."}
+{"op":"part_set","ref":4,"part":1,"count":17}
+```
 
 ### Part hierarchies
 
@@ -1343,7 +1408,7 @@ Every JSON message has `ev`.
 
 | ev | Fields | When |
 |---|---|---|
-| `hello` | `proto`, `backend` (`id7`, or `id8` on iDrive 8), `targets` (`map:1088x480,panel:1920x720,hud:800x480`, `hud:480x240` once the service has found the F Series HUD: then a client with anything on `hud` is closed and connects again, so lay out from each hello's sizes, README.md "Targets"; on iDrive 8 `map:874x749,hud:353x203,guide:702x213,widget:2240x896,popup:2240x896`, then any a drop-in adds, README.md "iDrive 8"), `repeat` (1: takes `repeat`), `always_packed` (1: takes a video layer's `always_packed`; absent from older services), `host_edge` (1: takes a `host`'s `edge_*`; absent from older services), `preload` (1: knows a layer's `preload`; absent from older services), `others_fps` (1: knows a layer's `others_fps`; absent from older services), `render_state` (1: takes the [render state](#render-state) fields), `samplers` (1: takes the [mipmaps and samplers](#mipmaps-and-samplers) fields), `host_layers` (1: takes `host` with `into`, `unhost` and a layer's `hosted`; absent from older services), `host_hide` (1: takes a host's `hide`, [Hosting from layers](#hosting-from-layers); absent from older services), `host_layout` (1: takes a host's `layout` and carries it in the `host` event, [The host's layout](#the-hosts-layout); absent from older services), `host_card` (1: takes a `host`'s `card_*` and carries them in the `host` event, [The host's turn card](#the-hosts-turn-card); absent from older services), `fresh_ms` (1: takes a video layer's `fresh_ms`; absent from older services), `canvas` (1: takes [canvases](#canvases) and the stencil fields), `curves` (1: takes the eased `interp`s, [above](#animations)), `nodes` (1: takes [pivots and parents](#part-hierarchies)), `draw` (1: takes [draw modes](#draw-modes-and-instances)), `instances` (1: takes instances above 1, [same place](#draw-modes-and-instances)), `cube` (1: takes [cube maps](#cube-maps)), `values` (1: takes [shared values](#shared-values)), `text` (1: takes [fonts and text layers](#text); 0 where the renderer refused their shaders; absent from older services), `attributes` (2: takes a part's `a_texcoord1`, `a_texcoord2` and `a_color1`, [Mesh geometry](#mesh-geometry-m); absent from older services), `shm_frames` (1: takes [shared frames](#shared-frames); absent from older services and off Linux), `scene_anim` (1: takes the [edit lines](#scene-edits) `--play` and `--skip`, the display able to play a file's animation sequences; 0 where it cannot; absent from older services), `over_order` (1: takes a `scene`'s `over_order`; absent from older services), `cutout` (1: takes [cut-outs](#cut-outs); 0 where the display can't cut layers (iDrive 8); absent from older services, which answer `unknown op`) | after the client's hello |
+| `hello` | `proto`, `backend` (`id7`, or `id8` on iDrive 8), `targets` (`map:1088x480,panel:1920x720,hud:800x480`, `hud:480x240` once the service has found the F Series HUD: then a client with anything on `hud` is closed and connects again, so lay out from each hello's sizes, README.md "Targets"; on iDrive 8 `map:874x749,hud:353x203,guide:702x213,widget:2240x896,popup:2240x896`, then any a drop-in adds, README.md "iDrive 8"), `repeat` (1: takes `repeat`), `always_packed` (1: takes a video layer's `always_packed`; absent from older services), `host_edge` (1: takes a `host`'s `edge_*`; absent from older services), `preload` (1: knows a layer's `preload`; absent from older services), `others_fps` (1: knows a layer's `others_fps`; absent from older services), `render_state` (1: takes the [render state](#render-state) fields), `samplers` (1: takes the [mipmaps and samplers](#mipmaps-and-samplers) fields), `host_layers` (1: takes `host` with `into`, `unhost` and a layer's `hosted`; absent from older services), `host_hide` (1: takes a host's `hide`, [Hosting from layers](#hosting-from-layers); absent from older services), `host_layout` (1: takes a host's `layout` and carries it in the `host` event, [The host's layout](#the-hosts-layout); absent from older services), `host_card` (1: takes a `host`'s `card_*` and carries them in the `host` event, [The host's turn card](#the-hosts-turn-card); absent from older services), `fresh_ms` (1: takes a video layer's `fresh_ms`; absent from older services), `canvas` (1: takes [canvases](#canvases) and the stencil fields), `curves` (1: takes the eased `interp`s, [above](#animations)), `nodes` (1: takes [pivots and parents](#part-hierarchies)), `draw` (1: takes [draw modes](#draw-modes-and-instances)), `instances` (1: takes instances above 1, [same place](#draw-modes-and-instances)), `cube` (1: takes [cube maps](#cube-maps)), `values` (1: takes [shared values](#shared-values)), `text` (1: takes [fonts and text layers](#text); 0 where the renderer refused their shaders; absent from older services), `attributes` (2: takes a part's `a_texcoord1`, `a_texcoord2` and `a_color1`, [Mesh geometry](#mesh-geometry-m); absent from older services), `part_set` (1: takes a part's `count` and `visible` and the `part_set` op, [Instance data](#instance-data)), `uniform_vectors` and `fragment_uniform_vectors` (the uniform vectors a part's vertex and fragment shader may take, [same place](#instance-data)), `shm_frames` (1: takes [shared frames](#shared-frames); absent from older services and off Linux), `scene_anim` (1: takes the [edit lines](#scene-edits) `--play` and `--skip`, the display able to play a file's animation sequences; 0 where it cannot; absent from older services), `over_order` (1: takes a `scene`'s `over_order`; absent from older services), `cutout` (1: takes [cut-outs](#cut-outs); 0 where the display can't cut layers (iDrive 8); absent from older services, which answer `unknown op`) | after the client's hello |
 | `layer` | `ref`, `state`, `reason` | the layer's state changed |
 | `target` | `target`, `state`, `holder`, `reason`, `retry_in_ms`, `rendering`, `guide_disabled`, `disabled`, optional `hud_wait`, `hud_over` (1, only while shown over stock HUD content, [High3 HUD](#high3-hud); absent otherwise and from older services) | a target's state, guarded HUD wait or `hud_over` changed |
 | `hud_context_expired` | `ref` | the standalone HUD's moving road layer expired, with separate timeouts negotiated |

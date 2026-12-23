@@ -33,6 +33,7 @@ Service::Service(Gpu *gpu, Port *port, const ServiceConfig &cfg) : cfg_(cfg), sl
     comp_->set_file_tick_ms(1000 / std::max(1, cfg_.fps));
     comp_->set_fade_ms(cfg_.fade_ms);
     comp_->set_instancing(cfg_.instancing);
+    comp_->set_uniform_vectors(cfg_.vertex_uniform_vectors, cfg_.fragment_uniform_vectors);
     slots_.set_scenes(comp_.get());
     Governor *gov = &comp_->governor();
     slots_.on_evidence = [this, gov](Evidence e, const std::string &detail, int64_t now_ms) {

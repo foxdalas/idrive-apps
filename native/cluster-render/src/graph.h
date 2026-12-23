@@ -739,6 +739,12 @@ public:
     /* The part (or node) it follows as the library holds it, 0 for the
      * view; false where the backend cannot say (tests). */
     virtual bool read_parent(int, int *) { return false; }
+    /* Whether the part draws, and how many of its instances (1 to its
+     * look's instances; 0 draws nothing): instance data indexed by
+     * gl_InstanceID is drawn only as far as it is in use, and a part
+     * hidden or at 0 costs the GPU nothing. False where the backend has
+     * no such state. */
+    virtual bool part_draw(int, bool, uint32_t) { return false; }
 
     /* Plays a by the renderer, nothing sent per frame, on:
      * - a quad: Rotate 1 value (degrees clockwise about its pivot), Translate

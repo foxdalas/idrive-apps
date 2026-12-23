@@ -3752,7 +3752,7 @@ static void draw_modes()
     r.comp->add_part(1, id, 3, kLitVs, kPartFs, lots, 0, &err);
     ok("bound: a part of 65535 triangles drawn 256 times refused",
        !r.comp->geometry(1, id, 3, tris(65535), r.now, &err) &&
-           err == "a part draws at most 196605 indices: its indices times its instances");
+           err == "a part draws at most 196605 indices: its indices times its instances drawn");
     ok("bound: of 255 triangles 256 times (195840 indices) taken", r.comp->geometry(1, id, 3, tris(255), r.now, &err));
     r.comp->add_part(1, id, 4, kLitVs, kPartFs, PartLook(), 0, &err);
     ok("bound: a layer's parts past 393216 indices together refused",

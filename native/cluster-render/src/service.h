@@ -43,6 +43,9 @@ struct ServiceConfig {
     int fps = 30;                /* the loop's tick while a target is up */
     int fade_ms = 250;           /* a target's layers fade in when it is shown, and out before it is released */
     bool instancing = true;      /* mesh parts drawn more than once (instances) */
+    /* The uniform vectors a part's shaders may declare (mesh_layer.h
+     * uniform_vectors()): GLES 3.0's least, until a car's GPU is known */
+    uint32_t vertex_uniform_vectors = 256, fragment_uniform_vectors = 224;
     std::string socket_path = "/dev/shm/cluster-render/render.sock";
     unsigned socket_mode = 0660;
     std::string socket_group;

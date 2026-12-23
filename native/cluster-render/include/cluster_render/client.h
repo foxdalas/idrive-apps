@@ -234,6 +234,13 @@ struct Geometry {
     std::vector<uint16_t> indices;
 };
 
+/* A part's drawn state (Client::part_set()). */
+struct PartSet {
+    bool visible = true;
+    int count = -1;             /* instances drawn, 0 to its instances; -1: not sent */
+    int32_t order = INT32_MIN;  /* -1000 to 1000 (hello part_order); INT32_MIN: not sent */
+};
+
 /* A part's place: translation, rotation (degrees about x, y, z), scale. */
 struct Transform {
     float tx = 0, ty = 0, tz = 0;
@@ -443,6 +450,11 @@ public:
      * second. False when it is out of range. */
     bool geometry(uint32_t ref, uint32_t part, const Geometry &g);
     void transform(uint32_t ref, uint32_t part, const Transform &t);
+    /* To a service whose hello has part_set: whether the part draws, how
+     * many of its instances (0 to its instances; -1: as it was) and, with
+     * hello part_order, its draw order in the layer. Sent again after a
+     * reconnect. */
+    bool part_set(uint32_t ref, uint32_t part, const PartSet &ps);
     /* Returns the animation's number (0: refused here); playing it again
      * means stop() and animate(). */
     uint32_t animate(uint32_t ref, const AnimationOptions &a);
@@ -574,6 +586,7 @@ private:
         std::string json;        /* its part message */
         std::string geometry;    /* its M message; empty: none yet */
         std::string transform;   /* its transform message; empty: none */
+        std::string draw;        /* its part_set message; empty: none */
         uint64_t made = 0;       /* the order parts were made in */
     };
     struct Layer {

@@ -329,6 +329,22 @@ public:
     /* A part's geometry, within the service's memory; false with *err. */
     bool geometry(uint64_t owner, uint32_t layer, uint32_t part, MeshData &&data, int64_t now_ms,
                   std::string *err);
+    /* Whether a mesh layer's part draws and how many of its instances
+     * (MeshLayer::set_draw()); false with *err. */
+    bool part_draw(uint64_t owner, uint32_t layer, uint32_t part, bool visible, uint32_t count, std::string *err);
+    /* A client's mesh layers' parts together, at most (beside each layer's
+     * MeshLayer::kMaxParts). */
+    static const uint32_t kClientParts = 1024;
+    /* The uniform vectors a part's vertex and fragment shaders may declare
+     * (uniform_vectors(), mesh_layer.h); cluster-render.conf
+     * uniform_vectors, fragment_uniform_vectors. */
+    void set_uniform_vectors(uint32_t vertex, uint32_t fragment)
+    {
+        vertex_vectors_ = vertex;
+        fragment_vectors_ = fragment;
+    }
+    uint32_t vertex_uniform_vectors() const { return vertex_vectors_; }
+    uint32_t fragment_uniform_vectors() const { return fragment_vectors_; }
 
     /* A font (text_layer.h) over the client's r8 asset, its table in the
      * service's memory, at most kClientFonts a client; dropped as an asset
@@ -981,6 +997,10 @@ private:
     int64_t file_tick_ms_ = 0;
     int fade_ms_ = 0;
     bool instancing_ = true;
+    uint32_t vertex_vectors_ = kVertexUniformVectors, fragment_vectors_ = kFragmentUniformVectors;
+    /* What the target's mesh layers but m draw leave of kMaxTargetIndices. */
+    uint64_t target_room(const MeshLayer *m) const;
+    uint32_t client_parts(uint64_t owner) const;
     /* Bytes written this second, flushed or not: the link counts as
      * carrying load (for the governor's evidence and healthy time) from
      * kLoadBytes a second. */

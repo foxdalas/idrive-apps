@@ -15,6 +15,16 @@ colour (`a_texcoord1`, `a_texcoord2`, `a_color1`, mask bits 8, 16 and 32
 of a geometry message), so a converted 3D model keeps its full vertex
 format. The hello says `attributes: 2`.
 
+Per-instance data in uniform arrays: a part draws only the instances in
+use (`count`, sent with the part or later with the new `part_set`), and a
+hidden part costs the cluster's GPU nothing. A mesh layer takes up to 256
+parts (16 before), a client's mesh layers 1,024 together, and the index
+bounds count what is drawn. A part whose shaders declare more uniform
+vectors than every GLES 3.0 GPU links (256 vertex, 224 fragment; the hello
+says both, `cluster-render.conf` raises them) is refused before it can
+fail on the cluster. PROTOCOL.md "Instance data" shows how to split the
+G65 road's 1,600 lane pieces over parts.
+
 ## 0.11.8
 
 When the cluster disables the HUD slot, the HUD layer is hidden from

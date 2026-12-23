@@ -4214,6 +4214,160 @@ static void extra_attributes()
     ok("attributes: the service holds a_texcoord2's bytes after the positions", rm && rm->part_bytes(2) == 3 * 5 * 4 + 6);
 }
 
+/* Instance data as uniform arrays (PROTOCOL.md "Instance data"): the hello
+ * gives the uniform vectors a part's shaders may take; a part of 41
+ * instances whose vertex shader reads 6 vec4s each from one array by
+ * gl_InstanceID (246 vectors and u_mvp's 4) is taken with its array, one a
+ * vector past the budget is refused before the display sees it; a part
+ * draws only the instances in use (count), hidden draws nothing, the index
+ * bounds count what is drawn, a layer takes more than 16 parts, and all of
+ * it comes back after a service restart. */
+static void instance_arrays()
+{
+    Rig r;
+    cr::Client c("g65", r.path);
+    Events e;
+    e.wire(c);
+    r.clients = {&c};
+    r.pump(50);
+    Raw hello(r.path);
+    hello.send("{\"op\":\"hello\",\"app\":\"raw\",\"proto\":1}");
+    r.pump(20);
+    const std::string h = hello.events();
+    ok("instances: the hello gives part_set and the uniform vectors",
+       h.find("\"part_set\":1") != std::string::npos && h.find("\"uniform_vectors\":256") != std::string::npos &&
+           h.find("\"fragment_uniform_vectors\":224") != std::string::npos);
+    cr::LayerOptions ml;
+    ml.target = "panel";
+    ml.w = 800;
+    ml.h = 240;
+    const uint32_t road = c.mesh(ml, cr::MeshOptions());
+    auto lane_vs = [](int vectors) {
+        return std::string("#version 300 es\nin vec3 a_position;\nuniform mat4 u_mvp;\n"
+                           "uniform vec4 u_seg[") + std::to_string(vectors) + "];\n"
+               "void main(){vec4 a=u_seg[gl_InstanceID*6];gl_Position=u_mvp*vec4(a_position+a.xyz,1.0);}";
+    };
+    cr::PartOptions po;
+    po.vs = lane_vs(246);
+    po.fs = "#version 300 es\nprecision mediump float;\nuniform vec4 u_color;\nout vec4 o;\nvoid main(){o=u_color;}";
+    cr::RenderState look;
+    look.instances = 41;
+    ok("instances: 41 lane pieces of 6 vectors each in one part", c.part(road, 1, po, look) && c.geometry(road, 1, cube()));
+    std::vector<float> seg(246 * 4);
+    for (size_t i = 0; i < seg.size(); i++)
+        seg[i] = (float)i;
+    c.uniform(road, "u_seg", cr::UniformType::Vec4, seg, 1);
+    cr::PartSet ps;
+    ps.count = 10;
+    ok("instances: 10 of them drawn", c.part_set(road, 1, ps));
+    /* 30 parts more: a layer takes past 16 */
+    bool many = true;
+    for (uint32_t k = 2; k <= 31; k++)
+        many = c.part(road, k, po, look) && c.geometry(road, k, cube()) && many;
+    r.pump(400);
+    FakeGraph *g = r.gpu.graph("panel");
+    auto lane = [&]() -> const FakePart * {
+        if (g)
+            for (const auto &kv : g->shown.parts)
+                if (kv.second.look.instances == 41 && kv.second.uniforms.count("u_seg"))
+                    return &kv.second;
+        return nullptr;
+    };
+    const FakePart *p1 = lane();
+    ok("instances: the renderer draws 10 of 41, its array whole",
+       p1 && p1->count == 10 && p1->visible && p1->uniforms.at("u_seg").size() == 984 &&
+           p1->uniforms.at("u_seg")[983] == 983.0f);
+    size_t parts = 0;
+    if (g)
+        for (const auto &kv : g->shown.parts)
+            parts += kv.second.look.instances == 41;
+    ok("instances: 31 parts in one mesh layer", many && parts == 31);
+    ok("instances: no error so far", e.errors.empty());
+    ps.visible = false;
+    ps.count = 0;
+    c.part_set(road, 1, ps);
+    r.pump(100);
+    p1 = lane();
+    ok("instances: hidden at none, it draws nothing", p1 && !p1->visible && p1->count == 0);
+    ps.visible = true;
+    ps.count = 41;
+    c.part_set(road, 1, ps);
+    r.svc.reset();
+    r.start();
+    r.pump(3000);
+    g = r.gpu.graph("panel");
+    p1 = lane();
+    ok("instances: after a service restart, all 41 drawn again", p1 && p1->visible && p1->count == 41);
+
+    Raw raw(r.path);
+    raw.send("{\"op\":\"hello\",\"app\":\"raw\",\"proto\":1}");
+    raw.send("{\"op\":\"layer\",\"ref\":1,\"target\":\"panel\",\"kind\":\"mesh\"}");
+    auto part_json = [](int part, const std::string &vs, const std::string &extra) {
+        std::string q;
+        for (char ch : vs)
+            q += ch == '\n' ? std::string("\\n") : std::string(1, ch);
+        return "{\"op\":\"part\",\"ref\":1,\"part\":" + std::to_string(part) + ",\"vs\":\"" + q +
+               "\",\"fs\":\"#version 300 es\\nprecision mediump float;out vec4 o;void main(){o=vec4(1.0);}\"" + extra +
+               "}";
+    };
+    raw.send(part_json(1, lane_vs(253), ",\"instances\":42"));
+    raw.send("{\"op\":\"part\",\"ref\":1,\"part\":2,\"node\":1}");
+    raw.send("{\"op\":\"part_set\",\"ref\":1,\"part\":9,\"count\":1}");
+    raw.send("{\"op\":\"part_set\",\"ref\":1,\"part\":2,\"count\":1}");
+    r.pump(100);
+    const std::string ev = raw.events();
+    ok("instances: a vertex shader of 257 vectors refused by its count",
+       ev.find("the part's vertex shader's uniforms take 257 vectors; the display takes 256") != std::string::npos);
+    ok("instances: part_set of no such part refused",
+       ev.find("\"op\":\"part_set\",\"ref\":1,\"reason\":\"no such part") != std::string::npos);
+    ok("instances: part_set of a pivot refused", ev.find("a pivot draws nothing") != std::string::npos);
+
+    /* 65,535 indices (through the client, which never blocks): 3 instances
+     * fill a part's bound, 4 go past it; two such parts fill the layer's */
+    cr::Geometry big;
+    big.positions = {0, 0, 0, 1, 0, 0, 0, 1, 0};
+    for (int i = 0; i < 65535; i++)
+        big.indices.push_back((uint16_t)(i % 3));
+    const uint32_t wide = c.mesh(ml, cr::MeshOptions());
+    po.vs = lane_vs(6);
+    look.instances = 4;
+    cr::PartSet none;
+    none.count = 0;
+    c.part(wide, 1, po, look);
+    c.part_set(wide, 1, none);
+    c.geometry(wide, 1, big);
+    look.instances = 3;
+    c.part(wide, 2, po, look);
+    c.geometry(wide, 2, big);
+    r.pump(300);
+    ok("instances: geometry at count 0 taken", e.errors.empty());
+    cr::PartSet four;
+    four.count = 4;
+    c.part_set(wide, 1, four);
+    r.pump(100);
+    ok("instances: 4 of 65535 indices refused",
+       e.errors.size() == 1 && e.errors[0].find("a part draws at most 196605 indices: its indices times its instances drawn") !=
+                                   std::string::npos);
+    cr::PartSet five;
+    five.count = 5;
+    ok("instances: the client refuses nothing it can't tell, the service a count past the part's instances",
+       c.part_set(wide, 1, five));
+    r.pump(100);
+    ok("instances: count 5 of 4 refused",
+       e.errors.size() == 2 && e.errors[1].find("count is 0 to the part's instances (4)") != std::string::npos);
+    cr::PartSet three;
+    three.count = 3;
+    c.part_set(wide, 1, three);
+    r.pump(300);
+    ok("instances: two parts of 196605 indices drawn fill the layer's bound and are taken", e.errors.size() == 2);
+    g = r.gpu.graph("panel");
+    int drawn3 = 0;
+    if (g)
+        for (const auto &kv : g->shown.parts)
+            drawn3 += kv.second.indices == 65535 && kv.second.count == 3 && kv.second.visible;
+    ok("instances: the renderer draws both at 3", drawn3 == 2);
+}
+
 /* Eased curves and part hierarchies over the socket with the C++ client:
  * the hello says the service takes them; a pivot numbered after the parts
  * following it, turned by an eased animation; all made again after a
@@ -5969,6 +6123,7 @@ int main()
     canvases_to_an_older_service();
     motion_over_socket();
     extra_attributes();
+    instance_arrays();
     animations_after_a_reconnect();
     values_over_socket();
     text_helper();

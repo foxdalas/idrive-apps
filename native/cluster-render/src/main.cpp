@@ -99,6 +99,13 @@ bool crs::service_config(const cld::Config &cfg, int generation, ServiceConfig *
                "loss_guard_ignition_ms (1000-86400000) out of range";
         return false;
     }
+    const long vertex_vectors = cfg.num("uniform_vectors"), fragment_vectors = cfg.num("fragment_uniform_vectors");
+    if (vertex_vectors < 128 || vertex_vectors > 4096 || fragment_vectors < 16 || fragment_vectors > 4096) {
+        *err = "uniform_vectors (128-4096) or fragment_uniform_vectors (16-4096) out of range";
+        return false;
+    }
+    sc.vertex_uniform_vectors = (uint32_t)vertex_vectors;
+    sc.fragment_uniform_vectors = (uint32_t)fragment_vectors;
     const long shader_pace = cfg.num("shader_pace_ms"), shader_burst = cfg.num("shader_burst");
     if (shader_pace < 0 || shader_pace > 2000 || shader_burst < 1 || shader_burst > 256) {
         *err = "shader_pace_ms (0-2000) or shader_burst (1-256) out of range";

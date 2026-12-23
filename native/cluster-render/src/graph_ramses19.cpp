@@ -880,6 +880,7 @@ public:
         p.mesh = mesh;
         p.app = app;
         p.geo = geo;
+        p.count = look.instances;
         p.effect = fx->second;
         p.effect_id = effect;
         p.depth = look.depth_test() != DepthFunc::Off || look.depth_writes();
@@ -978,8 +979,10 @@ public:
                 res.push_back(r);
             good = bound;
         }
-        if (good && !p.grouped)
-            good = p.grouped = ok(views_[p.view].group->addMeshNode(*p.mesh, part));
+        if (good) {
+            p.have = true;
+            good = regroup(part, p);
+        }
         if (!good) {
             log_error("ramses: part geometry of %u vertices refused", g.vertices);
             /* A binding left half set would point at what is destroyed. */
@@ -987,6 +990,7 @@ public:
                 views_[p.view].group->removeMeshNode(*p.mesh);
                 p.grouped = false;
             }
+            p.have = false;
             for (const ramses::Resource *r : res)
                 client_.destroy(*r);
             for (const ramses::Resource *r : p.res)
@@ -1017,6 +1021,20 @@ public:
             it->second.has_pose = true;
         }
         return good;
+    }
+
+    bool part_draw(int part, bool visible, uint32_t count) override
+    {
+        auto it = parts_.find(part);
+        if (it == parts_.end() || !it->second.mesh)
+            return false;
+        Part &p = it->second;
+        if (count && count != p.count && !ok(p.mesh->setInstanceCount(count)))
+            return false;
+        p.visible = visible;
+        p.count = count ? count : p.count;
+        p.zero = !count;
+        return regroup(part, p);
     }
 
     void drop_part(int part) override
@@ -1586,12 +1604,31 @@ private:
         ramses::Effect *effect = nullptr;
         int effect_id = 0;
         bool depth = false, grouped = false;
+        bool have = false;       /* its geometry is bound */
+        bool visible = true;     /* part_draw() */
+        uint32_t count = 1;      /* instances drawn (part_draw()) */
+        bool zero = false;       /* part_draw() with none: drawn at no count */
         std::vector<const ramses::Resource *> res;
         ramses::Node *pivot = nullptr;   /* a node(): draws nothing */
         Pose last_pose;
         bool has_pose = false;
     };
     ramses::Node &node_of(Part &p) { return p.mesh ? *(ramses::Node *)p.mesh : *p.pivot; }
+    /* A part is in its view's render group while it has geometry, is
+     * visible and draws an instance (part_draw()): out of it, it costs the
+     * GPU nothing, and what follows it (its children) still draws, as
+     * hiding the node would hide them too. */
+    bool regroup(int handle, Part &p)
+    {
+        const bool want = p.have && p.visible && !p.zero;
+        if (want == p.grouped)
+            return true;
+        ramses::RenderGroup &g = *views_[p.view].group;
+        if (want)
+            return p.grouped = ok(g.addMeshNode(*p.mesh, handle));
+        p.grouped = !ok(g.removeMeshNode(*p.mesh));
+        return !p.grouped;
+    }
     /* Its state (AnimTable) and the objects of the one playing. */
     struct Anim : AnimState {
         ramses::globalTimeStamp_t start = 0;   /* 0: not started yet */

@@ -57,6 +57,10 @@ public:
     int part(int view, int effect, const PartLook &look) override { return g_->part(view, effect, look); }
     int node(int view) override { return g_->node(view); }
     bool parent(int part, int parent) override { return g_->parent(part, parent); }
+    bool part_draw(int part, bool visible, uint32_t instances) override
+    {
+        return g_->part_draw(part, visible, instances);
+    }
     bool geometry(int part, const Geometry &g) override { return g_->geometry(part, g); }
     bool pose(int part, const Pose &p) override { return g_->pose(part, p); }
     void drop_part(int part) override { g_->drop_part(part); }

@@ -195,6 +195,9 @@ public:
 private:
     /* set, uniform, bind, part, transform, animate and stop. */
     void op_on_layer(Client &c, const std::string &op, uint32_t ref, Layer *l, const cr::Json &j);
+    /* A part's visible and count (PROTOCOL.md "Instance data"), from a part
+     * or part_set message; false with *err. */
+    bool part_set(Client &c, Layer *l, uint32_t part, const cr::Json &j, std::string *err);
     void op_uniform(Client &c, uint32_t ref, Layer *l, const cr::Json &j);
     bool apply(Layer *l, const cr::Json &j, std::string *err);
     /* The loss guard's name for c's app: its hello's, "?" for none. */

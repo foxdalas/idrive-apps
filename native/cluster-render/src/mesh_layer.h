@@ -39,9 +39,24 @@ struct MeshData {
     Geometry geometry() const;
 };
 
+/* The uniform vectors (vec4 registers) a shader stage's declarations take
+ * (GLSL's packing at its plainest: float, int, bool and their vectors one a
+ * vector, a matN N, an array its elements' times its size; samplers none),
+ * comments and preprocessor lines skipped, so every #if branch counts: an
+ * upper bound of what the GPU links. An array whose size is not a number
+ * takes its size from sizes (the compiled effect's, by name), else counts
+ * 1024. The GLSL ES 3.00 minimums the display is held to by default are
+ * kVertexUniformVectors and kFragmentUniformVectors (GL_MAX_VERTEX_ and
+ * GL_MAX_FRAGMENT_UNIFORM_VECTORS of every GLES 3.0 GPU). */
+uint32_t uniform_vectors(const std::string &src, const std::map<std::string, uint32_t> &sizes);
+const uint32_t kVertexUniformVectors = 256, kFragmentUniformVectors = 224;
+
 class MeshLayer : public Layer {
 public:
-    static const size_t kMaxParts = 16;
+    /* A G65 road at its caps splits its 1,600 lane pieces over parts of
+     * as many instances as their uniform arrays fit (PROTOCOL.md "Instance
+     * data"): up to 256 parts a layer. */
+    static const size_t kMaxParts = 256;
     static const int64_t kGeometryMs = 1000;
 
     MeshLayer(uint32_t id, int target, uint64_t seq, crk::UploadPacer &pacer, const MeshParams &mp);
@@ -60,6 +75,7 @@ public:
     bool add_part(uint32_t part, int effect, unsigned attributes, const PartLook &look, uint32_t parent,
                   std::string *err);
     bool has_part(uint32_t part) const { return parts_.count(part) != 0; }
+    size_t parts() const { return parts_.size(); }
     /* Indices its parts draw (indices times instances), but part except's. */
     uint64_t drawn_indices(uint32_t except = 0) const;
     /* Bytes the part's geometry holds. */
@@ -72,6 +88,13 @@ public:
      * than kGeometryMs ago. */
     bool set_geometry(uint32_t part, MeshData &&data, int64_t now_ms, std::string *err,
                       uint64_t target_room);
+    /* Whether the part draws, and how many of its instances (0 to its
+     * look's instances): false with *err when it is a pivot, the count is
+     * past its instances, or (target_room as set_geometry()'s) what it
+     * would draw goes past a bound. */
+    bool set_draw(uint32_t part, bool visible, uint32_t count, std::string *err, uint64_t target_room);
+    /* The part's drawn state as the client set it; false: no such part. */
+    bool draw_state(uint32_t part, bool *visible, uint32_t *count) const;
     bool set_pose(uint32_t part, const Pose &p);
     /* The part's pose as the client set it. */
     Pose pose(uint32_t part) const;
@@ -129,7 +152,16 @@ private:
         int handle = 0;
         bool pivot = false;         /* draws nothing (add_part() with no effect) */
         uint32_t parent = 0;        /* the part it follows; 0: the view */
+        bool visible = true;        /* set_draw() */
+        uint32_t count = 1;         /* instances drawn (set_draw()); look.instances until set */
+        /* What it draws, in indices drawn: its indices times its count while visible. */
+        uint64_t drawn() const { return have && visible ? (uint64_t)data.index.size() * count : 0; }
     };
+    /* Its drawn state to the scene (not a pivot's). */
+    bool apply_draw(const Part &p);
+    /* What a part of indices drawing count instances while visible adds to
+     * the bounds: false with *err past one. */
+    bool within(uint32_t part, uint64_t drawn, std::string *err, uint64_t target_room) const;
 
     bool create(uint32_t number, Part &p);
 

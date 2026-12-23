@@ -260,6 +260,8 @@ void define_keys(cld::Config *cfg)
     cfg->define("fade_ms", "250");
     cfg->define("instancing", "1");
     cfg->define("id8_instancing", "0");
+    cfg->define("uniform_vectors", "256");
+    cfg->define("fragment_uniform_vectors", "224");
     cfg->define("scene_realtime_offset_ms", "0");
     cfg->define("upload_kb_per_s", "5500");
     cfg->define("upload_floor_kb_per_s", "2000");

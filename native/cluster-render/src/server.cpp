@@ -1609,6 +1609,9 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
                                  {"nodes", "1"},
                                  {"draw", "1"},
                                  {"attributes", "2"},
+                                 {"part_set", "1"},
+                                 {"uniform_vectors", std::to_string(comp_->vertex_uniform_vectors())},
+                                 {"fragment_uniform_vectors", std::to_string(comp_->fragment_uniform_vectors())},
                                  {"instances", comp_->instancing() ? "1" : "0"},
                                  {"cube", "1"},
                                  {"values", "1"},
@@ -1732,8 +1735,8 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
             return;
         }
     }
-    static const char *const ops[] = {"set", "uniform", "drop", "bind", "link", "part", "transform", "animate", "stop",
-                                      "text"};
+    static const char *const ops[] = {"set", "uniform", "drop", "bind", "link", "part", "part_set", "transform",
+                                      "animate", "stop", "text"};
     if (std::find(std::begin(ops), std::end(ops), op) == std::end(ops)) {
         error(c, op, ref, "unknown op");
         return;
@@ -2435,9 +2438,18 @@ void Server::op_on_layer(Client &c, const std::string &op, uint32_t ref, Layer *
         else if (num(j, "parent", 1, 4294967295.0, &parent, &err) && !pivot &&
                  (str(j, "vs").empty() || str(j, "fs").empty()))
             err = "a part needs vs and fs";
-        else if (err.empty() && (pivot || look_fields(j, false, &look, &err, stencil_ok(l->params))))
-            comp_->add_part(c.id, l->id(), part, pivot ? "" : str(j, "vs"), pivot ? "" : str(j, "fs"), look,
-                            (uint32_t)parent, &err);
+        else if (err.empty() && (pivot || look_fields(j, false, &look, &err, stencil_ok(l->params))) &&
+                 comp_->add_part(c.id, l->id(), part, pivot ? "" : str(j, "vs"), pivot ? "" : str(j, "fs"), look,
+                                 (uint32_t)parent, &err) &&
+                 !pivot && (j.count("count") || j.count("visible")))
+            part_set(c, l, part, j, &err);
+        if (!err.empty())
+            error(c, op, ref, err);
+    } else if (op == "part_set") {
+        if (!mesh || !static_cast<MeshLayer *>(l)->has_part(part))
+            err = mesh ? "no such part" : "parts are for mesh layers";
+        else
+            part_set(c, l, part, j, &err);
         if (!err.empty())
             error(c, op, ref, err);
     } else if (op == "transform") {
@@ -2477,6 +2489,22 @@ void Server::op_on_layer(Client &c, const std::string &op, uint32_t ref, Layer *
         else
             comp_->touch(l);
     }
+}
+
+bool Server::part_set(Client &c, Layer *l, uint32_t part, const cr::Json &j, std::string *err)
+{
+    MeshLayer *m = static_cast<MeshLayer *>(l);
+    bool visible = true;
+    uint32_t count = 0;
+    m->draw_state(part, &visible, &count);
+    double vis = visible ? 1 : 0, n = count;
+    if (!num(j, "visible", 0, 1, &vis, err) || !num(j, "count", 0, kMaxInstances, &n, err))
+        return false;
+    if (n != (double)(uint32_t)n) {
+        *err = "count is a whole number from 0 to the part's instances";
+        return false;
+    }
+    return comp_->part_draw(c.id, l->id(), part, vis != 0, (uint32_t)n, err);
 }
 
 void Server::op_uniform(Client &c, uint32_t ref, Layer *l, const cr::Json &j)

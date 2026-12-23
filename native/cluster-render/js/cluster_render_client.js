@@ -299,6 +299,7 @@ class ClusterRender extends EventEmitter {
                     this._send(p.msg);
                     if (p.geometry) this._write(p.geometry);
                     if (p.transform) this._send(p.transform);
+                    if (p.draw) this._send(p.draw);
                 });
             Object.keys(l.uniforms).forEach((k) => this._send(l.uniforms[k]));
             if ((l.kind === 'image' || l.kind === 'asset') && l.have) { l.whole = true; l.dirty = []; l.dirtyBytes = 0; }
@@ -973,6 +974,24 @@ class ClusterRender extends EventEmitter {
         for (let i = 0; i < g.indices.length; i++) if (!(g.indices[i] < v)) return false;
         p.geometry = meshMessage(ref, part, g);
         if (!this._held(ref)) this._write(p.geometry);
+        return true;
+    }
+
+    /* To a service whose hello has part_set: s.visible (true/false),
+     * s.count (instances drawn, 0 to the part's instances) and, with hello
+     * part_order, s.order (-1000 to 1000, its draw order in the layer).
+     * Each call merges into what was set; sent again after a reconnect. */
+    partSet(ref, part, s) {
+        const l = this.layers.get(ref);
+        const p = l && l.parts.get(part);
+        if (!p) return false;
+        if (s.count !== undefined && !(Number.isInteger(s.count) && s.count >= 0 && s.count <= 256)) return false;
+        if (s.order !== undefined && !(Number.isInteger(s.order) && s.order >= -1000 && s.order <= 1000)) return false;
+        p.draw = p.draw || { op: 'part_set', ref: ref, part: part };
+        if (s.visible !== undefined) p.draw.visible = flag(s.visible);
+        if (s.count !== undefined) p.draw.count = s.count;
+        if (s.order !== undefined) p.draw.order = s.order;
+        this._send(p.draw);
         return true;
     }
 

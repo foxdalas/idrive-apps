@@ -477,6 +477,14 @@ Beside the layers:
   off, and with them the GLSL ES 3.00 shader for distance-field text. On
   iDrive 8 they are off (`id8_instancing = 0`): whether its cluster draws
   them is not known.
+- **Instance data:** per-instance data goes in uniform arrays a GLSL ES
+  3.00 vertex shader indexes by `gl_InstanceID`; a part draws only the
+  instances in use (`part_set` `count`), a hidden one costs the GPU
+  nothing, and a part's shaders are held to the uniform vectors every
+  GLES 3.0 GPU links (`uniform_vectors`, `fragment_uniform_vectors` in
+  `cluster-render.conf`), so a large set such as the G65 road's 1,600 lane
+  pieces is split over parts of one mesh layer (up to 256 parts a layer,
+  PROTOCOL.md "Instance data").
 - **Part hierarchies:** a mesh part can follow another part or a pivot that
   draws nothing, so one animation turns a whole assembly (PROTOCOL.md "Part
   hierarchies").

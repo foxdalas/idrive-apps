@@ -761,9 +761,31 @@ bool Compositor::add_part(uint64_t owner, uint32_t layer, uint32_t part, const s
         *err = "instances are off on this cluster (cluster-render.conf)";
         return false;
     }
+    if (client_parts(owner) >= kClientParts) {
+        *err = "a client's mesh layers have at most " + std::to_string(kClientParts) + " parts together";
+        return false;
+    }
     if (!vs.empty() || !fs.empty()) {   /* else a pivot */
         if (!(fx = compile(vs, fs, err)))
             return false;
+        /* Within what every GPU links (uniform_vectors()): a stage past it
+         * would fail on the display, holding up the target's scene. An
+         * array sized by a define takes its size as compiled. */
+        std::map<std::string, uint32_t> sizes;
+        std::vector<EffectInput> compiled;
+        if (gpu_->inputs(fx, &compiled))
+            for (const EffectInput &in : compiled)
+                sizes[in.name] = in.elements;
+        const uint32_t v = uniform_vectors(vs, sizes), f = uniform_vectors(fs, sizes);
+        if (v > vertex_vectors_ || f > fragment_vectors_) {
+            drop_effect(fx);
+            const bool vert = v > vertex_vectors_;
+            *err = std::string("the part's ") + (vert ? "vertex" : "fragment") + " shader's uniforms take " +
+                   std::to_string(vert ? v : f) + " vectors; the display takes " +
+                   std::to_string(vert ? vertex_vectors_ : fragment_vectors_) +
+                   " (hello uniform_vectors, fragment_uniform_vectors)";
+            return false;
+        }
         attrs = gpu_->attributes(fx);
         if (!(attrs & kAttrPosition)) {
             drop_effect(fx);
@@ -798,6 +820,19 @@ bool Compositor::geometry(uint64_t owner, uint32_t layer, uint32_t part, MeshDat
         return false;
     }
     MeshLayer *m = static_cast<MeshLayer *>(e.layer.get());
+    const size_t bytes = e.pixel_bytes - m->part_bytes(part) + data.bytes();
+    if (memory() - e.pixel_bytes + bytes > limits_.pixel_bytes) {
+        *err = "the service's pixel memory is full";
+        return false;
+    }
+    if (!m->set_geometry(part, std::move(data), now_ms, err, target_room(m)))
+        return false;
+    e.pixel_bytes = bytes;
+    return true;
+}
+
+uint64_t Compositor::target_room(const MeshLayer *m) const
+{
     /* what the target's other mesh layers draw, on screen or in a canvas */
     uint64_t others = 0;
     auto count = [&](const std::map<uint32_t, Entry> &in) {
@@ -809,15 +844,40 @@ bool Compositor::geometry(uint64_t owner, uint32_t layer, uint32_t part, MeshDat
     count(layers_);
     for (const auto &ck : canvases_)
         count(ck.second.layers);
-    const size_t bytes = e.pixel_bytes - m->part_bytes(part) + data.bytes();
-    if (memory() - e.pixel_bytes + bytes > limits_.pixel_bytes) {
-        *err = "the service's pixel memory is full";
+    return others < kMaxTargetIndices ? kMaxTargetIndices - others : 0;
+}
+
+bool Compositor::part_draw(uint64_t owner, uint32_t layer, uint32_t part, bool visible, uint32_t count,
+                           std::string *err)
+{
+    Entry *en = find(layer);
+    if (!en || en->owner != owner) {
+        *err = "no such layer";
         return false;
     }
-    if (!m->set_geometry(part, std::move(data), now_ms, err, others < kMaxTargetIndices ? kMaxTargetIndices - others : 0))
+    if (en->layer->layer_kind() != LayerKind::Mesh) {
+        *err = "parts are for mesh layers";
         return false;
-    e.pixel_bytes = bytes;
+    }
+    MeshLayer *m = static_cast<MeshLayer *>(en->layer.get());
+    if (!m->set_draw(part, visible, count, err, target_room(m)))
+        return false;
+    touch(m);
     return true;
+}
+
+uint32_t Compositor::client_parts(uint64_t owner) const
+{
+    uint32_t n = 0;
+    auto count = [&](const std::map<uint32_t, Entry> &in) {
+        for (const auto &kv : in)
+            if (kv.second.owner == owner && kv.second.layer->layer_kind() == LayerKind::Mesh)
+                n += (uint32_t)static_cast<const MeshLayer *>(kv.second.layer.get())->parts();
+    };
+    count(layers_);
+    for (const auto &ck : canvases_)
+        count(ck.second.layers);
+    return n;
 }
 
 uint32_t Compositor::add_canvas(uint64_t owner, int target, const CanvasSpec &spec, std::string *err)

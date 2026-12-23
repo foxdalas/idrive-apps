@@ -92,6 +92,9 @@ struct FakePart {
     int poses = 0;        /* pose() calls */
     bool pivot = false;   /* a node(): draws nothing */
     int parent = 0;       /* the part or node it follows; 0: the view */
+    bool visible = true;  /* part_draw() */
+    uint32_t count = 1;   /* instances drawn (part_draw()); its look's until then */
+    int draws = 0;        /* part_draw() calls */
     std::map<std::string, int> links;   /* uniform -> value (link()) */
     std::map<std::string, int> textures;
     std::map<std::string, std::vector<float>> uniforms;
@@ -384,6 +387,7 @@ public:
         p.view = view;
         p.effect = effect;
         p.look = look;
+        p.count = look.instances;
         pending.parts[next] = p;
         return next++;
     }
@@ -517,6 +521,16 @@ public:
         p.pivot = true;
         pending.parts[next] = p;
         return next++;
+    }
+    bool part_draw(int part, bool visible, uint32_t count) override
+    {
+        auto it = pending.parts.find(part);
+        if (it == pending.parts.end() || it->second.pivot || count > it->second.look.instances)
+            return false;
+        it->second.visible = visible;
+        it->second.count = count;
+        it->second.draws++;
+        return true;
     }
     bool parent(int part, int parent) override
     {

@@ -584,7 +584,7 @@ function Tracker() {
             if (!m) return null;
             // lanes stay with their turn (the car may send them only when they change); rows: [], the route ending or
             // a new turn clear them
-            m = Object.assign({}, m, { lanes: lanes.select(m, now), t: m === turn ? turnAt : dartAt, src: m === turn ? 'events' : 'dart' });
+            m = Object.assign({}, m, { lanes: lanes.select(m, now, guide() === 'BMW' && !phonesMismatch(route)), t: m === turn ? turnAt : dartAt, src: m === turn ? 'events' : 'dart' });
             // Keep the first projected step except for an explicit, close
             // pair of ordered instructions with a measured separation.
             if (guide() === 'CAR_PLAY' || guide() === 'ANDROID_AUTO') {

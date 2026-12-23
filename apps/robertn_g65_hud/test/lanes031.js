@@ -29,7 +29,7 @@ const turn = { kind: 'turn', dir: 'RIGHT' };
 function guidance() {
     const l = new Lanes030();
     const feed = (v, now) => l.update('guidance', v, nav.decodeLanes(v), false, now);
-    return { l, feed, read: (now) => l.select(turn, now) };
+    return { l, feed, read: (now) => l.select(turn, now, true) };
 }
 
 // The 23 December drive: a CarPlay route, the index always outside 0..n
@@ -39,7 +39,7 @@ function guidance() {
     for (let t = 0; t < 60; ++t) {
         const v = msg(0, 7);
         l.update('phone', v, nav.decodeLanes(v), true, t * 1000);
-        const row = l.select(turn, t * 1000);
+        const row = l.select(turn, t * 1000, true);
         assert(row && row.bar === undefined && row.ccp === undefined);
     }
     const s = l.report();
@@ -75,7 +75,7 @@ function guidance() {
     // A new junction (another layout) starts over; a rising value drains.
     const v = (bar) => ({ rows: [{ lanes: NEXT, bargraphProgress: bar }] });
     for (const [bar, t] of [[10, 8000], [60, 9000], [120, 10000]]) g.l.update('guidance', v(bar), nav.decodeLanes(v(bar)), false, t);
-    assert.strictEqual(g.l.select({ kind: 'turn', dir: 'LEFT' }, 10000).bar, Math.round((1 - 120 / 255) * 16) / 16);
+    assert.strictEqual(g.l.select({ kind: 'turn', dir: 'LEFT' }, 10000, true).bar, Math.round((1 - 120 / 255) * 16) / 16);
     // A withdrawn row takes the bar with it.
     g.feed({ rows: [] }, 11000);
     assert.strictEqual(g.read(11000), null);
@@ -110,7 +110,7 @@ function guidance() {
     // A phone row never carries a position, even with a live index.
     const l = new Lanes030();
     for (const [i, t] of [[0, 0], [1, 1000], [1, 2000]]) l.update('phone', msg(0, i), nav.decodeLanes(msg(0, i)), true, t);
-    assert.strictEqual(l.select(turn, 2000).ccp, undefined);
+    assert.strictEqual(l.select(turn, 2000, true).ccp, undefined);
 }
 
 // Rendering: each element changes pixels, its setting removes it, and
@@ -141,4 +141,34 @@ function guidance() {
     assert(laneStrip(art, Object.assign({}, wide, { ccp: 0 })).equals(laneStrip(art, wide)));
     assert(!laneStrip(art, Object.assign({}, wide, { ccp: 9 })).equals(laneStrip(art, wide)));
 }
+// Route owner, not the lane source: on a CarPlay or Android Auto route
+// BMW's guidance mirror can carry the row before any phone lane packet.
+// Its bar and index are never learned or drawn (2da8946 review).
+function drive(owner) {
+    const t = nav.Tracker();
+    if (owner === 'BMW') t.field('guidance', 'guidanceState', 'ACTIVE', 0);
+    else t.field(owner === 'CAR_PLAY' ? 'carplay' : 'androidauto', 'projectedGuidanceActive', true, 0);
+    const reply = (now) => t.events({ viewContent: [{ eventsInView: [{ maneuver: { intersection: { direction: 'RIGHT', uid: 1,
+        formattedDistance: { distance: '300', unit: 'METER' }, description: { elements: [{ text: 'Main' }] } } } }] }] }, now, now - 100);
+    reply(500);
+    for (let i = 0; i < 3; i++) t.field('guidance', 'currentLaneGuiding', msg(200 - i * 30, i > 0 ? 1 : 0, NEXT), 600 + 100 * i);
+    reply(1000);
+    return t.current(1000);
+}
+{
+    const own = drive('BMW');
+    assert.deepStrictEqual([own.lanes.bar, own.lanes.ccp, !!own.lanes.next], [Math.round(140 / 255 * 16) / 16, 1, true]);
+    for (const owner of ['CAR_PLAY', 'ANDROID_AUTO']) {
+        const m = drive(owner);
+        assert(m.lanes && m.lanes.lanes.length === 3, owner + ': the mirrored row still shows');
+        assert.strictEqual(m.lanes.bar, undefined, owner + ': no bar');
+        assert.strictEqual(m.lanes.ccp, undefined, owner + ': no own-lane marker');
+    }
+    // Without the owner's word the selection draws neither.
+    const g = guidance();
+    g.feed(msg(200, 0), 0); g.feed(msg(170, 1), 100); g.feed(msg(140, 1), 200);
+    const row = g.l.select(turn, 300);
+    assert(row.bar === undefined && row.ccp === undefined);
+}
+
 console.log('PASS second lane row, countdown bar and own lane: gated, leased, keyed and switchable');

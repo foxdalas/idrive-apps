@@ -70,9 +70,11 @@ class Lanes030 {
             this.bar = this.ccp = null;
             return;
         }
-        // Only BMW's own guidance can carry a usable lane position or
-        // countdown. A projected phone row never draws either.
-        if (src === 'guidance') this._track(v, row, now);
+        // Only BMW's own route can carry a usable lane position or
+        // countdown. A phone route's mirror (before or without a phone
+        // lane packet) still shows its row, but never teaches either.
+        if (src === 'guidance' && !phoneRoute) this._track(v, row, now);
+        else this.bar = this.ccp = null;
         // Observe the two uncalibrated UInt8 fields only. Neither selects a
         // lane, sets the distance or controls any pixel on the windscreen.
         const n = row.lanes.length, i = v.carPositionLaneIndex;
@@ -142,7 +144,9 @@ class Lanes030 {
         if (!c || !c.stable || this.projected || this.source !== 'guidance' || this.ccpBad || this.ccpSeen.size < 2) return null;
         return c.index;
     }
-    select(m, now) {
+    // native: the route belongs to BMW's own navigation right now (the
+    // caller's route owner), whatever source the row came from.
+    select(m, now, native) {
         const row = this.projected ? this.phone : this.guidance;
         if (opposite(m, row)) {
             this.source = 'conflict';
@@ -150,7 +154,7 @@ class Lanes030 {
             return null;
         }
         if (!row) return row;
-        const bar = this.bargraph(now), ccp = this.position();
+        const bar = native === true ? this.bargraph(now) : null, ccp = native === true ? this.position() : null;
         if (bar === null && ccp === null) return row;
         const out = Object.assign({}, row);
         if (bar !== null) out.bar = bar;

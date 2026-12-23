@@ -189,10 +189,40 @@ class Art030 {
         this.streetLabel(cv, road, x, base, width);
     }
 
+    focusDistance(cv, number, unit, base, width) {
+        const digits = Array.from(number, c => this.numbers.get(c));
+        const suffix = Array.from(unit, c => this.road.get(c));
+        if (digits.concat(suffix).some(g => !g)) return 0;
+        const scale = 1.24;
+        const advance = glyphs => glyphs.reduce((sum,g) => sum + g.step, 0);
+        const offset = Math.ceil(advance(digits)*scale) + 6;
+        if (offset + Math.ceil(advance(suffix)) > width) return 0;
+        let pen = 82;
+        for (const g of digits) {
+            this.unpack(g);
+            cv._blit(g, 0, 0, g.w, g.h, pen + g.x*scale, base + g.y*scale, scale, WHITE);
+            pen += g.step*scale;
+        }
+        this.line(cv, unit, 82 + offset, base, width - offset, this.road, WHITE, true);
+        return offset + advance(suffix);
+    }
+
     turn(m, street) {
         const cv = new Canvas(320, 96), index = maskIndex(m);
-        if (index >= 0) this.mask(cv, TURNS + 52 * 52 * index, 52, 24, 22, WHITE);
-        else arrows.drawArrow(cv, m, 50, 48, m.kind === 'roundabout' ? .76 : .63, WHITE, DIM, this);
+        // Keep the text origin fixed as the turn moves into focus.
+        const detail = m.phase === 'HIGH_GUIDING_DETAIL';
+        const size = detail ? 62 : m.phase === 'HIGH_GUIDING' ? 58 : m.phase === 'PREANNOUNCEMENT' ? 42 : 52;
+        const ink = size === 42 ? [202,221,247,255] : WHITE;
+        const cx = size > 52 ? 46 : 50;
+        if (index >= 0) {
+            const start = TURNS + 52 * 52 * index;
+            if (size === 52) this.mask(cv, start, 52, 24, 22, WHITE);
+            else cv._blit({ alpha:this.buf.slice(start, start + 52*52), atlasW:52 },
+                0, 0, 52, 52, cx-size/2, 48-size/2, size/52, ink);
+        } else {
+            const scale = (m.kind === 'roundabout' ? .76 : .63) * Math.min(size, 56)/52;
+            arrows.drawArrow(cv, m, cx, 48, scale, ink, DIM, this);
+        }
         const number = m.dist != null && m.unit ? String(m.dist) : '';
         const road = street !== false && m.road || '';
         const base = number && road ? 42 : 57;
@@ -205,7 +235,8 @@ class Art030 {
             else if (m.unit === 'ft' || m.unit === 'mi') label = '+' + Math.round(gap/.3048) + ' ft';
         }
         const width = label ? 132 : next ? 164 : 221;
-        const distance = number && this.distance(cv, number, m.unit, 82, base, width);
+        const distance = number && ((detail && this.focusDistance(cv, number, m.unit, base, width)) ||
+            this.distance(cv, number, m.unit, 82, base, width));
         // Keep the primary distance intact if the companion would crowd it.
         if (number && !distance && next) return this.turn(Object.assign({}, m, { then:null }), street);
         if (road) this.street(cv, road, m.shield, 82, distance ? 70 : 57, width);

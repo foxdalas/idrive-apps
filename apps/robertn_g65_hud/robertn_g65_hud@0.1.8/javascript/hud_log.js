@@ -10,6 +10,7 @@ const ALLOWED = {
     slot: 'idle waiting acquiring parked shown suspended blocked failed loading',
     wait: 'roadbook popup list unknown occupied quiet',
     mode: 'off connecting unsupported waiting-hud hud-off hud-mode waiting-alerts warning no-fix no-turn no-marker vehicle busy error context turn marker',
+    phase: 'none preannouncement announcement high-guiding high-guiding-detail passed',
     bend: 'shown cleared',
     road: 'expired stale timing geometry down hidden reduced warning invalid',
     layer: 'waiting shown suspended stalled hidden error removed'

@@ -40,4 +40,27 @@ const MIN = 0.001;
 function opacity(ms, duration) {
     return Math.max(MIN, Math.round(255 * progress(ms, duration)) / 255);
 }
-module.exports = { ENTER, LANES_IN, MIN, pose, tracks, step, opacity };
+// The 030 does not supply SlopeHud's phase. Use displayed ranges, with
+// separate retreat thresholds to tolerate distance rounding at a boundary.
+// A crossed threshold is never evidence that a junction has been passed.
+const phases = ['PREANNOUNCEMENT', 'ANNOUNCEMENT', 'HIGH_GUIDING', 'HIGH_GUIDING_DETAIL'];
+function phase(previous, m, distance) {
+    if (!m || m.unreliable || m.kind === 'follow') return { name:'NONE', passed:false };
+    const continuous = previous && !previous.unreliable && previous.routeEpoch === m.routeEpoch &&
+        previous.src === m.src && previous.projected === m.projected;
+    const same = continuous && step(previous) === step(m) && previous.uid === m.uid &&
+        (m.uid || previous.road === m.road);
+    // Retire the old cue only on promotion of its explicitly listed
+    // successor. Never carry the old pixels across this transition.
+    const passed = !!(continuous && previous.successor && !previous.successor.unreliable &&
+        previous.uid > 0 && m.uid > previous.uid && m.uid === previous.successor.uid &&
+        previous.successor.kind === m.kind && previous.successor.dir === m.dir);
+    if (!Number.isFinite(distance) || distance < 0) return { name:'NONE', passed };
+    const prior = same ? phases.indexOf(previous.phase) : -1;
+    const rank = distance <= (prior >= 3 ? 100 : 80) ? 3 :
+        distance <= (prior >= 2 ? 350 : 300) ? 2 :
+        distance <= (prior >= 1 ? 3200 : 3000) ? 1 : 0;
+    return { name:phases[rank], passed };
+}
+
+module.exports = { phase, ENTER, LANES_IN, MIN, pose, tracks, step, opacity };

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.1.8
+
+Adapt the turn cue to four approach phases. Enlarge the distance in the
+last 80 m when it fits. Keep the same HUD layers through phase changes.
+Report phase transitions without street names or distances.
+
 ## 0.1.7
 
 Show road numbers from labelled guidance icons and the distance between

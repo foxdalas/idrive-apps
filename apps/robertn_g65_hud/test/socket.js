@@ -92,7 +92,7 @@ async function turns(h, ctx, host, states) {
     emit('guidanceState', 'ACTIVE');
     emit('conclusiveDart', { maneuver: item('RIGHT', '500') });
     emit('currentLaneGuiding', F.LANES, '.Guidance');
-    await until(() => h.drawn() && h.pictures.size === 2, 'two guidance layers', 5500);
+    await until(() => h.drawn() && h.pictures.size === 3 && h.pictures.has('dock'), 'two guidance layers and the dock', 5500);
     const primary = h.pictures.get('turn').ref, row = h.pictures.get('row').ref;
     const picture = () => h.client.layers.get(primary);
     const strip = () => h.client.layers.get(row);
@@ -123,11 +123,11 @@ async function turns(h, ctx, host, states) {
     assert.strictEqual(picture().opts.opacity, 1);
     assert.strictEqual(h.pictures.get('row').ref, row);
     ctx.settings.set('lanes', false);
-    assert.strictEqual(h.pictures.size, 1);
-    ctx.settings.set('lanes', true);
     assert.strictEqual(h.pictures.size, 2);
+    ctx.settings.set('lanes', true);
+    assert.strictEqual(h.pictures.size, 3);
     emit('currentLaneGuiding', { rows: [] }, '.Guidance');
-    await until(() => h.pictures.size === 1, 'lane withdrawal');
+    await until(() => h.pictures.size === 2, 'lane withdrawal');
     emit('conclusiveDart', { maneuver: item('LEFT', '80', 'Second Street') });
     await until(() => picture().nextAnim > animation, 'next step motion');
     assert(picture().opts.opacity >= .80 && picture().opts.opacity < 1);
@@ -344,8 +344,12 @@ async function context030(h, ctx, host) {
         await until(() => h.drawn() && h.programme.panel && h.programme.road && h.pictures.has('turn') && h.row,
             'turn + lanes + camera + traffic', 5000);
         const turn = h.pictures.get('turn').ref;
-        assert.strictEqual(h.pictures.size, 3);
+        assert.strictEqual(h.pictures.size, 4);
         assert(h.pictures.has('row'));
+        // The dock band: a turn part the real service accepts.
+        const dock = h.client.layers.get(h.pictures.get('dock').ref);
+        assert.deepStrictEqual([dock.opts.y, dock.opts.h, dock.opts.hud_instruction], [164, 40, 1]);
+        assert(!h.failed);
         const companion = h.client.layers.get(h.pictures.get('context').ref);
         assert.strictEqual(companion.opts.x, 124);
         assert.strictEqual(companion.opts.hud_instruction, 1);

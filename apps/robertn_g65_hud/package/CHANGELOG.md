@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+While a turn is shown, the G65's dock band glows faintly across the
+HUD just below the lane arrows, as in the G65. It stays above the
+cluster's own speed and speed limit. Needs the matching Cluster renderer.
+
 Bend chevrons now use the G65's own artwork for each of the four
 tightness steps, included in the app.
 

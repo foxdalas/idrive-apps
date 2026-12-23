@@ -12,7 +12,10 @@ const motion = require('./motion030');
 const Halo = require('./halo030');
 const Nav = require('./nav');
 const { CcpMotion } = require('./ccp030');
+const Dock = require('./dock030');
+const { palette } = require('./art030');
 
+const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 const laneCore = (l) => JSON.stringify([l.lanes, l.rec, l.markers, l.next]);
 const turnId = (m) => [m.routeEpoch,m.src,m.projected,m.uid,motion.step(m),m.dir,m.exit,m.exitAngle,m.side].join('|');
 const MARKER = { x: 0, y: 104, w: 800, h: 72 };
@@ -353,6 +356,7 @@ class Projection {
                 }
             } else this._remove('context');
             if (p.state === 'marker') this._picture('marker', MARKER, 'position', () => this.art.marker());
+            this._dock();
             this.idleUntil = this._quiet(p) ? now + (this.sources.traffic.trace ? 100 : QUIET_MS) : 0;
             this._status();
         } catch (e) {
@@ -446,7 +450,7 @@ class Projection {
             previous.at == null && !previous.pending && !previous.held && !this.exit && previous.still) {
             this.exit = { id, before:previous.still, at:now };
             this.client.stopAnimations(previous.ref);
-            this.client.opacity(previous.ref,1);
+            this._opacity(previous,1);
         }
         if (this.exit && (!previous || !previous.shown || this.exit.id !== id || !this.setting('motion') ||
             now < this.exit.at || now-this.exit.at >= motion.ENTER)) this.exit = null;
@@ -540,7 +544,7 @@ class Projection {
         this.client.stopAnimations(pic.ref);
         // A held layer stays transparent through every callback
         // (interruption, motion off) until _unhold shows it.
-        this.client.opacity(pic.ref, pic.held ? motion.MIN : 1);
+        this._opacity(pic, pic.held ? motion.MIN : 1);
     }
     _unhold(pic) {
         // Show a held layer only once its current pixels are on the wire;
@@ -574,8 +578,23 @@ class Projection {
         // Keep a replacement legible on its first frame, particularly
         // close to a turn. Fade the new pixels only.
         const floor = pic.near ? .80 : .55;
-        this.client.opacity(pic.ref, pic.replace || pic.urgent ? floor+(1-floor)*alpha : alpha);
+        this._opacity(pic, pic.replace || pic.urgent ? floor+(1-floor)*alpha : alpha);
         if (now - pic.at >= duration) pic.at = null;
+    }
+    _opacity(pic, v) {
+        pic.alpha = v;
+        this.client.opacity(pic.ref, v);
+    }
+    // SlopeHud's dock band, while a turn layer exists: pre-rendered once,
+    // it fades with the turn layer (transparent while that is held) and
+    // goes with it.
+    _dock() {
+        const turn = this.pictures.get('turn');
+        if (!turn) return this._remove('dock');
+        const colour = palette.personal01;
+        const pic = this._picture('dock', Dock.DOCK, 'dock|' + colour, () => Dock.band(rgbOf(colour)));
+        const a = Math.max(motion.MIN, turn.alpha == null ? 1 : turn.alpha);
+        if (pic.alpha !== a) this._opacity(pic, a);
     }
     _picture(name, rect, key, render) {
         let pic = this.pictures.get(name);
@@ -584,7 +603,7 @@ class Projection {
         if (!pic) {
             const opts = Object.assign({ target: 'hud', klass: 'content', z: 0, fps: 5 }, rect);
             opts.opacity = this.setting('motion') && (name === 'turn' || name === 'row') ? motion.MIN : 1;
-            pic = { name, ref: this.client.image(opts), shown: false };
+            pic = { name, ref: this.client.image(opts), shown: false, alpha: opts.opacity };
             this.pictures.set(name, pic);
         }
         this._write(pic, key, pixels);

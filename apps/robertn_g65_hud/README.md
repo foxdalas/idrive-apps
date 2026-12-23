@@ -232,6 +232,7 @@ artwork. Unsupported glyphs can cause a label to be omitted.
 | Road | Default segment entrance of 1000 ms | Same entrance duration. Schematic, up to three lanes |
 | Halo | Soft dark BlurBackground, 80 px behind panels, 52 px behind chevrons | Baked into the turn and context pictures once per picture, inside each picture's extent and feathered at its edges. On the HUD black adds no light: it only darkens BMW content underneath |
 | Lead vehicle | G65 sHUD Driving meshes and default 500 ms appearance | Seven pre-rendered rear views with adapted scale and lighting |
+| Dock | 50 px band at the bottom of the 800 x 240 viewport (y 190), the G65 mask in surface_dock_defaultone | The same mask and colour, its first 40 rows (all its coverage), at (0,164) 800 x 40: KOMBI's speed and limit sign own the bottom of the 800 x 480 slot (about x 157-397, y 286-377) and nothing of ours goes below y=204. Its top stays 8 px above the lanes, as in the G65. Shown with the turn, fading with it. Needs the matching Cluster renderer. The G65 dock also holds the ACC set speed (LdmDockedBlock); not shown here |
 | Camera | Full appearance and transitions unverified | Amber symbol with a 500 ms entrance and moving section brackets. Clear immediately on loss |
 
 With motion enabled, Road view adapts the G65 CameraStateUseCase

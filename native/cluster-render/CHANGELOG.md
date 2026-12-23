@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+On High3, the G65 HUD's dock band (a full-width glow below its lane
+strip, above the area of the cluster's own speed) can take part in a
+turn handoff with the turn.
+
 ## 0.11.8
 
 When the cluster disables the HUD slot, the HUD layer is hidden from

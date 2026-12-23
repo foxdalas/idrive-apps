@@ -13,10 +13,14 @@
 // Unverified: the radius code is an undocumented UInt8. It is read as
 // metres / RADIUS_STEP, with 0 and 255 as no value, and every new raw
 // profile is logged (up to LOG_LIMIT lines) so a drive can calibrate it.
+//
+// The bend speed warning compares estimatedSpeedProfileNavGraph2 with the
+// car's speed (warningLevel below). navGraphSpeedHazardEvent carries only
+// hazard IDs and offsets, no speed, so it is not used.
 const IFACE = 'de.bmw.infotainment.navigation.ADAS', INSTANCE = '1';
 const POLL_MS = 1000, TTL_MS = 2500, TIMEOUT_MS = 800, PROXY_RETRY_MS = 30000;
 const RADIUS_STEP = 10, LOG_LIMIT = 24;
-const CURVE = 'curveProfileNavGraph2';
+const CURVE = 'curveProfileNavGraph2', ESTIMATE = 'estimatedSpeedProfileNavGraph2';
 
 // Radius in metres to a SlopeHud-style severity. Local thresholds.
 const SEVERITY = [[50, 6], [80, 5], [130, 4], [200, 3], [300, 2], [500, 1]];
@@ -30,30 +34,52 @@ function tightness(severity) {
     if (!Number.isInteger(severity) || severity <= 0) return 'default';
     return severity <= 2 ? 'min' : severity <= 4 ? 'medium' : 'max';
 }
-const code = (v) => Number.isInteger(v) && v > 0 && v < 255 ? v : null;
+const code = (v) => Number.isInteger(v) && v > 0 && v < 255 ? v * RADIUS_STEP : null;
 const length = (v) => Number.isInteger(v) && v > 0 && v < 65535 ? v : null;
+// EstimatedSpeedNavGraph2: 5 km/h bands, 0 is under 6 km/h, 1 is 6-10,
+// 49 is 246-250. The upper edge of the band, so a rounding never warns.
+// 50 (over 250), 62 (not available) and 63 (invalid): no value.
+const SPEED = ['LESSTHAN_6_KM_S_H'];
+for (let n = 1; n < 50; ++n) SPEED.push('_' + (5 * n + 1) + '_MINUS_' + (5 * n + 5) + '_KM_S_H');
+function band(v) {
+    const n = typeof v === 'string' ? SPEED.indexOf(v) : v;
+    return Number.isInteger(n) && n >= 0 && n < 50 ? 5 * n + 5 : null;
+}
 
-// The three segments as [{ radius (m), from, to }] along the route, or
-// null when none is usable. A segment without a length covers only the
-// start of the profile (radius1) and ends the list.
-function profile(v) {
+// The three segments as [{ value, from, to }] along the route, or null
+// when none is usable. A segment without a length covers only the start
+// of the profile and ends the list.
+function segments(v, name, decode) {
     if (!v || typeof v !== 'object') return null;
     const out = [];
     let at = 0;
     for (const i of [1, 2, 3]) {
-        const r = code(v['radius' + i + 'NavGraph2']), l = length(v['radius' + i + 'LengthNavGraph2']);
-        if (r !== null) out.push({ radius: r * RADIUS_STEP, from: at, to: l === null ? Infinity : at + l });
+        const x = decode(v[name + i + 'NavGraph2']), l = length(v[name + i + 'LengthNavGraph2']);
+        if (x !== null) out.push({ value: x, from: at, to: l === null ? Infinity : at + l });
         if (l === null) break;
         at += l;
     }
     return out.length ? out : null;
 }
-// The tightest radius of a segment that overlaps [range, range + 100 m].
-function radiusAt(segments, range) {
+// Radii in metres.
+const profile = (v) => segments(v, 'radius', code);
+// Estimated speeds in km/h.
+const speeds = (v) => segments(v, 'estimatedSpeed', band);
+// The smallest value of a segment that overlaps [range, range + 100 m].
+function radiusAt(list, range) {
     const from = Math.max(0, range || 0), to = from + 100;
     let best = Infinity;
-    for (const s of segments) if (s.from <= to && s.to >= from) best = Math.min(best, s.radius);
+    for (const s of list) if (s.from <= to && s.to >= from) best = Math.min(best, s.value);
     return Number.isFinite(best) ? best : null;
+}
+// JoyRoadbook warningLevel, our derivation: the share by which the car
+// is faster than the estimated bend speed, doubled, 0-100, in steps of 5.
+// 15 % too fast is 30 (yellow begins), 30 % is 60 (red begins), 50 % is
+// 100. null without both speeds.
+function warningLevel(speed, estimate) {
+    if (!Number.isFinite(speed) || !Number.isFinite(estimate) || estimate <= 0) return null;
+    const w = Math.max(0, Math.min(100, 200 * (speed - estimate) / estimate));
+    return Math.floor(w / 5) * 5;
 }
 
 class Adas030 {
@@ -67,7 +93,7 @@ class Adas030 {
         this.values = Object.create(null);
         this.noted = Object.create(null);
         this.lines = 0;
-        this.fields = [CURVE];
+        this.fields = [CURVE, ESTIMATE];
     }
     _note(line) {
         if (this.lines >= LOG_LIMIT) return;
@@ -99,16 +125,15 @@ class Adas030 {
         const old = this.values[field];
         // An unchanged reply renews the lease and costs no decoding.
         if (old && raw !== null && old.raw === raw) { old.at = now; return; }
-        const decoded = raw === null ? null : field === CURVE ? profile(v) : this.decode(field, v);
+        const decoded = raw === null ? null : field === CURVE ? profile(v) : speeds(v);
         if (!decoded) {
             this.values[field] = null;
-            if (!this.noted[field]) { this.noted[field] = true; this._note(field + ': no data, default chevrons'); }
+            if (!this.noted[field]) { this.noted[field] = true; this._note(field + ': no data' + (field === CURVE ? ', default chevrons' : ', no bend speed warning')); }
             return;
         }
         this.values[field] = { raw, at: now, value: decoded };
         this._note(field + ' ' + raw.slice(0, 200));
     }
-    decode() { return null; }
     _fresh(field, now) {
         const v = this.values[field];
         return v && now >= v.at && now - v.at < TTL_MS ? v.value : null;
@@ -118,10 +143,15 @@ class Adas030 {
         const segments = this._fresh(CURVE, now);
         return segments ? severityOf(radiusAt(segments, range)) : null;
     }
+    // The estimated speed (km/h) for the bend, or null without fresh data.
+    estimate(range, now) {
+        const list = this._fresh(ESTIMATE, now);
+        return list ? radiusAt(list, range) : null;
+    }
     stop() {
         const p = this.proxy;
         this.proxy = null;
         if (p && p.shutdown) Promise.resolve().then(() => p.shutdown()).catch(() => {});
     }
 }
-module.exports = { Adas030, profile, radiusAt, severityOf, tightness, POLL_MS, TTL_MS, RADIUS_STEP, IFACE };
+module.exports = { Adas030, profile, speeds, band, warningLevel, radiusAt, severityOf, tightness, POLL_MS, TTL_MS, RADIUS_STEP, IFACE };

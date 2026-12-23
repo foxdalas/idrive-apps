@@ -320,13 +320,61 @@ function faded(d, alpha) {
     for (let i = 3; i < d.length; i += 4) d[i] = Math.round(d[i] * alpha);
     return d;
 }
-function drawBend(part, side, alpha, then, tightness) {
-    if (!then) return part.blit({ w: 85, h: 35, d: faded(tight(chevron(side), 85, 35, tightness, side), alpha) },
-        (part.w - 85) / 2, 7);
+// SlopeHud's warning colours for the iconic element, applied to our
+// chevrons: yellow = clamp((w-30)/30), red = clamp((w-60)/40), and up to
+// 30 % larger at level 70.
+const YELLOW = [255, 203, 41], RED = [255, 56, 46];
+const clamp = (v) => Math.max(0, Math.min(1, v));
+function warningTint(w) {
+    return { yellow: clamp((w - 30) / 30), red: clamp((w - 60) / 40), scale: 1 + .3 * clamp((w - 30) / 40) };
+}
+function tinted(d, w) {
+    const { yellow, red } = warningTint(w);
+    if (!yellow && !red) return d;
+    const out = Buffer.from(d);
+    for (let i = 0; i < out.length; i += 4) {
+        if (!out[i + 3]) continue;
+        for (let c = 0; c < 3; ++c) {
+            const v = out[i + c] + (YELLOW[c] - out[i + c]) * yellow;
+            out[i + c] = Math.round(v + (RED[c] - v) * red);
+        }
+    }
+    return out;
+}
+// Bilinear RGBA upscale by k, with premultiplied colour.
+function enlarged(d, w, h, k) {
+    const W = Math.ceil(w * k), H = Math.ceil(h * k), out = Buffer.alloc(W * H * 4);
+    for (let y = 0; y < H; ++y) {
+        const sy = (y + .5) / k - .5, y0 = Math.floor(sy), fy = sy - y0;
+        for (let x = 0; x < W; ++x) {
+            const sx = (x + .5) / k - .5, x0 = Math.floor(sx), fx = sx - x0;
+            let r = 0, g = 0, b = 0, a = 0;
+            for (const [u, v, wt] of [[x0, y0, (1 - fx) * (1 - fy)], [x0 + 1, y0, fx * (1 - fy)],
+                [x0, y0 + 1, (1 - fx) * fy], [x0 + 1, y0 + 1, fx * fy]]) {
+                if (u < 0 || v < 0 || u >= w || v >= h || !wt) continue;
+                const i = (v * w + u) * 4, al = d[i + 3] * wt;
+                r += d[i] * al; g += d[i + 1] * al; b += d[i + 2] * al; a += al;
+            }
+            if (a < .5) continue;
+            const j = (y * W + x) * 4;
+            out[j] = Math.round(r / a); out[j + 1] = Math.round(g / a); out[j + 2] = Math.round(b / a); out[j + 3] = Math.round(a);
+        }
+    }
+    return { w: W, h: H, d: out };
+}
+function drawBend(part, side, alpha, then, tightness, warning) {
+    if (!then) {
+        const d = faded(tinted(tight(chevron(side), 85, 35, tightness, side), warning), alpha);
+        const k = warning ? warningTint(warning).scale : 1;
+        if (k === 1) return part.blit({ w: 85, h: 35, d }, (part.w - 85) / 2, 7);
+        // Grow about the chevrons' centre, never into the outer rows.
+        const big = enlarged(d, 85, 35, k);
+        return part.blit(big, Math.round((part.w - big.w) / 2), Math.max(1, Math.round(24.5 - big.h / 2)));
+    }
     // An S-bend: the first bend's chevrons, then the opposite ones. The
-    // tightness describes the first bend only.
+    // tightness and the warning describe the first bend only.
     const x = Math.round((part.w - 2 * SMALL.w - 4) / 2);
-    part.blit({ w: SMALL.w, h: SMALL.h, d: faded(tight(smallChevron(side), SMALL.w, SMALL.h, tightness, 's' + side), alpha) }, x, 14);
+    part.blit({ w: SMALL.w, h: SMALL.h, d: faded(tinted(tight(smallChevron(side), SMALL.w, SMALL.h, tightness, 's' + side), warning), alpha) }, x, 14);
     part.blit({ w: SMALL.w, h: SMALL.h, d: faded(smallChevron(then), alpha == null ? .78 : alpha * .78) }, x + SMALL.w + 4, 14);
 }
 
@@ -371,7 +419,7 @@ function panelImage(art, plan) {
         const part = new Canvas(plan.inset, SOLO.h);
         if (plan.panel.kind === 'curve') {
             const p = plan.panel;
-            drawBend(part, p.side, plan.bendAlpha, p.then, p.tightness);
+            drawBend(part, p.side, plan.bendAlpha, p.then, p.tightness, p.warning);
             // Inside the bend: the chevrons alone, no distance.
             if (!p.inside && !art.distance(part, p.dist, p.unit, 0, 69, part.w, true))
                 art.compact(part, p.dist + ' ' + p.unit, 2, 68, part.w-4, .94, [255,255,255,255]);
@@ -511,4 +559,4 @@ function filterLanes(art, lanes, squeeze) {
     }
     return out;
 }
-module.exports = { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip, laneView, SQUEEZE_BY };
+module.exports = { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip, laneView, SQUEEZE_BY, warningTint };

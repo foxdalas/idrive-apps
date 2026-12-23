@@ -13,6 +13,10 @@ Bend chevrons get steeper for tighter bends, in four steps as in the G65,
 from the curve radius BMW navigation prepares for the driver assistance.
 Where the car sends no radius, the usual chevrons stay.
 
+When you approach a bend faster than BMW navigation's estimated speed
+for it, its chevrons turn yellow, then red, and grow by up to 30 %, as
+the G65's warning does. Without that estimate nothing changes.
+
 ## 0.2.7
 
 Road view flickers far less. It is drawn 0.4 s behind the car's

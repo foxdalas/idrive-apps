@@ -2,7 +2,7 @@
 'use strict';
 const { ClusterRender, DEFAULT_PATH } = require('./cluster_render_client');
 const { Sources030 } = require('./sources030');
-const { Adas030, tightness } = require('./adas030');
+const { Adas030, tightness, warningLevel } = require('./adas030');
 const { Art030 } = require('./art030');
 const { HudClaim } = require('./kit/hud_claim');
 const { navKey } = require('./hud_nav');
@@ -357,11 +357,18 @@ class Projection {
     // The bend's chevron tightness from the ADAS curve profile, polled
     // only while the chevrons are up and the car moves (or its speed is
     // unknown). Without data: the default chevrons.
+    // The warning level compares the ADAS estimated bend speed with Road
+    // view's ego speed; no data, no warning.
     _bend(panel, now) {
         const speed = this.sources.traffic.speed();
         this.adas.poll(speed === null || Math.abs(speed) > 1.4, now);
         const t = tightness(this.adas.severity(panel.range, now));
-        return t === 'default' ? panel : Object.assign({}, panel, { tightness: t });
+        const w = speed === null ? null : warningLevel(Math.abs(speed) * 3.6, this.adas.estimate(panel.range, now));
+        if (t === 'default' && !w) return panel;
+        const out = Object.assign({}, panel);
+        if (t !== 'default') out.tightness = t;
+        if (w) out.warning = w;
+        return out;
     }
     _quiet(p) {
         return QUIET.has(p.state) && !p.road && !p.panel && !this.pictures.size && !this.cameraPose &&

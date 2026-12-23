@@ -79,6 +79,11 @@ public:
      * frame guard), drawn once and redrawn on stage(); 0: every frame. */
     void pace(uint32_t fps);
     uint32_t paced() const { return fps_; }
+    /* What pace() asked, and whether the renderer has yet to take it (it
+     * is asked again at each stage(), kPaceRetryMs apart at most). */
+    uint32_t pace_asked() const { return want_; }
+    bool pace_pending() const;
+    static const int64_t kPaceRetryMs = 100;
     /* What the display's GPU draws each time it is drawn: what its passes
      * draw and its copy. */
     uint64_t draw_pixels() const { return pixels() + (uint64_t)spec_.w * spec_.h; }
@@ -102,8 +107,13 @@ private:
     std::unique_ptr<Adapter> adapter_;
     std::string refused_;
     bool dirty_ = false, staged_ = false, enabled_ = true;
-    uint32_t fps_ = 0;
+    /* want_: the rate pace() asked (0: every frame); applied_: whether the
+     * renderer has its passes paced (Graph::pace_canvas() taken); fps_:
+     * the rate it is drawn at by that */
+    uint32_t want_ = 0, fps_ = 0;
+    bool applied_ = false, pace_logged_ = false;
     int64_t drawn_ms_ = -1;   /* its last paced redraw */
+    void apply_pace();
 };
 
 }  // namespace crs

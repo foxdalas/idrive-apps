@@ -121,24 +121,55 @@ bool Canvas::attach(Graph *g)
     adapter_.reset(new Adapter(g, handle_));
     dirty_ = enabled_ = true;
     drawn_ms_ = -1;
-    if (fps_ && !g_->pace_canvas(handle_, true))
-        log_warn("canvas %u: not paced", id_);
+    applied_ = false;   /* a new canvas draws every frame */
+    fps_ = 0;
+    pace_logged_ = false;
+    apply_pace();
     return true;
 }
 
 void Canvas::pace(uint32_t fps)
 {
-    if (spec_.once || fps == fps_)
+    if (spec_.once || fps == want_)
         return;
-    const bool was = fps_ != 0;
-    fps_ = fps;
+    want_ = fps;
     drawn_ms_ = -1;
-    if (g_ && was != (fps != 0) && !g_->pace_canvas(handle_, fps != 0))
-        log_warn("canvas %u: not %s", id_, fps ? "paced" : "drawn every frame again");
+    pace_logged_ = false;
+    apply_pace();
 }
+
+void Canvas::apply_pace()
+{
+    if (!g_)
+        return;
+    const bool on = want_ != 0;
+    if (on != applied_) {
+        if (g_->pace_canvas(handle_, on)) {
+            applied_ = on;
+            if (pace_logged_)
+                log_info("canvas %u: %s at last", id_, on ? "paced" : "drawn every frame again");
+            pace_logged_ = false;
+        } else if (!pace_logged_) {
+            pace_logged_ = true;
+            log_warn("canvas %u: not %s; drawn %s until it is", id_, on ? "paced" : "drawn every frame again",
+                     applied_ ? "paced" : "every frame");
+        }
+    }
+    /* the rate it is drawn at as the renderer has it: every frame while
+     * its passes are not paced; paced at the rate asked, or at the last
+     * one while a return to every frame is not taken */
+    if (!applied_)
+        fps_ = 0;
+    else if (want_)
+        fps_ = want_;
+}
+
+bool Canvas::pace_pending() const { return g_ && (want_ != 0) != applied_; }
 
 int64_t Canvas::wake_in_ms(int64_t now_ms) const
 {
+    if (pace_pending())
+        return kPaceRetryMs;
     if (!g_ || !fps_ || !enabled_)
         return -1;
     if (drawn_ms_ < 0)
@@ -172,9 +203,11 @@ void Canvas::detach(bool drop)
 Stage Canvas::stage(int64_t now_ms)
 {
     staged_ = false;
+    /* a pace the renderer took now goes in this flush */
+    const bool took = pace_pending() && (apply_pace(), !pace_pending());
     if (g_ && fps_ && enabled_) {
         if (drawn_ms_ >= 0 && now_ms - drawn_ms_ < 1000 / fps_)
-            return Stage::Idle;
+            return took ? Stage::Wrote : Stage::Idle;
         if (!g_->redraw(handle_))
             return Stage::Failed;
         drawn_ms_ = now_ms;
@@ -182,7 +215,7 @@ Stage Canvas::stage(int64_t now_ms)
         return Stage::Wrote;
     }
     if (!g_ || !dirty_ || !spec_.once)
-        return Stage::Idle;
+        return took ? Stage::Wrote : Stage::Idle;
     if (!g_->redraw(handle_))
         return Stage::Failed;
     staged_ = true;

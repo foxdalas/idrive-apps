@@ -4434,6 +4434,77 @@ static void uniform_count()
        raw.events().find("a uniform of type S (a struct or a block) is not counted") != std::string::npos);
 }
 
+/* The renderer refusing to pace a canvas (its passes not all taking
+ * render-once, put back as they were): the canvas goes on drawn every
+ * frame, counted so, and is asked again until it takes; then it is drawn
+ * paced. */
+static void frame_guard_pace_refused()
+{
+    Rig r;
+    r.sc.frame_guard.gpu_px = 1000000;
+    r.start();
+    cr::Client c("g65", r.path);
+    Events e;
+    e.wire(c);
+    r.clients = {&c};
+    r.pump(50);
+    cr::CanvasOptions co;
+    co.target = "panel";
+    co.w = 320;
+    co.h = 160;
+    const uint32_t cv = c.canvas(co);
+    cr::LayerOptions lo;
+    lo.target = "panel";
+    lo.klass = "overlay";
+    lo.w = 320;
+    lo.h = 160;
+    const uint32_t shown = c.effect(lo, cr::EffectOptions{"#version 100\nprecision mediump float;\n"
+                                                          "uniform sampler2D u_a;\nvarying vec2 v_uv;\n"
+                                                          "void main(){gl_FragColor=texture2D(u_a,v_uv);}",
+                                                          "", 0});
+    c.bind(shown, "u_a", cv);
+    r.pump(500);
+    FakeGraph *g = r.gpu.graph("panel");
+    if (g)
+        g->refuse_pace = 3;
+    r.pump(5600);
+    auto canvas = [&]() -> const FakeCanvas * {
+        FakeGraph *fg = r.gpu.graph("panel");
+        return fg && !fg->shown.canvases.empty() ? &fg->shown.canvases.begin()->second : nullptr;
+    };
+    const FakeCanvas *fc = canvas();
+    const Canvas *own = nullptr;
+    for (const Canvas *x : r.svc->compositor().canvases())
+        own = x;
+    ok("pace refused: the guard stepped down, the canvas asked again and paced once it took",
+       fc && fc->paced && fc->pace_calls == 4 && own && own->paced() == 30 && !own->pace_pending());
+    const int before = fc ? fc->redraws : 0;
+    r.pump(1000);
+    fc = canvas();
+    const int drawn = fc ? fc->redraws - before : 0;
+    ok("pace refused: then drawn about 30 a second", drawn >= 27 && drawn <= 31);
+    if (g)
+        g->refuse_pace = 1000;
+    r.svc->compositor().set_frame_guard(FrameGuardConfig());   /* no budget held: the guard may go back up */
+    for (const Canvas *x : r.svc->compositor().canvases())
+        const_cast<Canvas *>(x)->pace(0);
+    r.pump(500);
+    own = nullptr;
+    for (const Canvas *x : r.svc->compositor().canvases())
+        own = x;
+    fc = canvas();
+    ok("pace refused: a return to every frame refused keeps it paced at its last rate, asked again",
+       own && own->paced() == 30 && own->pace_pending() && fc && fc->paced && fc->pace_calls > 5);
+    if (g)
+        g->refuse_pace = 0;
+    r.pump(300);
+    own = nullptr;
+    for (const Canvas *x : r.svc->compositor().canvases())
+        own = x;
+    ok("pace refused: once taken, drawn every frame", own && own->paced() == 0 && !own->pace_pending() &&
+                                                         canvas() && !canvas()->paced);
+}
+
 /* A client gone takes its canvases, the ones sharing another's buffers
  * before the one they share: ten owners in a row, each with a shared pair
  * of 4 samples, leave no canvas and no pixel memory behind, and the next
@@ -6541,6 +6612,7 @@ int main()
     legacy_geometry_aggregate();
     part_set_replay();
     uniform_count();
+    frame_guard_pace_refused();
     frame_guard_over_socket();
     animations_after_a_reconnect();
     values_over_socket();

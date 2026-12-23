@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+A canvas the renderer does not let the frame guard pace (or stop pacing)
+goes on drawn as it was, counted so, and is asked again until it takes;
+before, it was counted as paced while still drawn every frame, or left
+with some passes paced and some not.
+
 A mesh part's uniform count never falls short of what its shaders
 declare: array sizes are numbers or `#define`s of them, and a shader with
 a struct or block uniform, an array of arrays or a size it cannot read is

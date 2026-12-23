@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+The second manoeuvre's panel now always shows a distance when navigation
+gives one: the distance between the two turns when it can be measured,
+otherwise its own distance. Its text is in the G65's dimmer colour.
+
 New **Hide BMW speed (test)**, off by default and off again at every
 start: while the car stands, a black box with a TEST label covers the
 cluster's own speed on the HUD, to find out whether the app can draw

@@ -56,4 +56,29 @@ assert.strictEqual(box(big)[0], G65.SECONDARY_AT.x + Math.ceil(286 * .75) - 1, '
 let ink = 0;
 for (let y = 5; y < 45; ++y) for (let x = 5; x < 45; ++x) { const i = (y * W + x) * 4; if (big[i + 3] > 200 && big[i] > 200) ink++; }
 assert(ink > 100, 'second arrow drawn: ' + ink);
-console.log('PASS secondary panel whenever two manoeuvres are listed, the G65 panel at 0.75, with the measured gap at any distance');
+// Its label, in the secondary panel's text area (x 65..286 at 0.75): the
+// measured gap; without one, the second manoeuvre's own distance; blank
+// only with neither. In the secondary text colour, not white.
+const { token } = require('../package/javascript/tokens030');
+const sec = token('textcolors_secondary');
+const text = (px) => {
+    let n = 0, white = 0, dim = 0;
+    const x0 = G65.SECONDARY_AT.x + Math.ceil(65 * .75), x1 = G65.SECONDARY_AT.x + Math.floor(286 * .75) - 2;
+    for (let y = G65.SECONDARY_AT.y + 2; y < G65.SECONDARY_AT.y + 47; ++y) for (let x = x0; x < x1; ++x) {
+        const i = (y * W + x) * 4;
+        if (px[i + 3] < 200 || px[i] + px[i + 1] + px[i + 2] < 150) continue;
+        n++;
+        if (px[i] > 245 && px[i + 1] > 245 && px[i + 2] > 245) white++;
+        if (Math.abs(px[i] - sec[0]) < 40 && Math.abs(px[i + 2] - sec[2]) < 40) dim++;
+    }
+    return { n, white, dim };
+};
+const then = (t) => art.turn(Object.assign({}, first, { then: Object.assign({ kind: 'turn', dir: 'LEFT' }, t) }), true);
+const measured = text(then({ gap: 140 })), own = text(then({ gap: null, dist: '750', unit: 'm' })), none = text(then({ gap: null }));
+assert(measured.n > 40, 'the measured gap: ' + JSON.stringify(measured));
+assert(own.n > 40, 'no gap: the second manoeuvre\'s own distance: ' + JSON.stringify(own));
+assert.strictEqual(none.n, 0, 'neither: blank');
+assert(!then({ gap: null, dist: '750', unit: 'm' }).equals(then({ gap: null, dist: '900', unit: 'm' })), 'its own distance printed');
+assert(then({ gap: 140, dist: '750', unit: 'm' }).equals(then({ gap: 140, dist: '900', unit: 'm' })), 'the gap first');
+for (const t of [measured, own]) assert(t.white === 0 && t.dim > t.n / 2, 'secondary text colour: ' + JSON.stringify(t));
+console.log('PASS secondary panel whenever two manoeuvres are listed, the G65 panel at 0.75, labelled with the measured gap or its own distance in the secondary colour');

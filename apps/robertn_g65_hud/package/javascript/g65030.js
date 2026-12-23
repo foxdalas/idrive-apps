@@ -273,8 +273,10 @@ const bytes = (cv) => Buffer.from(cv.d.buffer, cv.d.byteOffset, cv.d.byteLength)
 
 // One manoeuvre panel at (x, y), scale 1 (primary) or 0.75 (secondary).
 // line1: [number, unit] or a plain label; line2: the street or ''.
-function maneuverPanel(cv, g, m, x, y, scale, line1, line2, ink, fallback) {
-    const k = scale;
+// text: the panel's text colour (the content token unless given; the
+// second panel has its own, dimmer one).
+function maneuverPanel(cv, g, m, x, y, scale, line1, line2, ink, fallback, text) {
+    const k = scale, content = text || C.content, unit = text || C.unit;
     panel(cv, x, y, PRIMARY.w * k, PRIMARY.h * k, RADIUS * k, C.panel, C.panelOutline, OUTLINE * k);
     const name = maneuverName(m, g.rounds), entry = name && g.pack.head.maneuver[name];
     const box = 52 * k, ix = x + 7 * k, iy = y + 7 * k;
@@ -286,10 +288,10 @@ function maneuverPanel(cv, g, m, x, y, scale, line1, line2, ink, fallback) {
     const top1 = two ? 0 : (PRIMARY.h - f.number.lineHeight) / 2;
     const base1 = y + f.number.baseline(top1) * k;
     if (Array.isArray(line1)) {
-        const n = f.number.draw(cv, line1[0], tx, base1, width, C.content, true, k);
-        if (n && line1[1]) f.medium.draw(cv, line1[1], tx + n + f.medium.glyphs.get(32).step * k, base1, width - n, C.unit, true, k);
-    } else if (line1) f.medium.draw(cv, line1, tx, y + f.medium.baseline(top1) * k, width, C.content, false, k);
-    if (two) f.standard.draw(cv, line2, tx, y + f.standard.baseline(28) * k, width, C.content, false, k);
+        const n = f.number.draw(cv, line1[0], tx, base1, width, content, true, k);
+        if (n && line1[1]) f.medium.draw(cv, line1[1], tx + n + f.medium.glyphs.get(32).step * k, base1, width - n, unit, true, k);
+    } else if (line1) f.medium.draw(cv, line1, tx, y + f.medium.baseline(top1) * k, width, content, false, k);
+    if (two) f.standard.draw(cv, line2, tx, y + f.standard.baseline(28) * k, width, content, false, k);
 }
 
 // The notched CCP arrow (19 x 20), tip up, centred on cx, top at y: the

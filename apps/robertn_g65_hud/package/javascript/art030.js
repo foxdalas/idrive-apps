@@ -210,9 +210,13 @@ class Art030 {
             arrows.drawArrow(c, t, cx, cy, (t.kind === 'roundabout' ? .76 : .63) * k, colour, DIM, this);
         const next = m.then && !m.then.unreliable && m.then.kind !== 'follow' ? m.then : null;
         if (next) {
-            const gap = next.gap, label = Number.isFinite(gap) && gap >= 1 ? gapLabel(gap, m.unit, m.uk) : '';
+            // Its distance: the measured gap to it when the distances to the
+            // destination give one, otherwise its own distance as navigation
+            // formats it; blank only when there is neither.
+            const gap = next.gap, own2 = next.dist != null && next.dist !== '' && next.unit ? [String(next.dist), next.unit] : '';
+            const label = Number.isFinite(gap) && gap >= 1 ? gapLabel(gap, m.unit, m.uk) : own2;
             G65.maneuverPanel(cv, g, next, G65.SECONDARY_AT.x, G65.SECONDARY_AT.y, G65.SECONDARY_AT.scale,
-                label, '', WHITE, own(next, WHITE));
+                label, '', WHITE, own(next, WHITE), SECONDARY);
         }
         const number = m.dist != null && m.unit ? String(m.dist) : '';
         const road = street !== false && m.road || '';

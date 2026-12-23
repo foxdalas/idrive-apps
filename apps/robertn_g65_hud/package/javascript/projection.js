@@ -2,6 +2,7 @@
 'use strict';
 const { ClusterRender, DEFAULT_PATH } = require('./cluster_render_client');
 const { Sources030 } = require('./sources030');
+const { Adas030, tightness } = require('./adas030');
 const { Art030 } = require('./art030');
 const { HudClaim } = require('./kit/hud_claim');
 const { navKey } = require('./hud_nav');
@@ -87,6 +88,7 @@ class Projection {
         this.pictures = new Map();
         this.listeners = [];
         this.sources = new Sources030(ctx, () => this._tick());
+        this.adas = new Adas030(ctx, () => Nav.mono());
         const client = this.client = new ClusterRender(ctx.spec.id, process.env.HUD_CLUSTER_SOCKET || DEFAULT_PATH);
         client.on('ready', () => {
             this._event(client.g65 ? 'renderer.ready' : 'renderer.unsupported');
@@ -214,6 +216,7 @@ class Projection {
         if (this.navTick) clearImmediate(this.navTick);
         this.navTick = null;
         this.sources.stop();
+        this.adas.stop();
         if (this.directions) this.directions.stop();
         this.client.close();
         this.pictures.clear();
@@ -264,6 +267,7 @@ class Projection {
             // HIGH_GUIDING_DETAIL or PASSED (the 3 s delayHiding after it).
             if (p.panel && p.panel.kind === 'curve' && motion.hidesBends(p.turn, phase.name,
                 this.passedAt != null && now - this.passedAt < motion.PASSED_MS)) p.panel = null;
+            if (p.panel && p.panel.kind === 'curve') p.panel = this._bend(p.panel, now);
             this.cameraPose = p.road && this.setting('motion') ?
                 motion.camera(this.cameraPose, p.turn, phase.passed, Nav.metres(p.turn), now) : null;
             p.viewMode = this.cameraPose && this.cameraPose.mode;
@@ -349,6 +353,15 @@ class Projection {
             this.log.error('HUD tick: ' + (e.stack || e));
             this._fail('tick');
         }
+    }
+    // The bend's chevron tightness from the ADAS curve profile, polled
+    // only while the chevrons are up and the car moves (or its speed is
+    // unknown). Without data: the default chevrons.
+    _bend(panel, now) {
+        const speed = this.sources.traffic.speed();
+        this.adas.poll(speed === null || Math.abs(speed) > 1.4, now);
+        const t = tightness(this.adas.severity(panel.range, now));
+        return t === 'default' ? panel : Object.assign({}, panel, { tightness: t });
     }
     _quiet(p) {
         return QUIET.has(p.state) && !p.road && !p.panel && !this.pictures.size && !this.cameraPose &&

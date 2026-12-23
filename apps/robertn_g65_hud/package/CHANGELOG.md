@@ -9,6 +9,10 @@ hide when the turn is right ahead and for 3 s after it is passed.
 Bend chevrons now appear only within 200 m, stay 3 s after the bend,
 and do not appear while ACC is regulating, as in the G65.
 
+Bend chevrons get steeper for tighter bends, in four steps as in the G65,
+from the curve radius BMW navigation prepares for the driver assistance.
+Where the car sends no radius, the usual chevrons stay.
+
 ## 0.2.7
 
 Road view flickers far less. It is drawn 0.4 s behind the car's

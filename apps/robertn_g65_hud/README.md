@@ -343,8 +343,22 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   over. Data expires after 1750 ms. A `LEFT_RIGHT` or `RIGHT_LEFT` event, or two
   opposite bends at most 150 m apart, draws both chevron groups at 3/5
   scale, the second dimmer. With `isInsideEvent` the chevrons stay
-  without a distance. 030 has no bend tightness or advisory speed. Cameras take priority. Event availability on
-  the vehicle and bend severity are unverified.
+  without a distance. Cameras take priority. Event availability on
+  the vehicle is unverified.
+- **Bend tightness.** SlopeHud draws its chevrons in four tightness
+  variants from navigation's curve severity: 0 default, 1–2 min, 3–4
+  medium, 5 and more max. 030 sends no severity. While chevrons are up
+  and the car moves (Road view's ego speed above 5 km/h, or unknown),
+  the app reads `navigation.ADAS.curveProfileNavGraph2` once a second and
+  takes the smallest radius of a segment that reaches from the bend to
+  100 m beyond it. Severity from that radius: under 50 m 6, under 80 m 5,
+  under 130 m 4, under 200 m 3, under 300 m 2, under 500 m 1, else 0.
+  The variants are our own art: the default chevrons squeezed to 88, 76
+  and 64 % of their width. **Unverified:** the radius is an undocumented
+  UInt8, read here as tens of metres (0 and 255: none); the app log
+  records each new raw profile (24 lines per run) to calibrate it. When
+  the getter returns nothing, the default chevrons stay and the log says
+  so once. An S-bend's second group keeps the default art.
 - `nav.js` also asks the BMW event list for speed and section cameras in
   a separate query, with or without a route. The app requires an affirmative
   `speedLimitWarningsEnabled` flag. This is a conservative filter. It cannot

@@ -285,17 +285,48 @@ function smallChevron(side) {
     }
     return (shrunk[side] = d);
 }
+// Our tightness variants of the chevrons (SlopeHud ChevronTightness has
+// four bitmaps per side): the same art squeezed horizontally about its
+// centre, so a tighter bend shows steeper chevrons. Built once, cached.
+const SQUEEZE_BY = { default: 1, min: .88, medium: .76, max: .64 };
+const squeezed = Object.create(null);
+function tight(d, w, h, tightness, key) {
+    const k = SQUEEZE_BY[tightness] || 1;
+    if (k === 1) return d;
+    const id = key + '/' + tightness;
+    if (squeezed[id]) return squeezed[id];
+    const out = Buffer.alloc(w * h * 4), cx = w / 2;
+    for (let x = 0; x < w; ++x) {
+        const sx = cx + (x + .5 - cx) / k - .5, x0 = Math.floor(sx), f = sx - x0;
+        if (x0 < -1 || x0 >= w) continue;
+        for (let y = 0; y < h; ++y) {
+            const j = (y * w + x) * 4;
+            let r = 0, g = 0, b = 0, a = 0;
+            for (const [u, wt] of [[x0, 1 - f], [x0 + 1, f]]) {
+                if (u < 0 || u >= w || !wt) continue;
+                const i = (y * w + u) * 4, al = d[i + 3] * wt;
+                r += d[i] * al; g += d[i + 1] * al; b += d[i + 2] * al; a += al;
+            }
+            if (!a) continue;
+            out[j] = Math.round(r / a); out[j + 1] = Math.round(g / a); out[j + 2] = Math.round(b / a);
+            out[j + 3] = Math.round(a);
+        }
+    }
+    return (squeezed[id] = out);
+}
 function faded(d, alpha) {
     if (alpha == null || alpha >= 1) return d;
     d = Buffer.from(d);
     for (let i = 3; i < d.length; i += 4) d[i] = Math.round(d[i] * alpha);
     return d;
 }
-function drawBend(part, side, alpha, then) {
-    if (!then) return part.blit({ w: 85, h: 35, d: faded(chevron(side), alpha) }, (part.w - 85) / 2, 7);
-    // An S-bend: the first bend's chevrons, then the opposite ones.
+function drawBend(part, side, alpha, then, tightness) {
+    if (!then) return part.blit({ w: 85, h: 35, d: faded(tight(chevron(side), 85, 35, tightness, side), alpha) },
+        (part.w - 85) / 2, 7);
+    // An S-bend: the first bend's chevrons, then the opposite ones. The
+    // tightness describes the first bend only.
     const x = Math.round((part.w - 2 * SMALL.w - 4) / 2);
-    part.blit({ w: SMALL.w, h: SMALL.h, d: faded(smallChevron(side), alpha) }, x, 14);
+    part.blit({ w: SMALL.w, h: SMALL.h, d: faded(tight(smallChevron(side), SMALL.w, SMALL.h, tightness, 's' + side), alpha) }, x, 14);
     part.blit({ w: SMALL.w, h: SMALL.h, d: faded(smallChevron(then), alpha == null ? .78 : alpha * .78) }, x + SMALL.w + 4, 14);
 }
 
@@ -340,7 +371,7 @@ function panelImage(art, plan) {
         const part = new Canvas(plan.inset, SOLO.h);
         if (plan.panel.kind === 'curve') {
             const p = plan.panel;
-            drawBend(part, p.side, plan.bendAlpha, p.then);
+            drawBend(part, p.side, plan.bendAlpha, p.then, p.tightness);
             // Inside the bend: the chevrons alone, no distance.
             if (!p.inside && !art.distance(part, p.dist, p.unit, 0, 69, part.w, true))
                 art.compact(part, p.dist + ' ' + p.unit, 2, 68, part.w-4, .94, [255,255,255,255]);
@@ -480,4 +511,4 @@ function filterLanes(art, lanes, squeeze) {
     }
     return out;
 }
-module.exports = { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip, laneView };
+module.exports = { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip, laneView, SQUEEZE_BY };

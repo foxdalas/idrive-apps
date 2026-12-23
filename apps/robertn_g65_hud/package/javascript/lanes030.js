@@ -18,9 +18,10 @@ class Lanes030 {
         this.clear();
     }
     // Rows received at or before 'at' belong to an earlier junction.
-    // A row that contradicted the old junction was the next one's.
-    clearBefore(at) {
-        const ahead = this.ahead;
+    // A row that contradicted the old junction was the next one's, unless
+    // keepAhead is false (the step lapsed too long ago to vouch for it).
+    clearBefore(at, keepAhead) {
+        const ahead = keepAhead === false ? null : this.ahead;
         this.ahead = null;
         const keep = (src) => !!this[src] && (this.at[src] > at || this[src] === ahead);
         if (!keep('phone') && !keep('guidance')) return this.clear();

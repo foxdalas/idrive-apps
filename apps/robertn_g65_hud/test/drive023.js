@@ -173,6 +173,20 @@ function lanesBeforePromotion() {
     assert(t.view('route', 13000).show.lanes, 'a fresh row for the same step');
     reply(null, 0, 14000); reply('RIGHT', 4, 17000);
     assert(!t.view('route', 17000).show.lanes, 'a lapse longer than LAPSE_MS drops the row');
+    // Codex bounds.js: a row held for the next junction (conflict) must
+    // not survive a long lapse either.
+    reply('LEFT', 5, 18000);
+    t.field('phone', 'currentLaneGuiding', row('RIGHT'), 18200);
+    t.view('route', 18200);
+    reply(null, 0, 19000);
+    reply('RIGHT', 6, 79000);
+    assert(!t.view('route', 79000).show.lanes, 'a minute-old row held for the next junction is dropped');
+    reply('LEFT', 7, 80000);
+    t.field('phone', 'currentLaneGuiding', row('RIGHT'), 80200);
+    t.view('route', 80200);
+    reply(null, 0, 81000);
+    reply('RIGHT', 8, 82000);
+    assert(t.view('route', 82000).show.lanes, 'within LAPSE_MS the next junction keeps its row');
 }
 
 async function backoff() {

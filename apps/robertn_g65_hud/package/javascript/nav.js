@@ -449,7 +449,10 @@ function Tracker() {
         lastTurnAt = now;
         if (turnKey === '' && lapsedKey !== '') {
             // One empty reply: the same step keeps its row.
-            if (k !== lapsedKey || !(now - lapsedAt <= LAPSE_MS)) lanes.clearBefore(now);
+            // After LAPSE_MS nothing from before the gap is trusted, not
+            // even a row held for the next junction: keep only recent rows.
+            if (!(now - lapsedAt <= LAPSE_MS)) lanes.clearBefore(Math.max(lapsedAt, now - LAPSE_MS), false);
+            else if (k !== lapsedKey) lanes.clearBefore(now);
             lapsedKey = '';
         }
         keyAt = now;

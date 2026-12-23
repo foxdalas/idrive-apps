@@ -32,6 +32,12 @@ function validFix(v) {
         Number.isFinite(p.longitude) && Math.abs(p.longitude) <= 180);
 }
 
+// Whether the road or one of its ACC cues went away.
+function withdrawn(before, after) {
+    if (!before) return false;
+    if (!after) return true;
+    return !!(before.assist && !after.assist) || !!(before.acc && !after.acc) || before.assistGap > after.assistGap;
+}
 class Sources030 {
     constructor(ctx, changed, clock) {
         this.ctx = ctx;
@@ -106,8 +112,14 @@ class Sources030 {
         let closed = false, subscription;
         const changed = (fn) => (v) => {
             if (closed || this.stopped) return;
-            // Cyclic traffic is sampled by the regular HUD tick.
-            if (periodic) return fn(v);
+            // Cyclic traffic is sampled by the regular HUD tick, except a
+            // withdrawal: a road or an ACC cue that goes ticks at once.
+            if (periodic) {
+                const had = this.traffic.road;
+                fn(v);
+                if (withdrawn(had, this.traffic.road)) this.changed();
+                return;
+            }
             // A repeated notification that changes nothing the HUD decides
             // on must not run a whole HUD tick (position and alert fields
             // repeat several times a second). A real change still ticks at

@@ -130,10 +130,15 @@ over 250 ms. They do not estimate the physical distance to a vehicle.
 
 Without a confirmed ACC target the same gap level appears as bars ahead
 of the cursor: green for ACTIVE, grey for STANDBY, dimmer while
-OVERRULED. ACTIVE with REQUEST_START_DRIVING draws a green resume
-chevron. Each state needs two consecutive frames and goes with the
-road's 300 ms lease. TAKE_OVER_REQUEST still withdraws the whole road
-view. **ACC status in road view** removes all ACC cues. The ACC set
+OVERRULED. Only consistent pairs count: STANDBY with a following
+state, or OFF with OVERRULED, draws nothing. REQUEST_START_DRIVING
+draws nothing either: it is the car's prompt to the driver, and the
+HUD cannot know that driving off is clear. Each state needs two
+consecutive frames and goes with the vehicles, on the same frame,
+when the playout buffer runs dry; a withdrawn or warning frame ticks
+the HUD at once.
+TAKE_OVER_REQUEST in either field, by name or number, still withdraws
+the whole road view. **ACC status in road view** removes all ACC cues. The ACC set
 speed exists only in `DisplayDataServer2.functionalLibraryData`, a
 large unreliable notifier that also carries vehicle speed; it is not
 subscribed.

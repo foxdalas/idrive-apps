@@ -294,7 +294,7 @@ class Traffic030 {
         const mode = near ? assist(state, near.state) : null;
         sample.road = this.road = { width:sample.width, cars, sign, sides, offset:sign*r.offset,
             left:state.left, right:state.right, acc, gap, assist:mode,
-            assistGap:mode && mode !== 'go' && near.state.gap === state.gap && state.gap > 0 ? state.gap : 0,
+            assistGap:mode && near.state.gap === state.gap && state.gap > 0 ? state.gap : 0,
             change:state.change > 0 && near && near.state.change === state.change ? state.change : 0,
             phase:1 };
     }

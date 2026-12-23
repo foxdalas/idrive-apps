@@ -17,13 +17,16 @@ function states(ego) {
 }
 // The G65's non-safety ACC states, from two consecutive frames. A
 // takeover request never gets here: the whole road view is withdrawn.
-// go: ACTIVE with REQUEST_START_DRIVING (resume after a stop).
+// Only consistent pairs count. Following states need an engaged ACC
+// (ACTIVE or OVERRULED); STANDBY never follows; OFF shows nothing.
+// REQUEST_START_DRIVING is the car's prompt to the driver: nothing here
+// can tell that driving off is clear, so it draws nothing.
 function assist(state, previous) {
     if (!previous || previous.acc !== state.acc || previous.follow !== state.follow) return null;
-    if (state.acc === 1 && state.follow === 2) return 'go';
-    if (state.acc === 2 || state.follow === 3) return 'override';
-    if (state.acc === 1) return 'active';
-    if (state.acc === 4) return 'standby';
+    const { acc, follow } = state;
+    if (acc === 1) return follow === 0 || follow === 1 ? 'active' : follow === 3 ? 'override' : null;
+    if (acc === 2) return follow === 0 || follow === 1 || follow === 3 ? 'override' : null;
+    if (acc === 4) return follow === 0 ? 'standby' : null;
     return null;
 }
 function relativeSpeed(o, ego) {

@@ -35,8 +35,8 @@ up to 20 s, until the new route's first turn arrives.
 
 Road view shows more ACC states: the selected gap as green bars ahead
 of your car while ACC regulates without a vehicle ahead, grey bars on
-standby, dimmer while you override it, and a green prompt when ACC
-offers to drive off after a stop. Takeover requests stay BMW's own
+standby and dimmer while you override it. Contradictory states and the
+drive-off request draw nothing. Takeover requests stay BMW's own
 warning. ACC status in road view switches all ACC cues off.
 
 Lane arrows that combine several directions, lane class labels and lane

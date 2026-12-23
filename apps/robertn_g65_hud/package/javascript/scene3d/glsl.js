@@ -5,20 +5,16 @@
 //
 // Scene axes are the G65 rig's: Y up, −X forward, +Z left. Every vertex
 // shader ends in g65Clip(scene position), which builds the crane camera
-// from u_cam = (C, T, f, τ) (camera.js) the way the app and the scene's
-// rig do, so a camera transition is the renderer animating u_cam.
+// from u_cam = (L, d + τ, β, η) (camera.js params) the way the scene's
+// rig does, so a camera transition is the renderer animating u_cam.
 
 const CAMERA = `
-uniform vec4 u_cam;
+uniform vec4 u_cam;   // L, d + τ, β, η (camera.js params)
 const float G65_NEAR = 0.1;
 const float G65_FAR = 16000.0;
 vec4 g65Clip(vec3 p) {
-    float eta = atan(18.0 / u_cam.z);
-    float a = atan(tan(eta) / 3.1083);
-    float b = a + asin(clamp(u_cam.x * sin(2.0 * a) / u_cam.y, -1.0, 1.0));
-    float d = u_cam.x * sin(a) / sin(b);
-    float l = d * sin(a + b) / sin(a);
-    vec3 q = p - vec3(-(d + u_cam.w) + l * cos(b), l * sin(b), 0.0);
+    float l = u_cam.x, b = u_cam.z, eta = u_cam.w;
+    vec3 q = p - vec3(-u_cam.y + l * cos(b), l * sin(b), 0.0);
     float cb = cos(b), sb = sin(b);
     vec3 v = vec3(-q.z, q.y * cb - q.x * sb, q.y * sb + q.x * cb);
     float tx = tan(eta), ty = tx / (800.0 / 240.0);
@@ -29,12 +25,7 @@ vec4 g65Clip(vec3 p) {
 // into the camera's view space (no translation), as g65Clip uses them.
 const EYE = `
 vec4 g65Eye() {
-    float eta = atan(18.0 / u_cam.z);
-    float a = atan(tan(eta) / 3.1083);
-    float b = a + asin(clamp(u_cam.x * sin(2.0 * a) / u_cam.y, -1.0, 1.0));
-    float d = u_cam.x * sin(a) / sin(b);
-    float l = d * sin(a + b) / sin(a);
-    return vec4(-(d + u_cam.w) + l * cos(b), l * sin(b), 0.0, b);
+    return vec4(-u_cam.y + u_cam.x * cos(u_cam.z), u_cam.x * sin(u_cam.z), 0.0, u_cam.z);
 }
 vec3 g65ViewDir(vec3 q, float b) {
     float cb = cos(b), sb = sin(b);

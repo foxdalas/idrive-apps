@@ -11,6 +11,9 @@ const mix = require('./mix');
 const anim = require('./anim');
 const camera = require('./camera');
 
+// Lane boundary width scale per camera, inner / outer (AppSettingsModel
+// camera.laneBoundaryWidth).
+const WSCALE = { DEFAULT: [0.8, 0.9], MANEUVER: [1, 1.4], PREVIEW: [0.8, 1.2], HIGHWAY: [0.8, 1.2] };
 const ROAD_LAYER_Z = { background: 100, lanes: 150, markings: 200, markingsFade: 201, highlight: 300, cover: 350, ramps: 500 };
 // Scene settings the G65 app writes once (Part C §5–6; donor
 // defaults.json AppSettingsModel: msaaMask, colorMask, screenMask).
@@ -43,7 +46,7 @@ class Scene3D {
         this.log = log || { info() {}, warn() {} };
         this.pack = pack.open(file);
         this.adapter = new Adapter(client, this.log);
-        this.state = { camera: camera.STATES.DEFAULT, pose: [0, 0, 0], brightness: 0, scene: 'EMPTY',
+        this.state = { wscale: WSCALE.DEFAULT.concat([0]), camState: 'DEFAULT', camera: camera.params(camera.STATES.DEFAULT), pose: [0, 0, 0], brightness: 0, scene: 'EMPTY',
             colorize: [0, 0, 0], mask: 'NO_MASK', road: null, roadFading: 'dynamic' };
         this.built = false;
         this.gaps = new (require('./gaps').Gaps)(this.log);
@@ -51,9 +54,12 @@ class Scene3D {
         const { Carpet } = require('./acc');
         this.icon = new Icon(this);
         this.carpet = new Carpet(this);
+        const { Ribbon } = require('./ribbon');
+        this.ribbon = new Ribbon(this);
+        this.cams = new (require('./camstate').CameraStates)();
         const { Rabbits } = require('./rabbits');
         this.rabbits = new Rabbits(this);
-        this.elements = [this.carpet, this.rabbits, this.icon];
+        this.elements = [this.ribbon, this.carpet, this.rabbits, this.icon];
     }
     // A scene texture as a renderer asset, once per connection.
     texture(name) {
@@ -125,7 +131,35 @@ class Scene3D {
             this.adapter.uniform(layer, no, n, v.length > 4 ? 'vec4' : TYPE[v.length], v.length === 1 ? v[0] : v);
         }
     }
-    // Camera inputs (C, T, f, τ), reached over ms along keys (anim.js).
+    // A camera state machine sample (camstate.js): u_cam keys, the icon's
+    // per-camera scale and the lane boundary widths follow it.
+    cameraInput(i, travel, now) {
+        const r = this.cams.update(i, travel, now);
+        if (!r) return null;
+        this.camera(r.keys);
+        this.icon.camera(r, now);
+        // Lane boundary widths: linear in the shared progress.
+        const st = this.state;
+        if (r.fresh || !st.wrange) {
+            const w0 = st.wrange, x = st.wx === undefined ? 1 : st.wx;
+            const from = w0 ? w0.from.map((f, j) => f + (w0.to[j] - f) * x) : st.wscale;
+            st.wrange = { from, to: WSCALE[r.state].concat([0]) };
+        }
+        const W = st.wrange, at = (x) => W.from.map((f, j) => f + (W.to[j] - f) * x);
+        st.camState = r.state;
+        st.wx = r.xs[r.xs.length - 1][1];
+        const keys = r.xs.map(([t, x]) => [t].concat(at(x)));
+        st.wscale = at(st.wx);
+        if (keys.length > 1 || keys[0].slice(1).join() !== (st.wsent || '')) {
+            st.wsent = keys[keys.length - 1].slice(1).join();
+            for (const [key, l] of this.roadLayers) {
+                if (key !== 'markings' && key !== 'markingsFade') continue;
+                for (let no = 1; no <= l.made; ++no) this.adapter.animateUniform(l, no, 1, 'u_wscale', keys);
+            }
+        }
+        return r;
+    }
+    // Camera (L, d + τ, β, η) along keys [[ms, …], …] (camstate.js).
     camera(keys) {
         this.state.camera = keys[keys.length - 1].slice(1);
         if (this.built) this.adapter.animate(this.camVal, 1, keys);
@@ -205,7 +239,7 @@ class Scene3D {
             u_DashGradient: [road.CONFIG.dashGradient], u_Opacity: [1], u_EnableColorGradient: [cs[1]],
             u_EnableColorGradient2: [cs[2]], u_ColorGradient: SETTINGS.colorMask, u_ColorGradientOffsetY: [0],
             u_MaskPosition: SETTINGS.spotMask.position, u_MaskScale: SETTINGS.spotMask.scale,
-            u_MaskFade: SETTINGS.spotMask.fading, u_Resolution: [800, 240] };
+            u_MaskFade: SETTINGS.spotMask.fading, u_Resolution: [800, 240], u_wscale: this.state.wscale };
         case 'highlight': return { u_Opacity: [f.highlightOpacity] };
         case 'cover': {
             const c = f.cover || { position: 3, smoothness: 0.05, width: 100 };

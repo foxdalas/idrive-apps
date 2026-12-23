@@ -73,6 +73,12 @@ G65 model of its class (car, van, truck, motorbike or bicycle) with its
 ground shadow and the green ACC bracket; it blinks red on a takeover
 request.
 
+With route guidance, the G65 blue route ribbon runs along your lane from
+the car, growing ahead and fading in and out as in the G65, with a white
+point at the destination and a running light during lane changes. The 3D
+camera moves as the G65's does: it swings down towards a turn as you
+approach it, previews the next turn, and widens the outer lane lines.
+
 ## 0.2.8
 
 The turn's approach phase now follows BMW navigation's guiding step, as

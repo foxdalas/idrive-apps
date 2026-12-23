@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
-// The G65 camera crane (scene-spec Part A §2). The four inputs of a
-// state, (C, T, f, τ), are what the scene interpolates; the shaders turn
-// them into the crane pose and frustum (glsl.js CAMERA), so a transition
-// is one animated vec4 and nothing per frame.
+// The G65 camera crane (scene-spec Part A §2). A state's inputs (C, T,
+// f, τ) give the crane's (L, d + τ, β, η), which the app interpolates
+// (§3.5) and the shaders turn into the pose and frustum (glsl.js
+// CAMERA): a transition is one animated vec4 and nothing per frame.
 const STATES = {
     DEFAULT: [48, 270, 100, -13],
     MANEUVER: [90, 100, 64, -14],
@@ -26,6 +26,12 @@ function crane(p) {
         position: [originX + L * Math.cos(b), L * Math.sin(b), 0],
         vfov: 2 * Math.atan(Math.tan(eta) / ASPECT) / rad };
 }
+// What the scene interpolates (Part A §3.5): (L, d + τ, β, η), the
+// crane distance, origin offset, pitch and half FOV (radians).
+function params(p) {
+    const c = crane(p);
+    return [c.distance, -c.originX, c.pitch * rad, c.hfov * rad / 2];
+}
 // Scene point to clip space for a crane (the shader does the same).
 function project(cr, p) {
     const b = cr.pitch * rad, c = cr.position;
@@ -47,4 +53,4 @@ function roadAt(cr, row) {
     const ndc = 1 - row / 120, ang = b - Math.atan(ndc * ty);
     return cr.position[0] - cr.position[1] / Math.tan(ang);
 }
-module.exports = { STATES, crane, project, pixel, roadAt, ASPECT, NEAR, FAR, APP_ASPECT };
+module.exports = { STATES, crane, params, project, pixel, roadAt, ASPECT, NEAR, FAR, APP_ASPECT };

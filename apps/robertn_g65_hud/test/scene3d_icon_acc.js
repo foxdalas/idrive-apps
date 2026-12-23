@@ -61,7 +61,7 @@ assert.strictEqual(acc.fades(40, 'STOPLINE')[1], 0.01);
 let now = 0;
 const c = preview.recorder(() => now);
 const sc = new Scene3D(c, { info() {}, warn() {} });
-sc.camera([[0].concat(camera.STATES.DEFAULT)]);
+sc.camera([[0].concat(camera.params(camera.STATES.DEFAULT))]);
 sc.build();
 const ops = () => c.ops.filter((e) => e.o && e.o.op === 'animate').map((e) => e.o);
 const carpetIn = { keepDistance: 'ACTIVE', lateral: lsaOn, scene: 'DYNAMIC', mask: 'NO_MASK', target: { x: 40, egoLane: true }, stopLine: null };
@@ -91,11 +91,11 @@ assert.ok(tint && /^0:0,0,0 .* 500:1,0,0$/.test(tint.o.keys), 'tint eased over 5
 before = c.ops.length;
 sc.icon.update(iconIn, 2100);
 assert.strictEqual(c.ops.length, before, 'same icon input: nothing sent');
-sc.icon.camera('MANEUVER', 3000, 2200);
+sc.icon.camera({ state: 'MANEUVER', ms: 3000, xs: [[0, 0], [1500, 0.5], [3000, 1]], fresh: true }, 2200);
 const grow = c.ops.slice(before).filter((e) => e.o && e.o.name === 'u_icon1');
 assert.strictEqual(grow.length, 2);   // icon and shadow
 const keys = grow[0].o.keys.split(' ').map((k) => k.split(/[:,]/).map(Number));
-[[0, 0.55, 0.7, -1, 0], [3000, 0.85, 0.67, 0.5, 0]].forEach((k, i) => k.forEach((v, j) => near(keys[i][j], v, 1e-6)));
+[[0, 0.55, 0.7, -1, 0], [1500, 0.7, 0.685, -0.25, 0], [3000, 0.85, 0.67, 0.5, 0]].forEach((k, i) => k.forEach((v, j) => near(keys[i][j], v, 1e-6)));
 assert.ok(ops().length > 0);
 
 if (preview.chrome()) {

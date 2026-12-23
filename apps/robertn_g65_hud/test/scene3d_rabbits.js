@@ -28,7 +28,7 @@ assert.deepStrictEqual(R.place({ x: -4, y: -3.4, lane: 'RIGHT' }, false, 'DYNAMI
 let now = 0;
 const c = preview.recorder(() => now);
 const sc = new Scene3D(c, { info() {}, warn() {} });
-sc.camera([[0].concat(camera.STATES.DEFAULT)]);
+sc.camera([[0].concat(camera.params(camera.STATES.DEFAULT))]);
 sc.build();
 // Every model bakes, small enough for one part each.
 for (const id of Object.keys(R.MODELS).map(Number)) {

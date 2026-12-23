@@ -86,7 +86,9 @@ function build(model) {
             const q = p.map(scene), cp = [q[0][0], q[0][1], q[1][0], q[1][1], q[2][0], q[2][1], q[3][0], q[3][1]];
             if (CONFIG.showBackground) bg.push(cp);
             const length = spline.chord(p) * s;
-            marks.push(cp.concat([height, type, length, width, offset, CONFIG.doubleScale * width, 0, 0]));
+            // Outer boundaries carry +100 in the type: the camera's outer
+            // lane scale applies to them (u_wscale), the inner to others.
+            marks.push(cp.concat([height, type + (b.outer ? 100 : 0), length, width, offset, CONFIG.doubleScale * width, 0, 0]));
             offset += length;
         }
     }
@@ -195,6 +197,7 @@ void main() {
 function markingsVs(fade) {
     return VS_HEAD + instanceArrays(fade ? 5 : 4) + `
 uniform float u_Dash_TotalLength;
+uniform vec3 u_wscale;   // camera inner, outer lane boundary width scale
 out vec3 v_world;
 out vec2 v_uv;
 out float v_type;
@@ -207,7 +210,10 @@ void main() {
     int i = gl_InstanceID;
     vec4 m = u_i2[i], k = u_i3[i];
     float t = A_POS.x + 0.5, z = A_POS.z;
-    float h = m.x, len = m.z, w = m.w;
+    float outer = step(50.0, m.y), mt = m.y - 100.0 * outer;
+    // Double lines and separators keep their own scale.
+    float cam = mt > 3.5 && mt < 8.5 ? 1.0 : mix(u_wscale.x, u_wscale.y, outer);
+    float h = m.x, len = m.z, w = m.w * cam;
     vec3 a = ${at3('u_i0[i]', 'xy', 'h')}, b = ${at3('u_i0[i]', 'zw', 'h')}, c = ${at3('u_i1[i]', 'xy', 'h')}, d = ${at3('u_i1[i]', 'zw', 'h')};
     vec3 p = bez(a, b, c, d, t);
     p.y *= 1.0 - abs(2.0 * z);
@@ -219,9 +225,9 @@ void main() {
     vec3 world = roadToScene(p);
     v_world = world;
     v_uv = vec2(z + 0.5, (t * len + k.x) / u_Dash_TotalLength);
-    v_type = m.y;
+    v_type = mt;
     v_width = w;
-    v_gap = k.y;
+    v_gap = k.y * w / max(m.w, 1e-4);
     v_colorize = k.z;
     ${fade ? 'v_fade = u_i4[i];\n    v_t = t;' : ''}
     gl_Position = g65Clip(world);

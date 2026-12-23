@@ -36,18 +36,27 @@ function twoCars(sc) {
     sc.rabbits.update([{ x: 30, y: 0, lane: 'EGO', classification: 'CAR_WITHOUT_TRAILER', state: 'ACTIVE' }, null, null,
         { x: 18, y: 3.5, lane: 'LEFT', classification: 'TRUCK', state: 'ACTIVE', secondaryShadow: true }], 'DYNAMIC', 0);
 }
+// Route guidance: the ribbon along the ego lane to the destination 80 m
+// ahead, with its manoeuvre point, the icon above.
+function ribbon(sc) {
+    dynamicRoad(sc);
+    sc.icon.update({ keepDistance: 'OFF', lateral: null, accActive: false, yawRate: 0, steering: 0, warningLevel: 0 }, 0);
+    sc.ribbon.update({ visible: true, path: [[0, 0], [150, 0]], route: { short: false, final: 80, secondaryStart: null },
+        laneChange: false, points: [80], ms: 0 }, 0);
+}
 const SCENES = [
     { name: 'static-road', setup: staticRoad },
     { name: 'dynamic-road', setup: dynamicRoad },
     { name: 'acc', setup: acc },
-    { name: 'dynamic-road-2-cars', setup: twoCars }
+    { name: 'dynamic-road-2-cars', setup: twoCars },
+    { name: 'ribbon', setup: ribbon }
 ];
 function list() { return SCENES; }
 function run(s) {
     let now = 0;
     const c = recorder(() => now);
     const sc = new Scene3D(c, { info() {}, warn() {} });
-    sc.camera([[0].concat(camera.STATES.DEFAULT)]);
+    sc.camera([[0].concat(camera.params(camera.STATES.DEFAULT))]);
     sc.build();
     s.setup(sc, (ms) => { now += ms; });
     now += s.at || 2000;

@@ -176,7 +176,9 @@ class Icon {
         this._apply(0, 0);
     }
     _vecs() {
-        const st = this.state, cam = CAMERA[st.camera], up = 1 + warning(st.w).up;
+        const st = this.state, up = 1 + warning(st.w).up;
+        const r = this.camRange || { from: CAMERA[st.camera], to: CAMERA[st.camera] };
+        const cam = r.from.map((f, j) => f + (r.to[j] - f) * (st.camX === undefined ? 1 : st.camX));
         return {
             u_icon0: [st.turn, CFG.rollOnYaw * st.turn, clamp(CFG.tilt, CFG.tiltMin, CFG.tiltMax), 0],
             u_icon1: [cam[0] * up, cam[1] * up, cam[2], 0],
@@ -193,10 +195,11 @@ class Icon {
             const from = this.sent[n] && this.sent[n].split(' ').map(Number);
             this.sent[n] = key;
             for (const l of [this.layer, this.shadowLayer]) {
-                // u_icon1 is always the renderer's animation, so a later
-                // set never fights a running one.
-                if (n === 'u_icon1') a.animateUniform(l, 1, 1, n, ms > 0 && from ? anim.linear(from, v[n], ms) : [[0].concat(v[n])]);
-                else a.uniform(l, 1, n, 'vec4', v[n]);
+                // u_icon1/2 are always the renderer's animation, so a
+                // later set never fights a running one; they follow the
+                // camera's progress keys.
+                if (n === 'u_icon0') a.uniform(l, 1, n, 'vec4', v[n]);
+                else a.animateUniform(l, 1, n === 'u_icon1' ? 1 : 3, n, this._camKeys(n, v[n]));
             }
         }
         const c = this.state.colorize, ck = c.join(' ');
@@ -209,6 +212,17 @@ class Icon {
             a.animateUniform(this.layer, 1, 2, 'u_colorize', this.colorAnim.keys);
         }
     }
+    // Keys for a camera-linked vector: its value at each progress key.
+    _camKeys(n, last) {
+        const xs = this.xs;
+        this.xs = null;
+        if (!xs || xs.length < 2) return [[0].concat(last)];
+        const st = this.state, keep = st.camX;
+        const out = xs.map(([t, x]) => { st.camX = x; return [t].concat(this._vecs()[n]); });
+        st.camX = keep;
+        if (n === 'u_icon1') this.xs = xs;   // u_icon2 is next
+        return out;
+    }
     // in: { yawRate, steering, accActive, keepDistance, lateral,
     // warningLevel, takeover }; camera: { state, ms }.
     update(i, now) {
@@ -219,9 +233,20 @@ class Icon {
         st.opacity = i.takeover ? 0 : 1;
         this._apply(0, now);
     }
-    camera(state, ms, now) {
-        this.state.camera = state;
-        this._apply(ms, now);
+    // A camera step (camstate.js result): the per-camera scales follow
+    // its progress keys; a fresh range starts from where they are now.
+    camera(r, now) {
+        const st = this.state;
+        if (r.fresh || !this.camRange) {
+            const r0 = this.camRange, x = st.camX === undefined ? 1 : st.camX;
+            const from = r0 ? r0.from.map((f, j) => f + (r0.to[j] - f) * x) : CAMERA[st.camera];
+            this.camRange = { from, to: CAMERA[r.state] };
+        }
+        st.camera = r.state;
+        st.camX = r.xs[r.xs.length - 1][1];
+        this.xs = r.xs;
+        this._apply(r.ms, now);
+        this.xs = null;
     }
 }
 module.exports = { Icon, CFG, CAMERA, turn, outputTurn, degression, warning, colorize };

@@ -55,7 +55,7 @@ const dyn = new DynamicRoad(gaps);
 let u = dyn.update(view);
 const rows = road.build(u.model);
 assert.deepStrictEqual([rows.lanes.length, rows.markings.length, rows.highlight.length, rows.ramps.length], [4, 6, 0, 0]);
-assert.strictEqual(rows.markings[0][9], road.MARK.Unknown);
+assert.strictEqual(rows.markings[0][9] % 100, road.MARK.Unknown);
 assert.deepStrictEqual(u.pose.pose, [0, 0.3, -0]);   // lane centre 0.3 m left of the ego
 assert.strictEqual(u.pose.keys, null);
 assert.deepStrictEqual(dyn.update(Object.assign({}, view, { width: 3.51 })), {});      // nothing moved

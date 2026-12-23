@@ -428,6 +428,18 @@ bool SlotManager::hud_hidden(int i) const
  * warning, contradictory rows or the occupant back in the foreground,
  * the attempt ends: hidden, released, and the episode refused. A refused
  * episode gives way exactly as before until its occupant has gone. */
+// The rows a takeover decision depends on, for the drive log.
+std::string SlotManager::over_rows_text() const
+{
+    std::string s;
+    for (uint64_t slot : {0x300, 0x302, 0x321, 0x322, 0x323}) {
+        char b[24];
+        std::snprintf(b, sizeof b, "%sslot 0x%llx ", s.empty() ? "" : "; ", (unsigned long long)slot);
+        s += b + rows_text(slot);
+    }
+    return s;
+}
+
 bool SlotManager::hud_over_on(int i) const
 {
     const auto &t = t_[i];
@@ -636,10 +648,9 @@ void SlotManager::hud_over_latch(int i, int64_t now_ms)
         if (!retry)
             t.hud_over_granted = false;
         t.hud_over_owner = t.hud_owner;
-        log_info("target hud: takeover 0x%llx %s (0x%llx); slot 0x302 %s; 0x321 %s; 0x322 %s; 0x323 %s",
+        log_info("target hud: takeover 0x%llx %s (0x%llx); %s",
                  (unsigned long long)kOverSlots[k].slot, retry ? "requested again after a failed fetch" : "requested",
-                 (unsigned long long)ep.content, rows_text(0x302).c_str(), rows_text(0x321).c_str(),
-                 rows_text(0x322).c_str(), rows_text(0x323).c_str());
+                 (unsigned long long)ep.content, over_rows_text().c_str());
     }
     t.hud_over_keep = false;
     (void)now_ms;
@@ -663,9 +674,8 @@ void SlotManager::hud_over_end(int i, const char *why, bool refused)
     }
     if (which.empty())
         return;
-    log_info("target hud: takeover %s %s: %s; slot 0x302 %s; 0x321 %s; 0x322 %s; 0x323 %s", which.c_str(),
-             refused ? "refused" : "ended", why, rows_text(0x302).c_str(), rows_text(0x321).c_str(),
-             rows_text(0x322).c_str(), rows_text(0x323).c_str());
+    log_info("target hud: takeover %s %s: %s; %s", which.c_str(),
+             refused ? "refused" : "ended", why, over_rows_text().c_str());
     t.hud_over_granted = false;
     t.hud_over_keep = false;
 }
@@ -685,6 +695,8 @@ bool SlotManager::hud_over_fail(int i, int64_t now_ms)
         why = "BMW warning";
     else if (!t.requested && !retry)
         why = "not requested";
+    else if (!t.requested && now_ms - t.last_request_ms >= 1500)
+        why = "fetch retry not in time";
     if (!why && t.requested) {
         const SlotInfo *row = holder_row(i);
         bool held = true;
@@ -697,13 +709,11 @@ bool SlotManager::hud_over_fail(int i, int64_t now_ms)
             why = "contradictory 323 rows";
         else if (evidence && !t.hud_over_granted) {
             t.hud_over_granted = true;
-            log_info("target hud: takeover granted, stock parked; slot 0x302 %s; 0x321 %s; 0x322 %s; 0x323 %s",
-                     rows_text(0x302).c_str(), rows_text(0x321).c_str(), rows_text(0x322).c_str(),
-                     rows_text(0x323).c_str());
+            log_info("target hud: takeover granted, stock parked; %s",
+                     over_rows_text().c_str());
         } else if (!evidence && hud_over_reasserted(i) && t.hud_over_granted) {
-            log_info("target hud: takeover stock reasserted; slot 0x302 %s; 0x321 %s; 0x322 %s; 0x323 %s",
-                     rows_text(0x302).c_str(), rows_text(0x321).c_str(), rows_text(0x322).c_str(),
-                     rows_text(0x323).c_str());
+            log_info("target hud: takeover stock reasserted; %s",
+                     over_rows_text().c_str());
             why = "stock reasserted";
         } else if (!evidence && t.hud_over_granted) {
             why = "evidence lost";

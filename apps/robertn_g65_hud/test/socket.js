@@ -371,7 +371,7 @@ async function context030(h, ctx, host) {
         bends = reply();
         await until(() => !h.programme.panel, 'withdrawn tunnel', 2500);
         clearInterval(interval);
-        await until(() => h.pictures.has('row') && !h.pictures.has('context'), 'stale traffic restores lane row', 600);
+        await until(() => h.pictures.has('row') && !h.pictures.has('context'), 'stale traffic restores lane row', 2500);
         assert.strictEqual(h.pictures.get('turn').ref, turn);
         assert.strictEqual(h.sources.traffic.status, 'stale');
         assert(events.includes('road.stale'));

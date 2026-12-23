@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+Road view flickers far less. It is drawn 0.4 s behind the car's
+camera data and moves smoothly between two received frames, so a late
+frame no longer blanks the lanes and the car ahead. After a short gap
+the picture continues without fading in again. A vehicle that the car
+stops reporting is removed at once and never drawn past its data.
+
 New setting **Show over BMW HUD content**, on by default. G65 turns now
 stand over BMW's own HUD navigation, BMW pop-ups such as camera alerts
 and the media list instead of waiting for them to go. The car decides:

@@ -30,7 +30,7 @@ assert.strictEqual(assist(st('ACTIVE', 'NOT_FOLLOWING'), st('STANDBY', 'NOT_FOLL
 assert.strictEqual(assist(st('ACTIVE', 'NOT_FOLLOWING'), null), null);
 
 let now = 0;
-const t = new Traffic030(() => now);
+const t = new Traffic030(() => now, { playout: 100 });
 t.enable(true);
 const send = (acc, follow, gap) => { now += 50; t.push(frame(now, acc, follow, gap)); return t.view(false); };
 const draw = (road) => context(art, layout(road, null, true));
@@ -63,7 +63,7 @@ now += 50; t.push(frame(now, 'TAKE_OVER_REQUEST', 'NOT_FOLLOWING', 'TWO_STEPS'))
 assert.strictEqual(t.view(false), null);
 assert.strictEqual(t.status, 'warning');
 // A late frame (lease expired) keeps no ACC state.
-const u = new Traffic030(() => now);
+const u = new Traffic030(() => now, { playout: 100 });
 u.enable(true);
 for (let k = 0; k < 4; ++k) { now += 50; u.push(frame(now, 'ACTIVE', 'NOT_FOLLOWING', 'ONE_STEP')); }
 assert.strictEqual(u.view(false).assist, 'active');

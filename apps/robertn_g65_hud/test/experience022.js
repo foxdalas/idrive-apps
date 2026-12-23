@@ -18,7 +18,7 @@ for (const [near,urgent,ms] of [[true,true,250],[true,false,400],[false,false,50
         assert.strictEqual(track.keys[track.keys.length-1][0],ms);
 }
 let now=0;
-const t=new Traffic030(()=>now);
+const t=new Traffic030(()=>now, { playout: 100 });
 t.enable(true);
 function push(ms,delta,id=25) {
     now=ms;
@@ -42,9 +42,11 @@ push(200,0);
 now=250;
 assert.strictEqual(t.view(true).cars[0].x,25);
 push(250,0,14);
+// A new ID reaches the picture with its sample, one playout later.
+now=350;
 assert.strictEqual(t.view(true).cars.length,0);
-now=550;
-assert.strictEqual(t.view(true),null);
+now=1600;
+assert.strictEqual(t.view(true),null, 'past the lane hold the road clears');
 const line=(time,event)=>'2026-12-22T18:32:'+time+'Z HUD 0.2.2 '+event;
 const r=stats([line('01.002','slot.shown'),line('01.007','slot.shown'),line('01.090','wait.popup'),
     line('01.180','slot.idle'),line('01.200','slot.shown'),line('01.230','app.start'),

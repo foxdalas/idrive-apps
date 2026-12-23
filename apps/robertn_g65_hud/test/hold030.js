@@ -1,76 +1,117 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
-// One late frame, clock drift and lease renewal behind a texture.
+// Playout buffer: leases, interpolation bounds, bounded dry spells, the
+// continuity gate only after an outage, clock drift and the heartbeat.
 const assert = require('assert');
-const { Traffic030, HOLD_MS } = require('../package/javascript/traffic030');
+const { Traffic030, PLAYOUT, DRY_MS, LANE_HOLD_MS, FRESH_MS } = require('../package/javascript/traffic030');
 const { ClusterRender } = require('../package/javascript/cluster_render_client');
 const { scene } = require('./events030');
 
-function stream(showHeld) {
-    Traffic030.SHOW_HELD = showHeld;
+function stream() {
     let now = 0;
     const t = new Traffic030(() => now);
     t.enable(true);
-    const at = (stamp, arrival, view = true) => {
+    const pushed = [];
+    const at = (stamp, arrival, x = 24, id = 25) => {
         now = arrival;
-        if (stamp !== null) t.push(scene(stamp));
-        return view ? t.view(true, true) : undefined;
+        const s = scene(stamp);
+        if (id === null) s.detectedObjects = [];
+        else Object.assign(s.detectedObjects[0], { objectId: id, positionX: x });
+        t.push(s);
+        pushed.push({ stamp: 17000 + stamp, id, x });
     };
-    return { t, at, set: (n) => { now = n; } };
+    return { t, at, pushed, set: (n) => { now = n; }, get now() { return now; } };
 }
-for (const showHeld of [false, true]) {
-    const { t, at, set } = stream(showHeld);
-    for (let s = 0; s <= 2000; s += 80) at(s, s);
-    const before = t.view(true, true);
-    assert(before && before.alpha === 1 && before.cars.length === 1);
-    // A JS stall: the next frame lands 400 ms late, then the stream is live.
-    set(2380);
-    const held = t.view(true, true);
-    assert.strictEqual(t.status, 'stale');
-    if (!showHeld) assert.strictEqual(held, null, 'nothing past its lease is drawn');
-    else assert(held && held.cars.length === 0 && held.alpha === 1, 'only the lane picture survives');
-    const late = at(2080, 2480);
-    assert(!late || late.cars.length === 0, 'a frame past its lease never draws a vehicle');
-    const back = at(2480, 2481);
-    assert(back && back.alpha === 1, 'a contiguous fresh frame resumes without a second fade-in');
-    assert(back.cars.every((o) => o.alpha < .5), 'its vehicles start a new history');
-    // A long silence still clears: the hold never outlives HOLD_MS.
-    set(2481 + 300 + HOLD_MS);
-    assert.strictEqual(t.view(true, true), null);
-    assert.strictEqual(t.road, null);
-    // Stale backlog never extends the hold.
-    const b = stream(showHeld);
-    for (let s = 0; s <= 1000; s += 80) b.at(s, s);
-    for (let k = 1; k <= 20; k++) {
-        const v = b.at(960 + 80 * k, 1300 + 80 * k);
-        assert(!v || v.cars.length === 0);
-    }
-    assert.strictEqual(b.t.view(true, true), null, 'a backlog past its lease ends in a clear');
-    assert.strictEqual(b.t.road, null);
-}
-Traffic030.SHOW_HELD = false;
-
-// Clock drift of +300 ppm for 30 min stays displayable; a +250 ms step
-// leaves 50 ms of lease (late, still drawn); a +600 ms step stays hidden
-// until the 1 ms/s rise brings it inside the lease (about 300 s).
+// Deterministic jitter, 300-500 ms stalls with bursts, ID changes.
+let seed = 7;
+const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
 {
-    const { t, at } = stream(false);
-    let hidden = 0;
-    for (let s = 0; s <= 1800000; s += 80) if (!at(s, Math.round(s * 1.0003))) hidden++;
-    assert(hidden < 5, 'drift hid ' + hidden + ' frames');
-    const step = stream(false);
-    for (let s = 0; s <= 60000; s += 80) step.at(s, s);
-    let shownEarly = 0, shownLate = 0;
-    for (let s = 60080; s <= 600000; s += 80) {
-        const v = step.at(s, s + 600);
-        if (v && s < 60000 + 250000) shownEarly++;
-        if (v && s > 60000 + 420000) shownLate++;
+    const s = stream(), { t, pushed } = s;
+    let checked = 0, interpolated = 0, dry = 0;
+    // Delivery delays while the HUD keeps ticking (the frames queue upstream).
+    const arrivals = [];
+    for (let k = 0; k < 1500; ++k)
+        arrivals.push(Math.max(arrivals[k - 1] || 0, 80 * k + 20 + rnd() * 60 + (k % 53 === 0 ? 380 + rnd() * 250 : 0)));
+    for (let k = 0; k < 1500; ++k) {
+        const stamp = 80 * k, arrival = arrivals[k];
+        const id = 25 + Math.floor(k / 37);              // a new vehicle every ~3 s
+        const x = 40 - (k % 37) * .3;
+        const next = k + 1 < 1500 ? arrivals[k + 1] : arrival + 80;
+        s.at(stamp, arrival, x, k % 211 > 205 ? null : id);
+        for (let now = arrival; now < next; now += 20) {
+            s.set(now);
+            const v = t.view(true, true);
+            if (!v) continue;
+            const r = t.point(now);
+            for (const car of v.cars) {
+                if (!(car.alpha > 0)) continue;
+                checked++;
+                const seen = pushed.filter((p) => p.id === car.id && p.stamp <= r + FRESH_MS);
+                const last = seen[seen.length - 1];
+                assert(last, 'a drawn vehicle comes from a received sample');
+                // Lease: never past stamp + PLAYOUT + FRESH_MS on the wall clock.
+                assert(now < t.origin + last.stamp + PLAYOUT + FRESH_MS, 'vehicle drawn past its lease');
+                const a = seen.filter((p) => p.stamp <= r).pop(), b = pushed.find((p) => p.stamp > r);
+                if (!t.dry && a && b && b.id === car.id && b.stamp - a.stamp < FRESH_MS) {
+                    interpolated++;
+                    assert(car.x >= Math.min(a.x, b.x) - 1e-9 && car.x <= Math.max(a.x, b.x) + 1e-9,
+                        'interpolation stays between the two samples');
+                }
+                if (t.dry) {
+                    dry++;
+                    const newest = pushed.filter((p) => p.stamp <= r).pop();
+                    const ahead = r - newest.stamp;
+                    assert(ahead <= DRY_MS, 'a dry spell is bounded at DRY_MS');
+                    assert(car.alpha <= 1 - ahead / DRY_MS + 1e-9, 'vehicles fade from the first dry millisecond');
+                }
+            }
+        }
     }
-    assert.strictEqual(shownEarly, 0, 'a lasting latency step is not absorbed quickly');
-    assert(shownLate > 1000, 'a lasting step is absorbed eventually');
-    assert(step.t.counts.holds > 0 || step.t.counts.gaps > 0);
+    assert(checked > 3000 && interpolated > 2500 && dry > 5, [checked, interpolated, dry].join());
+    assert.strictEqual(t.recovering, false, 'stalls inside the buffer never arm the continuity gate');
 }
-
+// A real outage (2.56 s) clears after the lane hold and arms the gate.
+{
+    const s = stream(), { t } = s;
+    for (let k = 0; k <= 50; ++k) s.at(80 * k, 80 * k + 30);
+    const last = 80 * 50 + 30;
+    for (let now = last; now < last + 2560; now += 20) {
+        s.set(now);
+        const v = t.view(true, true);
+        const ahead = t.point(now) - 17000 - 4000;
+        if (ahead <= DRY_MS + LANE_HOLD_MS - 20) assert(v, 'lanes stay through ' + ahead + ' ms');
+        if (v && ahead > DRY_MS) assert.strictEqual(v.cars.length, 0);
+        if (ahead > DRY_MS + LANE_HOLD_MS + 20) assert.strictEqual(v, null);
+    }
+    assert(t.recovering);
+    s.at(80 * 83, last + 2560);
+    assert.strictEqual(t.view(true, true), null);
+    let k = 84;
+    for (; !t.view(true, true); ++k) s.at(80 * k, last + 2560 + 80 * (k - 83));
+    assert(80 * (k - 84) >= 500, 'continuity on both clocks before the road returns');
+}
+// Clock drift of +550 ppm for 30 min stays displayable; a +900 ms step
+// (beyond PLAYOUT + FRESH_MS) stays hidden until the 1 ms/s rise absorbs it.
+{
+    const s = stream(), { t } = s;
+    let hidden = 0;
+    for (let k = 0; k <= 22500; ++k) {
+        s.at(80 * k, Math.round(80 * k * 1.00055));
+        if (!t.view(true, true)) hidden++;
+    }
+    assert(hidden < 5, 'drift hid ' + hidden + ' frames');
+    const step = stream();
+    for (let k = 0; k <= 750; ++k) step.at(80 * k, 80 * k);
+    let early = 0, late = 0;
+    for (let k = 751; k <= 7500; ++k) {
+        step.at(80 * k, 80 * k + 900);
+        const v = step.t.view(true, true);
+        if (v && 80 * k > 60000 + 2000 && 80 * k < 60000 + 150000) early++;
+        if (v && 80 * k > 60000 + 320000) late++;
+    }
+    assert.strictEqual(early, 0, 'a lasting latency step is not absorbed quickly');
+    assert(late > 1000, 'a lasting step is absorbed eventually');
+}
 // hud_alive is never skipped behind a blocked texture write.
 {
     const c = new ClusterRender('/nonexistent');
@@ -85,4 +126,4 @@ Traffic030.SHOW_HELD = false;
     assert.strictEqual(c.heartbeat(true, 'context', true, 'vehicles', 'empty', {}), false, 'a reader that stopped is not flooded');
     c.sock = null;
 }
-console.log('PASS late frame hold, no stale vehicles, drift and steps, heartbeat behind textures');
+console.log('PASS playout leases, bounded interpolation and dry spells, outage gate, drift and steps, heartbeat behind textures');

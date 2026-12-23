@@ -36,7 +36,7 @@ function test(){
     const art = new Art030();
     for(const sign of [-1,1]){
         let now=0;
-        const t=new Traffic030(()=>now), log=[], photos=[];
+        const t=new Traffic030(()=>now, { playout: 0 }), log=[], photos=[];
         t.enable(true);t.trace=new Trace();
         function send(lane,change,kind=3) {
             now+=50;
@@ -71,7 +71,7 @@ function test(){
         const stats=replay(text,(info,view)=>{
             const actual=view && context(art,layout(view,null,true));
             assert.deepStrictEqual(actual,photos[info.frame]);
-        });
+        },{playout:0});
         assert.strictEqual(stats.packets,photos.length);
         assert.strictEqual(stats.gaps+stats.malformed,0);
         assert(!decode('1,2,0,0'));
@@ -81,7 +81,7 @@ function test(){
         warn.egoVehicle.accState.accState='TAKE_OVER_REQUEST';
         t.push(warn);assert(!t.view(true));assert(!t.axis.sign);
         send(7,0);assert.strictEqual(send(7,0).cars.length,1);
-        now+=300;assert(!t.view(true));
+        now+=300;{const held=t.view(true);assert(held && !held.cars.length && !held.acc && !held.change);}
         send(7,1);send(6,0);send(6,0);send(6,2);send(6,2);send(7,0);send(7,0);
         assert.strictEqual(t.axis.sign,0,'one-frame request cannot calibrate');
         const bad=sample(now+=50,7,0,sign);

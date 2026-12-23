@@ -36,9 +36,9 @@ function decode(line) {
             lsaState:{laneMarkingDisplayLeft:left,laneMarkingDisplayRight:right,lsaManeuver:change},
             accState:{accState:acc,followingState:follow,desiredDistanceSteps:gap}},lanes,detectedObjects}};
 }
-function replay(text, paint) {
+function replay(text, paint, options) {
     let now=0, last=null, gaps=0, packets=0, malformed=0;
-    const t=new Traffic030(()=>now), curve=[{}, {}, {}];
+    const t=new Traffic030(()=>now, options), curve=[{}, {}, {}];
     t.enable(true);
     for (const line of text.split(/\r?\n/)) {
         const probe=/G65 curve16 (-?\d+),(-?\d+),(-?\d+)$/.exec(line);

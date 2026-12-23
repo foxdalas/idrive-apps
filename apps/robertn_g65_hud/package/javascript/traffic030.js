@@ -1,23 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
 // SichtAbsicht 030.016.002. This is a lane-relative schematic, not an AR
-// projection. No guessed adjoining lanes, road curvature, radar alerts,
-// velocity extrapolation or tracks that persist after a detection is gone.
+// projection. No guessed adjoining lanes, road curvature, radar alerts or
+// tracks that persist after a detection is gone. Motion beyond the newest
+// sample is bounded to DRY_MS and fades from its first millisecond.
 const { states, assist, longitudinal, relativeSpeed, Axis } = require('./assistance030');
 const FRESH_MS = 300;
-// sHUD Driving's nominal interpolation window and default UiConfig
-// entrance durations. Never fade a withdrawn detection out on the glass.
+// sHUD Driving's damping window and default UiConfig entrance durations.
+// Never fade a withdrawn detection out on the glass.
 const DELAY = 100, ROAD_IN = 1000, VEHICLE_IN = 500;
-// One late frame (a JS stall or a delayed burst) must not erase the road.
-// Vehicles retire at their lease. Only the lane picture, frozen at the
-// last real sample, survives for HOLD_MS. A fresh frame whose stamp
-// continues within HOLD_MS resumes the road without a new fade-in; its
-// vehicles start their own history.
-const HOLD_MS = 1000;
-// The two monotonic clocks drift (about 270 ppm in a real drive). The
-// best offset may rise by at most RISE ms per ms of arrival time, so a
-// slow drift never leaves the road hidden, while a sudden +250 ms
-// latency step still counts as late for about 250 s.
+// Playout buffer. The picture shows the road as it was PLAYOUT ms behind
+// the best observed transport delay, always between two real samples.
+// The head unit's JS and 030 delivery stall for 300-500 ms several times a
+// minute; chosen by replaying two drives (see test/playout030.js).
+const PLAYOUT = 400;
+// When the buffer runs dry, lanes and vehicles continue along their last
+// observed velocity for at most DRY_MS while the vehicles fade out. Then
+// only the last lane geometry stays, fading, for up to LANE_HOLD_MS.
+const DRY_MS = 200, LANE_HOLD_MS = 1000, OUTAGE_MS = DRY_MS + LANE_HOLD_MS;
+// After a dry spell vehicles and lanes return over RETURN_MS, not at once.
+const RETURN_MS = 200;
+// The two monotonic clocks drift (270-550 ppm in real drives). The best
+// offset may rise by at most RISE ms per ms of arrival time, so a slow
+// drift never leaves the road hidden, while a sudden +250 ms latency step
+// still counts as late for about 250 s.
 const RISE = 0.001;
 const id = (v) => Number.isInteger(v) && v >= 0 && v <= 0xffffffff;
 const range = (v, min, max) => Number.isFinite(v) && v >= min && v <= max;
@@ -136,9 +142,11 @@ const bodyLimits={x:.25,lateral:.12,width:.12}, roadLimits={offset:.10,width:.15
 const edgeLimits={center:.10,width:.15};
 const identity = x => x;
 
+
 class Traffic030 {
-    constructor(clock) {
+    constructor(clock, options) {
         this.now = clock;
+        this.playout = options && Number.isFinite(options.playout) ? options.playout : PLAYOUT;
         this.active = false;
         this.axis = new Axis();
         this.counts = { gaps: 0, jumps: 0, late: 0, switches: 0, losses: 0,
@@ -147,36 +155,30 @@ class Traffic030 {
     }
     clear(status) {
         if (this.trace && status === 'down') this.trace.add({status},this.now());
+        // Only a real outage (or an expired renderer layer) re-arms the
+        // continuity check; a dry spell inside the buffer never clears.
         if (status === 'off' || status === 'down') this.recovering = false;
         else if (status === 'stale' || status === 'timing') this.recovering = true;
         this.status = status;
         this.axis.reset();
         this.samples = [];
-        this.road = this.arrived = this.until = this.heldUntil = null;
-        this.held = false;
+        this.road = this.arrived = this.since = null;
+        this.vis = this.laneVis = 0;
+        this.visAt = null;
+        this.dry = false;
         // A timeout or withdrawal invalidates the picture, not the clock.
         // Otherwise the first queued sample after a stall would make all
         // following samples look fresh by redefining the clock offset.
         if (status === 'off' || status === 'down') this.stamp = null;
     }
-    bridge(now, stamp) {
-        // Whether a frame at this stamp may continue the current road.
-        if (!this.road || !this.samples.length || this.until === null) return false;
-        const end = this.held ? this.heldUntil : this.until + HOLD_MS;
-        return now < end && (stamp === undefined || (stamp > this.stamp && stamp - this.stamp <= HOLD_MS));
-    }
-    hold(lease) {
-        if (this.held) return;
-        this.counts.holds++;
-        this.held = true;
-        this.heldUntil = lease + HOLD_MS;
-        this.status = 'stale';
-        this.road = Object.assign({}, this.road, { cars: [], acc: false, gap: 0, change: 0, assist: null, assistGap: 0 });
-    }
     enable(value) {
         if (value === this.active) return;
         this.active = value;
         this.clear(value ? 'wait' : 'off');
+    }
+    /** Render point on the source clock. */
+    point(now) {
+        return now - this.origin - this.playout;
     }
     push(v) {
         if (!this.active) return;
@@ -194,23 +196,16 @@ class Traffic030 {
         const stamp = frame.stamp;
         if (stamp === this.stamp) return;   // never renew a duplicate
 
-        // Two independent monotonic clocks. A delayed packet followed by a
-        // burst can have a large delta error in BOTH directions. Measure
-        // accumulated delay against the best observed offset instead. A
-        // late packet consumes its own lifetime, never a new 300 ms lease.
+        // Two independent monotonic clocks. Measure accumulated delay
+        // against the best observed offset, never against the last frame.
         const offset = now - stamp;
         if (this.stamp !== null) {
             if ((this.arrived !== null && now < this.arrived) || stamp < this.stamp || offset < this.origin - FRESH_MS) {
                 this.counts.jumps++;
                 this.clear('timing');
                 this.stamp = null;
-            } else if (this.arrived !== null && (now >= this.until || stamp - this.stamp >= FRESH_MS)) {
-                this.counts.gaps++;
-                if (this.bridge(now, stamp)) this.hold(this.until);
-                else this.clear('timing');
             } else if (offset > this.origin + DELAY) this.counts.late++;
         }
-        const lease = this.until;
         if (this.stamp === null || this.originAt === undefined || now < this.originAt) {
             this.origin = offset;
             this.originAt = now;
@@ -229,134 +224,208 @@ class Traffic030 {
         }
         this.stamp = stamp;
         this.arrived = now;
-        this.until = this.origin + stamp + FRESH_MS;
-        if (now >= this.until) {
-            // Late on arrival: never drawn, and it never extends the hold.
-            if (!this.held && lease !== null && this.road && now < lease + HOLD_MS) this.hold(lease);
-            if (!this.held) return this.clear('stale');
-            return;
-        }
-        const resumed = this.held;
-        if (resumed) this.held = false;
+        // Its lease ends FRESH_MS after the render point passes its stamp.
+        // A sample that arrives later than that is never drawn.
+        if (this.point(now) >= stamp + FRESH_MS) return;
 
-        const previous = this.samples[this.samples.length - 1];
+        let previous = this.samples[this.samples.length - 1];
         const lane = frame.road.lane;
-        const continuous = previous && previous.lane === lane;
-        const car = target(frame, continuous && previous.car);
-        const tracked = continuous && same(previous.car, car);
-        if (previous && previous.car && !tracked) {
+        // A gap longer than the outage, or a new lane, starts a new history.
+        if (previous && (previous.lane !== lane || stamp - previous.stamp > OUTAGE_MS)) {
+            if (previous.lane !== lane) this.samples.length = 0;
+            else this.clear('timing');
+            previous = undefined;
+        }
+        const continuous = !!previous;
+        // Vehicles and lane edges continue only across contiguous samples.
+        const near = continuous && stamp - previous.stamp < FRESH_MS ? previous : null;
+        const car = target(frame, near && near.car);
+        const tracked = !!near && same(near.car, car);
+        if (near && near.car && !tracked) {
             if (car) this.counts.switches++;
             else this.counts.losses++;
         }
         if (!continuous) {
             this.samples.length = 0;
-            this.road = null;
             this.since = stamp;
             this.firstArrival = now;
+            this.vis = this.laneVis = 1;
+            this.dry = false;
+            this.visAt = null;
             if (this.status !== 'timing') this.status = 'wait';
         }
-        if (!tracked || resumed) this.carSince = stamp;
         const r = frame.road, state = r.state;
         this.axis.observe(r);
+        if (car) car.since = tracked ? near.car.since : stamp;
         const adjacent = [];
         for (const l of r.sides) {
             const candidate = r.neighbors.find((o) => o.lane === l.id && !o.following);
             if (!candidate) continue;
-            const old = continuous && !resumed && previous.adjacent.find((o) => same(candidate,o) && l.id === o.lane);
+            const old = near && near.adjacent.find((o) => same(candidate,o) && l.id === o.lane);
             candidate.since = old ? old.since : stamp;
             adjacent.push(candidate);
         }
-        const sample = { stamp, lane, width:r.width, car, adjacent, state, offset:r.offset, sides:r.sides };
-        sample.changeSince = continuous && previous.state.change === state.change ? previous.changeSince : stamp;
+        const sample = { stamp, arrived: now, lane, width:r.width, car, adjacent, state, offset:r.offset, sides:r.sides };
+        sample.changeSince = near && near.state.change === state.change ? near.changeSince : stamp;
         this.samples.push(sample);
-        while (this.samples.length > 12 ||
-               (this.samples.length > 3 && this.samples[2].stamp < stamp - DELAY))
+        // Keep what the render point still needs: one sample before it for
+        // damping and velocity, and every later sample.
+        const at = this.point(now);
+        while (this.samples.length > 64 || (this.samples.length > 3 && this.samples[2].stamp <= at))
             this.samples.shift();
-        if (!continuous) return;
+        if (!continuous) {
+            this.road = null;
+            return;
+        }
         this.status = tracked ? 'vehicles' : frame.status === 'vehicles' ? 'objects' : frame.status;
         const sign = this.axis.sign;
+        // A vehicle is drawn once a second contiguous sample confirms it.
         const cars = tracked ? [car] : [];
-        const sides = sign ? sample.sides.filter((l) => previous.sides.some((a) =>
+        const sides = sign && near ? sample.sides.filter((l) => near.sides.some((a) =>
             a.id === l.id && Math.abs(l.center-a.center) < .5)) : [];
         if (sign) for (const o of adjacent) {
             if (o.since !== stamp && sides.some((l) => l.id === o.lane)) cars.push(o);
         }
-        const acc = !!(tracked && car.following && previous.car.following && state.acc === 1 &&
-            state.follow === 1 && previous.state.acc === 1 && previous.state.follow === 1);
-        const gap=acc && state.gap > 0 ? state.gap : 0;
-        if (!this.road || !tracked || this.road.gap !== gap) this.gapSince = stamp;
-        const mode = assist(state, previous.state);
-        this.road = { width:sample.width, cars, sign, sides, offset:sign*r.offset,
+        const acc = !!(tracked && car.following && near.car.following && state.acc === 1 &&
+            state.follow === 1 && near.state.acc === 1 && near.state.follow === 1);
+        const gap = acc && state.gap > 0 ? state.gap : 0;
+        const before = near && near.road;
+        sample.gapSince = before && tracked && before.gap === gap ? near.gapSince : stamp;
+        const mode = near ? assist(state, near.state) : null;
+        sample.road = this.road = { width:sample.width, cars, sign, sides, offset:sign*r.offset,
             left:state.left, right:state.right, acc, gap, assist:mode,
-            assistGap:mode && mode !== 'go' && previous.state.gap === state.gap && state.gap > 0 ? state.gap : 0,
-            change:state.change > 0 && previous.state.change === state.change ? state.change : 0,
+            assistGap:mode && mode !== 'go' && near.state.gap === state.gap && state.gap > 0 ? state.gap : 0,
+            change:state.change > 0 && near && near.state.change === state.change ? state.change : 0,
             phase:1 };
+    }
+    /** The renderer removed the road layer after a stall. True if the
+     *  buffer still holds a picture to resume with. */
+    expired() {
+        if (this.samples.length && this.view(false, false)) return true;
+        this.clear('stale');
+        return false;
     }
     view(animate, forDisplay) {
         const now = this.now();
         if (this.arrived !== null && now < this.arrived) {
             this.counts.gaps++;
             this.clear('stale');
-        } else if (this.arrived !== null && now >= (this.held ? this.heldUntil : this.until)) {
-            if (!this.held && this.bridge(now)) this.hold(this.until);
-            else {
-                this.counts.gaps++;
-                this.clear('stale');
-            }
         }
-        // A delayed burst can contain several consecutive stamps in one
-        // tick. Require continuity on both clocks before showing it again.
-        // Never extend a lease, even for an already visible vehicle.
-        // Held: nothing past its lease is drawn (SHOW_HELD draws the lane
-        // picture alone, frozen at the last sample, never a vehicle).
-        if (this.held && !Traffic030.SHOW_HELD) return null;
-        if (forDisplay && this.road && this.recovering) {
-            if (now-this.firstArrival < 500 || this.stamp-this.since < 500 ||
-                this.until-now < DELAY) return null;
-            this.recovering = false;
-        }
-        if (!this.road || !animate) return this.road;
-        const at = Math.min(this.stamp, now - this.origin - DELAY);
-        // Interpolate bounded by real samples, even at a stop. A new lane
-        // or a new ID starts its own history. No extrapolation or ghost.
         const samples = this.samples;
-        let i = 0;
-        while (i + 2 < samples.length && samples[i + 1].stamp <= at) ++i;
-        const a = filtered(samples,i,identity,roadLimits);
-        const b = filtered(samples,i+1,identity,roadLimits);
-        const t = Math.max(0, Math.min(1, (at - a.stamp) / (b.stamp - a.stamp)));
-        const cars = this.road.cars.map((car) => {
-            const since = car.since == null ? this.carSince : car.since;
-            const get = (s) => car.since == null ? s.car : s.adjacent.find((o) => o.lane === car.lane && same(o,car));
-            const select = s => {
-                if (s.stamp < since) return null;
-                const o=get(s);
-                return same(o,car) && o.lane===car.lane ? o : null;
+        if (!samples.length || this.origin == null) return null;
+        const r = this.point(now);
+        // a: the newest sample at or before r, b: the next one. A history's
+        // first sample is not drawable alone; its successor supplies the
+        // road while r is still between them.
+        let i = -1;
+        while (i + 1 < samples.length && samples[i + 1].stamp <= r) ++i;
+        // Before a history's first sample: hold at it, the fade-in (on the
+        // render clock) has not begun.
+        const early = i < 0;
+        if (early) i = 0;
+        const a = samples[i], b = early ? null : samples[i + 1];
+        const live = !!b && b.stamp - a.stamp < FRESH_MS;
+        const ref = a.road || (live && b.road) || (early && samples[1] && samples[1].road) || null;
+        if (!ref) {
+            if (r - samples[samples.length - 1].stamp > OUTAGE_MS) this.clear('stale');
+            return null;
+        }
+        const dryMs = live || early ? 0 : r - a.stamp;
+        if (dryMs > OUTAGE_MS) {
+            this.counts.gaps++;
+            if (b) {
+                // The source itself paused. Restart the history at b.
+                samples.splice(0, i + 1);
+                this.recovering = true;
+                this.since = b.stamp;
+                this.firstArrival = b.arrived;
+                this.status = 'timing';
+                b.road = null;
+                this.vis = this.laneVis = 0;
+                return null;
+            }
+            this.clear('stale');
+            return null;
+        }
+        // Visibility ramps on the render clock: down from the first dry
+        // millisecond, back up over RETURN_MS.
+        const dt = this.visAt === null ? 0 : Math.max(0, Math.min(100, r - this.visAt));
+        this.visAt = r;
+        if (dryMs > 0) {
+            if (!this.dry) {
+                this.dry = true;
+                this.counts.gaps++;
+            }
+            this.vis = Math.min(this.vis, Math.max(0, 1 - dryMs / DRY_MS));
+            if (dryMs > DRY_MS) {
+                if (this.status !== 'stale') this.counts.holds++;
+                this.status = 'stale';
+            }
+            this.laneVis = Math.min(this.laneVis, Math.max(0, 1 - Math.max(0, dryMs - DRY_MS) / LANE_HOLD_MS));
+        } else {
+            this.dry = false;
+            this.vis = Math.min(1, this.vis + dt / RETURN_MS);
+            this.laneVis = Math.min(1, this.laneVis + dt / RETURN_MS);
+        }
+        // After an outage, require continuity on both clocks before the
+        // road returns. Never after a dry spell inside the buffer.
+        if (forDisplay && this.recovering) {
+            const newest = samples[samples.length - 1];
+            if (now - this.firstArrival < 500 || newest.stamp - this.since < 500) return null;
+            this.recovering = false;
+            this.vis = this.laneVis = 1;
+        }
+        const show = this.vis > 0;
+        // Once the vehicles are gone, so is every cue tied to them.
+        const quiet = show ? null : { cars: [], acc: false, gap: 0, change: 0, assist: null, assistGap: 0 };
+        if (!animate) {
+            // Without motion: the newest drawable sample, same visibility.
+            return Object.assign({}, this.road || ref, quiet);
+        }
+        const span = live ? b.stamp - a.stamp : 0;
+        const t = live ? Math.max(0, Math.min(1, (r - a.stamp) / span)) : 0;
+        const ahead = Math.min(dryMs, DRY_MS) / 1000;
+        // Velocity for a dry spell: only from the contiguous sample before a.
+        const p = i > 0 && a.stamp - samples[i - 1].stamp < FRESH_MS ? samples[i - 1] : null;
+        const rate = (f) => p ? (f(a) - f(p)) * 1000 / (a.stamp - p.stamp) : 0;
+        const ra = filtered(samples, i, identity, roadLimits);
+        const rb = live ? filtered(samples, i + 1, identity, roadLimits) : null;
+        const width = live ? mix(ra.width, rb.width, t) : ra.width + rate((s) => s.width) * ahead;
+        const offset = live ? mix(ra.offset, rb.offset, t) : ra.offset + rate((s) => s.offset) * ahead;
+        const cars = [];
+        if (show) for (const car of ref.cars) {
+            const inLane = car.lane === a.lane;
+            const get = (s) => inLane ? s.car : s.adjacent.find((o) => o.lane === car.lane && same(o, car));
+            const select = (s) => {
+                const o = get(s);
+                return o && same(o, car) && o.lane === car.lane && s.stamp >= car.since ? o : null;
             };
-            const x=filtered(samples,i,select,bodyLimits), y=filtered(samples,i+1,select,bodyLimits);
-            const blend = a.stamp >= since && same(x, car) && same(y, car);
-            const start = blend ? x : get(samples.find((s) => s.stamp >= since && same(get(s),car)));
-            return Object.assign({}, car, {
-                x: blend ? longitudinal(x,y,t,b.stamp-a.stamp) : start.x,
-                lateral: blend ? mix(x.lateral,y.lateral,t) : start.lateral,
-                width: blend ? mix(x.width,y.width,t) : start.width,
-                alpha: fade(now-this.origin-since, VEHICLE_IN) });
-        });
-        // Put side boundaries on the same delayed clock as their cars.
-        // Never reconstruct a lost lane or interpolate across a lane swap.
-        const sides = this.road.sides.map((side) => {
+            const x = filtered(samples, i, select, bodyLimits);
+            if (!x) continue;
+            const y = live ? filtered(samples, i + 1, select, bodyLimits) : null;
+            let pose, alpha = fade(r - car.since, VEHICLE_IN) * this.vis;
+            if (y) pose = { x: longitudinal(x, y, t, span), lateral: mix(x.lateral, y.lateral, t),
+                width: mix(x.width, y.width, t) };
+            else if (live) continue;   // gone by the next sample: never drawn past it
+            else {
+                const q = p && select(p);
+                const vx = Number.isFinite(x.v) ? x.v : q ? (x.x - q.x) * 1000 / (a.stamp - p.stamp) : 0;
+                const vy = q ? (x.lateral - q.lateral) * 1000 / (a.stamp - p.stamp) : 0;
+                pose = { x: x.x + vx * ahead, lateral: x.lateral + vy * ahead, width: x.width };
+            }
+            cars.push(Object.assign({}, car, pose, { alpha }));
+        }
+        const sides = ref.sides.map((side) => {
             const match = (l) => l.id === side.id && Math.abs(l.center-side.center) < .5;
-            const select=s => s.sides.find(match);
-            const x=filtered(samples,i,select,edgeLimits), y=filtered(samples,i+1,select,edgeLimits);
-            if (!x || !y || !samples.slice(i).every(s => s.sides.some(match))) return side;
+            const select = (s) => s.sides.find(match);
+            const x = filtered(samples, i, select, edgeLimits), y = live && filtered(samples, i + 1, select, edgeLimits);
+            if (!x || !y) return side;
             return { id:side.id, center:mix(x.center,y.center,t), width:mix(x.width,y.width,t) };
         });
-        return Object.assign({}, this.road, { width:mix(a.width,b.width,t), cars, sides,
-            offset:this.road.sign*mix(a.offset,b.offset,t),
-            gapPhase:fade(now-this.origin-this.gapSince,250),
-            phase:fade(now-this.origin-samples[samples.length-1].changeSince, 500),
-            alpha:fade(now-this.origin-this.since, ROAD_IN) });
+        return Object.assign({}, ref, quiet, { width, cars, sides, offset:ref.sign*offset,
+            gapPhase:fade(r-[a, b, samples[1]].map((s) => s && s.gapSince).concat(this.since).find((v) => v != null),250),
+            phase:fade(r-a.changeSince, 500),
+            alpha:fade(r-this.since, ROAD_IN) * this.laneVis });
     }
 }
-Traffic030.SHOW_HELD = false;
-module.exports = { Traffic030, sceneFrame, FRESH_MS, HOLD_MS };
+module.exports = { Traffic030, sceneFrame, FRESH_MS, PLAYOUT, DRY_MS, LANE_HOLD_MS };

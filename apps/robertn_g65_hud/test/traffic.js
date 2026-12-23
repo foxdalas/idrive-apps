@@ -10,7 +10,7 @@ const { ClusterRender } = require('../package/javascript/cluster_render_client')
 const { scene } = require('./events030');
 
 let now = 0;
-const t = new Traffic030(() => now);
+const t = new Traffic030(() => now, { playout: 100 });
 const obj = (objectId, positionX, highlighting = 0, classification = 3) =>
     Object.assign(scene(0).detectedObjects[0], { objectId, positionX, highlighting, classification });
 function send(ms, received, ...cars) {
@@ -19,6 +19,10 @@ function send(ms, received, ...cars) {
     s.detectedObjects = cars;
     t.push(s);
     return t.view(true);
+}
+function sendNow(ms, received, ...cars) {
+    send(ms, received, ...cars);
+    return t.view(false);
 }
 
 t.enable(true);
@@ -29,31 +33,33 @@ now = 125;
 assert.strictEqual(t.view(true).cars[0].x, 29.5);
 assert.strictEqual(t.view(false).cars[0].x, 28);
 now = 220;
-assert.strictEqual(t.view(true).cars[0].x, 28, 'no extrapolation during a pause');
+const paused = t.view(true).cars[0];
+assert(Math.abs(paused.x - 27.6) < 1e-9 && paused.alpha < .91, 'a pause continues the last velocity, fading');
 assert(send(150, 320, obj(0, 27)), '170 ms arrival jitter does not blank fresh geometry');
 assert(send(200, 322, obj(0, 26)));
 assert(send(250, 323, obj(0, 25)));
 assert(send(300, 324, obj(0, 24)));
-assert(t.counts.late > 0 && !t.counts.gaps);
-const a = send(350, 350, obj(0, 23), obj(1, 22.8));
+assert(t.counts.late > 0 && t.counts.gaps === 1, 'only the pause ran the buffer dry');
+// Identity rules on the newest sample; positions are covered above.
+const a = sendNow(350, 350, obj(0, 23), obj(1, 22.8));
 assert.strictEqual(t.view(false).cars[0].id, 0, 'near tie keeps the observed track');
-assert.strictEqual(a.cars[0].x, 25);
-assert.strictEqual(send(400, 400, obj(1, 23), obj(0, 24)).cars.length, 0, 'new target needs confirmation');
-assert.strictEqual(send(450, 450, obj(1, 22)).cars[0].x, 23, 'new ID has no trajectory from the old ID');
-assert.strictEqual(send(500, 500, obj(1, 21), obj(22, 38, 'FOLLOWING')).cars.length, 0);
-assert.strictEqual(send(550, 550, obj(22, 37, 1), obj(1, 20)).cars[0].x, 38, 'explicit target wins');
+assert.strictEqual(a.cars[0].x, 23);
+assert.strictEqual(sendNow(400, 400, obj(1, 23), obj(0, 24)).cars.length, 0, 'new target needs confirmation');
+assert.strictEqual(sendNow(450, 450, obj(1, 22)).cars[0].x, 22, 'new ID has no trajectory from the old ID');
+assert.strictEqual(sendNow(500, 500, obj(1, 21), obj(22, 38, 'FOLLOWING')).cars.length, 0);
+assert.strictEqual(sendNow(550, 550, obj(22, 37, 1), obj(1, 20)).cars[0].x, 37, 'explicit target wins');
 assert.strictEqual(t.view(false).cars[0].id, 22);
-assert.strictEqual(send(600, 600, obj(1, 20, 1), obj(22, 36, 1)).cars.length, 0, 'ambiguous target');
-assert.strictEqual(send(650, 650, obj(22, 33)).cars.length, 0);
-assert.strictEqual(send(700, 700, obj(22, 32)).cars.length, 1);
-assert.strictEqual(send(750, 750, obj(22, 31, 0, 5)).cars.length, 0, 'changed class needs confirmation');
-assert.strictEqual(send(800, 800, obj(22, 30, 0, 5)).cars[0].kind, 'van');
-assert.strictEqual(send(850, 850).cars.length, 0, 'gone means gone, including during fade-in');
+assert.strictEqual(sendNow(600, 600, obj(1, 20, 1), obj(22, 36, 1)).cars.length, 0, 'ambiguous target');
+assert.strictEqual(sendNow(650, 650, obj(22, 33)).cars.length, 0);
+assert.strictEqual(sendNow(700, 700, obj(22, 32)).cars.length, 1);
+assert.strictEqual(sendNow(750, 750, obj(22, 31, 0, 5)).cars.length, 0, 'changed class needs confirmation');
+assert.strictEqual(sendNow(800, 800, obj(22, 30, 0, 5)).cars[0].kind, 'van');
+assert.strictEqual(sendNow(850, 850).cars.length, 0, 'gone means gone, including during fade-in');
 assert.strictEqual(t.counts.losses, 2);
 assert.strictEqual(t.counts.switches, 3);
-assert.strictEqual(send(900, 900, obj(5, 23)).cars.length, 0);
-assert.strictEqual(send(950, 950).cars.length, 0);
-assert(!send(1000, 1000, obj(18, 30, 'WARNING')));
+assert.strictEqual(sendNow(900, 900, obj(5, 23)).cars.length, 0);
+assert.strictEqual(sendNow(950, 950).cars.length, 0);
+assert(!sendNow(1000, 1000, obj(18, 30, 'WARNING')));
 assert.strictEqual(t.status, 'warning');
 for (const state of [
     { lsaState: { laneMarkingDisplayLeft: 3 } },
@@ -67,36 +73,19 @@ for (const state of [
     assert(!t.view(true));
 }
 assert.strictEqual(t.counts.cautions, 1, 'count warning episodes, not repeated broadcasts');
-assert(!send(1050, 1050, obj(5, 23)));
-assert(send(1100, 1100, obj(5, 22)));
-assert(!send(1150, 1150, obj(5, 20), obj(5, 30)));
+assert(!sendNow(1050, 1050, obj(5, 23)));
+assert(sendNow(1100, 1100, obj(5, 22)));
+assert(!sendNow(1150, 1150, obj(5, 20), obj(5, 30)));
 assert.strictEqual(t.status, 'invalid');
 assert.strictEqual(t.counts.rejected, 1);
-assert(!send(1200, 1200, obj(5, 20)));
-assert(send(1250, 1250, obj(5, 20)));
+assert(!sendNow(1200, 1200, obj(5, 20)));
+assert(sendNow(1250, 1250, obj(5, 20)));
 const otherLane = scene(1300);
 otherLane.lanes[0].laneId = otherLane.egoVehicle.laneId = otherLane.detectedObjects[0].laneId = 8;
 now = 1300;
 t.push(otherLane);
 assert(!t.view(true), 'a new lane cannot interpolate from the previous one');
 assert(!send(1350, 1350, obj(5, 20)));
-assert(send(1400, 1599, obj(5, 18)));
-now = 1699;
-assert(t.view(true));
-now = 1700;
-assert(!t.view(true), '199 ms of transport delay consumed 199 ms of the 300 ms lease');
-assert(!send(1450, 1753, obj(5, 23)));
-assert(!send(1500, 1801, obj(5, 22)), 'an expired backlog cannot requalify itself by arriving in a burst');
-// A fresh frame continuing the stamps resumes the held road at once;
-// its vehicle starts a new history and fades in from zero.
-const resumed = send(1850, 1851, obj(5, 22));
-assert(resumed && resumed.cars.length && resumed.cars.every((o) => o.alpha < .01));
-assert(send(1900, 1901, obj(5, 21)));
-now = 2201;
-assert(!t.view(true));
-assert(!send(1900, 2202, obj(5, 20)), 'duplicate is still stale after timeout');
-assert(send(2250, 2251, obj(5, 23)).cars.every((o) => o.alpha < .01));
-assert(send(2300, 2301, obj(5, 22)));
 t.enable(false);
 t.enable(true);
 assert(!send(1700, 1701, obj(5, 22)));
@@ -104,13 +93,15 @@ assert(send(1750, 1751, obj(5, 21)));
 assert(!send(50, 1800, obj(5, 28)));
 assert(t.counts.jumps === 1);
 assert(send(100, 1850, obj(5, 27)));
-assert.strictEqual(send(100, 2100, obj(5, 9)).cars[0].x, 27, 'duplicate cannot change or renew a pose');
-assert(!send(100, 2150, obj(5, 8)));
+const kept = send(100, 2100, obj(5, 9)).cars[0];
+assert(Math.abs(kept.x - 24) < 1e-9 && kept.alpha < .3, 'a duplicate cannot change or renew a pose');
+assert.strictEqual(send(100, 2150, obj(5, 8)).cars.length, 0, 'past DRY_MS only the lanes remain');
 assert(!send(1150, 2200), "past HOLD_MS a new history starts");
 for (let i = 1; i <= 21; i++) {
     const road = send(1150 + 50 * i, 2200 + 50 * i, obj(25, 24));
-    assert.strictEqual(road.alpha, Math.min(1, i / 20));
-    if (i > 1) assert.strictEqual(road.cars[0].alpha, Math.min(1, (i - 1) / 10));
+    // The fade-in runs on the render clock, one playout (100 ms) behind.
+    assert(Math.abs(road.alpha - Math.min(1, Math.max(0, (i - 2) / 20))) < 1e-9);
+    if (i > 3) assert(Math.abs(road.cars[0].alpha - Math.min(1, (i - 3) / 10)) < 1e-9);
 }
 for (const state of [0, 2, 'DO_NOT_DISPLAY', 'DISPLAY_REDUCED']) {
     t.push({ displayState: state });
@@ -220,7 +211,8 @@ c.pixels(ref, empty);
 receive(empty);
 console.log('PASS changed rectangles and backpressure, single pose ' + sent + ' vs ' + (pixels.length + 19) + ' bytes');
 
-// A burst of queued samples after expiry must not flash the road.
+// A stall inside the playout buffer never blanks the road; a burst
+// after it resumes without a gate. A real outage still clears and gates.
 const live = new Traffic030(() => now);
 live.enable(true);
 function show(stamp, arrival) {
@@ -230,19 +222,17 @@ function show(stamp, arrival) {
 }
 assert(!show(0,0));
 assert(show(80,80));
-now=380;
-assert(!live.view(true,true));
-// Within HOLD_MS a burst that is still inside its lease resumes the same
-// road; a backlog past its lease never draws, and its vehicles restart.
-const back = show(400,600);
-assert(back && live.view(true,true).cars.every((o) => o.alpha <= .4), "the vehicle restarts its fade");
-assert(show(480,601) && show(560,602));
-for (let s=640;s<=1040;s+=80) assert(show(s,s));
-now=1340; assert(!live.view(true,true), 'lease still applies after a resume');
-// Past HOLD_MS the old clear and the continuity gate apply unchanged.
-assert(!show(2400,2400));
-for (let s=2480;s<=2880;s+=80) assert(!show(s,s));
-assert(show(2960,2960));
+for (let s=160;s<=1040;s+=80) assert(show(s,s));
+for (now=1040; now<=1520; now+=20) assert(live.view(true,true), 'a 480 ms stall stays inside the buffer');
+assert(show(1120,1521) && show(1200,1522) && show(1280,1523), 'the burst resumes at once');
+assert.strictEqual(live.recovering, false);
+for (let s=1360;s<=2000;s+=80) assert(show(s,s+170));
+// 2.5 s without data: lanes fade out after DRY_MS + LANE_HOLD_MS, then clear.
+now=2000+400+1250; assert(!live.view(true,true));
+assert(live.recovering, 'after an outage the continuity check applies');
+assert(!show(4600,4600));
+for (let s=4680;s<=5040;s+=80) assert(!show(s,s));
+assert(show(5120,5120));
 live.push({displayState:2});
 assert(!live.view(false,true));
 const Projection = require('../package/javascript/projection');

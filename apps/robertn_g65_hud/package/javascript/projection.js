@@ -152,7 +152,11 @@ class Projection {
             if (!pic || pic.ref !== ref) return;
             this._event('road.expired');
             this.pictures.delete('context');
-            this.sources.traffic.clear('stale');
+            // A Node stall outlived the renderer's lease. If the playout
+            // buffer still holds samples, the next tick creates one new
+            // layer and the road continues without a fade-in or a gate;
+            // otherwise the traffic restarts with the continuity check.
+            this.sources.traffic.expired();
             this.moving = false;
             this.pulsed = undefined;
             // Do not renew a frozen producer from a renderer event.

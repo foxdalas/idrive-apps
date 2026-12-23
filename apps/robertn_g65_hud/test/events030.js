@@ -95,13 +95,14 @@ function roads() {
     s.detectedObjects.push(Object.assign({}, s.detectedObjects[0], { objectId: 47, positionX: 12, classification: 6 }));
     assert.deepStrictEqual(sceneFrame(s).road.cars.map((o) => o.kind), ['large', 'car']);
     let now = 0;
-    const t = new Traffic030(() => now);
+    const t = new Traffic030(() => now, { playout: 100 });
     t.push(first); assert(!t.view()); t.enable(true); t.push(first); assert(!t.view());
     now = 70; t.push({ scene: scene(70) }); assert(t.view());
     now = 360; t.push(scene(70)); assert(t.view());
-    now = 370; assert(!t.view()); assert.strictEqual(t.status, 'stale');
-    // A fresh frame continuing the stamps within HOLD_MS resumes at once.
-    now = 380; t.push(scene(380)); assert(t.view());
+    // Dry past DRY_MS: the vehicles are gone, the last lanes stay.
+    now = 380; assert.strictEqual(t.view().cars.length, 0); assert.strictEqual(t.status, 'stale');
+    // A frame continuing the stamps within the hold resumes without a gap.
+    now = 390; t.push(scene(380)); assert(t.view());
     now = 450; t.push(scene(450)); assert(t.view());
     now = 460; t.push(scene(30)); assert(!t.view());
     now = 500; t.push(scene(9999)); assert(!t.view());

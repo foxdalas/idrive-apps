@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.9
+
 Reduce CPU use in Road view by reusing the static road and panel artwork.
 Compare changed pixels in whole words and preserve the original color
 rounding when composing a frame.

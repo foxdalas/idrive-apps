@@ -719,6 +719,7 @@ class SupplementalPanel {
         this.stamp = ticket.at;
         this.panel = decoded.panel || null;
         this.next = decoded.status === 'error' ? now + 5000 : 0;
+        return true;
     }
 }
 
@@ -846,12 +847,14 @@ function probe(ctx, note, tap, opts) {
             try { reply = await ctx.signals.call(p, EVENT_LIST.method, query, 250); }
             catch (e) { reply = null; }
             if (!stopped) {
-                opts.curves.accept(curve, reply, mono());
-                // Keep the original bend query on units rejecting the
-                // combined view. No extra retry in the primary poll.
-                if (opts.curves.status === 'error') {
-                    if (types.length > 3) landmarksAfter = mono() + 60000;
-                    else if (types.length > 1) bendsOnlyUntil = mono() + 60000;
+                const received = mono();
+                if (!opts.curves.accept(curve, reply, received)) return;
+                // Only a 030 view rejection warrants narrowing the query.
+                // Timeouts and malformed replies use the panel's 5 s retry.
+                const code = reply && reply.GuidanceEventListError;
+                if (code === 1 || code === 'UNKNOWN_VIEW_ID' || code === 2 || code === 'INVALID_VIEW_PARAMS') {
+                    if (types.length > 3) landmarksAfter = received + 60000;
+                    else if (types.length > 1) bendsOnlyUntil = received + 60000;
                 }
             }
         }).catch((e) => {

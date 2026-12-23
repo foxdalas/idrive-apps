@@ -237,9 +237,10 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   within 500 m before the main turn. Cameras and bends take priority.
   The same Road view cell can show a tunnel, toll or border symbol
   with a confirmed approach distance within 500 m. These are local
-  symbols. Cameras and bends have priority. If the combined query
-  fails, polling falls back to junctions and bends, then bends alone
-  for a minute if necessary. Availability on a car is unverified.
+  symbols. Cameras and bends have priority. If BMW rejects the view,
+  polling falls back to junctions and bends, then bends alone for a
+  minute if necessary. Timeouts and malformed replies retry the same
+  query after five seconds. Availability on a car is unverified.
   The HUD log tracks perspective and junction changes. BMW guiding
   steps, maneuver groups and restrictions are diagnostic only.
 - Road view requests BMW dangerous curves during native guidance only.

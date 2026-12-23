@@ -97,3 +97,28 @@ h._turn(follow,2950,false);
 assert(rendered[2].some(Boolean));
 h._turn(follow,3300,false);
 assert(!h.exit && rendered[1].equals(art.turn(follow,true)));
+
+// A refused blank must not advance the cached row to the blank state.
+strip.shown = pic.shown = true;
+const previous = strip.key;
+h.client.pixels = ref => ref !== strip.ref;
+assert.throws(() => h._turn({...turn,uid:5,lanes:row},4000,true), /Rejected HUD image row/);
+assert.strictEqual(strip.key,previous);
+assert(!strip.blank);
+
+// Layer notifications arrive outside the tick's exception handler.
+for (const name of ['row','turn']) {
+    const ctx = require('./fixture').context();
+    try {
+        const hud = new Projection(ctx);
+        const layer = {name,ref:1,key:'animation',shown:true,stillKey:'still',still:b};
+        hud.pictures.set(name,layer);
+        hud.row = rendered[2];
+        hud.laneKey = 'lane';
+        hud.revision = hud.exit = {};
+        hud.client.pixels = () => false;
+        hud.client.emit('layer',1,'suspended');
+        assert.strictEqual(hud.failed,'Rejected HUD image '+name);
+        assert.strictEqual(layer.key,'animation');
+    } finally { ctx.cleanup(); }
+}

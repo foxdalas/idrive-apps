@@ -434,7 +434,10 @@ function Tracker() {
     // When BMW gives us a step ID a change of spelling is a relabel.
     // Without one, discard ambiguous old lane recommendations on a new street.
     const keyOf = (m) => (m ? [m.kind, m.dir, m.geom, m.exit, m.exitAngle, m.uid || m.road].join('|') : '');
-    let stepUid = null, keyAt = -Infinity, lapsedKey = '';
+    // A lapsed step keeps its lane row through one empty reply only, and at
+    // most LAPSE_MS (the 2 s display hold plus one poll).
+    const LAPSE_MS = 2500;
+    let stepUid = null, keyAt = -Infinity, lapsedKey = '', lapsedAt = -Infinity;
     const seen = (m, now, uid) => {
         if (!m) return;
         readable[guide()] = true;
@@ -446,7 +449,7 @@ function Tracker() {
         lastTurnAt = now;
         if (turnKey === '' && lapsedKey !== '') {
             // One empty reply: the same step keeps its row.
-            if (k !== lapsedKey) lanes.clearBefore(now);
+            if (k !== lapsedKey || !(now - lapsedAt <= LAPSE_MS)) lanes.clearBefore(now);
             lapsedKey = '';
         }
         keyAt = now;
@@ -461,7 +464,7 @@ function Tracker() {
     /** Showing needs a route: once CarPlay / Android Auto / BMW said for certain, that; else the provider will do. */
     const routing = () => (route.sureSeen ? routeSure(route) : routingOf(route));
     let epoch = 0, currentRoad = '', currentShield = null, currentSecond = null;
-    const reset = (now) => { epoch++; currentRoad = ''; currentShield = currentSecond = null; turn = null; dart = null; lanes.reset(); turnKey = ''; lapsedKey = ''; keyAt = -Infinity; stepUid = null; route.resetAt = now; };
+    const reset = (now) => { epoch++; currentRoad = ''; currentShield = currentSecond = null; turn = null; dart = null; lanes.reset(); turnKey = ''; lapsedKey = ''; lapsedAt = -Infinity; keyAt = -Infinity; stepUid = null; route.resetAt = now; };
     const self = {
         nativeRoute: () => routing() && guide() === 'BMW',
         session: () => epoch + '/' + routing(),
@@ -535,7 +538,8 @@ function Tracker() {
             if (turn && turn.uid && next && next.uid > turn.uid && !next.unreliable && next.kind !== 'follow')
                 turn.successor = { uid:next.uid, kind:next.kind, dir:next.dir };
             // Without a step no row is shown. Decide when the next one comes.
-            if (!turn && !dart && turnKey) { lapsedKey = turnKey; turnKey = ''; stepUid = null; }
+            if (!turn && !dart && turnKey) { lapsedKey = turnKey; lapsedAt = now; turnKey = ''; stepUid = null; }
+            else if (!turn && !dart && lapsedKey) { lanes.clear(); lapsedKey = ''; }   // a second empty reply
             seen(turn, now, r.uids[0]);
             return r;
         },

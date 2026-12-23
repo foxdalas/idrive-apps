@@ -165,6 +165,14 @@ function lanesBeforePromotion() {
     reply('RIGHT', 4, 9000);
     const next = t.view('route', 9000).show;
     assert(next.lanes && next.lanes.lanes[1].follow === 'RIGHT', 'a row that contradicted the old junction moves to the next');
+    // Codex review: retention after a lapse is bounded.
+    reply(null, 0, 10000); reply(null, 0, 11000); reply('RIGHT', 4, 12000);
+    assert(!t.view('route', 12000).show.lanes, 'two empty replies drop the row');
+    t.field('phone', 'currentLaneGuiding', row('RIGHT'), 12100);
+    reply('RIGHT', 4, 13000);
+    assert(t.view('route', 13000).show.lanes, 'a fresh row for the same step');
+    reply(null, 0, 14000); reply('RIGHT', 4, 17000);
+    assert(!t.view('route', 17000).show.lanes, 'a lapse longer than LAPSE_MS drops the row');
 }
 
 async function backoff() {

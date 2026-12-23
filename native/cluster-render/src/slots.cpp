@@ -442,6 +442,22 @@ std::string SlotManager::over_rows_text() const
     return s;
 }
 
+// Outside the 030 offer nothing of the navigation bank may show: every
+// row of 300, 301 and 302 reported and unmapped. The offer checks the
+// bank itself (hud_normal, hud_handoff, hud_owns_navigation).
+bool SlotManager::over_bank_clear() const
+{
+    for (uint64_t slot : {0x300, 0x301, 0x302}) {
+        const auto rows = slots_.find(slot);
+        if (rows == slots_.end() || rows->second.empty())
+            return false;
+        for (const auto &r : rows->second)
+            if (r.map_status)
+                return false;
+    }
+    return true;
+}
+
 bool SlotManager::hud_over_on(int i) const
 {
     const auto &t = t_[i];
@@ -473,6 +489,10 @@ bool SlotManager::over_new(int i, int k) const
                        t.status.state == TargetState::Waiting && t.fresh_retry;
     if (!hud_over_on(i) || !ep.content || (ep.state != Target::HudEpisode::State::Free && !retry) ||
         hud_warning(i))
+        return false;
+    // A pop-up or list attempt without a route needs a clear bank; with
+    // a route only the offer can ask, and it checks the bank itself.
+    if (k && hud_roadbooks_.empty() && !over_bank_clear())
         return false;
     const auto rows = slots_.find(kOverSlots[k].slot);
     if (rows == slots_.end() || rows->second.empty())
@@ -533,6 +553,9 @@ bool SlotManager::hud_over_evidence(int i) const
             return false;
     }
     if (!granted)
+        return false;
+    // Nothing the attempt did not latch may show in the navigation bank.
+    if (t.hud_offer ? !hud_owns_navigation(i, t.shown_ms, true) : !over_bank_clear())
         return false;
     for (int k = 0; k < 3; ++k) {
         const auto &ep = t.hud_ep[k];
@@ -720,6 +743,8 @@ bool SlotManager::hud_over_fail(int i, int64_t now_ms)
             why = "not granted, our scene parked";
         else if (row && !hud_parked_card(i, *row))
             why = "contradictory 323 rows";
+        else if (!t.hud_offer && !over_bank_clear())
+            why = "BMW content in the navigation bank";
         else if (!t.hud_over_granted && late)
             why = hud_over_reasserted(i) ? "occupant not parked in time" : "323 not granted in time";
         else if (evidence && !t.hud_over_granted) {

@@ -5916,6 +5916,54 @@ static void hud_over_explicit()
     }
 }
 
+// Codex review f3b38fa, probes 2/3: content in the navigation bank that
+// the attempt did not latch blocks a 321/322 attempt, before the request,
+// while waiting and while shown.
+static void hud_over_bank()
+{
+    for (int n = 0; n < 6; ++n) {
+        OverRig r;
+        r.m.want(0, true, false, false, true);
+        r.owner(47, true);
+        r.m.on_turn_visibility(OverRig::popup, 1);
+        r.window(1);
+        if (n == 0)
+            r.m.on_slots({{0x302, 2, OverRig::nav, 0, 1}}, r.now);
+        if (n == 1)
+            r.m.on_slots({{0x301, 2, 0x12000321, 0, 1}}, r.now);
+        r.run(1600);
+        if (n <= 1) {
+            r.run(3000);
+            ok(n == 0 ? "hud over bank: mapped 302 navigation blocks a 321 attempt before the request"
+                      : "hud over bank: other content in 301 blocks a 321 attempt before the request",
+               !r.m.requested(0) && !has(joined(), "request hud"));
+            continue;
+        }
+        joined();
+        if (n == 2) {   // during the wait
+            r.m.on_slots({{0x302, 2, OverRig::nav, 0, 1}}, r.now);
+            r.grant_window(1, 3);
+        } else {
+            r.grant_window(1, 3);
+            r.run(10);
+            ok("hud over bank: shown before the bank conflict", !r.m.hud_hidden(0));
+            if (n == 3)
+                r.m.on_slots({{0x302, 2, OverRig::nav, 0, 1}}, r.now);
+            else if (n == 4)
+                r.m.on_slots({{0x302, 2, 0x01000201, 0, 1}}, r.now);
+            else
+                r.m.on_slots({{0x301, 2, 0x12000321, 0, 3}}, r.now);
+        }
+        const bool hidden = r.m.hud_hidden(0);
+        r.run(50);
+        static const char *const names[] = {"", "", "hud over bank: 302 navigation during the wait ends the attempt",
+                                            "hud over bank: 302 navigation after the grant hides and releases",
+                                            "hud over bank: other content in 302 after the grant hides and releases",
+                                            "hud over bank: parked content in 301 after the grant hides and releases"};
+        ok(names[n], hidden && !r.m.requested(0) && !r.m.hud_over_shown(0) && has(joined(), "release hud"));
+    }
+}
+
 // Codex review f3b38fa, probes 0/1: a grant arriving after a deadline
 // is never shown, even when no tick ran in between.
 static void hud_over_deadlines()
@@ -6575,6 +6623,7 @@ int main()
     hud_over_fetch_retry();
     hud_over_explicit();
     hud_over_unknown();
+    hud_over_bank();
     hud_over_deadlines();
     hud_over_offline();
     hud_after_popup_030();

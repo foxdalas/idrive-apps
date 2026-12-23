@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Reduce CPU use in Road view by reusing the static road and panel artwork.
+Compare changed pixels in whole words and preserve the original color
+rounding when composing a frame.
+
 ## 0.1.8
 
 Adapt the turn cue to four approach phases. Enlarge the distance in the

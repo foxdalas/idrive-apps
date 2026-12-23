@@ -135,6 +135,22 @@ for (let p = 0; p < pixels.length; p += SOLO.w * 4) {
     assert(pixels.slice(p, p + 448).equals(empty.slice(p, p + 448)));
     assert(!empty.slice(p + 448, p + 896).some(Boolean));
 }
+// Reusing the road must not retain a vehicle or mutate a frame still
+// pending on the socket. Panel fade must never change the master mask.
+const saved = Buffer.from(pixels);
+const noCars = Object.assign({}, plan, { road: Object.assign({}, plan.road, { cars: [] }) });
+const cleared = context(art, noCars);
+assert(!cleared.equals(saved));
+const changed = Object.assign({}, noCars, { road: Object.assign({}, noCars.road, { shift: .35 }) });
+assert(!context(art, changed).equals(cleared));
+assert(context(art, noCars).equals(cleared));
+assert(context(art, plan).equals(saved));
+assert(pixels.equals(saved));
+const bend = layout(null, {kind:'curve', side:'left', dist:'90', unit:'m'}, true);
+const fullBend = context(art, bend);
+assert(!context(art, Object.assign({}, bend, { bendAlpha:.25 })).equals(fullBend));
+assert(context(art, bend).equals(fullBend));
+assert(context(art, cut).equals(empty));
 const shapes = new Set();
 for (const [kind, classification] of [['car', 3], ['van', 5], ['large', 6], ['bus', 8]]) {
     const input = scene(0);
@@ -190,7 +206,9 @@ c._pump();
 const sent = receive(moved);
 assert(sent < moved.length / 4);
 for (const pos of [0, 3, 80, 895, 896, pixels.length - 1, pixels.length - 4]) {
-    const next = Buffer.from(received);
+    // Include unaligned subarrays in both the current and previous image.
+    const next = Buffer.alloc(received.length + pos % 4).slice(pos % 4);
+    received.copy(next);
     next[pos] ^= 0xff;
     c.pixels(ref, next);
     assert.strictEqual(receive(next), 31);

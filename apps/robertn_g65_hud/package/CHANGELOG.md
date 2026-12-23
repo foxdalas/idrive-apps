@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+Bend chevrons now use the G65's own artwork for each of the four
+tightness steps, included in the app.
+
 **Own lane marker (experimental)** is now the G65's own-lane arrow: it
 starts under your lane and glides over 2.5 s to the lane navigation
 wants you in. With motion off it goes there at once. With the setting

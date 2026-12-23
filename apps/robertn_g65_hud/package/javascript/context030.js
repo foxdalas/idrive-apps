@@ -272,13 +272,13 @@ function chevron(side) {
     if (!inflated[side]) inflated[side] = require('zlib').inflateSync(Buffer.from(chevrons[side], 'base64'));
     return inflated[side];
 }
-// The same chevrons at 3/5 scale, area-filtered once per side, for the
+// A chevron raster at 3/5 scale, area-filtered once per raster, for the
 // two halves of an S-bend.
 const SMALL = { w: 51, h: 21 };
-const shrunk = Object.create(null);
-function smallChevron(side) {
-    if (shrunk[side]) return shrunk[side];
-    const src = chevron(side), d = Buffer.alloc(SMALL.w * SMALL.h * 4), k = 85 / SMALL.w;
+const shrunk = new WeakMap();
+function smallOf(src) {
+    if (shrunk.has(src)) return shrunk.get(src);
+    const d = Buffer.alloc(SMALL.w * SMALL.h * 4), k = 85 / SMALL.w;
     for (let y = 0; y < SMALL.h; ++y) for (let x = 0; x < SMALL.w; ++x) {
         let r = 0, g = 0, b = 0, a = 0, n = 0;
         for (let v = Math.floor(y * k); v < Math.min(35, Math.ceil((y + 1) * k)); ++v)
@@ -289,8 +289,10 @@ function smallChevron(side) {
         const j = (y * SMALL.w + x) * 4;
         if (a) { d[j] = r / a; d[j + 1] = g / a; d[j + 2] = b / a; d[j + 3] = a / n; }
     }
-    return (shrunk[side] = d);
+    shrunk.set(src, d);
+    return d;
 }
+const smallChevron = (side) => smallOf(chevron(side));
 // Our tightness variants of the chevrons (SlopeHud ChevronTightness has
 // four bitmaps per side): the same art squeezed horizontally about its
 // centre, so a tighter bend shows steeper chevrons. Built once, cached.
@@ -368,9 +370,21 @@ function enlarged(d, w, h, k) {
     }
     return { w: W, h: H, d: out };
 }
-function drawBend(part, side, alpha, then, tightness, warning) {
+// The chevrons for a side and tightness: SlopeHud's own raster from the
+// chevron pack (art.chevrons), else our art squeezed for the tightness.
+function bendRaster(art, side, tightness) {
+    const pack = art && art.chevrons;
+    const own = pack && pack[side] && pack[side][SQUEEZE_BY[tightness] ? tightness : 'default'];
+    return own || tight(chevron(side), 85, 35, tightness, side);
+}
+function smallBend(art, side, tightness) {
+    const pack = art && art.chevrons;
+    if (pack && pack[side]) return smallOf(bendRaster(art, side, tightness));
+    return tight(smallChevron(side), SMALL.w, SMALL.h, tightness, 's' + side);
+}
+function drawBend(part, side, alpha, then, tightness, warning, art) {
     if (!then) {
-        const d = faded(tinted(tight(chevron(side), 85, 35, tightness, side), warning), alpha);
+        const d = faded(tinted(bendRaster(art, side, tightness), warning), alpha);
         const k = warning ? warningTint(warning).scale : 1;
         if (k === 1) return part.blit({ w: 85, h: 35, d }, (part.w - 85) / 2, 7);
         // Grow about the chevrons' centre, never into the outer rows.
@@ -380,8 +394,8 @@ function drawBend(part, side, alpha, then, tightness, warning) {
     // An S-bend: the first bend's chevrons, then the opposite ones. The
     // tightness and the warning describe the first bend only.
     const x = Math.round((part.w - 2 * SMALL.w - 4) / 2);
-    part.blit({ w: SMALL.w, h: SMALL.h, d: faded(tinted(tight(smallChevron(side), SMALL.w, SMALL.h, tightness, 's' + side), warning), alpha) }, x, 14);
-    part.blit({ w: SMALL.w, h: SMALL.h, d: faded(smallChevron(then), alpha == null ? .78 : alpha * .78) }, x + SMALL.w + 4, 14);
+    part.blit({ w: SMALL.w, h: SMALL.h, d: faded(tinted(smallBend(art, side, tightness), warning), alpha) }, x, 14);
+    part.blit({ w: SMALL.w, h: SMALL.h, d: faded(smallBend(art, then, 'default'), alpha == null ? .78 : alpha * .78) }, x + SMALL.w + 4, 14);
 }
 
 function layout(road, panel, roadEnabled, zoom) {
@@ -425,7 +439,7 @@ function panelImage(art, plan) {
         const part = new Canvas(plan.inset, SOLO.h);
         if (plan.panel.kind === 'curve') {
             const p = plan.panel;
-            drawBend(part, p.side, plan.bendAlpha, p.then, p.tightness, p.warning);
+            drawBend(part, p.side, plan.bendAlpha, p.then, p.tightness, p.warning, art);
             // Inside the bend: the chevrons alone, no distance.
             if (!p.inside && !art.distance(part, p.dist, p.unit, 0, 69, part.w, true))
                 art.compact(part, p.dist + ' ' + p.unit, 2, 68, part.w-4, .94, [255,255,255,255]);
@@ -620,4 +634,4 @@ function laneView(lanes, on) {
     if (room) out.ccpRoom = true;
     return out;
 }
-module.exports = { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip, laneView, SQUEEZE_BY, warningTint, CCP_TOP, CCP_H, CCP_SCALE };
+module.exports = { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip, laneView, SQUEEZE_BY, warningTint, bendRaster, smallBend, CCP_TOP, CCP_H, CCP_SCALE };

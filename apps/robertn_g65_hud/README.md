@@ -374,8 +374,11 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   takes the smallest radius of a segment that reaches from the bend to
   100 m beyond it. Severity from that radius: under 50 m 6, under 80 m 5,
   under 130 m 4, under 200 m 3, under 300 m 2, under 500 m 1, else 0.
-  The variants are our own art: the default chevrons squeezed to 88, 76
-  and 64 % of their width. **Unverified:** the radius is an undocumented
+  Each tightness uses SlopeHud's own raster for that side and level
+  (default, min, medium, maximum), included in the app, and an S-bend's
+  small chevrons are filtered from the same raster. Only if that file
+  fails validation are the variants our own art: the default chevrons
+  squeezed to 88, 76 and 64 % of their width. **Unverified:** the radius is an undocumented
   UInt8, read here as tens of metres (0 and 255: none); the app log
   records each new raw profile (24 lines per run) to calibrate it. When
   the getter returns nothing, the default chevrons stay and the log says
@@ -449,6 +452,19 @@ app and renderer on a bench. Optical timing on the glass is unverified.
 - A failed first load can be retried up to three times while the original
   conditions still hold. A genuine withdrawal or priority message still
   gives way to BMW. Other active HUD apps and an explicit map take priority.
+
+## Bend chevron artwork
+
+The app includes SlopeHud's eight bend chevron rasters in
+`package/javascript/hud/chevrons030.bin`, next to the other G65 artwork,
+pinned by its digest. It was built from the eight PNGs with:
+
+```sh
+node tools/bake-chevrons.js <png-dir> package/javascript/hud/chevrons030.bin
+```
+
+If the file is missing or fails validation the app keeps its own
+chevrons; the app log says which (`bend chevrons: ...`).
 
 ## Developer checks
 

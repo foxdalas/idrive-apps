@@ -5,6 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { Canvas, rgba } = require('./kit/canvas');
 const arrows = require('./hud_nav');
+const Chevrons = require('./chevrons030');
 const palette = require('./hud/palette.json');
 
 // SHUD030 v1, shared with the 030 preview. Keep the donor masks at their
@@ -70,10 +71,15 @@ function laneGeometry(row) {
 }
 
 class Art030 {
-    constructor(file, vehicleFile) {
+    constructor(file, vehicleFile, chevronPaths) {
         this.buf = fs.readFileSync(file || path.join(__dirname, 'hud/shud030.bin'));
         if (this.buf.length !== 394479 || crypto.createHash('sha256').update(this.buf).digest('hex') !== DIGEST)
             throw new Error('Invalid HUD artwork');
+        // SlopeHud's bend chevrons (hud/chevrons030.bin); null: the
+        // file failed validation, our own chevron art.
+        const chevrons = Chevrons.load(chevronPaths);
+        this.chevrons = chevrons.pack;
+        this.chevronSource = chevrons.pack ? 'pack ' + chevrons.file : chevrons.status;
         this.road = font(this.buf, ROAD, 501);
         this.numbers = font(this.buf, NUMBERS, 14);
         // A missing optional atlas must not disable turns, lanes, the log

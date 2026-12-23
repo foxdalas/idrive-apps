@@ -87,6 +87,7 @@ class Projection {
         this.log = ctx.log;
         this.art = new Art030();
         if (!this.art.vehicles) this.log.warn('Road view disabled: vehicle artwork unavailable');
+        this.log.info('bend chevrons: ' + (this.art.chevrons ? 'SlopeHud pack' : 'own art, ' + this.art.chevronSource));
         this.programme = { state: 'connecting' };
         this.pictures = new Map();
         this.ccp = new CcpMotion();

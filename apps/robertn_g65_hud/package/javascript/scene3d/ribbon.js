@@ -146,7 +146,7 @@ class Ribbon {
         this.layer = a.mesh({ canvas: s.canvasD, class: 'content', z: 260 });
         a.part(this.layer, 1, { vs: GLOW_VS, fs: GLOW_FS, state: glow.state, instances: CFG.maxPieces, use: { Position: 'xyz', TextureCoordinate: 'xy' } });
         a.part(this.layer, 2, { vs: ROUTE_VS, fs: ROUTE_FS, state: route.state, instances: CFG.maxPieces, use: { Position: 'xyz', TextureCoordinate: 'xy' } });
-        const ru = route.uniforms, gu = glow.uniforms;
+        const gu = glow.uniforms;
         for (const no of [1, 2]) {
             a.link(this.layer, no, 'u_cam', s.camVal);
             a.link(this.layer, no, 'u_pose', s.poseVal);
@@ -156,18 +156,22 @@ class Ribbon {
         a.uniform(this.layer, 2, 'u_Thickness', null, CFG.thickness);
         a.uniform(this.layer, 2, 'u_HoverHeight', null, CFG.hover);
         a.uniform(this.layer, 2, 'u_HighlightLength', null, CFG.highlightLength);
-        for (const n of ['u_Color_Fill_Primary', 'u_Color_Fill_Secondary', 'u_Color_Side', 'u_Color_Side_Secondary', 'u_Color_Highlight']) a.uniform(this.layer, 2, n, 'vec4', ru[n].value);
-        for (const n of ['u_InnerColor', 'u_EdgeColor']) a.uniform(this.layer, 1, n, 'vec4', gu[n].value);
+        const tok = (k) => tokens.token(pack, 'Surface.Scene.Guiding.' + k);
+        const colours = { u_Color_Fill_Primary: tok('Main.primary'), u_Color_Fill_Secondary: tok('Main.secondary'),
+            u_Color_Side: tok('edge'), u_Color_Side_Secondary: tok('edgeSecondary'), u_Color_Highlight: tok('runningLight') };
+        for (const n of Object.keys(colours)) a.uniform(this.layer, 2, n, 'vec4', colours[n]);
+        a.uniform(this.layer, 1, 'u_InnerColor', 'vec4', tok('Main.glow'));
+        a.uniform(this.layer, 1, 'u_EdgeColor', 'vec4', tok('edgeGlow'));
         for (const n of ['u_GlowWidth', 'u_GlowFade', 'u_GlowEdgeThickness']) a.uniform(this.layer, 1, n, null, gu[n].value);
         a.geometry(this.layer, 1, pack.mesh(glow.mesh));
         a.geometry(this.layer, 2, pack.mesh(route.mesh));
         this.points = a.mesh({ canvas: s.canvasD, class: 'content', z: 280 });
-        const colours = [tokens.token(pack, 'Surface.Scene.Guiding.ManeuverPoint.upComing'), tokens.token(pack, 'Surface.Scene.Guiding.ManeuverPoint.nextComing')];
+        const pointColours = [tokens.token(pack, 'Surface.Scene.Guiding.ManeuverPoint.upComing'), tokens.token(pack, 'Surface.Scene.Guiding.ManeuverPoint.nextComing')];
         for (const no of [1, 2]) {
             a.part(this.points, no, { vs: POINT_VS, fs: POINT_FS, state: p1.state, counted: true, use: { Position: 'xyz', TextureCoordinate: 'xy' } });
             a.link(this.points, no, 'u_cam', s.camVal);
             a.link(this.points, no, 'u_pose', s.poseVal);
-            a.uniform(this.points, no, 'u_Color', 'vec4', colours[no - 1]);
+            a.uniform(this.points, no, 'u_Color', 'vec4', pointColours[no - 1]);
             a.uniform(this.points, no, 'u_pointLook', 'vec4', [1, CFG.brightness, p1.uniforms.u_AA.value, CFG.pointRadius]);
             a.geometry(this.points, no, pack.mesh(p1.mesh));
         }

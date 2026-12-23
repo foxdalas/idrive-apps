@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
 // Scene colour tokens the G65 app patches into Interface_ColorTokens at
-// run time, efficient theme (scene-spec Part E A.4, A.5; the BMW default
-// mode). The scene file's own defaults are only its fallbacks. Which
-// theme the driver has picked is not on the 030 bus: one constant.
-const THEME = 'efficient';
+// run time. The app's G65 palette (tokens030.js, hud/palette.json, the
+// theme every G65 overlay uses) comes first; tokens it does not export
+// come from the table below (scene-spec Part E A.4, A.5); the scene
+// file's own defaults are only the last fallback. Which theme the
+// driver has picked is not on the 030 bus.
+const tokens030 = require('../tokens030');
+const THEME = tokens030.DEFAULT;
 const argb = (h) => [((h >>> 16) & 255) / 255, ((h >>> 8) & 255) / 255, (h & 255) / 255, ((h >>> 24) & 255) / 255];
 // ColorTokens paths (as the scene names them) and their token values.
 const SCENE = {
@@ -41,6 +44,8 @@ function iconSets() {
 }
 // The token for a ColorTokens path, else the scene file's default.
 function token(pack, path) {
+    const app = tokens030.token(path.toLowerCase().replace(/\./g, '_'));
+    if (Array.isArray(app)) return app.map((v) => v / 255);
     if (SCENE[path] !== undefined) return argb(SCENE[path]);
     let o = pack.data().interfaces['sHUD_Driving.Interface_ColorTokens'];
     for (const k of path.split('.')) o = o && o[k];

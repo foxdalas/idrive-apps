@@ -9,8 +9,8 @@
 const glsl = require('./glsl');
 
 const MASK_CAP = 100;
-// Frame placement on the 800×480 HUD target (layout.md).
-const FRAME = { x: 0, y: 46, w: 800, h: 240 };
+// Frame placement on the 800×480 HUD target: the app's one G65 frame.
+const FRAME = require('../frame030').G65_FRAME;
 
 // R354: path masking draws a ribbon per instance (u_i0/u_i1 the four
 // control points (X, Z), u_i2 = (StartFade, EndFade), u_i3.x the edge

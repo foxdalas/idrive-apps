@@ -889,7 +889,7 @@ uint64_t Compositor::target_room(const MeshLayer *m) const
 }
 
 bool Compositor::part_draw(uint64_t owner, uint32_t layer, uint32_t part, bool visible, uint32_t count,
-                           std::string *err)
+                           std::string *err, const int32_t *order)
 {
     Entry *en = find(layer);
     if (!en || en->owner != owner) {
@@ -901,7 +901,7 @@ bool Compositor::part_draw(uint64_t owner, uint32_t layer, uint32_t part, bool v
         return false;
     }
     MeshLayer *m = static_cast<MeshLayer *>(en->layer.get());
-    if (!m->set_draw(part, visible, count, err, target_room(m)))
+    if (!m->set_draw(part, visible, count, err, target_room(m), order))
         return false;
     touch(m);
     return true;

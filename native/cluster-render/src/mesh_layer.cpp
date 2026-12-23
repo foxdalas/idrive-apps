@@ -195,7 +195,8 @@ bool MeshLayer::within(uint32_t part, uint64_t drawn, std::string *err, uint64_t
     return true;
 }
 
-bool MeshLayer::set_draw(uint32_t part, bool visible, uint32_t count, std::string *err, uint64_t target_room)
+bool MeshLayer::set_draw(uint32_t part, bool visible, uint32_t count, std::string *err, uint64_t target_room,
+                         const int32_t *order)
 {
     auto it = parts_.find(part);
     if (it == parts_.end()) {
@@ -211,10 +212,16 @@ bool MeshLayer::set_draw(uint32_t part, bool visible, uint32_t count, std::strin
         *err = "count is 0 to the part's instances (" + std::to_string(p.look.instances) + ")";
         return false;
     }
-    if (p.visible == visible && p.count == count)
-        return true;
-    if (!within(part, p.have && visible ? (uint64_t)p.data.index.size() * count : 0, err, target_room))
+    const bool same = p.visible == visible && p.count == count;
+    if (!same && !within(part, p.have && visible ? (uint64_t)p.data.index.size() * count : 0, err, target_room))
         return false;
+    /* all of it valid: now changed, the order with the rest */
+    if (order && p.order != *order) {
+        p.order = *order;
+        rerank();
+    }
+    if (same)
+        return true;
     p.visible = visible;
     p.count = count;
     if (g_ && p.handle && !g_->part_draw(p.handle, visible, count)) {

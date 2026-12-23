@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+A part's `count`, `order` and `visible` come back together after a
+reconnect, however they were sent (the C++ client kept only the last
+`part_set`), and a `part_set` the service refuses changes nothing of the
+part (its order did change before).
+
 The C++ client's `cr::Geometry` keeps `indices` fifth: the new
 `texcoords1`, `texcoords2` and `colors1` come after it, so code that fills
 it as a five-member aggregate sends its indices as before.

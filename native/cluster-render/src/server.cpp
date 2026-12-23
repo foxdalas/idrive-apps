@@ -2524,9 +2524,9 @@ bool Server::part_set(Client &c, Layer *l, uint32_t part, const cr::Json &j, std
         *err = "count and order are whole numbers";
         return false;
     }
-    if (j.count("order") && !m->set_order(part, (int32_t)order, err))
-        return false;
-    return comp_->part_draw(c.id, l->id(), part, vis != 0, (uint32_t)n, err);
+    /* checked whole before anything changes: a refused update changes nothing */
+    const int32_t o = (int32_t)order;
+    return comp_->part_draw(c.id, l->id(), part, vis != 0, (uint32_t)n, err, j.count("order") ? &o : nullptr);
 }
 
 void Server::op_uniform(Client &c, uint32_t ref, Layer *l, const cr::Json &j)

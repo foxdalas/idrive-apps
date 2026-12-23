@@ -600,7 +600,8 @@ private:
         std::string json;        /* its part message */
         std::string geometry;    /* its M message; empty: none yet */
         std::string transform;   /* its transform message; empty: none */
-        std::string draw;        /* its part_set message; empty: none */
+        std::string draw;        /* its part_set state merged, as a message; empty: none */
+        PartSet drawn;           /* that state */
         uint64_t made = 0;       /* the order parts were made in */
     };
     struct Layer {

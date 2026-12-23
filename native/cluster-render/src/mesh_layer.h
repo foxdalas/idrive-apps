@@ -92,7 +92,8 @@ public:
      * look's instances): false with *err when it is a pivot, the count is
      * past its instances, or (target_room as set_geometry()'s) what it
      * would draw goes past a bound. */
-    bool set_draw(uint32_t part, bool visible, uint32_t count, std::string *err, uint64_t target_room);
+    bool set_draw(uint32_t part, bool visible, uint32_t count, std::string *err, uint64_t target_room,
+                  const int32_t *order = nullptr);
     /* The part's draw order in the layer (-1000 to 1000, 0 as made): parts
      * are drawn by it, then by their numbers. False with *err for a pivot
      * or no such part. */

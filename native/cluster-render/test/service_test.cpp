@@ -4322,6 +4322,82 @@ static void legacy_geometry_aggregate()
     ok("geometry: drawn as one triangle", drawn && e.errors.empty());
 }
 
+/* part_set kept whole: a count and an order, then visibility alone, come
+ * back together after a service restart; an update the service refuses
+ * (a count past the part's instances) changes nothing, its order neither. */
+static void part_set_replay()
+{
+    Rig r;
+    cr::Client c("g65", r.path);
+    Events e;
+    e.wire(c);
+    r.clients = {&c};
+    r.pump(50);
+    cr::LayerOptions lo;
+    lo.target = "panel";
+    lo.w = 100;
+    lo.h = 100;
+    const uint32_t m = c.mesh(lo, cr::MeshOptions());
+    cr::PartOptions po;
+    po.vs = "#version 300 es\nin vec3 a_position;uniform mat4 u_mvp;void main(){gl_Position=u_mvp*vec4(a_position,1.0);}";
+    po.fs = "#version 300 es\nprecision mediump float;out vec4 o;void main(){o=vec4(1.0);}";
+    cr::RenderState look;
+    look.instances = 8;
+    c.part(m, 1, po, look) && c.geometry(m, 1, cube());
+    c.part(m, 2, po, look) && c.geometry(m, 2, cube());
+    cr::PartSet a;
+    a.count = 5;
+    a.order = -3;
+    c.part_set(m, 2, a);
+    cr::PartSet hide;
+    hide.visible = false;
+    c.part_set(m, 2, hide);
+    r.pump(300);
+    auto part2 = [&]() -> const FakePart * {
+        FakeGraph *g = r.gpu.graph("panel");
+        const FakePart *last = nullptr;
+        if (g)
+            for (const auto &kv : g->shown.parts)
+                last = &kv.second;   /* made second: the higher handle */
+        return last;
+    };
+    const FakePart *p = part2();
+    ok("part_set replay: hidden, at 5, first in the order", p && !p->visible && p->count == 5 && p->rank == 0);
+    r.svc.reset();
+    r.start();
+    r.pump(3000);
+    p = part2();
+    ok("part_set replay: after a restart the count and order come back with the visibility",
+       p && !p->visible && p->count == 5 && p->rank == 0);
+    Raw raw(r.path);
+    raw.send("{\"op\":\"hello\",\"app\":\"raw\",\"proto\":1}");
+    raw.send("{\"op\":\"layer\",\"ref\":1,\"target\":\"panel\",\"kind\":\"mesh\"}");
+    std::string vs;
+    for (char ch : po.vs)
+        vs += ch == '\n' ? std::string("\\n") : std::string(1, ch);
+    std::string fs;
+    for (char ch : po.fs)
+        fs += ch == '\n' ? std::string("\\n") : std::string(1, ch);
+    for (int k = 1; k <= 2; k++)
+        raw.send("{\"op\":\"part\",\"ref\":1,\"part\":" + std::to_string(k) + ",\"vs\":\"" + vs + "\",\"fs\":\"" + fs +
+                 "\",\"instances\":4}");
+    raw.send("{\"op\":\"part_set\",\"ref\":1,\"part\":2,\"order\":-9,\"count\":5}");
+    r.pump(200);
+    const std::string ev = raw.events();
+    Compositor &comp = r.svc->compositor();
+    (void)comp;
+    ok("part_set replay: an update with a count past the instances refused",
+       ev.find("count is 0 to the part's instances (4)") != std::string::npos);
+    /* its order unchanged: a later valid update's rank shows it */
+    bool same_order = true;
+    FakeGraph *g = r.gpu.graph("panel");
+    if (g)
+        for (const auto &kv : g->shown.parts)
+            if (kv.second.look.instances == 4 && kv.second.rank == 0 && kv.first == std::prev(g->shown.parts.end())->first)
+                same_order = false;
+    ok("part_set replay: the refused update changed no order", same_order);
+}
+
 /* A client gone takes its canvases, the ones sharing another's buffers
  * before the one they share: ten owners in a row, each with a shared pair
  * of 4 samples, leave no canvas and no pixel memory behind, and the next
@@ -6427,6 +6503,7 @@ int main()
     canvas_passes();
     shared_canvases_owner_gone();
     legacy_geometry_aggregate();
+    part_set_replay();
     frame_guard_over_socket();
     animations_after_a_reconnect();
     values_over_socket();

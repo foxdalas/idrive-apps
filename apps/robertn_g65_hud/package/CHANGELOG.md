@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.4
+
 Save diagnostic archives from HUD log through the optional Maps logging
 service and show the running HUD version. Wait for steady road data
 after dropouts and skip standalone cursor-only popups with Position off.

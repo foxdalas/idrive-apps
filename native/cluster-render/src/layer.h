@@ -55,7 +55,8 @@ inline int hud_instruction_part(const Rect &rect, bool standalone = false)
     if (rect == Rect{360, 96, 320, 96}) return 1;
     if (rect == Rect{82, 126, 320, 44}) return 2;
     if (standalone) {
-        if (rect == Rect{464, 174, 210, 24}) return 2;
+        // G65 HUD lane strips: 24 px arrows (0.2.7 and older), 32 px arrows.
+        if (rect == Rect{464, 174, 210, 24} || rect == Rect{460, 172, 220, 31}) return 2;
         if (rect == Rect{124, 100, 224, 80}) return 4;
     }
     return 0;

@@ -31,20 +31,20 @@ for (const a of dirs) for (const b of dirs) for (const n of [2, 3, 7, 10]) for (
     clear(laneStrip(art, row), ROW.w, ROW.h, name);
     const extra = laneStrip(art, Object.assign({}, row, { bar: .4, ccp: n - 1, next: NEXT }));
     clear(extra, ROW.w, ROW.h, name + '+extras');
-    // The marker: blue only in rows 21-22, with a clear row 20 above it.
+    // The marker: blue only in rows 28-29, with a clear row 27 above it.
     const columns = new Set();
     for (let y = 0; y < ROW.h; ++y) for (let x = 0; x < ROW.w; ++x) {
         const i = (y * ROW.w + x) * 4;
         if (extra[i + 3] && extra[i + 2] > 200 && extra[i] < 120) {
-            assert(y === 21 || y === 22, name + ' marker row ' + y);
+            assert(y === 28 || y === 29, name + ' marker row ' + y);
             columns.add(x);
         }
     }
     if (n <= 7) {
         assert(columns.size > 0, name + ' marker drawn');
-        // Above the marker (and one pixel to each side) row 20 is clear.
+        // Above the marker (and one pixel to each side) row 27 is clear.
         for (const x of columns) for (const dx of [-1, 0, 1])
-            assert(!extra[(20 * ROW.w + x + dx) * 4 + 3], name + ' marker touches an arrow at x=' + (x + dx));
+            assert(!extra[(27 * ROW.w + x + dx) * 4 + 3], name + ' marker touches an arrow at x=' + (x + dx));
     }
 }
 

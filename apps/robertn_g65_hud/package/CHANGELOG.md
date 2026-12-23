@@ -24,6 +24,9 @@ The following manoeuvre now shows next to the turn whenever navigation
 lists one, however far away, slightly larger, with the distance between
 the two when it is known, as the G65's second panel does.
 
+Lane arrows are larger, 32 px as in the G65, below the turn. Rows of
+seven lanes are reduced to fit. This needs the next Cluster renderer.
+
 ## 0.2.7
 
 Road view flickers far less. It is drawn 0.4 s behind the car's

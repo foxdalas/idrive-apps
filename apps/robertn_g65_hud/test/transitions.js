@@ -11,7 +11,7 @@ const { reply } = require('./events030');
 
 function geometry() {
     assert.deepStrictEqual([TURN.x + TURN.px, TURN.y + TURN.py], [377, 111]);
-    assert.deepStrictEqual([ROW.x, ROW.y, ROW.w, ROW.h], [464, 174, 210, 24]);
+    assert.deepStrictEqual([ROW.x, ROW.y, ROW.w, ROW.h], [460, 172, 220, 31]);
     assert.deepStrictEqual([ENTER, LANES_IN], [500, 1000]);
     assert.deepStrictEqual(pose(0), { x: -21, y: -10, scale: .75, alpha: 0 });
     assert.deepStrictEqual(pose(250), { x: -10.5, y: -5, scale: .875, alpha: .5 });

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+On High3, the G65 HUD's larger lane strip (32 px lane arrows, below the
+turn) can take part in a turn handoff, like the previous one.
+
 ## 0.11.7
 
 On High3, the G65 HUD can now show its turn over BMW's own HUD

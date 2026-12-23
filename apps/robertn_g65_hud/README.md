@@ -223,7 +223,7 @@ artwork. Unsupported glyphs can cause a label to be omitted.
 | Approach | ManeuverPhase from navigation | 030 `guidingStep`, kept within one phase of the displayed distance. See below |
 | New turn | 500 ms, fade in, 75 to 100 percent, 21 px right and 43 px down | 500 ms beyond 300 m, 400 ms within 300 m and 250 ms within 80 m. Vertical travel is 10 px |
 | Replacement | Old cue fades, moves 28 px right and 57 px down, scales to 133 percent in 500 ms as the new cue arrives | For confirmed successors beyond 80 m, retire the arrow over 150 ms then enter over 350 ms. Other replacements discard the old cue immediately |
-| Lane arrows | Below the street, 32 px masks, 1000 ms fade in | 24 px masks on the right. Entrance takes 1000, 600 or 300 ms at the same thresholds as a new turn. Invalid or withdrawn data clears immediately |
+| Lane arrows | Below the street, 32 px masks, 1000 ms fade in | 32 px masks at native size below the turn on the right (x 460–680, y 172–203), up to six lanes; seven lanes are scaled down to fit. Needs the matching Cluster renderer. Entrance takes 1000, 600 or 300 ms at the same thresholds as a new turn. Invalid or withdrawn data clears immediately |
 | Second panel | Always when navigation lists two manoeuvres, 0.75 scale, above left at (466,72) | Always, 0.75 scale, inside the turn picture on the right: High3 has no room above the turn |
 | Phone label | First step, current road above 3 km, maneuver cue up to 3 km | Uses the displayed distance, which may be rounded. Uses current road when cue text is missing |
 | Road | Default segment entrance of 1000 ms | Same entrance duration. Schematic, up to three lanes |
@@ -323,9 +323,8 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   came in a row; two values without a 0 could be a 1-based count. It
   hides 3 s after the last confirming notification. 3 s without a
   valid in-range index (255 and other values do not count) starts the
-  learning over. 255 is unknown. While it shows, that row's
-  arrows are squeezed by about 4 % so the marker sits below them with a
-  clear pixel row between. Any value outside the row
+  learning over. 255 is unknown. It sits below the arrows with a clear
+  pixel row between. Any value outside the row
   disables it until the next route. The convention is unverified on a car.
   The renderer log records `index=<raw>/<lanes>` on the lane status line.
 - With street names enabled, BMW Road view can show a named junction

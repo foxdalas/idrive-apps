@@ -80,7 +80,7 @@ for (let t=0;t<500;t+=50) {
         assert(absent.slice(i*1280,i*1280+328).equals(Buffer.alloc(328)));
 }
 const row={rec:0,lanes:[{hi:true,others:[],follow:'LEFT',info:'NONE'}]};
-h.client.image=opts=>opts.w===210?2:1;
+h.client.image=opts=>opts.w===require('../package/javascript/context030').ROW.w?2:1;
 const rendered={};
 h.client.pixels=(ref,p)=>{rendered[ref]=p;return true;};
 h.client.drop=()=>{};

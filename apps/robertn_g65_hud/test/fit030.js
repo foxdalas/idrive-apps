@@ -34,7 +34,8 @@ function check(name, box, image) {
     }
     left += x - 1; top += y - 1; right += x + 1; bottom += y + 1;
     assert(left >= 120 && top >= 100 && right <= 680 && bottom <= 380, name + ' outside grid ' + [left,top,right,bottom]);
-    if (box === ROW) assert(left >= 464 && bottom <= 199);
+    // The lane strip starts below the turn's lowest row (170).
+    if (box === ROW) assert(left >= 459 && top >= 171 && bottom <= 204, name + ' ' + [left, top, right, bottom]);
     else assert(bottom <= 178, name + ' bottom ' + bottom);
     for (const [l, t, r, b] of stock) {
         const gap = Math.max(left - r, l - right, top - b, t - bottom);

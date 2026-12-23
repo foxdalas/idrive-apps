@@ -97,7 +97,7 @@ async function turns(h, ctx, host, states) {
     const picture = () => h.client.layers.get(primary);
     const strip = () => h.client.layers.get(row);
     assert.deepStrictEqual([picture().opts.x, picture().opts.y, picture().opts.px, picture().opts.py], [360, 96, 17, 15]);
-    assert.deepStrictEqual([strip().opts.x, strip().opts.y], [464, 174]);
+    assert.deepStrictEqual([strip().opts.x, strip().opts.y], [460, 172]);
     assert.deepStrictEqual(Array.from(picture().anims.values(), (a) => [a.property, a.keys, a.interp]), [
         ['translate', '0:-21,-10,0 500:0,0,0', 'linear'], ['scale', '0:0.75,0.75,1 500:1,1,1', 'linear']
     ]);

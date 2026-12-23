@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.1
+
 Animate confirmed maneuver changes and new lane recommendations.
 Synchronize side boundaries with observed traffic. Add camera entrances,
 the G65 European ferry icon, and optional BMW tunnel, border and toll

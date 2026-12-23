@@ -41,7 +41,7 @@ assert.strictEqual(assist(st('ACTIVE', 'NOT_FOLLOWING'), st('STANDBY', 'NOT_FOLL
 assert.strictEqual(assist(st('ACTIVE', 'NOT_FOLLOWING'), null), null);
 
 let now = 0;
-const t = new Traffic030(() => now, { playout: 100 });
+const t = new Traffic030(() => now, { playout: 0 });
 t.enable(true);
 const send = (acc, follow, gap) => { now += 50; t.push(frame(now, acc, follow, gap)); return t.view(false); };
 const draw = (road) => context(art, layout(road, null, true));
@@ -147,3 +147,36 @@ Traffic030.SHOW_HELD = false;
     const stripped = decision(hud(false)).road;
     assert.deepStrictEqual([stripped.assist, stripped.assistGap, stripped.acc, stripped.gap], [null, 0, false, 0]);
 }
+// The playout delay never replays an ACC cue the car has ended, and a
+// short pulse never shows: the delayed sample and the newest confirmed
+// state must both allow a cue. Checked on the rendered bytes, default delay.
+{
+    const render = (v) => context(art, layout(v, null, true));
+    const bare = (v) => render(Object.assign({}, v, { assist: null, assistGap: 0, acc: false, gap: 0 }));
+    for (const [a, f] of [['OFF', 'NOT_FOLLOWING'], ['ACTIVE', 'REQUEST_START_DRIVING'], ['OFF', 'OVERRULED'],
+        ['TAKE_OVER_REQUEST', 'NOT_FOLLOWING']]) {
+        let ms = 0;
+        const d = new Traffic030(() => ms);
+        d.enable(true);
+        for (; ms < 1500; ms += 50) d.push(frame(ms, 'ACTIVE', 'NOT_FOLLOWING', 'THREE_STEPS'));
+        for (; ms <= 1950; ms += 50) {
+            d.push(frame(ms, a, f, 'THREE_STEPS'));
+            for (const motion of [true, false]) {
+                const v = d.view(motion, true);
+                assert(!v || v.assist !== 'active', a + '/' + f + ': an ended active cue played out at ' + ms);
+                if (v && v.assist !== 'go') assert(render(v).equals(bare(v)), a + '/' + f + ': ACC pixels at ' + ms);
+            }
+        }
+    }
+    let ms = 0;
+    const d = new Traffic030(() => ms);
+    d.enable(true);
+    for (; ms <= 2000; ms += 50) {
+        d.push(frame(ms, ms === 1000 || ms === 1050 ? 'ACTIVE' : 'OFF', 'NOT_FOLLOWING', 'THREE_STEPS'));
+        for (const motion of [true, false]) {
+            const v = d.view(motion, true);
+            assert(!v || (!v.assist && render(v).equals(bare(v))), 'a 100 ms ACC pulse drew a cue at ' + ms);
+        }
+    }
+}
+console.log('PASS ACC cues follow the newest confirmed state through the playout delay');

@@ -141,6 +141,12 @@ function filtered(samples, index, select, limits) {
 const bodyLimits={x:.25,lateral:.12,width:.12}, roadLimits={offset:.10,width:.15};
 const edgeLimits={center:.10,width:.15};
 const identity = x => x;
+// The ACC cues both a and b allow: the same mode, the smaller gap level.
+function cues(a, b) {
+    const acc = !!(a.acc && b.acc), mode = a.assist && a.assist === b.assist ? a.assist : null;
+    return { acc, gap: acc ? Math.min(a.gap, b.gap) : 0, assist: mode,
+        assistGap: mode ? Math.min(a.assistGap, b.assistGap) : 0 };
+}
 
 
 class Traffic030 {
@@ -292,11 +298,20 @@ class Traffic030 {
         const before = near && near.road;
         sample.gapSince = before && tracked && before.gap === gap ? near.gapSince : stamp;
         const mode = near ? assist(state, near.state) : null;
+        const latest = this.road;
         sample.road = this.road = { width:sample.width, cars, sign, sides, offset:sign*r.offset,
             left:state.left, right:state.right, acc, gap, assist:mode,
             assistGap:mode && near.state.gap === state.gap && state.gap > 0 ? state.gap : 0,
             change:state.change > 0 && near && near.state.change === state.change ? state.change : 0,
             phase:1 };
+        // A withdrawn ACC cue invalidates every queued copy of it: the
+        // playout delay must never replay a cue the car has already ended.
+        const fresh = this.road;
+        if (latest && ((latest.assist && latest.assist !== fresh.assist) || (latest.acc && !fresh.acc) ||
+            latest.assistGap > fresh.assistGap || latest.gap > fresh.gap)) {
+            for (const old of this.samples) if (old !== sample && old.road)
+                old.road = Object.assign({}, old.road, cues(old.road, fresh));
+        }
     }
     /** The renderer removed the road layer after a stall. True if the
      *  buffer still holds a picture to resume with. */
@@ -387,13 +402,15 @@ class Traffic030 {
         // The next received sample decides identity, even across a gap too
         // long to interpolate: a vehicle it no longer has is never drawn.
         const kept = (car) => !b || same(b.car, car) || b.adjacent.some((o) => same(o, car));
+        // ACC cues need both the delayed sample and the newest confirmed
+        // state: a cue the car has ended never plays out from the buffer.
+        const gate = cues(ref, this.road || ref);
         if (!animate) {
             // Without motion: the newest drawable sample, under the same
-            // leases and fades (no positions are interpolated).
+            // leases and dry fades; no entrance fades, no interpolation.
             const latest = this.road || ref;
-            return Object.assign({}, latest, quiet, show ? { cars: latest.cars.filter(kept).map((car) =>
-                Object.assign({}, car, { alpha: fade(r - car.since, VEHICLE_IN) * vis })) } : null,
-            { alpha: fade(r - this.since, ROAD_IN) * laneVis });
+            return Object.assign({}, latest, gate, quiet, show ? { cars: latest.cars.filter(kept).map((car) =>
+                Object.assign({}, car, { alpha: vis })) } : null, { alpha: laneVis });
         }
         const span = live ? b.stamp - a.stamp : 0;
         const t = live ? Math.max(0, Math.min(1, (r - a.stamp) / span)) : 0;
@@ -435,7 +452,7 @@ class Traffic030 {
             if (!x || !y) return side;
             return { id:side.id, center:mix(x.center,y.center,t), width:mix(x.width,y.width,t) };
         });
-        return Object.assign({}, ref, quiet, { width, cars, sides, offset:ref.sign*offset,
+        return Object.assign({}, ref, gate, quiet, { width, cars, sides, offset:ref.sign*offset,
             gapPhase:fade(r-[a, b, samples[1]].map((s) => s && s.gapSince).concat(this.since).find((v) => v != null),250),
             phase:fade(r-a.changeSince, 500),
             alpha:fade(r-this.since, ROAD_IN) * laneVis });

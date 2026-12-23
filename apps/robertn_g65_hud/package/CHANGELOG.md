@@ -50,6 +50,9 @@ manager refused the whole update (generateSomeipInterfaces), keeping the
 older version. The request is gone and a test now checks every manifest
 attribute against what 030 offers. Bend chevrons show the default
 tightness until another curvature source is wired.
+The app now carries the G65 head-up display's 3D scene: its road, vehicle,
+ribbon and assistance models and textures, converted from the G65 scene and
+checked against their hashes before use.
 
 ## 0.2.8
 

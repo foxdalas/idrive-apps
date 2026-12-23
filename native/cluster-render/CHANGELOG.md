@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+A mesh part's uniform count never falls short of what its shaders
+declare: array sizes are numbers or `#define`s of them, and a shader with
+a struct or block uniform, an array of arrays or a size it cannot read is
+refused instead of passed uncounted.
+
 A part's `count`, `order` and `visible` come back together after a
 reconnect, however they were sent (the C++ client kept only the last
 `part_set`), and a `part_set` the service refuses changes nothing of the

@@ -526,9 +526,14 @@ uniform vectors a stage: the hello's `uniform_vectors` (vertex, 256 as
 shipped: GLSL ES 3.00's least) and `fragment_uniform_vectors` (224).
 A part's shaders are counted from their declarations when the part comes,
 a `float`, `int`, `bool` or vector one vector, a `matN` N, an array its
-elements times that (an array sized by a define, its size as compiled),
-samplers none, comments and `#` lines left out so every `#if` branch counts;
-past either, the part is refused (`the part's vertex shader's uniforms take
+elements times that, samplers none, comments left out and every
+declaration counted so every `#if` branch counts. An array's size is a
+whole number or a name `#define`d as one (the largest where it is defined
+more than once); a uniform the count cannot size, a struct or block type,
+an array of arrays or a size of anything else, refuses the part (`a
+uniform of type S (a struct or a block) is not counted: declare its
+members as plain uniforms`), so the count never falls short. Past either
+budget, the part is refused (`the part's vertex shader's uniforms take
 257 vectors; the display takes 256`) and nothing reaches the display, whose
 renderer would otherwise fail on the shader and hold up the target's scene.
 `cluster-render.conf` raises both once the cluster's GPU limits are known.

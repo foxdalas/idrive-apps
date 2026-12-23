@@ -274,9 +274,9 @@ int main()
                           "o=vec4(c.rgb,c.a*(gl_FragCoord.x<20.0?1.0:0.0));}";
     const char *over_fs = "#version 300 es\nprecision highp float;\nuniform sampler2D u_drive;\nout vec4 o;\n"
                           "void main(){o=texelFetch(u_drive,ivec2(gl_FragCoord.xy),0);}";
-    std::map<std::string, uint32_t> none;
+    uint32_t box_vectors = 0;
     ok("pipeline GL: the box shader's uniforms are 9 vectors by the service's count",
-       crs::uniform_vectors(box_vs, none) == 9);
+       crs::uniform_vectors(box_vs, &box_vectors, &why) && box_vectors == 9);
     const unsigned box = program(box_vs, flat_fs), rect = program(rect_vs, flat_fs);
     const unsigned copy = program(crs::kCopy4Vs, crs::kCopy4Fs);
     const unsigned mask = program(crs::kCopy4Vs, mask_fs), over = program(crs::kCopy4Vs, over_fs);

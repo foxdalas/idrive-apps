@@ -4398,6 +4398,42 @@ static void part_set_replay()
     ok("part_set replay: the refused update changed no order", same_order);
 }
 
+/* uniform_vectors() never counts less than a shader declares: arrays by a
+ * number or a #define (its largest), matrices by columns, every #if branch;
+ * what it cannot size (a struct, a block, an array of arrays, a size of
+ * anything else) is refused, and so is a part with such a shader. */
+static void uniform_count()
+{
+    auto count = [](const std::string &src, uint32_t *n) {
+        std::string why;
+        return crs::uniform_vectors(src, n, &why);
+    };
+    uint32_t n = 0;
+    ok("uniforms: vec4[42], mat4, float[3], a sampler: 49",
+       count("uniform vec4 u_a[42];\nuniform highp mat4 u_m;\nuniform float u_f[3];uniform sampler2D u_s;", &n) && n == 49);
+    ok("uniforms: a #define size, the largest of two branches",
+       count("#if A\n#define N 10\n#else\n#define N 40\n#endif\nuniform vec4 u_a[N];", &n) && n == 40);
+    ok("uniforms: both #if branches counted",
+       count("#ifdef A\nuniform vec4 u_a[100];\n#else\nuniform vec4 u_b[100];\n#endif\n", &n) && n == 200);
+    ok("uniforms: two names in one declaration", count("uniform mat3 u_a, u_b[2];", &n) && n == 9);
+    ok("uniforms: hex and u sizes", count("uniform vec4 u_a[0x10];uniform vec4 u_b[4u];", &n) && n == 20);
+    ok("uniforms: a struct refused", !count("struct S { vec4 a[200]; };\nuniform S u_s;", &n));
+    ok("uniforms: a block refused", !count("layout(std140) uniform B { vec4 a[200]; };", &n));
+    ok("uniforms: a size by expression refused", !count("#define N 4\nuniform vec4 u_a[N*2];", &n));
+    ok("uniforms: a size by an undefined name refused", !count("uniform vec4 u_a[M];", &n));
+    ok("uniforms: an array of arrays refused", !count("uniform vec4 u_a[2][3];", &n));
+    Rig r;
+    Raw raw(r.path);
+    raw.send("{\"op\":\"hello\",\"app\":\"raw\",\"proto\":1}");
+    raw.send("{\"op\":\"layer\",\"ref\":1,\"target\":\"panel\",\"kind\":\"mesh\"}");
+    raw.send("{\"op\":\"part\",\"ref\":1,\"part\":1,\"vs\":\"#version 300 es\\nin vec3 a_position;struct S{vec4 a[300];};"
+             "uniform S u_s;void main(){gl_Position=vec4(a_position,1.0)+u_s.a[0];}\",\"fs\":\"#version 300 es\\n"
+             "precision mediump float;out vec4 o;void main(){o=vec4(1.0);}\"}");
+    r.pump(200);
+    ok("uniforms: a part whose shader declares a struct uniform refused",
+       raw.events().find("a uniform of type S (a struct or a block) is not counted") != std::string::npos);
+}
+
 /* A client gone takes its canvases, the ones sharing another's buffers
  * before the one they share: ten owners in a row, each with a shared pair
  * of 4 samples, leave no canvas and no pixel memory behind, and the next
@@ -6504,6 +6540,7 @@ int main()
     shared_canvases_owner_gone();
     legacy_geometry_aggregate();
     part_set_replay();
+    uniform_count();
     frame_guard_over_socket();
     animations_after_a_reconnect();
     values_over_socket();

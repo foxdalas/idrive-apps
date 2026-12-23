@@ -771,14 +771,15 @@ bool Compositor::add_part(uint64_t owner, uint32_t layer, uint32_t part, const s
         if (!(fx = compile(vs, fs, err)))
             return false;
         /* Within what every GPU links (uniform_vectors()): a stage past it
-         * would fail on the display, holding up the target's scene. An
-         * array sized by a define takes its size as compiled. */
-        std::map<std::string, uint32_t> sizes;
-        std::vector<EffectInput> compiled;
-        if (gpu_->inputs(fx, &compiled))
-            for (const EffectInput &in : compiled)
-                sizes[in.name] = in.elements;
-        const uint32_t v = uniform_vectors(vs, sizes), f = uniform_vectors(fs, sizes);
+         * would fail on the display, holding up the target's scene; one it
+         * cannot count is refused, never let through uncounted. */
+        uint32_t v = 0, f = 0;
+        std::string why;
+        if (!uniform_vectors(vs, &v, &why) || !uniform_vectors(fs, &f, &why)) {
+            drop_effect(fx);
+            *err = why;
+            return false;
+        }
         if (v > vertex_vectors_ || f > fragment_vectors_) {
             drop_effect(fx);
             const bool vert = v > vertex_vectors_;

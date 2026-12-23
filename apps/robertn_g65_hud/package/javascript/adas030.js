@@ -15,8 +15,10 @@
 // profile is logged (up to LOG_LIMIT lines) so a drive can calibrate it.
 //
 // The bend speed warning compares estimatedSpeedProfileNavGraph2 with the
-// car's speed (warningLevel below). navGraphSpeedHazardEvent carries only
-// hazard IDs and offsets, no speed, so it is not used.
+// car's speed (warningLevel below). Telemetry only: Projection logs the
+// level and draws nothing until it is calibrated on a car.
+// navGraphSpeedHazardEvent carries only hazard IDs and offsets, no
+// speed, so it is not used.
 const IFACE = 'de.bmw.infotainment.navigation.ADAS', INSTANCE = '1';
 const POLL_MS = 1000, TTL_MS = 2500, TIMEOUT_MS = 800, PROXY_RETRY_MS = 30000;
 const RADIUS_STEP = 10, LOG_LIMIT = 24;
@@ -47,16 +49,16 @@ function band(v) {
 }
 
 // The three segments as [{ value, from, to }] along the route, or null
-// when none is usable. A segment without a length covers only the start
-// of the profile and ends the list.
+// when none is usable. Only confirmed coverage counts: a segment with a
+// missing, 0 or 65535 length covers nothing and ends the list.
 function segments(v, name, decode) {
     if (!v || typeof v !== 'object') return null;
     const out = [];
     let at = 0;
     for (const i of [1, 2, 3]) {
         const x = decode(v[name + i + 'NavGraph2']), l = length(v[name + i + 'LengthNavGraph2']);
-        if (x !== null) out.push({ value: x, from: at, to: l === null ? Infinity : at + l });
         if (l === null) break;
+        if (x !== null) out.push({ value: x, from: at, to: at + l });
         at += l;
     }
     return out.length ? out : null;
@@ -69,7 +71,7 @@ const speeds = (v) => segments(v, 'estimatedSpeed', band);
 function radiusAt(list, range) {
     const from = Math.max(0, range || 0), to = from + 100;
     let best = Infinity;
-    for (const s of list) if (s.from <= to && s.to >= from) best = Math.min(best, s.value);
+    for (const s of list || []) if (s.from <= to && s.to >= from) best = Math.min(best, s.value);
     return Number.isFinite(best) ? best : null;
 }
 // JoyRoadbook warningLevel, our derivation: the share by which the car
@@ -94,6 +96,23 @@ class Adas030 {
         this.noted = Object.create(null);
         this.lines = 0;
         this.fields = [CURVE, ESTIMATE];
+        // Replies and proxies from an older generation are ignored.
+        this.gen = 0;
+        this.key = null;
+        this.stopped = false;
+    }
+    // Drop everything known: a new route, a recalculation, no bend shown.
+    // An outstanding reply is ignored; the next poll may ask at once.
+    reset(key) {
+        this.key = key === undefined ? null : key;
+        this.gen++;
+        this.values = Object.create(null);
+        this.asking = false;
+        this.next = 0;
+    }
+    // The cache belongs to one route (key): a new key resets it.
+    bind(key) {
+        if (key !== this.key) this.reset(key);
     }
     _note(line) {
         if (this.lines >= LOG_LIMIT) return;
@@ -102,24 +121,31 @@ class Adas030 {
     }
     // Ask the getters when wanted, at most every POLL_MS.
     poll(wanted, now) {
-        if (!wanted || this.asking || now < this.next) return false;
+        if (this.stopped || !wanted || this.asking || now < this.next) return false;
         const signals = this.ctx.signals;
         if (!signals || !signals.proxy) return false;
         if (!this.proxy && now - this.proxyFailedAt < PROXY_RETRY_MS) return false;
         this.next = now + POLL_MS;
         this.asking = true;
-        Promise.resolve().then(() => this.proxy || signals.proxy(IFACE, INSTANCE).then((p) => (this.proxy = p), (e) => {
+        const gen = this.gen, live = () => !this.stopped && gen === this.gen;
+        Promise.resolve().then(() => this.proxy || signals.proxy(IFACE, INSTANCE).then((p) => {
+            // Stopped while it was being made: shut it down, keep nothing.
+            if (this.stopped) { shut(p); return null; }
+            return (this.proxy = p);
+        }, (e) => {
             this.proxyFailedAt = this.now();
             throw e;
-        })).then((p) => Promise.all(this.fields.map((f) => {
-            if (!p || typeof p.getValue !== 'function') return this._receive(f, null);
-            return Promise.resolve().then(() => p.getValue(f, TIMEOUT_MS)).then((v) => this._receive(f, v), () => this._receive(f, null));
+        })).then((p) => live() && p && Promise.all(this.fields.map((f) => {
+            if (typeof p.getValue !== 'function') return this._receive(f, null, gen);
+            return Promise.resolve().then(() => p.getValue(f, TIMEOUT_MS)).then((v) => this._receive(f, v, gen), () => this._receive(f, null, gen));
         }))).catch((e) => {
             if (!this.noted.proxy) { this.noted.proxy = true; this._note('unavailable: ' + String(e && e.message || e).slice(0, 120)); }
-        }).then(() => { this.asking = false; });
+        }).then(() => { if (gen === this.gen) this.asking = false; });
         return true;
     }
-    _receive(field, v) {
+    _receive(field, v, gen) {
+        // A late reply: for an older route or after a stop.
+        if (this.stopped || gen !== this.gen) return;
         const now = this.now();
         const raw = v && typeof v === 'object' ? JSON.stringify(v) : null;
         const old = this.values[field];
@@ -149,9 +175,14 @@ class Adas030 {
         return list ? radiusAt(list, range) : null;
     }
     stop() {
+        this.stopped = true;
+        this.reset();
         const p = this.proxy;
         this.proxy = null;
-        if (p && p.shutdown) Promise.resolve().then(() => p.shutdown()).catch(() => {});
+        shut(p);
     }
+}
+function shut(p) {
+    if (p && p.shutdown) Promise.resolve().then(() => p.shutdown()).catch(() => {});
 }
 module.exports = { Adas030, profile, speeds, band, warningLevel, radiusAt, severityOf, tightness, POLL_MS, TTL_MS, RADIUS_STEP, IFACE };

@@ -269,7 +269,8 @@ class Projection {
             // HIGH_GUIDING_DETAIL or PASSED (the 3 s delayHiding after it).
             if (p.panel && p.panel.kind === 'curve' && motion.hidesBends(p.turn, phase.name,
                 this.passedAt != null && now - this.passedAt < motion.PASSED_MS)) p.panel = null;
-            if (p.panel && p.panel.kind === 'curve') p.panel = this._bend(p.panel, now);
+            if (p.panel && p.panel.kind === 'curve' && !p.recalc) p.panel = this._bend(p.panel, now, p.turn && p.turn.routeEpoch);
+            else this._noBend();
             this.cameraPose = p.road && this.setting('motion') ?
                 motion.camera(this.cameraPose, p.turn, phase.passed, Nav.metres(p.turn), now) : null;
             p.viewMode = this.cameraPose && this.cameraPose.mode;
@@ -359,18 +360,37 @@ class Projection {
     // The bend's chevron tightness from the ADAS curve profile, polled
     // only while the chevrons are up and the car moves (or its speed is
     // unknown). Without data: the default chevrons.
+    // The profile belongs to one route (its epoch); a new route, a
+    // recalculation or no bend drops it. A held bend (after it, range 0)
+    // keeps the tightness last read for it and reads nothing new.
     // The warning level compares the ADAS estimated bend speed with Road
-    // view's ego speed; no data, no warning.
-    _bend(panel, now) {
+    // view's ego speed. Telemetry only, uncalibrated: it is logged when
+    // its band changes and never drawn.
+    _bend(panel, now, epoch) {
+        this.adas.bind(epoch);
+        if (panel.held) {
+            const t = this.bendLook && this.bendLook.epoch === epoch && this.bendLook.side === panel.side && this.bendLook.tightness;
+            return t ? Object.assign({}, panel, { tightness: t }) : panel;
+        }
         const speed = this.sources.traffic.speed();
         this.adas.poll(speed === null || Math.abs(speed) > 1.4, now);
         const t = tightness(this.adas.severity(panel.range, now));
-        const w = speed === null ? null : warningLevel(Math.abs(speed) * 3.6, this.adas.estimate(panel.range, now));
-        if (t === 'default' && !w) return panel;
-        const out = Object.assign({}, panel);
-        if (t !== 'default') out.tightness = t;
-        if (w) out.warning = w;
-        return out;
+        this.bendLook = { epoch, side: panel.side, tightness: t !== 'default' && t };
+        const estimate = this.adas.estimate(panel.range, now);
+        const w = speed === null ? null : warningLevel(Math.abs(speed) * 3.6, estimate);
+        const band = w === null ? 'none' : w >= 60 ? 'red' : w >= 30 ? 'yellow' : 'below';
+        if (band !== this.warningBand) {
+            this.warningBand = band;
+            this.log.info('bend warning (not drawn): ' + band + (w === null ? '' : ' level ' + w + ' at ' +
+                Math.round(Math.abs(speed) * 3.6) + ' km/h, estimate ' + estimate + ' km/h, ' + Math.round(panel.range) + ' m'));
+        }
+        return t === 'default' ? panel : Object.assign({}, panel, { tightness: t });
+    }
+    // No bend: the ADAS profile is not kept.
+    _noBend() {
+        if (this.bendLook === undefined && this.warningBand === undefined) return;
+        this.bendLook = this.warningBand = undefined;
+        this.adas.reset();
     }
     _quiet(p) {
         return QUIET.has(p.state) && !p.road && !p.panel && !this.pictures.size && !this.cameraPose &&

@@ -142,7 +142,9 @@ the whole road view. **ACC status in road view** removes all ACC cues. The ACC s
 speed exists only in `DisplayDataServer2.functionalLibraryData`, a
 large unreliable notifier that also carries vehicle speed; it is not
 subscribed. The bend speed warning uses the ego speed in SichtAbsicht's
-frames instead.
+frames instead: only from an accepted, fresh, new frame, for at most
+1 s, and dropped whenever Road view clears (withdrawal, outage, an
+invalid frame or Road view off).
 
 ## Read the HUD log
 
@@ -364,15 +366,23 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   UInt8, read here as tens of metres (0 and 255: none); the app log
   records each new raw profile (24 lines per run) to calibrate it. When
   the getter returns nothing, the default chevrons stay and the log says
-  so once. An S-bend's second group keeps the default art.
-- **Bend speed warning.** SlopeHud tints its ACC symbol with
+  so once. An S-bend's second group keeps the default art. Only a
+  segment with a confirmed length (not missing, 0 or 65535) counts. The
+  read values belong to one route: a new route, a recalculation, no bend
+  shown or a stop drops them, and a late reply for an older route is
+  ignored. A held bend (the 3 s after it) keeps the tightness last read
+  for it.
+- **Bend speed warning (telemetry only).** Nothing is drawn until the
+  level below is calibrated on a car: the app logs
+  `bend warning (not drawn): none|below|yellow|red level W at V km/h,
+  estimate E km/h, R m` when the band changes. SlopeHud tints its ACC symbol with
   navigation's JoyRoadbook warning level: yellow = clamp((w−30)/30),
   red = clamp((w−60)/40), and up to 30 % larger at level 70. Without an
   ACC symbol here, the first bend's chevrons take the tint and the size.
   030 sends no warning level. The app derives it: in the same 1 Hz poll
   it reads `navigation.ADAS.estimatedSpeedProfileNavGraph2`, takes the
   upper edge of the slowest 5 km/h band of a segment that reaches from
-  the bend to 100 m beyond it (E), and compares Road view's ego speed
+  the bend to 100 m beyond it (E), and would compare Road view's ego speed
   (V, m/s × 3.6) with it: w = 200 × (V − E) / E, clamped to 0–100 and
   rounded down to steps of 5. So 15 % over E is 30 (yellow begins),
   30 % over is 60 (fully yellow, red begins), 50 % over is 100 (red).

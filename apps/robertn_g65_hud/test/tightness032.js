@@ -21,7 +21,13 @@ assert.strictEqual(A.radiusAt(segs, 0), 90, 'the tightest segment that reaches t
 assert.strictEqual(A.radiusAt(segs, 190), 300);
 assert.strictEqual(A.profile(radius(0, 0, 255, 0, 0, 0)), null, '0 and 255 are no value');
 assert.strictEqual(A.profile(null), null);
-assert.deepStrictEqual(A.profile(radius(12, 0, 3, 50, 3, 50)), [{ value: 120, from: 0, to: Infinity }], 'no length ends the list');
+// Only confirmed coverage: a missing, 0 or 65535 length covers nothing
+// and ends the list.
+assert.strictEqual(A.profile(radius(12, 0, 3, 50, 3, 50)), null, 'no length ends the list');
+assert.strictEqual(A.profile(radius(12, 65535, 3, 50, 3, 50)), null);
+assert.deepStrictEqual(A.profile(radius(12, 40, 3, undefined, 3, 50)), [{ value: 120, from: 0, to: 40 }]);
+assert.strictEqual(A.radiusAt(A.profile(radius(12, 40, 0, 0, 0, 0)), 180), null, 'beyond the coverage: nothing');
+assert.strictEqual(A.radiusAt(null, 0), null);
 assert.deepStrictEqual([600, 400, 250, 150, 100, 60, 30].map(A.severityOf), [0, 1, 2, 3, 4, 5, 6]);
 
 // The poll: only when wanted, at most once a second, unchanged replies
@@ -86,7 +92,43 @@ assert.deepStrictEqual([600, 400, 250, 150, 100, 60, 30].map(A.severityOf), [0, 
     h.tick();
     await flush(); await flush();
     assert.strictEqual(calls, 4);
+    // A new route drops the profile: nothing until it is read again.
+    let waiting = [];
+    const answer = (v) => { const w = waiting; waiting = []; for (const ok of w) ok(v); };
+    h.ctx.signals.proxy = () => Promise.resolve({ getValue: () => new Promise((ok) => { waiting.push(ok); }) });
+    h.hud.adas.stop(); h.hud.adas = new A.Adas030(h.ctx, () => require('../package/javascript/nav').mono());
+    h.tick(); await flush(); await flush();
+    const pending = waiting; waiting = [];
+    h.nav.show = Object.assign({}, h.nav.show, { routeEpoch: 2, uid: 7 });
+    h.nav.curve = Object.assign({}, bend, { side: 'right' });
+    h.tick();
+    for (const ok of pending) ok(radius(5, 300, 0, 0, 0, 0));
+    await flush(); await flush();
+    h.tick();
+    assert.strictEqual(h.hud.programme.panel.tightness, undefined, 'a late reply for the old route is ignored');
+    // A held bend (range 0) keeps what was read for it, reads nothing.
+    answer(radius(5, 300, 0, 0, 0, 0)); await flush(); await flush();
+    h.tick(1000); await flush(); await flush();
+    h.tick();
+    assert.strictEqual(h.hud.programme.panel.tightness, 'max');
+    h.nav.curve = Object.assign({}, h.nav.curve, { held: true, range: 0, inside: true, dist: null, unit: null });
+    h.hud.adas.severity = () => { throw new Error('a held bend reads nothing'); };
+    h.tick();
+    assert.strictEqual(h.hud.programme.panel.tightness, 'max', 'held: the tightness last read');
     h.ctx.cleanup();
+    // A stop while the proxy is being made: the late proxy is shut down
+    // and nothing is asked.
+    {
+        let ready, shut = 0, got = 0;
+        const a = new A.Adas030({ signals: { proxy: () => new Promise((r) => { ready = r; }) } }, () => 5000);
+        a.poll(true, 5000);
+        await flush();
+        a.stop();
+        ready({ shutdown: () => shut++, getValue: () => { got++; return Promise.resolve(radius(5, 300, 0, 0, 0, 0)); } });
+        await flush(); await flush(); await flush();
+        assert.deepStrictEqual([got, shut, a.proxy, a.severity(50, 5000)], [0, 1, null, null]);
+        assert(!a.poll(true, 9000), 'stopped: no poll');
+    }
     assert.strictEqual(manifest.proxies[A.IFACE].attributes.curveProfileNavGraph2, 'r');
     console.log('PASS chevron tightness from the ADAS curve radius: mapped, polled at 1 Hz only while needed, four variants');
 })().catch((e) => { console.error(e); process.exit(1); });

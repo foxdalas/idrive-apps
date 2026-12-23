@@ -3,6 +3,8 @@
 // The bend speed warning: SlopeHud's JoyRoadbook warningLevel tints the
 // symbol yellow from 30 and red from 60 and enlarges it by up to 30 %.
 // On 030 the level compares the ADAS estimated bend speed with the car.
+// Uncalibrated, so telemetry only: the HUD logs the level and draws
+// nothing. The drawing is kept for when it is calibrated on a car.
 const assert = require('assert');
 const A = require('../package/javascript/adas030');
 const { Art030 } = require('../package/javascript/art030');
@@ -48,25 +50,35 @@ assert(extent(draw(70)) > extent(draw(0)) * 1.4, 'enlarged by 30 %');
     h.nav.curve = bend;
     let speed = null;
     h.hud.sources.traffic.speed = () => speed;
+    const lines = [];
+    h.hud.log = Object.assign(Object.create(h.hud.log), { info: (l) => lines.push(l) });
+    const plain = () => { const p = h.hud.programme.panel; assert.strictEqual(p.warning, undefined, 'never drawn'); };
     h.tick();
     await flush(); await flush();
     h.tick();
-    assert.strictEqual(h.hud.programme.panel.warning, undefined, 'no car speed: no warning');
+    plain();
+    assert.deepStrictEqual(lines.filter((l) => /bend warning/.test(l)), ['bend warning (not drawn): none']);
     speed = 70 / 3.6;
-    h.tick();
-    assert.strictEqual(h.hud.programme.panel.warning, 80, '70 km/h into a 50 km/h bend');
     const writes = h.ops.filter((o) => o[0] === 'pixels').length;
     h.tick();
-    assert.strictEqual(h.ops.filter((o) => o[0] === 'pixels').length, writes, 'unchanged: no redraw');
+    plain();
+    h.tick();
+    assert.strictEqual(h.ops.filter((o) => o[0] === 'pixels').length, writes, 'nothing redrawn');
     speed = 50 / 3.6;
     h.tick();
-    assert.strictEqual(h.hud.programme.panel.warning, undefined, 'at the estimate: off');
+    plain();
     reply = null;
     speed = 80 / 3.6;
     h.tick(1000);
     await flush(); await flush();
     h.tick();
-    assert.strictEqual(h.hud.programme.panel.warning, undefined, 'no estimate: off');
+    plain();
+    assert.deepStrictEqual(lines.filter((l) => /bend warning/.test(l)), ['bend warning (not drawn): none',
+        'bend warning (not drawn): red level 80 at 70 km/h, estimate 50 km/h, 120 m',
+        'bend warning (not drawn): below level 0 at 50 km/h, estimate 50 km/h, 120 m',
+        // The last estimate is still fresh until the empty reply lands.
+        'bend warning (not drawn): red level 100 at 80 km/h, estimate 50 km/h, 120 m',
+        'bend warning (not drawn): none'], 'logged when its band changes');
     h.ctx.cleanup();
-    console.log('PASS bend speed warning: 5 km/h bands, level from the overshoot, yellow 30, red 60, up to 30 % larger, off without data');
+    console.log('PASS bend speed warning: 5 km/h bands, level from the overshoot, logged on band changes, never drawn');
 })().catch((e) => { console.error(e); process.exit(1); });

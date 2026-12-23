@@ -11,11 +11,12 @@ and do not appear while ACC is regulating, as in the G65.
 
 Bend chevrons get steeper for tighter bends, in four steps as in the G65,
 from the curve radius BMW navigation prepares for the driver assistance.
-Where the car sends no radius, the usual chevrons stay.
+Where the car sends no radius, the usual chevrons stay, and a radius is
+never carried over to another route.
 
-When you approach a bend faster than BMW navigation's estimated speed
-for it, its chevrons turn yellow, then red, and grow by up to 30 %, as
-the G65's warning does. Without that estimate nothing changes.
+The app log records how much faster than BMW navigation's estimated
+speed you approach a bend, the G65's bend speed warning level. It is
+not shown on the HUD until it has been checked in a car.
 
 Turns, bend chevrons and camera notices have a soft dark halo behind
 them, as in the G65, so they stay legible over BMW content on the HUD.

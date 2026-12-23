@@ -133,6 +133,7 @@
  * without preload, also waiting on the ladder while another target with
  * its scene id is wanted. The HUD with an alternate slot (hud_slot = auto),
  * on recorded and F40-like slot tables: hud_auto() below. */
+#include <algorithm>
 #include <cstdio>
 #include <map>
 #include <sstream>
@@ -6076,7 +6077,10 @@ static void hud_over_drive_popup()
 {
     // 6, 7 (Codex review 46ae3f5, extra.cpp modes 2/5): granted, but 301
     // turns class 512 at the confirmation or while shown.
-    for (int mode = 0; mode < 8; ++mode) {
+    // 8, 9 (Codex review a1bfd53, instant.cpp / instant302.cpp mode 0):
+    // an available empty 301 or 302 row with a nonzero class before the
+    // window attempt never sends a request.
+    for (int mode = 0; mode < 10; ++mode) {
         OverRig r;
         auto &m = r.m;
         auto &n = r.now;
@@ -6137,6 +6141,8 @@ static void hud_over_drive_popup()
             m.on_slots({{0x301, 0, 0x12000321, 0, 0}}, n);
         if (mode == 3)
             m.on_slots({{0x301, 0, 0, 0, 1}}, n);
+        if (mode == 8 || mode == 9)
+            m.on_slots({SlotInfo{mode == 8 ? 0x301u : 0x302u, 1, 0, 512, 0}}, n);
         until(1341);
         const bool early = first_request >= 0;
         m.on_slots({{0x323, 1, kPanelScene, 0, 0}}, n);
@@ -6188,7 +6194,10 @@ static void hud_over_drive_popup()
                                                 "hud over drive: a disabled 301 with content still blocks",
                                                 "hud over drive: a disabled 301 with map 1 still blocks",
                                                 "hud over drive: no latched pop-up: a disabled bank still blocks",
-                                                "hud over drive: takeover off: a disabled bank still blocks"};
+                                                "hud over drive: takeover off: a disabled bank still blocks",
+                                                "", "",
+                                                "hud over drive: an available empty 301 with class 512 sends no request",
+                                                "hud over drive: an available empty 302 with class 512 sends no request"};
             ok(names[mode], reqs == 0 && !m.requested(0));
         }
         joined();

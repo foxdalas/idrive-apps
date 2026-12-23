@@ -646,7 +646,10 @@ bool SlotManager::hud_over_shown(int i) const
 bool SlotManager::hud_over_normal(int i) const
 {
     const bool nav = over_new(i, 0), window = over_new(i, 1) || over_new(i, 2);
-    return (nav || window) && hud_normal_rows(i, nav, window);
+    // Without 302 navigation to latch, hold the bank to the exact rows
+    // the attempt will require throughout, so no request is sent that
+    // over_bank_exact would reject on the next tick.
+    return (nav || window) && hud_normal_rows(i, nav, window) && (nav || over_bank_exact(i, false));
 }
 
 // Episodes follow the rows. A slot not reported says nothing. A pending

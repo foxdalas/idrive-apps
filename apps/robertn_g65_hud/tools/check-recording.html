@@ -29,13 +29,20 @@ article:last-child{border:0}strong{font-variant-numeric:tabular-nums;color:#92e8
 const byId=id=>document.getElementById(id);
 const limit=32*1024*1024;
 const filePattern=/^cluster-render\.log(?:\.([0-9]{1,3}))?$/;
+const incidentPattern=/^kept-journal-\d{8}T\d{6}Z-(?:incident|after|recovery)\.log$/;
 const sources=['Ось своей полосы','Модель дорожного полотна','Передняя граница полосы'];
 const fields=['RoadOutputAssistedDrivingView','DAADataServer','LaneBoundaries'];
 const reasons=['','устарело','неизвестный формат','нет подтверждения качества','источник недоступен','нет сообщений'];
 const error=msg=>{throw new Error(msg)};
 function add(logs,name,data) {
     const m=filePattern.exec(name.split('/').pop());
-    if(!m)return;
+    if(!m){
+        if(!incidentPattern.test(name.split('/').pop())||data.length>limit)return;
+        const rows=new TextDecoder().decode(data).split(/\r?\n/).filter(line=>
+            line.length<500 && /cluster-render.*dcsm: content 0x1000[46]00 map status/.test(line));
+        if(rows.length)logs.incidents=(logs.incidents||'').concat(rows.join('\n'),'\n').slice(-2000000);
+        return;
+    }
     const index=Number(m[1]||0);
     if(logs.has(index))error('Дублирующиеся журналы. Выберите одну поездку.');
     if(data.length>limit || logs.size>=8)error('Слишком много данных. Выберите отдельные журналы.');
@@ -82,7 +89,7 @@ async function archive(file,logs) {
             const octal=field(header.subarray(124,136)).trim();
             const sum=header.reduce((s,v,k)=>s+(k>=148&&k<156?32:v),0);
             if(sum!==parseInt(field(header.subarray(148,156)),8)||!/^[0-7]+$/.test(octal))error('Ошибочный заголовок tar.');
-            const n=parseInt(octal,8),keep=(header[156]===0||header[156]===48)&&filePattern.test(name.split('/').pop());
+            const n=parseInt(octal,8),keep=(header[156]===0||header[156]===48)&&(filePattern.test(name.split('/').pop())||incidentPattern.test(name.split('/').pop()));
             if(keep&&n>limit)error('Журнал больше 32 МиБ.');
             const data=await read(n,keep);
             if(keep)add(logs,name,data);
@@ -91,9 +98,38 @@ async function archive(file,logs) {
         error('Слишком много файлов в архиве.');
     }finally{await reader.cancel().catch(()=>{});}
 }
+function interruptions(logs) {
+    // Merge overlapping incident journals and renderer logs at ms precision.
+    const events=new Map();
+    for(const text of [...logs.values(),logs.incidents||''])for(const line of text.split(/\r?\n/)){
+        const m=/^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d:\d\d\.\d{3}).*?dcsm: content (0x1000600|0x1000400) map status [013] -> ([01])$/.exec(line);
+        if(!m)continue;
+        const t=Date.parse(m[1]+'T'+m[2]+'Z');
+        if(!Number.isFinite(t))continue;
+        const type=(m[3]==='0x1000600'?'popup':'hud')+m[4];
+        events.set(t+type,{t,type});
+    }
+    const result=[];
+    let active;
+    for(const {t,type} of [...events.values()].sort((a,b)=>a.t-b.t)){
+        if(type==='popup1'){
+            active={start:t};
+            result.push(active);
+        }else if(active){
+            if(type==='popup0' && !active.end)active.end=t;
+            if(type==='hud0' && t-active.start<=1000 && !active.end && !active.drop)active.drop=t;
+            if(type==='hud1' && active.drop){
+                if(active.end && t-active.end<=30000)active.back=t;
+                active=null;
+            }
+        }
+    }
+    return result.filter(x=>x.drop);
+}
+const detailFields=["ok","eventDataQualifier","extendedQualifier","data","egoVehicleLaneSegmentIndex","laneSegments","centerline","egoLane","egoLane.invalidFlags","centerLine","numSegments","segments","invalid_flags","valid_length","laneBoundaryFront","front.empty","laneBoundaryInvalidFlags","parametersSegment1","commonClothoidParametersInvalidFlags","validLength","baseSegment1","commonClothoidBaseInvalidFlags","curvature.missing","curvature.type","curvature.range"];
 function analyze(logs) {
     let last=null,frames=0,live=0,cars=0,gaps=0,bad=0,snapshots=0;
-    const feeds=sources.map(()=>({numeric:0,pos:0,neg:0,zero:0,errors:[0,0,0,0,0,0]}));
+    const feeds=sources.map(()=>({details:{},numeric:0,pos:0,neg:0,zero:0,errors:[0,0,0,0,0,0]}));
     for(const key of [...logs.keys()].sort((a,b)=>b-a)){
         for(const line of logs.get(key).split(/\r?\n/)){
             const m=/G65 (road16|curve16) (.*)$/.exec(line);
@@ -102,6 +138,14 @@ function analyze(logs) {
                 if(m[2].length>20){bad++;continue;}
                 const values=m[2].split(',').map(Number);
                 if(!/^-?\d{1,6}(,-?\d{1,6}){2}$/.test(m[2])||values.some(v=>v< -5||v>200000)){bad++;continue;}
+                if(values[0]===200000&&values[1]===0&&values[2]>160000&&values[2]<192768){
+                    feeds.forEach((f,i)=>{
+                        const id=((values[2]-160000)>>(5*i))&31;
+                        const field=detailFields[id];
+                        if(id&&field)f.details[field]=(f.details[field]||0)+1;
+                    });
+                    continue;
+                }
                 snapshots++;
                 values.forEach((v,i)=>{
                     const f=feeds[i];
@@ -123,7 +167,7 @@ function analyze(logs) {
             }
         }
     }
-    return {frames,live,cars,gaps,bad,snapshots,feeds};
+    return {frames,live,cars,gaps,bad,snapshots,feeds,windows:interruptions(logs)};
 }
 function render(r){
     const root=byId('report');
@@ -142,9 +186,18 @@ function render(r){
     row(road,'Кадры с полосой','Из всех полученных событий',r.live+' / '+r.frames,!r.live);
     row(road,'Кадры с объектами','Включая соседние полосы',String(r.cars),!r.cars);
     row(road,'Разрывы и повреждения','Смена последовательности, пауза от 300 мс или перезапуск','Разрывы '+r.gaps+' · Ошибки '+r.bad,!!(r.gaps+r.bad));
+    if(r.windows.length){
+        const w=group('Штатные окна и возврат HUD');
+        for(const x of r.windows.slice(-20)){
+            const label=new Date(x.start).toISOString().slice(11,23)+' UTC';
+            const duration=x.end?'Окно BMW открыто '+((x.end-x.start)/1000).toFixed(2)+' с':'Закрытие не записано';
+            row(w,label,duration+' · тип оповещения неизвестен',x.back?'Возврат через '+(x.back-x.end)+' мс':'Нет подтверждения возврата',!x.back);
+        }
+    }
     const box=group('Геометрия · curve16');
     r.feeds.forEach((f,i)=>{
         const issues=f.errors.map((v,k)=>v?reasons[k]+' × '+v:'').filter(Boolean);
+        for(const [name,count] of Object.entries(f.details))issues.push(name+' × '+count);
         const detail=[fields[i],f.numeric?'плюс '+f.pos+' · ноль '+f.zero+' · минус '+f.neg:'',...issues].filter(Boolean).join(' — ');
         row(box,sources[i],detail,f.numeric+' / '+r.snapshots,!f.numeric);
     });

@@ -40,6 +40,9 @@ never a route prediction or clearance to change lanes. Brackets require
 both ACC following and the same highlighted vehicle twice. The small bars
 represent selected gap steps, not measured metres.
 
+The near edge changes gradually with lane width. Vehicle size follows
+measured dimensions, distance and camera zoom independently of this width.
+The motorcycle rear view has a continuous minimum-size adjustment.
 The view starts with the ego lane. Lateral placement requires two completed
 opposite BMW changes with matching lane IDs on both sides of each transfer.
 Without that evidence it stays centred. Once established, it can show one
@@ -82,9 +85,19 @@ synthetic scene input is installed in the app.
 Three read-only geometry observers run only during recording. In order
 they measure RoadOutputAssistedDrivingView.roadSegmentUpdate (first ego
 centreline vertex), DAADataServer.RoadModel (first ego clothoid) and
-LaneBoundaries.LaneBoundaries (a valid front boundary). The diagnostics
+LaneBoundaries.LaneBoundaries (a valid front boundary). The offline checker also pairs BMW popup 600 with a HUD removal
+within one second and a remap within 30 seconds after closure. It uses
+the renderer and incident journals. The window alone cannot identify
+a camera or establish optical visibility.
+
+The diagnostics
 distinguish no notification, unavailable, stale, rejected qualifier,
-unknown shape and a numeric sample. The units, timing and association with
+unknown shape and a numeric sample. The new checker decodes
+the reserved curve16 triplet 200000,0,160000+bits as diagnostic data.
+Bits 0–4, 5–9 and 10–14 index the three rejection fields in geometry030.js.
+Every fifth failed poll with a field error can carry this record when
+no source supplies a measurement. Older readers miscount it as samples.
+The units, timing and association with
 the navigation lane are unverified. These values never steer the picture.
 
 With motion on, the display dampens small reversals bracketed by

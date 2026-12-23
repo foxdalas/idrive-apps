@@ -244,3 +244,18 @@ const bare = {client:{ready:true,g65:true},setting:k=>k!=='positionMarker',
 assert.strictEqual(Projection.decision(bare).state,'no-marker');
 bare.directions.camera=()=>({kind:'inside'});
 assert.strictEqual(Projection.decision(bare).state,'context');
+
+// A road width update must not zoom a stationary vehicle.
+function observed(width,kind,x) {
+    return layout({width,cars:[{kind,x,width:kind==='motorbike'?.65:1.9}]},null,true).road;
+}
+for(const kind of ['car','motorbike']){
+    const series=[2.37,3,3.6,4.2,5.28].map(w=>observed(w,kind,32));
+    for(let i=1;i<series.length;i++){
+        assert(series[i].half>series[i-1].half);
+        assert.strictEqual(series[i].cars[0].width,series[0].cars[0].width);
+        assert.strictEqual(series[i].cars[0].x,0);
+    }
+    const near=observed(3.2,kind,12).cars[0], far=observed(3.2,kind,74).cars[0];
+    assert(near.width>far.width && near.y>far.y);
+}

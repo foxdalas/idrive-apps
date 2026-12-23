@@ -10,6 +10,7 @@ const { Art030 } = require('../package/javascript/art030');
 const { layout, context, SOLO } = require('../package/javascript/context030');
 const { Canvas } = require('../package/javascript/kit/canvas');
 const { reasons } = require('../package/javascript/trace030');
+const {reasons:fields}=require('../package/javascript/geometry030');
 function decode(line) {
     if (!/^-?\d{1,7}(,-?\d{1,7}){3,51}$/.test(line)) return null;
     const f=line.split(',').map(Number);
@@ -41,6 +42,13 @@ function replay(text, paint) {
     t.enable(true);
     for (const line of text.split(/\r?\n/)) {
         const probe=/G65 curve16 (-?\d+),(-?\d+),(-?\d+)$/.exec(line);
+        if (probe && probe[1]==='200000' && probe[2]==='0' && +probe[3]>160000 && +probe[3]<192768) {
+            curve.forEach((v,i)=>{
+                const code=((+probe[3]-160000)>>(5*i))&31;
+                if (code && fields[code]) v[fields[code]]=(v[fields[code]]||0)+1;
+            });
+            continue;
+        }
         if (probe) curve.forEach((v,i)=>{
             const k=Number(probe[i+1]), key=k>=0 ? 'sample' : ['','stale','shape','qualifier','down','missing'][-k];
             if (key) v[key]=(v[key]||0)+1;

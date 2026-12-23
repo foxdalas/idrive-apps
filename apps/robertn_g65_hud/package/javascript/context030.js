@@ -100,20 +100,29 @@ function perspective(road, w, h, zoom) {
     // Never move the ego cursor when a camera opens. Reserve the same
     // field for both modes, also when a neighbouring track disappears.
     const wide = !!road.sign;
-    const half = snap(wide ? Math.max(15, Math.min(20, road.width*5.2)) :
-        Math.min(cx - 5, (h - 8) * Math.max(.60, Math.min(.86, road.width * .195))));
-    // Keep the near plane and ego marker fixed. Reproject the edges and
-    // observed traffic together. Never curve a lane based on a turn cue.
-    const halfFar = snap(half * ((wide ? .38 : .22) + zoom * (wide ? .075 : .14)));
+    // Compress very wide lanes into the same field without a hard stop
+    // at 3.63 m. Keep the vehicle camera scale independent of lane width.
+    const delta = road.width - 3.6;
+    const half = snap(wide ? 18 + 1.8*delta : cx - 10 + 5.5*delta/(1+.75*Math.abs(delta)));
+    const farRatio = (wide ? .38 : .22) + zoom * (wide ? .075 : .14);
+    const halfFar = snap(half * farRatio);
+    const scale = (wide ? 10 : 26);
     const cars = [];
     for (const car of road.cars) {
         const depth = 1 / (1 + car.x / (34 + 12 * zoom));
         const y = snap(top + 10 + depth * (bottom - top - (wide ? 30 : 36)));
-        const laneWidth = 2 * (halfFar + (half - halfFar) * (y - top) / (bottom - top));
+        const fraction = (y-top)/(bottom-top);
+        const pixelsPerMetre = scale * (farRatio+(1-farRatio)*fraction);
+        const laneWidth = 2 * (halfFar+(half-halfFar)*fraction);
         const ratio = ratios[car.kind];
         if (!ratio) continue;
         const x = wide ? snap(road.sign*car.lateral*laneWidth/road.width) : 0;
-        const width = snap(Math.min(Math.max(ratio > 1.8 ? 8 : 0, car.width/road.width*laneWidth),
+        // Preserve the slim rear view at distance while letting a
+        // motorcycle grow continuously through the old 8 px floor.
+        const body = car.width * pixelsPerMetre;
+        const size = car.kind === 'motorbike' ? Math.sqrt(7*7 + body*body) :
+            car.kind === 'cycle' ? Math.max(8,body) : body;
+        const width = snap(Math.min(size,
             .48*h, (y-2)/ratio));
         const height = snap(width * ratio);
         if (width < (ratio > 1.8 ? 4 : 7) || y-height < 1 || Math.abs(x)+width/2 > cx-3 ||

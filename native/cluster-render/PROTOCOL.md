@@ -1008,16 +1008,31 @@ change and the stock cluster keeps the other half.
 ### Frame guard
 
 The service holds what each target's canvases cost a second to a budget
-(`cluster-render.conf` `frame_*`; README.md "Frame guard"): the display's
-GPU by the pixels they draw (each draw a canvas's `w` x `h` x `samples`
-and its copy's `w` x `h`; one drawn every frame counted at
-`frame_display_fps`, 60), and the head unit's CPU by the service's own
-render of the target. A full 5 s window over either steps the target's
-canvases (not drawn `once`) down from every frame to 30, 20, 15 and 10
-draws a second, at least 15 s apart; a level comes back up after
-`frame_recover_ms` (60 s) with the cost at the level above within 80% of
-the budget. A canvas so paced keeps its picture between draws, as one drawn
-`once` does, and what its layers change shows at its next draw. Nothing
+(`cluster-render.conf` `frame_*`; README.md "Frame guard"). Neither is a
+hard cap on the hardware; both are proxies:
+
+- **GPU:** an area count, per target: each draw of a canvas counts its
+  `w` x `h` x `samples` and its copy's `w` x `h` (a canvas drawn every
+  frame counted at `frame_display_fps`, 60; one paced or drawn `once` as
+  often as it is drawn). It leaves out overdraw (a pixel drawn by several
+  parts counts once), the cost of a pass and of a shader, and the layers
+  drawn on the target itself. The cluster gives the head unit no GPU time,
+  so 125 Mpx/s (a target's whole canvas area, 2048x2048, 30 times a
+  second) is an area bound, not a measured GPU share.
+- **CPU:** the wall time of the service's render of the target on the head
+  unit (staging and flush, waits included), 150 ms a second; not a CPU
+  quota.
+
+A full 5 s window over either steps the target's canvases down from no
+limit to 30, 20, 15 and 10 draws a second, at least 15 s apart; a level
+comes back up after `frame_recover_ms` (60 s) with the cost at the level
+above within 80% of the budget. A canvas drawn every frame is then paced:
+it keeps its picture between draws and what its layers change shows at its
+next draw. A canvas drawn `once` is redrawn for a change at most that
+often, the changes in between drawn together. A canvas sampling another is
+drawn again only when that one is drawn, not at each flush between. A
+canvas the renderer does not let pace goes on drawn every frame, counted
+so, and is asked again. Nothing
 else slows: not the layers drawn on the target itself, not the stock
 cluster's content, and the service's priority never changes. Each change
 comes as a `frame_cap` event to every client and a `frames` line of the

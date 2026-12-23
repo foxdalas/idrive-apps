@@ -130,7 +130,7 @@ bool Canvas::attach(Graph *g)
 
 void Canvas::pace(uint32_t fps)
 {
-    if (spec_.once || fps == want_)
+    if (fps == want_)
         return;
     want_ = fps;
     drawn_ms_ = -1;
@@ -140,6 +140,12 @@ void Canvas::pace(uint32_t fps)
 
 void Canvas::apply_pace()
 {
+    /* drawn once: its passes stay render-once; its redraws, when it
+     * changes, are only held to the rate */
+    if (spec_.once) {
+        fps_ = want_;
+        return;
+    }
     if (!g_)
         return;
     const bool on = want_ != 0;
@@ -164,13 +170,23 @@ void Canvas::apply_pace()
         fps_ = want_;
 }
 
-bool Canvas::pace_pending() const { return g_ && (want_ != 0) != applied_; }
+bool Canvas::pace_pending() const { return g_ && !spec_.once && (want_ != 0) != applied_; }
+
+bool Canvas::draws_at(int64_t now_ms) const
+{
+    if (!handle_)
+        return false;
+    const bool rate_ok = !fps_ || drawn_ms_ < 0 || now_ms - drawn_ms_ >= 1000 / fps_;
+    if (spec_.once)
+        return dirty_ && rate_ok;
+    return enabled_ && rate_ok;
+}
 
 int64_t Canvas::wake_in_ms(int64_t now_ms) const
 {
     if (pace_pending())
         return kPaceRetryMs;
-    if (!g_ || !fps_ || !enabled_)
+    if (!g_ || !fps_ || (spec_.once ? !dirty_ : !enabled_))
         return -1;
     if (drawn_ms_ < 0)
         return 1;
@@ -205,20 +221,16 @@ Stage Canvas::stage(int64_t now_ms)
     staged_ = false;
     /* a pace the renderer took now goes in this flush */
     const bool took = pace_pending() && (apply_pace(), !pace_pending());
-    if (g_ && fps_ && enabled_) {
-        if (drawn_ms_ >= 0 && now_ms - drawn_ms_ < 1000 / fps_)
-            return took ? Stage::Wrote : Stage::Idle;
-        if (!g_->redraw(handle_))
-            return Stage::Failed;
-        drawn_ms_ = now_ms;
-        staged_ = true;
-        return Stage::Wrote;
-    }
-    if (!g_ || !dirty_ || !spec_.once)
+    drew_ = false;
+    /* paced, or drawn once and changed: drawn when its time has come; a
+     * change before then waits, kept, for that draw */
+    const bool paced = !spec_.once && fps_;
+    if (!g_ || !(paced || spec_.once) || !draws_at(now_ms))
         return took ? Stage::Wrote : Stage::Idle;
     if (!g_->redraw(handle_))
         return Stage::Failed;
-    staged_ = true;
+    drawn_ms_ = now_ms;
+    drew_ = staged_ = true;
     return Stage::Wrote;
 }
 

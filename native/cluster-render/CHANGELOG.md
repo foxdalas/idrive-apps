@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+The frame guard holds canvases drawn once too: their redraws for changes
+count against the budget and come at most at the guard's rate, the changes
+in between drawn together, and a canvas sampling a paced one is drawn again
+only when that one is. Its documentation says what its two figures are: an
+area proxy for the GPU and the wall time of the target's render, neither a
+hard cap.
+
 A canvas the renderer does not let the frame guard pace (or stop pacing)
 goes on drawn as it was, counted so, and is asked again until it takes;
 before, it was counted as paced while still drawn every frame, or left

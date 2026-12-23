@@ -855,10 +855,11 @@ void Compositor::guard_frames(int ti, Target &t, int64_t now_ms, uint64_t cpu_us
     bool any = false;
     for (const auto &ck : canvases_) {
         const Canvas &cv = *ck.second.canvas;
-        if (cv.target() != ti || !cv.attached() || cv.spec().once)
+        if (cv.target() != ti || !cv.attached())
             continue;
+        /* drawn once too: its redraws count (drawn_px) and are held */
         any = true;
-        if (!cv.paced() && cv.due())
+        if (!cv.spec().once && !cv.paced() && cv.due())
             every += cv.draw_pixels();
     }
     /* only the service's own canvases slow down: none, nothing to guard */
@@ -3038,7 +3039,8 @@ void Compositor::render_target(int ti, Target &t, int64_t now_ms)
                 wrote = wrote || s == Stage::Wrote;
                 failed = failed || s == Stage::Failed;
             }
-            if (cv.due())
+            /* what samples it draws again only when it is drawn now */
+            if (cv.draws_at(now_ms))
                 changed.insert(ck.first);
         }
         for (auto &ck : canvases_) {
@@ -3048,7 +3050,8 @@ void Compositor::render_target(int ti, Target &t, int64_t now_ms)
             const Stage s = cv.stage(now_ms);
             if (s == Stage::Idle)
                 continue;
-            t.drawn_px += cv.draw_pixels();
+            if (cv.drew())
+                t.drawn_px += cv.draw_pixels();
             staged_canvases.push_back(&cv);
             wrote = wrote || s == Stage::Wrote;
             failed = failed || s == Stage::Failed;

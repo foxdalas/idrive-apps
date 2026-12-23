@@ -4274,7 +4274,7 @@ static void frame_guard_over_socket()
     g = r.gpu.graph("panel");
     const FakeCanvas *fc = find(false);
     ok("frame guard: past the budget, the canvas paced, the client told 30 a second and why",
-       fc && fc->paced && cap_target == "panel" && cap_fps == 30 && cap_reason.find("the display's GPU") != std::string::npos);
+       fc && fc->paced && cap_target == "panel" && cap_fps == 30 && cap_reason.find("canvas area") != std::string::npos);
     ok("frame guard: the canvas drawn once not paced", find(true) && !find(true)->paced);
     const int before = fc ? fc->redraws : 0;
     r.pump(2000);
@@ -4503,6 +4503,120 @@ static void frame_guard_pace_refused()
         own = x;
     ok("pace refused: once taken, drawn every frame", own && own->paced() == 0 && !own->pace_pending() &&
                                                          canvas() && !canvas()->paced);
+}
+
+/* The frame guard holds canvases drawn once too: one redrawn for each
+ * change of its layer, changes every 10 ms past a budget of 1 Mpx/s, is
+ * redrawn at most 30 times a second once the guard steps (the changes in
+ * between drawn together), on a target with no other canvas; and one
+ * sampling a paced canvas is drawn again only when that one is drawn,
+ * not at every flush between. */
+static void frame_guard_once_canvases()
+{
+    Rig r;
+    r.sc.frame_guard.gpu_px = 1000000;
+    r.start();
+    cr::Client c("g65", r.path);
+    Events e;
+    e.wire(c);
+    r.clients = {&c};
+    r.pump(50);
+    cr::CanvasOptions co;
+    co.target = "panel";
+    co.w = 320;
+    co.h = 160;
+    co.once = true;
+    const uint32_t cv = c.canvas(co);
+    cr::LayerOptions in;
+    in.w = 320;
+    in.h = 160;
+    const uint32_t art = c.effect_in(cv, in, cr::EffectOptions{"#version 100\nprecision mediump float;\nuniform float u_t;\n"
+                                                               "void main(){gl_FragColor=vec4(u_t);}",
+                                                               "", 0});
+    cr::LayerOptions lo;
+    lo.target = "panel";
+    lo.klass = "overlay";
+    lo.w = 320;
+    lo.h = 160;
+    const uint32_t shown = c.effect(lo, cr::EffectOptions{"#version 100\nprecision mediump float;\n"
+                                                          "uniform sampler2D u_a;\nvarying vec2 v_uv;\n"
+                                                          "void main(){gl_FragColor=texture2D(u_a,v_uv);}",
+                                                          "", 0});
+    c.bind(shown, "u_a", cv);
+    auto run = [&](int ms) {
+        for (int t = 0; t < ms; t += 10) {
+            c.uniform(art, "u_t", {(float)(t % 1000) / 1000.0f});
+            r.pump(10);
+        }
+    };
+    auto redraws = [&]() {
+        FakeGraph *g = r.gpu.graph("panel");
+        return g && !g->shown.canvases.empty() ? g->shown.canvases.begin()->second.redraws : -1;
+    };
+    run(1000);
+    const int a0 = redraws();
+    run(1000);
+    const int fast = redraws() - a0;
+    run(5000);
+    const int b0 = redraws();
+    run(2000);
+    const int held = redraws() - b0;
+    const FrameGuard *fg = r.svc->compositor().frame_guard(1);
+    ok("once: a canvas drawn once, changed every 10 ms, past the budget: the guard steps",
+       fg && fg->fps() == 30 && fast > 60);
+    ok("once: then redrawn at most 30 times a second, its changes drawn together", held >= 50 && held <= 62);
+    if (fast <= 60 || held < 50 || held > 62)
+        std::printf("     %d redraws a second before, %d in 2 s after\n", fast, held);
+
+    /* a paced canvas P, a canvas Q drawn once sampling it, flushes every
+     * 10 ms from a layer on screen */
+    Rig r2;
+    r2.sc.frame_guard.gpu_px = 1000000;
+    r2.start();
+    cr::Client c2("g65", r2.path);
+    r2.clients = {&c2};
+    r2.pump(50);
+    cr::CanvasOptions pc;
+    pc.target = "panel";
+    pc.w = 320;
+    pc.h = 160;
+    const uint32_t P = c2.canvas(pc);
+    pc.once = true;
+    const uint32_t Q = c2.canvas(pc);
+    c2.effect_in(P, in, cr::EffectOptions{"#version 100\nprecision mediump float;\nvoid main(){gl_FragColor=vec4(1.0);}",
+                                          "", 0});
+    const uint32_t q = c2.effect_in(Q, in, cr::EffectOptions{"#version 100\nprecision mediump float;\n"
+                                                             "uniform sampler2D u_p;\nvarying vec2 v_uv;\n"
+                                                             "void main(){gl_FragColor=texture2D(u_p,v_uv);}",
+                                                             "", 0});
+    c2.bind(q, "u_p", P);
+    const uint32_t s2 = c2.effect(lo, cr::EffectOptions{"#version 100\nprecision mediump float;\n"
+                                                         "uniform sampler2D u_a;\nuniform float u_t;\nvarying vec2 v_uv;\n"
+                                                         "void main(){gl_FragColor=texture2D(u_a,v_uv)*u_t;}",
+                                                         "", 0});
+    c2.bind(s2, "u_a", Q);
+    auto run2 = [&](int ms) {
+        for (int t = 0; t < ms; t += 10) {
+            c2.uniform(s2, "u_t", {(float)(t % 1000) / 1000.0f});
+            r2.pump(10);
+        }
+    };
+    auto counts = [&](int *p, int *qq) {
+        FakeGraph *g = r2.gpu.graph("panel");
+        *p = *qq = -1;
+        if (g)
+            for (const auto &kv : g->shown.canvases)
+                (kv.second.spec.once ? *qq : *p) = kv.second.redraws;
+    };
+    run2(7000);
+    int p0, q0, p1, q1;
+    counts(&p0, &q0);
+    run2(2000);
+    counts(&p1, &q1);
+    ok("once: a canvas drawn once sampling a paced one drawn again only with it",
+       p1 - p0 >= 50 && p1 - p0 <= 62 && q1 - q0 <= p1 - p0 && q1 - q0 >= (p1 - p0) / 2);
+    if (!(p1 - p0 >= 50 && p1 - p0 <= 62 && q1 - q0 <= p1 - p0))
+        std::printf("     P %d, Q %d redraws in 2 s\n", p1 - p0, q1 - q0);
 }
 
 /* A client gone takes its canvases, the ones sharing another's buffers
@@ -6613,6 +6727,7 @@ int main()
     part_set_replay();
     uniform_count();
     frame_guard_pace_refused();
+    frame_guard_once_canvases();
     frame_guard_over_socket();
     animations_after_a_reconnect();
     values_over_socket();

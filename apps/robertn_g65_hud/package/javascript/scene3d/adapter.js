@@ -1,0 +1,337 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+'use strict';
+// The one place that knows what the renderer can do for the 3D scene.
+//
+// Everything the scene sends goes through here: canvases, mesh layers,
+// parts with G65 render states, geometry, uniforms, shared values,
+// links, binds and assets, in cluster-render protocol 1 (PROTOCOL.md).
+// Features the renderer may not have yet are used only when its hello
+// advertises them, each behind one flag below; without one the scene
+// runs on what protocol 1 has, and the difference is logged once:
+//
+//   canvas_samples  canvases with `samples` 4 (multisampled, resolved
+//                   before sampling); else canvases are single-sampled
+//   mesh_attrs      `M` mask bits 8, 16, 32 for a_texcoord1 (vec2),
+//                   a_texcoord2 (vec2), a_color1 (vec4), in that order
+//                   after colours; else extra attributes are packed into
+//                   unused components of a_normal, a_texcoord, a_color
+//   part_count      `set` with `ref`, `part`, `count` changes how many of
+//                   a part's instances are drawn, and the index bounds
+//                   count drawn instances; else unused instances are
+//                   collapsed in the vertex shader (u_count) and parts
+//                   that draw nothing hold a 3-index stub geometry
+//   mesh_parts      parts a mesh layer takes (else 16)
+//   layer_links     links a layer takes (else 32)
+//   canvas_depth    1: mesh layers drawn in one canvas with depth share
+//                   its depth buffer (else each clears depth: one depth
+//                   group must fit one layer's parts)
+//
+// Nothing here runs per frame: the renderer animates.
+const MASK = { normal: 1, texcoord: 2, color: 4, texcoord1: 8, texcoord2: 16, color1: 32 };
+const WIDTH = { position: 3, normal: 3, texcoord: 2, color: 4, texcoord1: 2, texcoord2: 2, color1: 4 };
+const ORDER = ['normal', 'texcoord', 'color', 'texcoord1', 'texcoord2', 'color1'];
+// Logical attributes of the converted meshes and their natural slots.
+const LOGICAL = { Position: 'position', Normal: 'normal', TextureCoordinate: 'texcoord',
+    TextureCoordinate1: 'texcoord1', TextureCoordinate2: 'texcoord2', Color: 'color', Color1: 'color1' };
+const MACRO = { Position: 'A_POS', Normal: 'A_NRM', TextureCoordinate: 'A_UV0', TextureCoordinate1: 'A_UV1',
+    TextureCoordinate2: 'A_UV2', Color: 'A_COL0', Color1: 'A_COL1' };
+const FACTOR = { Zero: 'zero', One: 'one', SrcAlpha: 'src_alpha', OneMinusSrcAlpha: 'one_minus_src_alpha',
+    DstAlpha: 'dst_alpha', OneMinusDstAlpha: 'one_minus_dst_alpha' };
+const OP = { Add: 'add', Subtract: 'subtract', ReverseSubtract: 'reverse_subtract', Min: 'min', Max: 'max' };
+const DEPTH = { Less: 'less', LessEqual: 'less_equal', Equal: 'equal', NotEqual: 'not_equal', Greater: 'greater',
+    GreaterEqual: 'greater_equal', Always: 'always', Never: 'never' };
+const CULL = { Disabled: 'none', BackFacing: 'back', FrontFacing: 'front' };
+// Protocol 1 bounds (PROTOCOL.md "Draw modes and instances").
+const BOUND = { part: 196605, layer: 393216, target: 786432 };
+const STUB_AFTER_MS = 10000, GEOMETRY_MS = 1000;
+
+// G65 render state (scene28 appearance state) to part fields.
+function partState(state) {
+    const out = {}, b = state.blending;
+    if (state.depthFunc === 'Disabled') out.depth = 0;
+    else {
+        if (!DEPTH[state.depthFunc]) throw new Error('depth function ' + state.depthFunc);
+        out.depth = 1;
+        out.depth_func = DEPTH[state.depthFunc];
+        out.depth_write = state.depthWrite ? 1 : 0;
+    }
+    if (!CULL[state.cull]) throw new Error('cull ' + state.cull);
+    out.cull = CULL[state.cull];
+    if (b.opColor === 'Disabled') out.blend = 'none';
+    else {
+        for (const f of [b.srcColor, b.dstColor, b.srcAlpha, b.dstAlpha])
+            if (!FACTOR[f]) throw new Error('blend factor ' + f);
+        Object.assign(out, { blend: 'alpha', blend_src: FACTOR[b.srcColor], blend_dst: FACTOR[b.dstColor],
+            blend_src_alpha: FACTOR[b.srcAlpha], blend_dst_alpha: FACTOR[b.dstAlpha],
+            blend_op: OP[b.opColor], blend_op_alpha: OP[b.opAlpha] });
+    }
+    if (state.colorWriteMask && state.colorWriteMask !== 'RGBA') out.color_mask = state.colorWriteMask.toLowerCase();
+    return out;
+}
+
+// Where each logical attribute's used components go. `use` maps a
+// logical name to the components the shader reads ('xyz', 'xy', 'x'...).
+// Returns { mask, slots: {physical: [[logical, comp] per component]},
+// macros: {logical: GLSL expression} }.
+function layout(use, ext) {
+    const slots = { position: [] }, macros = {};
+    const free = {};
+    for (const p of ORDER) if (ext || MASK[p] < 8) free[p] = WIDTH[p];
+    const place = (logical, comps, phys) => {
+        const start = (slots[phys] || []).length;
+        slots[phys] = (slots[phys] || []).concat(comps.split('').map((c) => [logical, c]));
+        free[phys] -= comps.length;
+        return 'xyzw'.slice(start, start + comps.length).split('').map((c) => 'a_' + phys + '.' + c);
+    };
+    const names = Object.keys(use).filter((n) => n !== 'Position');
+    const parts = {};
+    if (use.Position) { slots.position = 'xyz'.split('').map((c) => ['Position', c]); parts.Position = ['a_position.x', 'a_position.y', 'a_position.z']; }
+    // Natural slots first, then whatever room is left, largest first.
+    const rest = [];
+    for (const n of names) {
+        const phys = LOGICAL[n], comps = use[n];
+        if (free[phys] !== undefined && !(slots[phys] || []).length && comps.length <= free[phys]) parts[n] = place(n, comps, phys);
+        else rest.push(n);
+    }
+    rest.sort((a, b) => use[b].length - use[a].length);
+    for (const n of rest) {
+        let comps = use[n], got = [];
+        for (const p of ORDER) {
+            if (!comps.length) break;
+            if (!free[p]) continue;
+            const take = comps.slice(0, free[p]);
+            got = got.concat(place(n, take, p));
+            comps = comps.slice(take.length);
+        }
+        if (comps.length) throw new Error('attributes do not fit: ' + n);
+        parts[n] = got;
+    }
+    let mask = 0;
+    for (const p of Object.keys(slots)) if (p !== 'position' && slots[p].length) mask |= MASK[p];
+    for (const n of Object.keys(parts)) {
+        const e = parts[n], t = e.length === 1 ? 'float' : 'vec' + e.length;
+        // Swizzles of one attribute collapse; mixed ones build a vector.
+        const one = e.every((x) => x.split('.')[0] === e[0].split('.')[0]);
+        macros[n] = e.length === 1 ? e[0] : one ? e[0].split('.')[0] + '.' + e.map((x) => x.split('.')[1]).join('') :
+            t + '(' + e.join(', ') + ')';
+    }
+    return { mask, slots, macros };
+}
+function prelude(lay) {
+    const decl = ['position'].concat(ORDER).filter((p) => p === 'position' || lay.mask & MASK[p])
+        .map((p) => 'in vec' + WIDTH[p] + ' a_' + p + ';');
+    const defs = Object.keys(lay.macros).map((n) => '#define ' + MACRO[n] + ' ' + lay.macros[n]);
+    return decl.concat(defs).join('\n') + '\n';
+}
+// One `M` body from a mesh (pack.js shape: attrs as Float32Arrays).
+function geometryBody(ref, part, mesh, lay) {
+    const n = mesh.vertices, idx = mesh.indices;
+    const phys = ['position'].concat(ORDER).filter((p) => p === 'position' || lay.mask & MASK[p]);
+    let floats = 0;
+    for (const p of phys) floats += WIDTH[p] * n;
+    const b = Buffer.alloc(17 + floats * 4 + idx.length * 2);
+    b.writeUInt32LE(ref, 0);
+    b.writeUInt32LE(part, 4);
+    b.writeUInt32LE(n, 8);
+    b.writeUInt32LE(idx.length, 12);
+    b[16] = lay.mask;
+    let o = 17;
+    for (const p of phys) {
+        const w = WIDTH[p], cols = lay.slots[p] || [];
+        for (let v = 0; v < n; ++v) for (let c = 0; c < w; ++c) {
+            let x = 0;
+            if (c < cols.length) {
+                const a = mesh.attrs[cols[c][0]];
+                if (a) x = a.data[v * a.comps + 'xyzw'.indexOf(cols[c][1])];
+            }
+            b.writeFloatLE(x, o);
+            o += 4;
+        }
+    }
+    for (let i = 0; i < idx.length; ++i) { b.writeUInt16LE(idx[i], o); o += 2; }
+    return b;
+}
+const fmt = (v) => (Number.isInteger(v) ? String(v) : String(Math.fround(v)));
+
+class Adapter {
+    constructor(client, log) {
+        this.client = client;
+        this.log = log || { info() {}, warn() {} };
+        this.reset();
+    }
+    // A fresh connection: nothing the renderer had is there any more.
+    reset() {
+        const c = this.client.caps || {};
+        this.caps = {
+            msaa: +c.canvas_samples >= 4, attrs: c.mesh_attrs === 1, liveCount: c.part_count === 1,
+            parts: +c.mesh_parts > 16 ? +c.mesh_parts : 16, links: +c.layer_links > 32 ? +c.layer_links : 32,
+            sharedDepth: c.canvas_depth === 1
+        };
+        this.layers = new Map();
+        this.values = new Map();
+        this.noted = this.noted || new Set();
+        this.drawn = 0;
+    }
+    // What protocol 1 must offer for the scene at all.
+    missing() {
+        const c = this.client.caps || {};
+        return ['canvas', 'values', 'nodes', 'draw', 'instances', 'render_state', 'samplers']
+            .filter((k) => c[k] !== 1);
+    }
+    note(key, text) {
+        if (this.noted.has(key)) return;
+        this.noted.add(key);
+        this.log.warn('3D scene: ' + text);
+    }
+    _send(o) { return this.client.send(o); }
+
+    asset(o, pixels) {
+        const ref = this.client.sceneRef();
+        this._send(Object.assign({ op: 'asset', ref, target: 'hud' }, o));
+        const m = Buffer.alloc(14 + pixels.length);
+        m.writeUInt32LE(ref, 0);
+        pixels.copy(m, 14);
+        this.client.sendBinary(0x46, m);
+        return ref;
+    }
+    canvas(o) {
+        const ref = this.client.sceneRef(), msg = Object.assign({ op: 'canvas', ref, target: 'hud' }, o);
+        if (o.samples) {
+            if (this.caps.msaa) msg.samples = o.samples;
+            else {
+                delete msg.samples;
+                this.note('msaa', 'canvases are single-sampled: the renderer offers no canvas_samples (G65 draws 4 samples)');
+            }
+        }
+        this._send(msg);
+        return ref;
+    }
+    effect(o) {
+        const ref = this.client.sceneRef();
+        this._send(Object.assign({ op: 'layer', kind: 'effect', ref, target: 'hud', yield: 1, guide_hold: 0,
+            contend: 0, exclusive: 0 }, o));
+        return ref;
+    }
+    // A mesh layer; its camera is unused (our vertex shaders project).
+    mesh(o) {
+        const ref = this.client.sceneRef();
+        this._send(Object.assign({ op: 'layer', kind: 'mesh', ref, target: 'hud', yield: 1, guide_hold: 0,
+            contend: 0, exclusive: 0 }, o));
+        const layer = { ref, parts: new Map(), links: 0 };
+        this.layers.set(ref, layer);
+        return layer;
+    }
+    // A part: vs and fs bodies after the attribute prelude; `use` the
+    // logical attributes the vertex shader reads; `state` a G65 state.
+    part(layer, no, o) {
+        if (layer.parts.size >= this.caps.parts) throw new Error('layer ' + layer.ref + ' has ' + this.caps.parts + ' parts');
+        const lay = layout(o.use || { Position: 'xyz' }, this.caps.attrs);
+        const instances = o.instances || 1;
+        const count = instances > 1 || o.counted ? '#define U_COUNT 1\nuniform float u_count;\n' : '';
+        const head = '#version 300 es\nprecision highp float;\n';
+        const vs = head + prelude(lay) + count + o.vs, fs = head + o.fs;
+        const msg = Object.assign({ op: 'part', ref: layer.ref, part: no, vs, fs, instances }, partState(o.state));
+        if (o.parent) msg.parent = o.parent;
+        this._send(msg);
+        const p = { no, lay, instances, mesh: null, loaded: null, sentAt: -Infinity, idleSince: 0, active: false,
+            count: instances, indices: 0 };
+        layer.parts.set(no, p);
+        if (count) this.count(layer, no, 0);
+        return p;
+    }
+    // Uniform: values a number or an array; type for arrays.
+    uniform(layer, no, name, type, v) {
+        const arr = Array.isArray(v) || ArrayBuffer.isView(v) ? Array.from(v) : [v];
+        const msg = { op: 'uniform', ref: layer.ref, part: no, name, v: arr.map(fmt).join(' ') };
+        if (type) msg.type = type;
+        this._send(msg);
+    }
+    // How many instances draw: 0 hides the part.
+    count(layer, no, n) {
+        const p = layer.parts.get(no);
+        if (!p) return;
+        n = Math.max(0, Math.min(p.instances, n | 0));
+        if (n === p.count) return;
+        p.count = n;
+        if (this.caps.liveCount) this._send({ op: 'set', ref: layer.ref, part: no, count: n });
+        this.uniform(layer, no, 'u_count', null, n);
+        this.active(layer, no, n > 0);
+    }
+    // The mesh a part draws while active (pack.js mesh shape).
+    geometry(layer, no, mesh) {
+        const p = layer.parts.get(no);
+        p.mesh = mesh;
+        p.indices = mesh.indices.length;
+        if (p.instances === 1 && p.count === 1) p.active = true;
+        this.pump(layer, no, Date.now());
+    }
+    active(layer, no, on) {
+        const p = layer.parts.get(no);
+        if (!p || p.active === on) return;
+        p.active = on;
+        if (!on) p.idleSince = Date.now();
+        this.pump(layer, no, Date.now());
+    }
+    // Send what is due: the full mesh for an active part, a stub for one
+    // idle long enough, each at most once a second.
+    pump(layer, no, now) {
+        const p = layer.parts.get(no);
+        if (!p || !p.mesh) return;
+        let want = p.active ? 'full' : p.loaded === 'full' && !this.caps.liveCount && now - p.idleSince >= STUB_AFTER_MS ? 'stub' : p.loaded;
+        if (!p.loaded && !p.active) want = null;
+        if (!want || want === p.loaded || now - p.sentAt < GEOMETRY_MS) return;
+        const cost = (want === 'full' ? p.indices : 3) * p.instances;
+        const old = p.loaded === 'full' ? p.indices * p.instances : p.loaded === 'stub' ? 3 * p.instances : 0;
+        let inLayer = 0;
+        for (const q of layer.parts.values()) if (q !== p && q.loaded) inLayer += (q.loaded === 'full' ? q.indices : 3) * q.instances;
+        if (cost > BOUND.part || inLayer + cost > BOUND.layer || this.drawn - old + cost > BOUND.target) {
+            this.note('budget:' + layer.ref + ':' + no, 'part ' + no + ' of layer ' + layer.ref + ' waits: the renderer\'s index bounds are full');
+            return;
+        }
+        const mesh = want === 'full' ? p.mesh : stub(p.mesh);
+        this.client.sendBinary(0x4d, geometryBody(layer.ref, no, mesh, p.lay));
+        this.drawn += cost - old;
+        p.loaded = want;
+        p.sentAt = now;
+    }
+    tick(now) {
+        for (const l of this.layers.values()) for (const no of l.parts.keys()) this.pump(l, no, now);
+    }
+    transform(layer, no, t) { this._send(Object.assign({ op: 'transform', ref: layer.ref, part: no }, t)); }
+    value(type, v) {
+        const ref = this.client.sceneRef();
+        const val = { ref, type, anims: 0 };
+        this.values.set(ref, val);
+        this._send({ op: 'value', ref, target: 'hud', type, v: v.map(fmt).join(' ') });
+        return val;
+    }
+    set(val, v) { this._send({ op: 'value', ref: val.ref, v: v.map(fmt).join(' ') }); }
+    // keys: [[t, v...], ...] ms ascending; anim 1..16 replaces in place.
+    animate(val, anim, keys, interp) {
+        this._send({ op: 'animate', ref: val.ref, anim, keys: keys.map((k) => fmt(Math.round(k[0])) + ':' +
+            k.slice(1).map(fmt).join(',')).join(' '), loop: 0, interp: interp || 'linear' });
+    }
+    stop(val, anim) { this._send({ op: 'stop', ref: val.ref, anim }); }
+    link(layer, no, name, val) {
+        if (layer.links >= this.caps.links) throw new Error('layer ' + layer.ref + ' has ' + this.caps.links + ' links');
+        layer.links++;
+        this._send({ op: 'link', ref: layer.ref, part: no, name, value: val.ref });
+    }
+    bind(ref, no, sampler, asset) {
+        const msg = { op: 'bind', ref, sampler, asset };
+        if (no) msg.part = no;
+        this._send(msg);
+    }
+    setLayer(ref, o) { this._send(Object.assign({ op: 'set', ref }, o)); }
+    drop(ref) {
+        this.layers.delete(ref);
+        this._send({ op: 'drop', ref });
+    }
+}
+// Three indices at one point: draws nothing, carries every attribute.
+function stub(mesh) {
+    const attrs = {};
+    for (const a of Object.keys(mesh.attrs)) attrs[a] = { comps: mesh.attrs[a].comps, data: new Float32Array(mesh.attrs[a].comps) };
+    return { vertices: 1, indices: new Uint16Array([0, 0, 0]), attrs };
+}
+module.exports = { Adapter, partState, layout, prelude, geometryBody, BOUND, MASK };

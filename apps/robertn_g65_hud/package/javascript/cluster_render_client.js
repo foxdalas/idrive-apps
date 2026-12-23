@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Based on the cluster-render JS client, Copyright (C) 2026 Robert Nisipeanu.
 'use strict';
-// Image-only subset of the cluster-render client. No replay. The first
-// frame after every reconnect requires a new hello and a policy decision.
+// Subset of the cluster-render client: image layers, plus raw messages
+// for the 3D scene (scene3d/adapter.js builds those). No replay. The
+// first frame after every reconnect requires a new hello and a policy
+// decision; the 3D scene makes its objects again on each 'ready'.
 const net = require('net');
 const EventEmitter = require('events');
 const DEFAULT_PATH = '/dev/shm/cluster-render/render.sock';
@@ -83,7 +85,9 @@ class ClusterRender extends EventEmitter {
     }
     _reset() {
         this.ready = this.g65 = this.context030 = this.blocked = false;
+        this.caps = {};
         this.layers.clear();
+        this.tracked = new Set();
         this.inbuf = Buffer.alloc(0);
     }
     connect() {
@@ -132,11 +136,15 @@ class ClusterRender extends EventEmitter {
                 this.g65 = ev.g65_hud === 1 && ev.g65_context === 1 && ev.g65_split === 1 &&
                     ev.guarded_hud === 2 && ev.backend === 'id7' && String(ev.targets || '').split(',').indexOf('hud:800x480') >= 0;
                 this.context030 = this.g65;
+                this.caps = ev;
                 this.ready = true;
                 this.backoff = 0;
                 this.emit('ready');
             } else if (ev && ev.ev === 'target') {
                 this.emit('target', ev.target, ev.state, ev.hud_wait, ev.hud_over === 1);
+            } else if (ev && this.tracked.has(ev.ref)) {
+                if (ev.ev === 'layer') this.emit('scene_layer', ev.ref, ev.state, ev.reason);
+                else if (ev.ev === 'error') this.emit('scene_refused', ev.op, ev.ref, ev.reason);
             } else if (ev && this.layers.has(ev.ref)) {
                 if (ev.ev === 'layer') this.emit('layer', ev.ref, ev.state, ev.reason);
                 else if (ev.ev === 'error') this.emit('refused', ev.op, ev.ref, ev.reason);
@@ -163,6 +171,29 @@ class ClusterRender extends EventEmitter {
             this._over(), lanes));
         return true;
     }
+    // The 3D scene's own objects: a ref from the shared counter whose
+    // events come back as scene_layer and scene_refused.
+    sceneRef() {
+        const ref = this.nextRef++;
+        this.tracked.add(ref);
+        return ref;
+    }
+    // A JSON message, or a binary one (type byte and body), in order with
+    // everything else. False when there is no connection to send on.
+    send(obj) {
+        if (!this.g65 || !this.sock || this.sock.destroyed) return false;
+        this._send(obj);
+        return true;
+    }
+    sendBinary(type, body) {
+        if (!this.g65 || !this.sock || this.sock.destroyed) return false;
+        const m = header(type, body.length);
+        body.copy(m, 5);
+        if (!this.sock.write(m)) this.blocked = true;
+        return true;
+    }
+    /** Bytes written but not yet taken by the socket. */
+    backlog() { return this.sock ? this.sock.writableLength : 0; }
     // Only while set: switched off, the messages are as before.
     _over() {
         const o = this.overStock ? { over_stock: 1 } : {};

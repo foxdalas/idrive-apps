@@ -54,6 +54,10 @@ The app now carries the G65 head-up display's 3D scene: its road, vehicle,
 ribbon and assistance models and textures, converted from the G65 scene and
 checked against their hashes before use.
 
+The 3D scene draws the G65's camera view and its generic road (one lane
+from behind the car to 150 m ahead), faded in and out with the G65's
+scene types and masked at the top of the frame as in the G65.
+
 ## 0.2.8
 
 The turn's approach phase now follows BMW navigation's guiding step, as

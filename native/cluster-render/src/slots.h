@@ -682,6 +682,10 @@ public:
     void hud_instruction(int i, uint64_t owner, bool standalone = false, bool over = false);
     const char *hud_window() const;
     bool hud_hidden(int i) const;
+    // KOMBI reports the HUD slot 0x323 disabled (status 0): any layer of
+    // a target on it is revoked at once (hud_hidden).
+    bool hud_slot_revoked(int i) const;
+    static constexpr uint64_t kHudSlotId = 0x323;
     // Shown over stock HUD content that KOMBI parked or unmapped for us.
     bool hud_over_shown(int i) const;
     /* True when the target is requested (Acquiring, Parked, Shown,

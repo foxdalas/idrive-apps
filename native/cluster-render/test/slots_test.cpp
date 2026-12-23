@@ -6424,6 +6424,58 @@ static void hud_roadbook_030()
     }
 }
 
+// Drive journal 2026-12-23 16:33:30.612: KOMBI set slot 0x323 to status 0
+// while our row still counted as mapped; the client released 6 ms later.
+// A disabled HUD slot revokes our layer at once, in the ordinary offer
+// (hud_normal) and over stock content alike. Other targets, and the
+// ordinary flow without it, are unchanged.
+static void hud_slot_disabled()
+{
+    const uint64_t road = 0x01000210, phone = 0x01000211;
+    for (int over = 0; over < 2; ++over) {
+        FakePort port;
+        FakeScenes scenes;
+        SlotManager m{&port, &scenes};
+        TargetSpec hud;
+        hud.name = "hud"; hud.slot = 0x323; hud.scene_id = kPanelScene;
+        hud.width = 800; hud.height = 480;
+        hud.yield_slots = {0x300, 0x321, 0x322};
+        m.add(hud);
+        TargetSpec guide;
+        guide.name = "guide"; guide.slot = kGuideSlot; guide.scene_id = kGuideScene;
+        guide.width = 800; guide.height = 480;
+        m.add(guide);
+        int64_t now = 100000;
+        const auto run = [&](int ms) { for (int d = 0; d < ms; d += 10) m.tick(now += 10); };
+        calls.clear();
+        m.on_other_foreground(road, now);
+        m.on_slots({{0x300, 2, phone, 1024, 3}, {0x300, 2, road, 0, 1},
+                    {0x301, 1}, {0x302, 1}, {0x321, 1}, {0x322, 1}, {0x323, 1}}, now);
+        m.want(0, true, false, false, true);
+        m.hud_instruction(0, 47, over != 0, over != 0);
+        run(1600);
+        ok("hud 323 disabled: the ordinary offer as before", m.requested(0) && m.hud_hidden(0));
+        m.on_shown(kPanelScene, now);
+        m.on_turn_visibility(road, 3);
+        m.on_slots({{0x300, 0, phone, 1024, 3}, {0x300, 0, road, 0, 3}, {0x301, 0}, {0x302, 0}}, now);
+        m.on_slots({{0x323, 2, kPanelScene, 0, 1}}, now);
+        run(2200);
+        ok("hud 323 disabled: shown before", m.requested(0) && !m.hud_hidden(0) &&
+                                             m.status(0).state == TargetState::Shown);
+        logged();
+        // Status 0 with our row still mapped: hidden in the same report,
+        // before any tick and before the client releases.
+        m.on_slots({{0x323, 0, kPanelScene, 0, 1}}, now);
+        ok("hud 323 disabled: revoked at once, our row still mapped", m.hud_hidden(0) && m.hud_slot_revoked(0));
+        ok("hud 323 disabled: logged", has(logged(), "slot 0x323 disabled (status 0, was 2): revoked"));
+        ok("hud 323 disabled: another target is not affected", !m.hud_slot_revoked(1) && !m.hud_hidden(1));
+        run(10);
+        ok("hud 323 disabled: stays hidden while disabled", m.hud_hidden(0));
+        m.on_slots({{0x323, 2, kPanelScene, 0, 1}}, now);
+        ok("hud 323 disabled: enabled again, no longer revoked", !m.hud_slot_revoked(0));
+    }
+}
+
 // 030 after a shared pop-up. The compact navigation layout can be the
 // surviving foreground, or briefly coexist with an older 210 callback.
 static void hud_compact_030()
@@ -6787,6 +6839,7 @@ int main()
     hud_auto();
     hud_high3_interlock();
     hud_roadbook_030();
+    hud_slot_disabled();
     hud_roadbook_unmapped_neighbour();
     hud_over_off_unchanged();
     hud_over_route_302();

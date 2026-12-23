@@ -413,6 +413,11 @@ void SlotManager::hud_instruction(int i, uint64_t owner, bool standalone, bool o
 bool SlotManager::hud_hidden(int i) const
 {
     const auto &t = t_[i];
+    // KOMBI disabled the HUD slot (status 0): our layer is revoked at
+    // once, whatever our row still says, without waiting for the client
+    // to release it (drive journal 2026-12-23 16:33:30.612).
+    if (hud_slot_revoked(i))
+        return true;
     if (t.hud_offer && (!t.hud_confirmed || t.hud_offer != t.hud_owner || t.hud_declined))
         return true;
     // An attempt over stock content stays transparent until KOMBI has
@@ -2762,8 +2767,14 @@ void SlotManager::settle_loss(int i, Holder h, bool removal, const std::string &
         t.ladder = ladder;   /* the display's lock, not a contest for the slot */
 }
 
+bool SlotManager::hud_slot_revoked(int i) const
+{
+    return specs_[i].slot == kHudSlotId && slot_status(kHudSlotId) == 0;
+}
+
 void SlotManager::on_slots(const std::vector<SlotInfo> &slots, int64_t now_ms)
 {
+    const int hud_was = slot_status(kHudSlotId);
     /* A slot named in the report is replaced by its rows there; one it
      * leaves out keeps its last rows. */
     std::map<uint64_t, std::vector<SlotInfo>> rows;
@@ -2890,6 +2901,12 @@ void SlotManager::on_slots(const std::vector<SlotInfo> &slots, int64_t now_ms)
         if (s.status == 0)
             d = now_ms;
     }
+    if (hud_was != 0 && slot_status(kHudSlotId) == 0)
+        for (size_t i = 0; i < t_.size(); i++)
+            if (specs_[i].slot == kHudSlotId && (t_[i].requested || t_[i].status.state != TargetState::Idle))
+                log_info("target %s: slot 0x%llx disabled (status 0, was %d): revoked, hidden at once (target %s); %s",
+                         specs_[i].name.c_str(), (unsigned long long)kHudSlotId, hud_was,
+                         target_state_name(t_[i].status.state), rows_text(kHudSlotId).c_str());
     for (const auto &kv : away)
         away_[kv.first] = kv.second;
     for (const auto &kv : disabled)

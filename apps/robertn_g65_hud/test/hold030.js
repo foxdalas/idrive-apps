@@ -91,7 +91,8 @@ const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 214748364
     assert(80 * (k - 84) >= 500, 'continuity on both clocks before the road returns');
 }
 // Clock drift of +550 ppm for 30 min stays displayable; a +900 ms step
-// (beyond PLAYOUT + FRESH_MS) stays hidden until the 1 ms/s rise absorbs it.
+// (beyond PLAYOUT + FRESH_MS) stays hidden until the 1 ms/s rise absorbs it
+// and the render point is back between real samples (about 500 s).
 {
     const s = stream(), { t } = s;
     let hidden = 0;
@@ -103,14 +104,52 @@ const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 214748364
     const step = stream();
     for (let k = 0; k <= 750; ++k) step.at(80 * k, 80 * k);
     let early = 0, late = 0;
-    for (let k = 751; k <= 7500; ++k) {
+    for (let k = 751; k <= 9500; ++k) {
         step.at(80 * k, 80 * k + 900);
         const v = step.t.view(true, true);
         if (v && 80 * k > 60000 + 2000 && 80 * k < 60000 + 150000) early++;
-        if (v && 80 * k > 60000 + 320000) late++;
+        if (v && 80 * k > 60000 + 560000) late++;
     }
     assert.strictEqual(early, 0, 'a lasting latency step is not absorbed quickly');
     assert(late > 1000, 'a lasting step is absorbed eventually');
+}
+// Review regressions, in both motion modes.
+for (const animate of [true, false]) {
+    // 1. Recovery never lifts the dry limits: a burst after an outage that
+    // the render clock has already exhausted never reopens the road.
+    const s = stream(), { t } = s;
+    s.at(0, 0);
+    t.clear('stale');
+    for (let k = 1000; k <= 1500; k += 100) s.at(k, 1660);
+    for (let now = 1660; now <= 2300; now += 50) {
+        s.set(now);
+        const v = t.view(animate, true);
+        if (!v) continue;
+        const ahead = t.point(now) - 17000 - 1500;
+        for (const car of v.cars) assert(ahead <= DRY_MS && car.alpha <= Math.min(1, 1 - ahead / DRY_MS) + 1e-9,
+            'recovery drew a vehicle ' + ahead + ' ms past the newest sample at ' + car.alpha);
+    }
+    s.set(2300);
+    const late = t.view(animate, true);
+    assert(!late || !late.cars.length, 'an 800 ms old vehicle is never drawn');
+    // 2. A received withdrawal wins even across a gap too long to interpolate.
+    for (const gap of [299, 300, 350]) for (const id of [null, 26]) {
+        const w = stream();
+        for (let k = 0; k <= 1000; k += 100) w.at(k, k);
+        w.at(1000 + gap, 1000 + gap, 24, id);
+        w.set(1500);
+        const v = w.t.view(animate, true);
+        assert(!v || !v.cars.some((c) => c.id === 25), 'withdrawn vehicle drawn after a ' + gap + ' ms gap');
+    }
+    // 3. Without motion the same leases and fades apply.
+    const m = stream();
+    for (let k = 0; k <= 1000; k += 100) m.at(k, k);
+    m.set(1500);
+    const dry = m.t.view(animate, true);
+    assert(dry.cars.length === 1 && dry.cars[0].alpha <= .5 + 1e-9 && dry.alpha === 1, 'fading from the first dry ms');
+    m.set(1700);
+    const lanes = m.t.view(animate, true);
+    assert(!lanes.cars.length && lanes.alpha < 1 && lanes.assist === null && !lanes.acc, 'vehicles and cues gone past DRY_MS');
 }
 // hud_alive is never skipped behind a blocked texture write.
 {

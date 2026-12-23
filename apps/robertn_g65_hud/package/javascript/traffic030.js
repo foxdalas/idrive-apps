@@ -368,19 +368,32 @@ class Traffic030 {
             this.laneVis = Math.min(1, this.laneVis + dt / RETURN_MS);
         }
         // After an outage, require continuity on both clocks before the
-        // road returns. Never after a dry spell inside the buffer.
+        // road returns, and a live buffer: a burst already exhausted on the
+        // render clock never reopens it. Never after a dry spell inside it.
         if (forDisplay && this.recovering) {
             const newest = samples[samples.length - 1];
-            if (now - this.firstArrival < 500 || newest.stamp - this.since < 500) return null;
+            if (dryMs > 0 || now - this.firstArrival < 500 || newest.stamp - this.since < 500) return null;
             this.recovering = false;
             this.vis = this.laneVis = 1;
         }
-        const show = this.vis > 0;
+        // Hard limits from the samples alone; no ramp or recovery state can
+        // raise visibility above them. Vehicles and their cues live only
+        // while r < a.stamp + FRESH_MS and at most DRY_MS past the newest.
+        const vis = Math.min(this.vis, dryMs > 0 ? Math.max(0, 1 - dryMs / DRY_MS) : 1);
+        const laneVis = Math.min(this.laneVis, Math.max(0, 1 - Math.max(0, dryMs - DRY_MS) / LANE_HOLD_MS));
+        const show = vis > 0 && r - a.stamp < FRESH_MS;
         // Once the vehicles are gone, so is every cue tied to them.
         const quiet = show ? null : { cars: [], acc: false, gap: 0, change: 0, assist: null, assistGap: 0 };
+        // The next received sample decides identity, even across a gap too
+        // long to interpolate: a vehicle it no longer has is never drawn.
+        const kept = (car) => !b || same(b.car, car) || b.adjacent.some((o) => same(o, car));
         if (!animate) {
-            // Without motion: the newest drawable sample, same visibility.
-            return Object.assign({}, this.road || ref, quiet);
+            // Without motion: the newest drawable sample, under the same
+            // leases and fades (no positions are interpolated).
+            const latest = this.road || ref;
+            return Object.assign({}, latest, quiet, show ? { cars: latest.cars.filter(kept).map((car) =>
+                Object.assign({}, car, { alpha: fade(r - car.since, VEHICLE_IN) * vis })) } : null,
+            { alpha: fade(r - this.since, ROAD_IN) * laneVis });
         }
         const span = live ? b.stamp - a.stamp : 0;
         const t = live ? Math.max(0, Math.min(1, (r - a.stamp) / span)) : 0;
@@ -393,7 +406,7 @@ class Traffic030 {
         const width = live ? mix(ra.width, rb.width, t) : ra.width + rate((s) => s.width) * ahead;
         const offset = live ? mix(ra.offset, rb.offset, t) : ra.offset + rate((s) => s.offset) * ahead;
         const cars = [];
-        if (show) for (const car of ref.cars) {
+        if (show) for (const car of ref.cars.filter(kept)) {
             const inLane = car.lane === a.lane;
             const get = (s) => inLane ? s.car : s.adjacent.find((o) => o.lane === car.lane && same(o, car));
             const select = (s) => {
@@ -403,7 +416,7 @@ class Traffic030 {
             const x = filtered(samples, i, select, bodyLimits);
             if (!x) continue;
             const y = live ? filtered(samples, i + 1, select, bodyLimits) : null;
-            let pose, alpha = fade(r - car.since, VEHICLE_IN) * this.vis;
+            let pose, alpha = fade(r - car.since, VEHICLE_IN) * vis;
             if (y) pose = { x: longitudinal(x, y, t, span), lateral: mix(x.lateral, y.lateral, t),
                 width: mix(x.width, y.width, t) };
             else if (live) continue;   // gone by the next sample: never drawn past it
@@ -425,7 +438,7 @@ class Traffic030 {
         return Object.assign({}, ref, quiet, { width, cars, sides, offset:ref.sign*offset,
             gapPhase:fade(r-[a, b, samples[1]].map((s) => s && s.gapSince).concat(this.since).find((v) => v != null),250),
             phase:fade(r-a.changeSince, 500),
-            alpha:fade(r-this.since, ROAD_IN) * this.laneVis });
+            alpha:fade(r-this.since, ROAD_IN) * laneVis });
     }
 }
 module.exports = { Traffic030, sceneFrame, FRESH_MS, PLAYOUT, DRY_MS, LANE_HOLD_MS };

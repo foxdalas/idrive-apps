@@ -60,7 +60,9 @@ for (const drive of drives()) {
                 vehicles++;
                 const last = seen.filter((s) => s.ids.has(car.id) && s.stamp <= point + FRESH_MS).pop();
                 assert(last && now < t.origin + last.stamp + PLAYOUT + FRESH_MS, drive.name + ': vehicle past its lease');
-                assert(!t.dry || point - seen.filter((s) => s.stamp <= point).pop().stamp <= DRY_MS);
+                const dryMs = point - seen.filter((s) => s.stamp <= point).pop().stamp;
+                assert(!t.dry || (dryMs <= DRY_MS && car.alpha <= 1 - dryMs / DRY_MS + 1e-9),
+                    drive.name + ': vehicle at ' + car.alpha + ' ' + dryMs + ' ms into a dry spell');
                 if (ahead && !ahead.ids.has(car.id)) ghosts++;
             }
         }
@@ -71,7 +73,8 @@ for (const drive of drives()) {
     // 0.2.6 on the same rows: 25.8% / 4 toggles and 88.6% / 19 toggles.
     // Drive 1 has frames over a second late, beyond PLAYOUT + FRESH_MS:
     // those are never drawn, so part of that minute stays dark by design.
-    const floor = drive.name.startsWith('drive 1') ? { share: .40, toggles: 6 } : { share: .94, toggles: 2 };
+    const floor = drive.name.startsWith('drive 1, 14:49') ? { share: .40, toggles: 6 } :
+        drive.name.startsWith('drive 1, 14:56') ? { share: .80, toggles: 8 } : { share: .94, toggles: 2 };
     assert(share >= floor.share, drive.name + ' shown ' + share);
     assert(toggles <= floor.toggles, drive.name + ' toggles ' + toggles);
     assert.strictEqual(ghosts, 0, drive.name + ': a vehicle the next sample no longer has');

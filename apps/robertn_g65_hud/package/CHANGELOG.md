@@ -31,6 +31,9 @@ standby, dimmer while you override it, and a green prompt when ACC
 offers to drive off after a stop. Takeover requests stay BMW's own
 warning. ACC status in road view switches all ACC cues off.
 
+Lane arrows that combine several directions, lane class labels and lane
+separators are no longer cut off at the top or bottom of the lane row.
+
 ## 0.2.6
 
 Keep the turn arrow and lane row through a step that lapses for one

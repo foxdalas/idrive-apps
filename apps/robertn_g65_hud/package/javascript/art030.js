@@ -314,11 +314,12 @@ class Art030 {
         const glyphs = Array.from(token, c => this.road.get(c));
         if (glyphs.some(g => !g)) return false;
         const advance = glyphs.reduce((n,g) => n + g.step, 0);
-        const scale = Math.min(.54, 31/advance);
+        // The whole cell stays within donor rows 6..30, the strip's crop.
+        const scale = Math.min(.5, 31/advance);
         let x = cx - advance*scale/2;
         for (const g of glyphs) {
             this.unpack(g);
-            cv._blit(g, 0, 0, g.w, g.h, x+g.x*scale, 33+g.y*scale, scale, ink);
+            cv._blit(g, 0, 0, g.w, g.h, x+g.x*scale, 30+g.y*scale, scale, ink);
             x += g.step*scale;
         }
         const directions = (lane.follows || [lane.follow]).concat(lane.others || []).filter(d => d && d !== 'NONE');
@@ -326,8 +327,8 @@ class Art030 {
         if (directions.length === 1 && Number.isInteger(index)) {
             const start = LANES + index*1024;
             cv._blit({ alpha:this.buf.slice(start,start+1024), atlasW:32 },
-                0, 0, 32, 32, cx-10, 2, .625, lane.hi ? ink : DIM);
-        } else arrows.drawLaneArrows(cv, lane, cx, 11, .58, lane.hi ? ink : DIM, DIM);
+                0, 0, 32, 32, cx-8.5, 5, .53, lane.hi ? ink : DIM);
+        } else arrows.drawLaneArrows(cv, lane, cx, 12.5, .5, lane.hi ? ink : DIM, DIM);
         return true;
     }
 
@@ -344,9 +345,9 @@ class Art030 {
             // are drawn only when the full source row is unambiguous.
             if (i && row.markers && row.markers.length === row.lanes.length+1) {
                 const marker = window.markers[i], x = cx - step/2 - 1;
-                if (marker === 'SOLID') cv.fillRect(x, 4, 2, 28, DIM);
+                if (marker === 'SOLID') cv.fillRect(x, 6, 2, 24, DIM);
                 if (marker === 'DASHED')
-                    for (let y = 4; y < 32; y += 10) cv.fillRect(x, y, 2, 6, DIM);
+                    for (let y = 6; y < 30; y += 9) cv.fillRect(x, y, 2, 6, DIM);
             }
             if (lane.info === 'BLOCKED') {
                 cv.line(cx-8,10,cx+8,26,3,DIM);
@@ -358,7 +359,8 @@ class Art030 {
             const all = Array.from(new Set((lane.others || []).concat(selected)));
             const plain = all.every((d) => ['LEFT', 'RIGHT', 'STRAIGHT_ON'].indexOf(d) >= 0);
             if (lane.info === 'ELLIPSIS' || !all.length || (all.length > 1 && !plain) || !Number.isInteger(LANE[all[0]])) {
-                arrows.drawLaneArrows(cv, lane, cx, 18, 0.97, lane.hi ? ink : DIM, DIM);
+                // 0.8 keeps every combination inside the strip's crop (rows 6..30).
+                arrows.drawLaneArrows(cv, lane, cx, 18, 0.8, lane.hi ? ink : DIM, DIM);
                 return;
             }
             const straight = all.indexOf('STRAIGHT_ON') >= 0;

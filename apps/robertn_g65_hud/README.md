@@ -299,7 +299,9 @@ app and renderer on a bench. Optical timing on the glass is unverified.
 - **Own lane marker** reads `carPositionLaneIndex` from BMW navigation
   only, as a 0-based index like `recommendedCarPositionLaneIndex`. It
   appears after two different in-range values on the route and two equal
-  notifications in a row. 255 is unknown. Any value outside the row
+  notifications in a row. 255 is unknown. While it shows, that row's
+  arrows are squeezed by about 4 % so the marker sits below them with a
+  clear pixel row between. Any value outside the row
   disables it until the next route. The convention is unverified on a car.
   The renderer log records `index=<raw>/<lanes>` on the lane status line.
 - With street names enabled, BMW Road view can show a named junction

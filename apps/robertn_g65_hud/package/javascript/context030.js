@@ -381,11 +381,15 @@ function context(art, plan) {
     }
     return bytes(cv);
 }
+// With a lane marker the arrows (donor rows 5..30) are squeezed by about
+// 4 % into rows 1..19, leaving row 20 clear above the marker in rows
+// 21..22. The strip's outer rows always stay empty.
+const SQUEEZE = { top: 5 - 25 / 18, step: 25 / 18 };
 // The 320 x 44 donor lane buffer is a white coverage mask. Crop empty
 // margins, then box-filter each 4 x 4 group into 3 x 3 pixels. This keeps
 // diagonal tips, dim secondary directions and both edge ellipses.
 function laneStrip(art, lanes) {
-    const out = filterLanes(art, lanes);
+    const out = filterLanes(art, lanes, lanes && lanes.ccp != null && ccpVisible(lanes));
     if (!out) return null;
     if (lanes.ccp == null && lanes.bar == null && !lanes.next) return out;
     // Extras draw at the strip's own pitch, unfiltered, after the arrows.
@@ -399,8 +403,8 @@ function laneStrip(art, lanes) {
     const w = lanes.ccp == null ? -1 : lanes.ccp - g.from;
     if (w >= 0 && w < g.count) {
         const cx = at(w);
-        canvas.triangle([[cx - 5, 23.6], [cx, 18.6], [cx + 5, 23.6]], [232, 244, 255, 255]);
-        canvas.triangle([[cx - 3, 23], [cx, 20.2], [cx + 3, 23]], CCP);
+        // Rows 21-22 only: row 20 stays clear and so does the bottom row.
+        canvas.triangle([[cx - 4.5, 22.95], [cx, 21.05], [cx + 4.5, 22.95]], CCP);
     }
     // LaneGuidingView Bargraph: a narrow bar right of the lanes whose
     // active part drains towards the junction.
@@ -424,6 +428,10 @@ function laneStrip(art, lanes) {
     return out;
 }
 const CCP = [0, 136, 255, 255];
+function ccpVisible(lanes) {
+    const g = laneGeometry(lanes), w = lanes.ccp - g.from;
+    return w >= 0 && w < g.count;
+}
 const BAR_TRACK = [255, 255, 255, 70];
 // Second row: the strip's 3/4 donor scale reduced by 2/3 (1/2 overall),
 // cropped to its lanes. Coverage only, tinted like the companion arrow.
@@ -453,12 +461,17 @@ function laneView(lanes, on) {
     if (!on.ccp) delete out.ccp;
     return out;
 }
-function filterLanes(art, lanes) {
+function filterLanes(art, lanes, squeeze) {
     const source = art.lanes(lanes);
     if (!source) return null;
     const out = Buffer.alloc(ROW.w * ROW.h * 4);
     for (let y = 0; y < ROW.h; ++y) {
-        const wy = y % 3 + 1, top = (2 + Math.floor(y * 4 / 3)) * 320;
+        let wy = y % 3 + 1, top = (2 + Math.floor(y * 4 / 3)) * 320;
+        if (squeeze) {
+            const sy = SQUEEZE.top + y * SQUEEZE.step, r = Math.floor(sy);
+            if (r + 1 >= 44) continue;
+            wy = (sy - r) * 4; top = r * 320;
+        }
         for (let x = 0; x < ROW.w; ++x) {
             const wx = x % 3 + 1, i = (top + 20 + Math.floor(x * 4 / 3)) * 4 + 3;
             const a = source[i] * (4 - wx) + source[i + 4] * wx;

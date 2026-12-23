@@ -21,7 +21,15 @@ const tool = (f) => path.join(__dirname, f);
 const frames = path.join(folder, 'Frames');
 fs.mkdirSync(frames, { recursive: true });
 const catalog = [];
+// Nothing of ours may touch a frame's outermost pixel: that would be
+// clipping. Bench frames are full KOMBI scenes and span the display.
+function unclipped(cv, name) {
+    const { w, h, d } = cv, at = (x, y) => d[(y * w + x) * 4 + 3];
+    for (let x = 0; x < w; ++x) assert(!at(x, 0) && !at(x, h - 1), name + ' clipped at the top or bottom');
+    for (let y = 0; y < h; ++y) assert(!at(0, y) && !at(w - 1, y), name + ' clipped at a side');
+}
 function image(group, key, title, cv, note, extra) {
+    if (group === 'live') unclipped(cv, group + '-' + key);
     const file = 'Frames/' + group + '-' + key + '.png';
     fs.writeFileSync(path.join(folder, file), cv.png(7));
     catalog.push(Object.assign({ key, file, title, group, w: cv.w, h: cv.h, note }, extra));

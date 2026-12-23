@@ -596,8 +596,14 @@ void SlotManager::hud_over_track(int i, int64_t now_ms)
     for (int k = 0; k < 3; ++k) {
         auto &ep = t.hud_ep[k];
         const int p = over_present(k);
-        if (p < 0 || ep.state == Target::HudEpisode::State::Pending)
+        if (ep.state == Target::HudEpisode::State::Pending)
             continue;
+        // No rows reported (the display away or not yet listed): absence
+        // is unknown, so it starts over. The episode stays as it is.
+        if (p < 0) {
+            ep.gone_ms = -1;
+            continue;
+        }
         if (p) {
             if (!ep.content) {
                 ep = Target::HudEpisode{};
@@ -2202,7 +2208,9 @@ void SlotManager::on_availability(bool up, int64_t now_ms)
         t_[i].hud_offer = 0;
         t_[i].hud_fetch_retries = 0;
         t_[i].hud_confirmed = t_[i].hud_declined = t_[i].hud_unconfirmed = false;
-        t_[i].hud_over_declined = false;   /* the episodes stay latched */
+        t_[i].hud_over_declined = false;
+        for (auto &ep : t_[i].hud_ep)
+            ep.gone_ms = -1;   /* the episodes stay latched; absence counts again from the next table */
     }
     away_.clear();
     disabled_.clear();

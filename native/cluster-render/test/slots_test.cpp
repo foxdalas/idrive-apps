@@ -5916,6 +5916,40 @@ static void hud_over_explicit()
     }
 }
 
+// Codex review f3b38fa, gap.cpp: time without a slot table is not absence.
+static void hud_over_offline()
+{
+    for (int n = 0; n < 2; ++n) {
+        OverRig r;
+        r.m.want(0, true, false, false, true);
+        r.owner(47, true);
+        r.m.on_turn_visibility(OverRig::popup, 1);
+        r.window(1);
+        r.run(1600);
+        r.grant_window(1, 3);
+        r.run(50);
+        r.m.on_slots({{0x321, 2, OverRig::popup, 0, 1}}, r.now);
+        r.m.on_turn_visibility(OverRig::popup, 1);
+        r.run(50);
+        r.window_gone();
+        r.run(30);
+        r.m.on_availability(false, r.now);
+        r.now += n ? 2000 : 100;
+        r.m.on_availability(true, r.now);
+        r.owner(47, true);
+        r.m.want(0, true, false, false, true);
+        r.window_gone();
+        r.run(20);
+        r.window(1);
+        r.m.on_turn_visibility(OverRig::popup, 1);
+        joined();
+        r.run(1700);
+        ok(n ? "hud over offline: 2 s without the display is not absence: still refused"
+             : "hud over offline: 100 ms without the display: still refused",
+           !r.m.requested(0) && !has(joined(), "request hud"));
+    }
+}
+
 static void hud_over_unknown()
 {
     for (int n = 0; n < 5; ++n) {
@@ -6508,6 +6542,7 @@ int main()
     hud_over_fetch_retry();
     hud_over_explicit();
     hud_over_unknown();
+    hud_over_offline();
     hud_after_popup_030();
     hud_compact_030();
     {

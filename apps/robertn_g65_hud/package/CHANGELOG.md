@@ -36,6 +36,11 @@ When BMW navigation recalculates the route, the HUD keeps the last turn
 for 3 s and then clears until the new route's first turn, as the G65
 does, instead of showing a circular arrow for up to 20 s.
 
+For diagnosing missing speed camera notices, the app log now records
+how many events BMW navigation returns for each query, and once per
+route what a camera query with unreliable events and alerts returns.
+Nothing new is shown on the HUD.
+
 ## 0.2.7
 
 Road view flickers far less. It is drawn 0.4 s behind the car's

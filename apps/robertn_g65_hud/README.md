@@ -390,6 +390,14 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   retried on the next poll, then after 2 s, then every 5 s. An empty
   reply clears the panel at once.
   The car logs examined so far contain no verified example of this event.
+  To find out why, the app log records the raw element count of each
+  event list query (`event list manoeuvres|cameras|road: N elements`),
+  when it changes. Once per route, one camera query also sets
+  `ENABLE_UNRELIABLE` (option 4) and asks for `INCLUDE_ALERTS` (16), and
+  the log gets one `camera probe` line with the element kinds, how many
+  were unreliable and what the panel made of it. Unreliable cameras are
+  still dropped on our side, so the probe changes nothing on the HUD. If
+  BMW rejects that view, the next probe leaves out the alerts.
   Until a route provides a first readable turn, independently confirmed
   camera or road content can use the normal context slot. That content
   has no navigation priority. A provider conflict or explicit yield

@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+'use strict';
+// Camera query diagnostics, drawing nothing new: the raw element count of
+// each event list reply (logged when it changes), and once per route a
+// camera query that also asks for unreliable events (ENABLE_UNRELIABLE,
+// flag 4) and alerts (INCLUDE_ALERTS, 16). Cameras are still filtered on
+// our side.
+const assert = require('assert');
+const Nav = require('../package/javascript/nav');
+
+const cam = (unreliable, distance) => ({ speedCamera: { unreliable, isInsideEvent: false, formattedDistance: { distance, unit: 4 } } });
+const reply = (events) => ({ GuidanceEventListError: 'NO_ERROR', viewContent: [{ eventsInView: events }] });
+
+// The query.
+{
+    const q = Nav.probeQuery(true).viewConfigs[0];
+    assert.deepStrictEqual(q.options, ['ENABLE_UNRELIABLE']);
+    assert.deepStrictEqual(q.viewport.includedTypes, ['INCLUDE_SPEED_CAMERA', 'INCLUDE_ALERTS']);
+    assert.deepStrictEqual(Nav.probeQuery(false).viewConfigs[0].viewport.includedTypes, ['INCLUDE_SPEED_CAMERA']);
+    assert.deepStrictEqual(Nav.cameraQuery().viewConfigs[0].options, [], 'the regular query is unchanged');
+}
+// The description: counts and kinds, our filter applied.
+assert.strictEqual(Nav.describeProbe(reply([cam(true, '300'), cam(false, '500'), { alert: { id: 1 } }, {}])),
+    '4 elements: alert 1, speedCamera 2, unknown 1; unreliable 1; camera panel single');
+assert.strictEqual(Nav.describeProbe(reply([cam(true, '300')])), '1 elements: speedCamera 1; unreliable 1; camera panel none');
+assert.strictEqual(Nav.describeProbe({ GuidanceEventListError: 'INVALID_VIEW_PARAMS' }), 'error INVALID_VIEW_PARAMS');
+assert.strictEqual(Nav.describeProbe(null), 'error no reply');
+// Counts: only changes.
+{
+    const c = new Nav.ReplyCounts();
+    assert.strictEqual(c.see('cameras', reply([])), 'event list cameras: 0 elements');
+    assert.strictEqual(c.see('cameras', reply([])), null);
+    assert.strictEqual(c.see('manoeuvres', reply([])), 'event list manoeuvres: 0 elements', 'per query');
+    assert.strictEqual(c.see('cameras', reply([cam(false, '400'), cam(true, '100')])), 'event list cameras: 2 elements');
+    assert.strictEqual(c.see('cameras', null), 'event list cameras: error no reply');
+}
+
+// In the probe loop.
+async function drive(firstProbe) {
+    const cameras = new Nav.Cameras030(() => true, () => 'route');
+    cameras.permission(true);
+    const calls = [], notes = [];
+    let time = 0, ask;
+    const signals = {
+        watch: async () => ({ shutdown() {} }),
+        proxy: async () => ({}),
+        async call(p, method, query, ms) {
+            calls.push({ ms, query: query.viewConfigs[0] });
+            time += 40;
+            if (ms === 900) return reply([]);
+            if (query.viewConfigs[0].options.length && firstProbe && calls.filter((c) => c.query.options.length).length === 1)
+                return firstProbe;
+            return reply([cam(true, '200')].concat(query.viewConfigs[0].options.length ? [cam(true, '300')] : []));
+        },
+    };
+    const timer = global.setInterval, clock = process.hrtime;
+    let probe;
+    try {
+        global.setInterval = (fn) => { ask = fn; return {}; };
+        probe = Nav.probe({ signals }, (s) => notes.push(s), () => {}, { routing: () => true, cameras });
+        global.setInterval = timer;
+        process.hrtime = () => [Math.floor(time / 1000), (time % 1000) * 1e6];
+        for (let t = 0; t < 5000; t += 1000) {
+            time = t;
+            ask();
+            for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
+            assert.strictEqual(cameras.view(time), null, 'an unreliable camera is never drawn');
+        }
+    } finally {
+        process.hrtime = clock;
+        global.setInterval = timer;
+        if (probe) probe.stop();
+    }
+    return { calls: calls.filter((c) => c.ms === 350), notes };
+}
+async function run() {
+    const plain = await drive(null);
+    assert.strictEqual(plain.calls.length, 5);
+    assert.deepStrictEqual(plain.calls.map((c) => c.query.options.length), [1, 0, 0, 0, 0], 'once per route');
+    assert(plain.calls[0].query.viewport.includedTypes.includes('INCLUDE_ALERTS'));
+    assert.deepStrictEqual(plain.notes.filter((n) => /probe|event list/.test(n)), [
+        'event list manoeuvres: 0 elements',
+        'camera probe (unreliable, alerts): 2 elements: speedCamera 2; unreliable 2; camera panel none',
+        'event list cameras: 1 elements'
+    ]);
+    // A rejected view: once more without alerts, then the regular query.
+    const rejected = await drive({ GuidanceEventListError: 'INVALID_VIEW_PARAMS' });
+    assert.deepStrictEqual(rejected.calls.map((c) => [c.query.options.length, c.query.viewport.includedTypes.length]),
+        [[1, 2], [1, 1], [0, 1], [0, 1], [0, 1]]);
+    assert(rejected.notes.includes('camera probe (unreliable, alerts): error INVALID_VIEW_PARAMS'));
+    assert(rejected.notes.includes('camera probe (unreliable): 2 elements: speedCamera 2; unreliable 2; camera panel none'));
+    console.log('PASS camera probe once per route with unreliable events and alerts, reply counts on change, nothing drawn');
+}
+run().catch((e) => { console.error(e); process.exitCode = 1; });

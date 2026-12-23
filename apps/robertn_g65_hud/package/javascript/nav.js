@@ -685,6 +685,58 @@ function cameraQuery() {
     return query;
 }
 
+// Diagnostics only (draws nothing): once per route, one camera query
+// also asks for unreliable events (GuidanceEventListConfigFlag
+// ENABLE_UNRELIABLE = 4) and for alerts (filter INCLUDE_ALERTS = 16,
+// which has no GuidanceEventUnion member on 030). The panel still
+// filters unreliable cameras on our side.
+function probeQuery(alerts) {
+    const query = cameraQuery();
+    query.viewConfigs[0].options = ['ENABLE_UNRELIABLE'];
+    if (alerts) query.viewConfigs[0].viewport.includedTypes.push('INCLUDE_ALERTS');
+    return query;
+}
+// The events of every view in a reply, or null for an error or a
+// malformed reply.
+function replyEvents(reply) {
+    const err = reply && reply.GuidanceEventListError;
+    if ((err !== 'NO_ERROR' && err !== 0) || !Array.isArray(reply.viewContent)) return null;
+    const out = [];
+    for (const view of reply.viewContent)
+        if (view && Array.isArray(view.eventsInView)) for (const e of view.eventsInView) out.push(e);
+    return out;
+}
+// One line for a probe reply: element count and kinds, unreliable and
+// usable cameras (after our filter). Never a street or a position.
+function describeProbe(reply) {
+    const events = replyEvents(reply);
+    if (!events) return 'error ' + safeLog(reply ? reply.GuidanceEventListError : 'no reply');
+    const kinds = {};
+    let unreliable = 0, shown = 0;
+    for (const e of events) {
+        const u = unionOf(e), kind = u ? u.kind : 'unknown';
+        kinds[kind] = (kinds[kind] || 0) + 1;
+        if (u && u.body && u.body.unreliable === true) unreliable++;
+    }
+    const camera = cameraPanel(reply);
+    if (camera.panel) shown = 1;
+    const list = Object.keys(kinds).sort().map((k) => k + ' ' + kinds[k]).join(', ');
+    return events.length + ' elements' + (list ? ': ' + list : '') + '; unreliable ' + unreliable + '; camera panel ' +
+        (shown ? camera.status : 'none');
+}
+// The raw element count of each event list reply, per query: logged when
+// it or the error changes, so a steady 1 Hz poll writes nothing.
+class ReplyCounts {
+    constructor() { this.last = {}; }
+    see(query, reply) {
+        const events = replyEvents(reply);
+        const value = events ? events.length + ' elements' : 'error ' + safeLog(reply ? reply.GuidanceEventListError : 'no reply');
+        if (this.last[query] === value) return null;
+        this.last[query] = value;
+        return 'event list ' + query + ': ' + value;
+    }
+}
+
 // A camera panel survives one skipped or failed poll (1 Hz, up to 900 ms
 // for the turn list first). An explicit empty reply still clears it at once.
 const CAMERA_TTL = 2500, SUPPLEMENT_TTL = 1750;
@@ -895,6 +947,10 @@ function probe(ctx, note, tap, opts) {
     });
     let elProxy = null, proxyFailedAt = -Infinity, callFailedAt = -Infinity, callFails = 0, asking = false, elErr = '';
     const cameras = opts && opts.cameras;
+    const counts = new ReplyCounts(), count = (query, reply) => { const line = counts.see(query, reply); if (line) note(line); };
+    // The camera probe: once per route session; without alerts once more
+    // if the service rejects the view.
+    let probed = null, probeAlerts = true;
     const ask = () => {
         if (stopped || asking || !ctx.signals.proxy || !ctx.signals.call) return;
         const now = mono(), primary = routing() && want();
@@ -915,6 +971,7 @@ function probe(ctx, note, tap, opts) {
             if (primary) {
                 const reply = await ctx.signals.call(p, EVENT_LIST.method, eventQuery(), 900);
                 if (stopped) return;
+                count('manoeuvres', reply);
                 tapped('events', 'reply', reply, askedAt);
             }
             elErr = ''; callFails = 0;
@@ -922,10 +979,21 @@ function probe(ctx, note, tap, opts) {
             const ticket = cameras && cameras.request(mono());
             // Never hold the next 1 Hz manoeuvre poll behind this one.
             if (ticket && ticket.at - now <= 550 && mono() - now <= QUERY_MS - 400) {
+                const session = cameras.session && cameras.session();
+                const probe = primary && session != null && probed !== session;
+                const alerts = probeAlerts;
                 let response;
-                try { response = await ctx.signals.call(p, EVENT_LIST.method, cameraQuery(), 350); }
+                try { response = await ctx.signals.call(p, EVENT_LIST.method, probe ? probeQuery(alerts) : cameraQuery(), 350); }
                 catch (e) { response = null; }
-                if (!stopped) cameras.accept(ticket, response, mono());
+                if (stopped) return;
+                if (probe) {
+                    note('camera probe' + (alerts ? ' (unreliable, alerts): ' : ' (unreliable): ') + describeProbe(response));
+                    const code = response && response.GuidanceEventListError;
+                    // A rejected view: once more next time, without alerts.
+                    if (alerts && (code === 2 || code === 'INVALID_VIEW_PARAMS')) probeAlerts = false;
+                    else if (response) probed = session;
+                } else count('cameras', response);
+                cameras.accept(ticket, response, mono());
             }
             // Never mix supplemental events into the six turn slots.
             // Use only the remaining time before the next guidance poll.
@@ -941,6 +1009,7 @@ function probe(ctx, note, tap, opts) {
             let reply;
             try { reply = await ctx.signals.call(p, EVENT_LIST.method, query, 250); }
             catch (e) { reply = null; }
+            if (!stopped) count('road', reply);
             if (!stopped) {
                 const received = mono();
                 if (!opts.curves.accept(curve, reply, received)) return;
@@ -1041,4 +1110,4 @@ function start(ctx, log, opts) {
     };
 }
 
-module.exports = { roadPanel, curvePanel, start, probe, mono, Tracker, Cameras030: SupplementalPanel, cameraQuery, CAMERA_TTL, cameraPanel, decodeEvent, decodeEvents, decodeLanes, decodeDart, thenOf, staleThen, straightOn, metres, describe, routingOf, STALE_MS, GIVE_WAY_MS, RECALC_MS, BEND_M, BEND_HOLD_MS, BendHold };
+module.exports = { roadPanel, curvePanel, start, probe, mono, Tracker, Cameras030: SupplementalPanel, cameraQuery, probeQuery, describeProbe, ReplyCounts, CAMERA_TTL, cameraPanel, decodeEvent, decodeEvents, decodeLanes, decodeDart, thenOf, staleThen, straightOn, metres, describe, routingOf, STALE_MS, GIVE_WAY_MS, RECALC_MS, BEND_M, BEND_HOLD_MS, BendHold };

@@ -409,7 +409,9 @@ bool SlotManager::hud_hidden(int i) const
         return true;
     // An attempt over stock content stays transparent until KOMBI has
     // parked or unmapped each occupant and granted our own row.
-    if (hud_over_pending(i) && !hud_over_evidence(i))
+    // Only a grant validated within the deadlines (hud_over_fail, each
+    // tick) and still matching the rows now shows a pixel.
+    if (hud_over_pending(i) && (!t.hud_over_granted || !hud_over_evidence(i)))
         return true;
     return t.hud_recheck_ms >= 0 || (t.hud_owner && (!hud_roadbooks_.empty() || hud_warning(i) || slot_status(0x300) == 2));
 }
@@ -651,15 +653,16 @@ void SlotManager::hud_over_latch(int i, int64_t now_ms)
         ep.state = Target::HudEpisode::State::Pending;
         ep.gone_ms = -1;
         ep.cb_seq = over_seq_;
-        if (!retry)
+        if (!retry) {
             t.hud_over_granted = false;
+            t.hud_over_ms = now_ms;
+        }
         t.hud_over_owner = t.hud_owner;
         log_info("target hud: takeover 0x%llx %s (0x%llx); %s",
                  (unsigned long long)kOverSlots[k].slot, retry ? "requested again after a failed fetch" : "requested",
                  (unsigned long long)ep.content, over_rows_text().c_str());
     }
     t.hud_over_keep = false;
-    (void)now_ms;
 }
 
 // Ends the pending attempt: each pending episode is refused (latched)
@@ -701,7 +704,7 @@ bool SlotManager::hud_over_fail(int i, int64_t now_ms)
         why = "BMW warning";
     else if (!t.requested && !retry)
         why = "not requested";
-    else if (!t.requested && now_ms - t.last_request_ms >= 1500)
+    else if (!t.requested && now_ms - t.hud_over_ms >= 1500)
         why = "fetch retry not in time";
     if (!why && t.requested) {
         const SlotInfo *row = holder_row(i);
@@ -709,10 +712,16 @@ bool SlotManager::hud_over_fail(int i, int64_t now_ms)
         for (int k = 0; k < 3; ++k)
             held &= t.hud_ep[k].state != Target::HudEpisode::State::Pending || over_held(i, k);
         const bool evidence = hud_over_evidence(i);
+        // The deadlines come first: evidence that arrives after them,
+        // even before a tick could see it late, is never accepted.
+        const bool late = now_ms - t.hud_over_ms >= 1500 ||
+                          (t.status.state == TargetState::Shown && now_ms - t.shown_ms >= 250);
         if (t.status.state == TargetState::Parked)
             why = "not granted, our scene parked";
         else if (row && !hud_parked_card(i, *row))
             why = "contradictory 323 rows";
+        else if (!t.hud_over_granted && late)
+            why = hud_over_reasserted(i) ? "occupant not parked in time" : "323 not granted in time";
         else if (evidence && !t.hud_over_granted) {
             t.hud_over_granted = true;
             log_info("target hud: takeover granted, stock parked; %s",
@@ -725,9 +734,6 @@ bool SlotManager::hud_over_fail(int i, int64_t now_ms)
             why = "evidence lost";
         } else if (!held) {
             why = "contradictory rows";
-        } else if (!evidence && (now_ms - t.last_request_ms >= 1500 ||
-                                 (t.status.state == TargetState::Shown && now_ms - t.shown_ms >= 250))) {
-            why = hud_over_reasserted(i) ? "occupant not parked in time" : "323 not granted in time";
         }
     }
     if (!why)
@@ -3249,7 +3255,7 @@ int64_t SlotManager::wake_in_ms(int64_t now_ms) const
         switch (t.status.state) {
         case TargetState::Acquiring:
             if (hud_over_pending((int)i))
-                at(t.last_request_ms + 1500);
+                at(t.hud_over_ms + 1500);
             if (port_->accepted_ms(specs_[i]) >= 0)
                 at(now_ms + kRemindMs);
             else

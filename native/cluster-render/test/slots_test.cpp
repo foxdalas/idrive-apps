@@ -5916,6 +5916,39 @@ static void hud_over_explicit()
     }
 }
 
+// Codex review f3b38fa, probes 0/1: a grant arriving after a deadline
+// is never shown, even when no tick ran in between.
+static void hud_over_deadlines()
+{
+    for (int n = 0; n < 2; ++n) {
+        OverRig r;
+        r.m.want(0, true, false, false, true);
+        r.owner(47, true);
+        r.m.on_turn_visibility(OverRig::popup, 1);
+        r.window(1);
+        r.run(1600);
+        joined();
+        if (n == 0) {
+            r.now += 1800;
+            r.grant_window(1, 3);
+        } else {
+            r.m.on_shown(kPanelScene, r.now);
+            r.run(20);
+            r.now += 300;
+            r.m.on_turn_visibility(OverRig::popup, 3);
+            r.m.on_slots({{0x321, 2, OverRig::popup, 0, 3}, {0x323, 2, kPanelScene, 0, 1}}, r.now);
+        }
+        bool visible = r.m.requested(0) && !r.m.hud_hidden(0);
+        for (int q = 0; q < 6; ++q) {
+            r.run(10);
+            visible |= r.m.requested(0) && !r.m.hud_hidden(0);
+        }
+        ok(n == 0 ? "hud over deadline: a grant 1800 ms after the request is refused unseen"
+                  : "hud over deadline: a grant 300 ms after shown is refused unseen",
+           !visible && !r.m.requested(0) && !r.m.hud_over_shown(0) && has(joined(), "release hud"));
+    }
+}
+
 // Codex review f3b38fa, gap.cpp: time without a slot table is not absence.
 static void hud_over_offline()
 {
@@ -6542,6 +6575,7 @@ int main()
     hud_over_fetch_retry();
     hud_over_explicit();
     hud_over_unknown();
+    hud_over_deadlines();
     hud_over_offline();
     hud_after_popup_030();
     hud_compact_030();

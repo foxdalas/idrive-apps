@@ -892,7 +892,8 @@ private:
         HudEpisode hud_ep[3];
         bool hud_over = false;           /* the owner asks for it (hud_instruction) */
         uint64_t hud_over_owner = 0;     /* the owner of the pending attempt */
-        bool hud_over_granted = false;   /* the attempt's evidence was complete once */
+        bool hud_over_granted = false;   /* the attempt's evidence was complete once, in time */
+        int64_t hud_over_ms = -1;        /* the attempt's first request; fetch retries keep it */
         bool hud_over_keep = false;      /* a fresh fetch retry belongs to the attempt */
         bool hud_over_declined = false;  /* hud_declined came from a refused attempt */
         /* Accepted and not mapped since then (Accepted, not mapped); -1:

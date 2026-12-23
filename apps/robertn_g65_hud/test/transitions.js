@@ -71,7 +71,8 @@ function labels(provider) {
     assert.strictEqual(ask('100', 'METER', null, 2).road, far.road);
     const next = ask('80', 'METER', 'Park Avenue', 2);
     assert.strictEqual(far.shield, 'B-10');
-    assert.strictEqual(near.then, null);
+    // SlopeHud's second panel: the next step at any distance.
+    assert.strictEqual(near.then.gap, 80);
     assert.strictEqual(next.then.gap, 80);
     assert.strictEqual(next.then.dir, 'LEFT');
     assert.strictEqual(step(next), step(near));

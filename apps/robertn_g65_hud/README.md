@@ -224,6 +224,7 @@ artwork. Unsupported glyphs can cause a label to be omitted.
 | New turn | 500 ms, fade in, 75 to 100 percent, 21 px right and 43 px down | 500 ms beyond 300 m, 400 ms within 300 m and 250 ms within 80 m. Vertical travel is 10 px |
 | Replacement | Old cue fades, moves 28 px right and 57 px down, scales to 133 percent in 500 ms as the new cue arrives | For confirmed successors beyond 80 m, retire the arrow over 150 ms then enter over 350 ms. Other replacements discard the old cue immediately |
 | Lane arrows | Below the street, 32 px masks, 1000 ms fade in | 24 px masks on the right. Entrance takes 1000, 600 or 300 ms at the same thresholds as a new turn. Invalid or withdrawn data clears immediately |
+| Second panel | Always when navigation lists two manoeuvres, 0.75 scale, above left at (466,72) | Always, 0.75 scale, inside the turn picture on the right: High3 has no room above the turn |
 | Phone label | First step, current road above 3 km, maneuver cue up to 3 km | Uses the displayed distance, which may be rounded. Uses current road when cue text is missing |
 | Road | Default segment entrance of 1000 ms | Same entrance duration. Schematic, up to three lanes |
 | Halo | Soft dark BlurBackground, 80 px behind panels, 52 px behind chevrons | Baked into the turn and context pictures once per picture, inside each picture's extent and feathered at its edges. On the HUD black adds no light: it only darkens BMW content underneath |
@@ -296,9 +297,12 @@ app and renderer on a bench. Optical timing on the glass is unverified.
 - Up to two explicit numbered road icons can become shields when they fit.
   Lane rows use reported solid and dashed separators, closure marks
   and special lane labels where available.
-  On phone guidance a second instruction requires an ordered, reliable
-  step pair within 300 m of the first turn and at most 150 m apart.
-  The plus distance uses route distances before display rounding.
+  As in the G65, a second manoeuvre appears whenever BMW lists two,
+  however far apart: its arrow at 0.75 scale of the first, right of the
+  first turn. On phone guidance the pair must be ordered and reliable,
+  so the step just taken never shows. The plus distance (m or km, yd or
+  ft or mi in the turn's units) uses route distances before display
+  rounding and is printed only when they are known.
   A roundabout without a known angle or driving side shows a ring and
   the available exit number. A preferred lane must also be highlighted.
 - A second `currentLaneGuiding` row that is valid on its own appears at

@@ -36,6 +36,17 @@ function font(buf, start, count) {
     return glyphs;
 }
 
+// The main arrow's scale (the 52 px fallback) times SlopeHud's 0.75.
+const NEXT_SCALE = .63 * .75;
+// The measured gap to the second manoeuvre, in the first one's units:
+// metres below 1 km, else km; yards (UK) or feet below half a mile, else mi.
+function gapLabel(gap, unit, uk) {
+    const tenths = (v) => (Math.round(v * 10) / 10).toFixed(1);
+    if (unit === 'km' || unit === 'm') return gap < 1000 ? '+' + Math.round(gap) + ' m' : '+' + tenths(gap / 1000) + ' km';
+    if (unit !== 'yd' && unit !== 'ft' && unit !== 'mi') return '';
+    if (gap >= 1609.344 / 2) return '+' + tenths(gap / 1609.344) + ' mi';
+    return unit === 'yd' || uk ? '+' + Math.round(gap / .9144) + ' yd' : '+' + Math.round(gap / .3048) + ' ft';
+}
 function maskIndex(m) {
     if (m.kind === 'destination' && m.flag !== false) return 29;
     if (m.kind === 'roundabout' && !m.exit && Number.isFinite(m.exitAngle) && m.exitAngle % 45 === 0)
@@ -272,12 +283,7 @@ class Art030 {
         const base = number && road ? 42 : 57;
         const next = m.then && !m.then.unreliable && m.then.kind !== 'follow' ? m.then : null;
         const gap = next && next.gap;
-        let label = '';
-        if (Number.isFinite(gap) && gap >= 1 && gap <= 150) {
-            if (m.unit === 'km' || m.unit === 'm') label = '+' + Math.round(gap) + ' m';
-            else if (m.unit === 'yd' || (m.unit === 'mi' && m.uk)) label = '+' + Math.round(gap/.9144) + ' yd';
-            else if (m.unit === 'ft' || m.unit === 'mi') label = '+' + Math.round(gap/.3048) + ' ft';
-        }
+        const label = Number.isFinite(gap) && gap >= 1 ? gapLabel(gap, m.unit, m.uk) : '';
         const width = label ? 132 : next ? 164 : 221;
         const distance = number && ((detail && this.focusDistance(cv, number, m.unit, base, width)) ||
             this.distance(cv, number, m.unit, 82, base, width));
@@ -287,7 +293,8 @@ class Art030 {
         if (next) {
             const ink = [202, 221, 247, 235];
             cv.fillRect(label ? 221 : 252, 24, 1, 49, [156, 190, 235, 112]);
-            arrows.drawArrow(cv, next, label ? 267 : 279, label ? 36 : 48, .44, ink, DIM, this);
+            // SlopeHud's second panel is drawn at 0.75 scale of the first.
+            arrows.drawArrow(cv, next, label ? 267 : 279, label ? 36 : 48, NEXT_SCALE, ink, DIM, this);
             if (label) this.compact(cv, label, 225, 73, 84, .83, ink);
         }
         return bytes(cv);
@@ -397,4 +404,4 @@ class Art030 {
         return bytes(cv);
     }
 }
-module.exports = { Art030, maskIndex, bytes, palette, laneGeometry };
+module.exports = { Art030, maskIndex, bytes, palette, laneGeometry, gapLabel, NEXT_SCALE };

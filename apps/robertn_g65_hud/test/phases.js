@@ -44,6 +44,7 @@ function send(ids,now) {
     return t.view('route',now).show;
 }
 const a = send([7,8],10), b = send([8],20);
-assert(a && !a.then && phase(a,b,800).passed);
+// The second manoeuvre shows however far apart (SlopeHud's second panel).
+assert(a && a.then && a.then.dir === 'LEFT' && phase(a,b,800).passed);
 assert(!t.view('route',4000).show);
 console.log('PASS 030 phases, retreat margins, units, promotion, stale steps and log allowlist');

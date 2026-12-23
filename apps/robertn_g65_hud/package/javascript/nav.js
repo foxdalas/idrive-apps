@@ -349,22 +349,12 @@ function routingOf(r) {
 }
 
 /*
- * "Then": the turn after the next, when it comes close behind it (to be in the right lane for both: two lanes turn
- * right and the next turn is left: the left one of them). CarPlay sends a second turn only when Apple Maps shows
- * its own "Then" (the 2026-11-09 drive: a motorway exit then a right turn, straight on then right, a roundabout then
- * the destination), with no distance (unit NONE, rawDistance a fixed 500, the same distance to the destination):
- * shown as it comes. With a distance (BMW's own navigation lists every turn), shown only within THEN_M.
- */
-const THEN_M = 150;          // 11 s at 50 km/h: time to pick the lane for both turns
-/*
- * Two things the 2026-11-09 drive showed CarPlay doing (redline-nav-carplay-2026-11-09.txt), both seen on the HUD as
- * a "then" that made no sense (2026-11-10 drive: a roundabout straight on, "then" a left / right):
- *   - just after a turn, for one reply, the turn just made listed after the new one (07:27:33: straight on, "then"
- *     the right just taken). Its uid is older (smaller) than the new turn's: dropped (staleThen).
- *   - after a straight on, the turn after it however far it is (07:27:35: straight on, "then" a motorway exit 5.1 km
- *     on). The phone gives no gap (the second turn carries the first's distance to the destination). The two real
- *     "then"s of the drive came after a turn (an exit, then right 360 m on; a roundabout, then the destination
- *     250 m on). So with no gap known, no "then" after a straight on (a roundabout's straight-on exit included).
+ * "Then": the turn after the next. CarPlay sends a second turn only when Apple Maps shows its own "Then" (the
+ * 2026-11-09 drive), with no distance (unit NONE, rawDistance a fixed 500, the same distance to the destination).
+ * BMW's own navigation lists every turn with a distance. Both are shown, as SlopeHud's second panel is, however far
+ * apart (thenOf). The 2026-11-09 drive also showed CarPlay, for one reply just after a turn, listing the turn just
+ * made after the new one (07:27:33). Its uid is older (smaller) than the new turn's: dropped (staleThen). A "then"
+ * after a straight on may be far away (07:27:35: a motorway exit 5.1 km on); it now shows as the second panel.
  */
 const STRAIGHT_DEG = 30;     // a roundabout exit within this of straight on counts as straight on
 /** Whether m goes straight on (no turn to make: its "then", with no gap, may be far away). */
@@ -378,9 +368,16 @@ function straightOn(m) {
 function staleThen(uids) {
     return !!uids && typeof uids[0] === 'number' && typeof uids[1] === 'number' && uids[1] < uids[0];
 }
-/** The hint for the turn after a: { kind, dir, ..., gap: metres between them or null }, or null (none, or too far). */
+/*
+ * The second panel. SlopeHud shows the second manoeuvre whenever the list
+ * has two, however far apart, at 0.75 scale. Only a turn listed twice, an
+ * unreliable or unknown one, and (staleThen) the turn just made are
+ * dropped. The gap is printed whenever it is measured from the distances
+ * to the destination.
+ */
+/** The second manoeuvre after a: { kind, dir, ..., gap: metres between them or null }, or null. */
 function thenOf(a, b) {
-    if (!a || !b || b.kind === 'follow') return null;
+    if (!a || !b || b.kind === 'follow' || b.unreliable) return null;
     const same = [a.kind, a.dir, a.geom, a.exit, a.road].join('|') === [b.kind, b.dir, b.geom, b.exit, b.road].join('|');
     // how far apart: shown only from the distances to the destination (exact); the turns' own texts are rounded
     // (300 m / 1.1 km), good enough to decide, not to print
@@ -388,9 +385,7 @@ function thenOf(a, b) {
     if (a.dtd !== null && b.dtd !== null && a.dtd - b.dtd > 0) { gap = a.dtd - b.dtd; shown = true; }
     else if (metres(a) !== null && metres(b) !== null && metres(b) >= metres(a)) gap = metres(b) - metres(a);
     if (same && (gap === null || gap <= 0)) return null;           // the same turn listed twice
-    // no distance at all: the phone decided it's close (it sends a second turn only then)
-    if (gap === null) return b.dist === null && !straightOn(a) ? Object.assign({}, b, { gap: null }) : null;
-    return gap <= THEN_M ? Object.assign({}, b, { gap: shown ? gap : null }) : null;
+    return Object.assign({}, b, { gap: shown ? gap : null });
 }
 
 /** One short log line for a manoeuvre, without the street (its length only). */
@@ -591,13 +586,12 @@ function Tracker() {
             // lanes stay with their turn (the car may send them only when they change); rows: [], the route ending or
             // a new turn clear them
             m = Object.assign({}, m, { lanes: lanes.select(m, now, guide() === 'BMW' && !phonesMismatch(route)), t: m === turn ? turnAt : dartAt, src: m === turn ? 'events' : 'dart' });
-            // Keep the first projected step except for an explicit, close
-            // pair of ordered instructions with a measured separation.
+            // A projected pair needs ordered step IDs: the phone may list
+            // the step just taken after the new one.
             if (guide() === 'CAR_PLAY' || guide() === 'ANDROID_AUTO') {
                 m.projected = true;
                 const pair = m.then;
-                if (!pair || !(pair.gap >= 1) || !m.uid || !(pair.uid > m.uid) || pair.unreliable ||
-                    !(metres(m) > 0 && metres(m) <= 300)) m.then = null;
+                if (!pair || !m.uid || !(pair.uid > m.uid) || pair.unreliable) m.then = null;
                 // NavigationStateExtensions.comingRoadName: GS2 begins at
                 // 3000 m. The 030 substitute for Cue.alternateText is the
                 // event description. Only the displayed distance is known.
@@ -1046,4 +1040,4 @@ function start(ctx, log, opts) {
     };
 }
 
-module.exports = { roadPanel, curvePanel, start, probe, mono, Tracker, Cameras030: SupplementalPanel, cameraQuery, CAMERA_TTL, cameraPanel, decodeEvent, decodeEvents, decodeLanes, decodeDart, thenOf, staleThen, straightOn, metres, describe, routingOf, STALE_MS, GIVE_WAY_MS, RECALC_MS, THEN_M, BEND_M, BEND_HOLD_MS, BendHold };
+module.exports = { roadPanel, curvePanel, start, probe, mono, Tracker, Cameras030: SupplementalPanel, cameraQuery, CAMERA_TTL, cameraPanel, decodeEvent, decodeEvents, decodeLanes, decodeDart, thenOf, staleThen, straightOn, metres, describe, routingOf, STALE_MS, GIVE_WAY_MS, RECALC_MS, BEND_M, BEND_HOLD_MS, BendHold };

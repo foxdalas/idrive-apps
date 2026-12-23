@@ -20,6 +20,10 @@ the G65's warning does. Without that estimate nothing changes.
 Turns, bend chevrons and camera notices have a soft dark halo behind
 them, as in the G65, so they stay legible over BMW content on the HUD.
 
+The following manoeuvre now shows next to the turn whenever navigation
+lists one, however far away, slightly larger, with the distance between
+the two when it is known, as the G65's second panel does.
+
 ## 0.2.7
 
 Road view flickers far less. It is drawn 0.4 s behind the car's

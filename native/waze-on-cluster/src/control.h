@@ -19,9 +19,11 @@
  *                   "cluster":0|1,"hud":0|1,"hud_state":"off"|"disabled"|"idle"|"starting"|"showing"|...,
  *                   "hud_marker_030":0|1, "hud_projection_030":... (optional),
  *                   "hud_options_030":0..15 (optional bits 1 guide, 2 road, 4 lanes, 8 motion),
- *                   "hud_width_pct":...,"hud_x":...,"hud_y":...,"hud_keep_shown":0|1,
+ *                   "hud_width_pct":...,"hud_max_pct":...,"hud_x":...,"hud_y":...,"hud_room_x":...,"hud_room_y":...,"hud_keep_shown":0|1,
  *                   "turn_card":"off"|"bottom"|"top","carplay_card":0|1}
- *                  carplay_card only when the phone's full layout is available; 1 turns the overlay off
+ *                  carplay_card only when the phone's full layout is available; 1 turns the overlay off;
+ *                  hud_max_pct, the widest HUD map size, once the cluster renderer has said which HUD it is;
+ *                  hud_room_x/y, how far the HUD map can move from its centre each way, once it is placed
  *                  {"ev":"log","line":...}
  *
  * One connection is the owner; a second one is told "busy" and closed. */

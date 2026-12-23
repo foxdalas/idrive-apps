@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+A client gone with a canvas sharing another's buffers now takes both: the
+one shared stayed behind before, holding its memory and a canvas slot for
+the run.
+
 For a test in the G65 HUD, its box over the cluster's own speed can stand
 beside its turn over BMW content, only while the app says the test runs.
 

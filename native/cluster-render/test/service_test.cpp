@@ -4290,6 +4290,61 @@ static void frame_guard_over_socket()
     ok("frame guard: no error", e.errors.empty());
 }
 
+/* A client gone takes its canvases, the ones sharing another's buffers
+ * before the one they share: ten owners in a row, each with a shared pair
+ * of 4 samples, leave no canvas and no pixel memory behind, and the next
+ * owner has its whole share; over the socket, ten clients in a row
+ * disconnecting with such a pair leave the next one room for its own. */
+static void shared_canvases_owner_gone()
+{
+    Rig r;
+    Compositor &comp = r.svc->compositor();
+    CanvasSpec spec;
+    spec.w = 320;
+    spec.h = 160;
+    spec.samples = 4;
+    bool all = true;
+    for (uint64_t owner = 1001; owner <= 1010; owner++) {
+        std::string err;
+        const uint32_t base = comp.add_canvas(owner, 1, spec, &err);
+        const uint32_t child = base ? comp.add_canvas(owner, 1, spec, &err, base) : 0;
+        comp.remove_owner(owner);
+        all = all && base && child && !comp.canvas(base) && !comp.canvas(child);
+    }
+    ok("owner gone: each shared pair dropped, the shared one after the one sharing it",
+       all && comp.canvases().empty());
+    std::string err;
+    bool four = true;
+    for (int k = 0; k < 4; k++)
+        four = comp.add_canvas(2000, 1, spec, &err) != 0 && four;
+    ok("owner gone: the next owner makes its four canvases", four && err.empty());
+    comp.remove_owner(2000);
+
+    bool clean = true;
+    for (int k = 0; k < 10; k++) {
+        cr::Client c("g65", r.path);
+        Events e;
+        e.wire(c);
+        r.clients = {&c};
+        r.pump(50);
+        cr::CanvasOptions co;
+        co.target = "panel";
+        co.w = 800;
+        co.h = 240;
+        co.depth = true;
+        co.samples = 4;
+        const uint32_t rc = c.canvas(co);
+        co.share = rc;
+        c.canvas(co);
+        r.pump(100);
+        clean = clean && e.errors.empty();
+        r.clients.clear();
+    }
+    r.pump(200);
+    ok("owner gone: ten clients in a row with a shared pair, each taken in full",
+       clean && comp.canvases().empty());
+}
+
 /* The G65 passes (PROTOCOL.md "Canvas passes"): the road canvas, 800x240
  * with depth and 4 samples, and the driving canvas sharing its buffers fit
  * a client's half of the pixel memory together (7,680,000 bytes) where two
@@ -6338,6 +6393,7 @@ int main()
     extra_attributes();
     instance_arrays();
     canvas_passes();
+    shared_canvases_owner_gone();
     frame_guard_over_socket();
     animations_after_a_reconnect();
     values_over_socket();

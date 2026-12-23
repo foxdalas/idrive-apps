@@ -2349,15 +2349,20 @@ void Compositor::remove_owner(uint64_t owner)
     for (const auto &kv : assets_)
         if (kv.second.owner == owner)
             ids.push_back(kv.first);
-    for (const auto &kv : canvases_)
-        if (kv.second.owner == owner)
-            ids.push_back(kv.first);
+    /* the newest canvas first: one sharing another's buffers is always
+     * newer than it, and the canvas shared goes only after it */
+    for (auto it = canvases_.rbegin(); it != canvases_.rend(); ++it)
+        if (it->second.owner == owner)
+            ids.push_back(it->first);
     for (const auto &kv : values_)
         if (kv.second.owner == owner)
             ids.push_back(kv.first);
-    std::string err;
-    for (uint32_t id : ids)
-        remove_asset(owner, id, &err);
+    for (uint32_t id : ids) {
+        std::string err;
+        if (!remove_asset(owner, id, &err))
+            log_error("compositor: client %llu gone, its %u not dropped: %s", (unsigned long long)owner, id,
+                      err.c_str());
+    }
     for (auto it = scenes_.begin(); it != scenes_.end();) {
         if (it->second.owner != owner) {
             ++it;

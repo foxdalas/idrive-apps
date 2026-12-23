@@ -3,7 +3,7 @@
 // SichtAbsicht 030.016.002. This is a lane-relative schematic, not an AR
 // projection. No guessed adjoining lanes, road curvature, radar alerts,
 // velocity extrapolation or tracks that persist after a detection is gone.
-const { states, longitudinal, relativeSpeed, Axis } = require('./assistance030');
+const { states, assist, longitudinal, relativeSpeed, Axis } = require('./assistance030');
 const FRESH_MS = 300;
 // sHUD Driving's nominal interpolation window and default UiConfig
 // entrance durations. Never fade a withdrawn detection out on the glass.
@@ -171,7 +171,7 @@ class Traffic030 {
         this.held = true;
         this.heldUntil = lease + HOLD_MS;
         this.status = 'stale';
-        this.road = Object.assign({}, this.road, { cars: [], acc: false, gap: 0, change: 0 });
+        this.road = Object.assign({}, this.road, { cars: [], acc: false, gap: 0, change: 0, assist: null, assistGap: 0 });
     }
     enable(value) {
         if (value === this.active) return;
@@ -285,8 +285,10 @@ class Traffic030 {
             state.follow === 1 && previous.state.acc === 1 && previous.state.follow === 1);
         const gap=acc && state.gap > 0 ? state.gap : 0;
         if (!this.road || !tracked || this.road.gap !== gap) this.gapSince = stamp;
+        const mode = assist(state, previous.state);
         this.road = { width:sample.width, cars, sign, sides, offset:sign*r.offset,
-            left:state.left, right:state.right, acc, gap,
+            left:state.left, right:state.right, acc, gap, assist:mode,
+            assistGap:mode && mode !== 'go' && previous.state.gap === state.gap && state.gap > 0 ? state.gap : 0,
             change:state.change > 0 && previous.state.change === state.change ? state.change : 0,
             phase:1 };
     }

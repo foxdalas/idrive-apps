@@ -133,6 +133,7 @@ function perspective(road, w, h, zoom) {
     return { cx, top, bottom, half, halfFar, cars, alpha:opacity(road.alpha), wide,
         shift:wide ? snap(road.offset*2/road.width) : 0,
         left:road.left, right:road.right, gap:road.gap || 0, gapPhase:road.gap ? opacity(road.gapPhase) : 1, change,
+        assist:road.assist || null, assistGap:road.assist ? road.assistGap || 0 : 0,
         phase:change ? opacity(road.phase) : 0,
         sides:wide ? road.sides.map((s) => snap(road.sign*(s.center+Math.sign(s.center)*s.width/2)*2/road.width)) : [] };
 }
@@ -172,6 +173,28 @@ function changeCue(cv, r, cx) {
     if (extent > .65) {
         const d=6*ease(Math.min(1,(extent-.65)/.35));
         if (d>=.5) cv.triangle([[x-d,y+d/3],[x,y-d],[x+d,y+d/3]],ink);
+    }
+}
+
+// SlopeHudDiApp AccBars and AccGoRequest, without a measured distance:
+// the selected gap level as bars ahead of the cursor, green while ACC
+// regulates, grey on standby or while the driver overrides it. A
+// confirmed target already carries its own bars. go: a resume prompt.
+const ACC_ON = [150, 255, 60], ACC_IDLE = [190, 202, 218];
+function accState(cv, r, cx) {
+    if (!r.assist || r.change) return;
+    const a = Math.round(235 * (r.alpha == null ? 1 : r.alpha));
+    const y = r.bottom - (r.wide ? 18 : 31);
+    if (r.assist === 'go') {
+        const ink = ACC_ON.concat(a);
+        for (const dy of [0, 5]) cv.polyline([[cx-6,y-dy+2],[cx,y-dy-3],[cx+6,y-dy+2]],2.2,ink);
+        return;
+    }
+    if (r.cars.some((c) => c.target)) return;
+    const ink = (r.assist === 'active' ? ACC_ON : ACC_IDLE).concat(r.assist === 'override' ? Math.round(a * .6) : a);
+    for (let i = 0; i < r.assistGap; ++i) {
+        const w = 14 - 2*i;
+        cv.fillRect(cx - w/2, y - 4*i, w, 2, ink);
     }
 }
 
@@ -223,6 +246,7 @@ function drawRoad(cv, art, r, offset) {
         for (let i=0; !r.change && i<r.gap; ++i)
             cv.fillRect(x+4*(i-(r.gap-1)/2)-1.5,y+2,3,2,bars);
     }
+    accState(cv, r, cx);
     if (r.wide) {
         const cursor={w:68,h:30,d:Buffer.alloc(68*30*4)};
         for (let y=0;y<30;++y) {

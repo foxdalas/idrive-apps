@@ -25,6 +25,12 @@ While BMW navigation recalculates the route, the HUD shows a
 recalculation symbol in place of the turn instead of going blank, for
 up to 20 s, until the new route's first turn arrives.
 
+Road view shows more ACC states: the selected gap as green bars ahead
+of your car while ACC regulates without a vehicle ahead, grey bars on
+standby, dimmer while you override it, and a green prompt when ACC
+offers to drive off after a stop. Takeover requests stay BMW's own
+warning. ACC status in road view switches all ACC cues off.
+
 ## 0.2.6
 
 Keep the turn arrow and lane row through a step that lapses for one

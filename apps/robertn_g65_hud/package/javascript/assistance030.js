@@ -15,6 +15,17 @@ function states(ego) {
         change: code(maneuver, l.lsaManeuver), acc: code(acc, a.accState),
         follow: code(following, a.followingState), gap: code(gaps, a.desiredDistanceSteps) };
 }
+// The G65's non-safety ACC states, from two consecutive frames. A
+// takeover request never gets here: the whole road view is withdrawn.
+// go: ACTIVE with REQUEST_START_DRIVING (resume after a stop).
+function assist(state, previous) {
+    if (!previous || previous.acc !== state.acc || previous.follow !== state.follow) return null;
+    if (state.acc === 1 && state.follow === 2) return 'go';
+    if (state.acc === 2 || state.follow === 3) return 'override';
+    if (state.acc === 1) return 'active';
+    if (state.acc === 4) return 'standby';
+    return null;
+}
 function relativeSpeed(o, ego) {
     const a = o.absoluteVelocityX, b = ego.absoluteVelocityX;
     return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a-b) <= 100 ? a-b : null;
@@ -55,4 +66,4 @@ class Axis {
         } else this.pending = null;
     }
 }
-module.exports = { states, longitudinal, relativeSpeed, Axis };
+module.exports = { states, assist, longitudinal, relativeSpeed, Axis };

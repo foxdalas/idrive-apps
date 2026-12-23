@@ -40,7 +40,9 @@ function decision(hud) {
     if (hud.claimBy) return { state: 'busy' };
     const nav = hud.directions;
     const mode = hud.setting('navDirections');
-    const road = hud.setting('roadView') && hud.sources.traffic.view(hud.setting('motion'), true) || null;
+    let road = hud.setting('roadView') && hud.sources.traffic.view(hud.setting('motion'), true) || null;
+    if (road && !hud.setting('accStatus') && (road.acc || road.assist))
+        road = Object.assign({}, road, { acc: false, gap: 0, assist: null, assistGap: 0 });
     const panel = nav.camera();
     const curve = nav.curve && nav.curve();
     const extra = nav.passive && nav.passive();

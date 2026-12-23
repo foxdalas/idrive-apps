@@ -6065,6 +6065,117 @@ static void hud_over_warning_content()
         }
 }
 
+/* 23 Dec, 16:33:30 drive (Codex review 6c2e43c, camera.cpp): our turn
+ * held 323 on the ordinary 030 offer; the 0x600 pop-up mapped in 321;
+ * KOMBI disabled and emptied 323, brought the compact roadbook forward
+ * and made 323 available again 1341 ms in, with 301 and 302 still
+ * disabled and empty. Modes: 0 KOMBI refuses (as on the car), 1 grant and
+ * park, 2 301 disabled with content, 3 301 disabled with map 1, 4 no
+ * pop-up, 5 takeover off. Times are ms from the pop-up's fetch. */
+static void hud_over_drive_popup()
+{
+    for (int mode = 0; mode < 6; ++mode) {
+        OverRig r;
+        auto &m = r.m;
+        auto &n = r.now;
+        const uint64_t road = OverRig::road, phone = OverRig::phone, p = OverRig::popup;
+        m.want(0, true, false, false, true);
+        r.owner(47, mode != 5);
+        m.on_other_foreground(road, n);
+        m.on_slots({{0x300, 2, phone, 1024, 3}, {0x300, 2, road, 0, 1}, {0x301, 1}, {0x302, 1}, {0x321, 1},
+                    {0x322, 1}, {0x323, 1}}, n);
+        r.run(1600);
+        m.on_shown(kPanelScene, n);
+        m.on_turn_visibility(road, 0);
+        m.on_other_unmapped(road, n);
+        m.on_slots({{0x300, 0, phone, 1024, 0}, {0x300, 0, road, 0, 0}, {0x301, 0}, {0x302, 0},
+                    {0x323, 2, kPanelScene, 0, 1}}, n);
+        r.run(162000);
+        const bool before = m.requested(0) && !m.hud_hidden(0);
+        joined();
+        const int64_t start = n - 543;
+        int visible = 0;
+        int64_t first_request = -1;
+        const auto until = [&](int64_t at) {
+            while (n < start + at) {
+                n = std::min<int64_t>(n + 10, start + at);
+                m.tick(n);
+                for (const auto &c : calls)
+                    if (c == "request hud" && first_request < 0)
+                        first_request = n - start;
+                if (n >= start + 822 && m.requested(0) && !m.hud_hidden(0))
+                    ++visible;
+            }
+        };
+        if (mode != 4) {
+            m.on_other_fetched(p);
+            until(578);
+            m.on_slots({{0x321, 1, p, 0, 0}}, n);
+            until(581);
+            m.on_turn_visibility(p, 1);
+            m.on_other_foreground(p, n);
+        }
+        until(612);
+        m.on_slots({{0x323, 0, kPanelScene, 0, 1}}, n);
+        until(623);
+        m.on_slots({{0x300, 1, phone, 1024, 0}, {0x300, 1, road, 0, 0}}, n);
+        until(816);
+        m.on_slots({{0x300, 1, phone, 1024, 0}, {0x300, 1, road, 0, 3}, {0x323, 0, kPanelScene, 0, 0}}, n);
+        until(819);
+        m.on_turn_visibility(road, 3);
+        m.on_turn_visibility(phone, 1);
+        m.on_other_foreground(phone, n);
+        until(822);
+        if (mode != 4)
+            m.on_slots({{0x321, 2, p, 0, 1}}, n);
+        until(876);
+        m.on_slots({{0x300, 2, phone, 1024, 1}, {0x300, 2, road, 0, 3}}, n);
+        if (mode == 2)
+            m.on_slots({{0x301, 0, 0x12000321, 0, 0}}, n);
+        if (mode == 3)
+            m.on_slots({{0x301, 0, 0, 0, 1}}, n);
+        until(1341);
+        const bool early = first_request >= 0;
+        m.on_slots({{0x323, 1, kPanelScene, 0, 0}}, n);
+        until(3500);
+        if (mode == 1 && m.requested(0)) {
+            ok("hud over drive: transparent until KOMBI's evidence", visible == 0);
+            m.on_shown(kPanelScene, n);
+            until(3550);
+            m.on_turn_visibility(phone, 3);
+            m.on_turn_visibility(p, 3);
+            m.on_slots({{0x300, 0, phone, 1024, 3}, {0x300, 0, road, 0, 3}, {0x301, 0}, {0x302, 0},
+                        {0x321, 2, p, 0, 3}, {0x323, 2, kPanelScene, 0, 1}}, n);
+        }
+        until(40379);
+        const long reqs = (long)std::count(calls.begin(), calls.end(), "request hud");
+        ok("hud over drive: shown on the ordinary offer before the pop-up", before);
+        if (mode == 0) {
+            ok("hud over drive: one request once 323 is back, with 301/302 disabled and empty",
+               !early && first_request >= 1341 && reqs == 1);
+            ok("hud over drive: KOMBI refusing: never a visible pixel, released, no repeat",
+               visible == 0 && !m.requested(0) && std::string(m.hud_wait(0)) == "refused");
+            // The pop-up goes (16:33:31 + 40 s), the roadbook stays.
+            m.on_turn_visibility(p, 0);
+            m.on_slots({{0x321, 1, p, 0, 0}}, n);
+            until(40900);
+            ok("hud over drive: no request within 1000 ms of the pop-up going",
+               (long)std::count(calls.begin(), calls.end(), "request hud") == 1);
+        } else if (mode == 1) {
+            ok("hud over drive: one request, then visible on KOMBI's grant and parking",
+               reqs == 1 && visible > 0 && m.requested(0) && m.hud_over_shown(0));
+        } else {
+            static const char *const names[] = {"", "",
+                                                "hud over drive: a disabled 301 with content still blocks",
+                                                "hud over drive: a disabled 301 with map 1 still blocks",
+                                                "hud over drive: no latched pop-up: a disabled bank still blocks",
+                                                "hud over drive: takeover off: a disabled bank still blocks"};
+            ok(names[mode], reqs == 0 && !m.requested(0));
+        }
+        joined();
+    }
+}
+
 static void hud_over_unknown()
 {
     for (int n = 0; n < 5; ++n) {
@@ -6657,6 +6768,7 @@ int main()
     hud_over_fetch_retry();
     hud_over_explicit();
     hud_over_unknown();
+    hud_over_drive_popup();
     hud_over_bank();
     hud_over_deadlines();
     hud_over_offline();

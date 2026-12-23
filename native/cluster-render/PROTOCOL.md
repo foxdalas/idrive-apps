@@ -280,7 +280,12 @@ or older apps) the behaviour is unchanged. Switching off hides the turn at
 once and releases 0x323. The service only stands over these exact occupants, one
 row per slot: BMW's HUD navigation 0x01000200 (class 0) in 0x302 during
 the 030 roadbook offer, the pop-up 0x01000600 (class 0) in 0x321 and the
-list 0x01000251 (class 512) in 0x322. Any other content in 0x301, 0x302,
+list 0x01000251 (class 512) in 0x322. 0x01000600 is a shared pop-up
+container: the renderer never takes it for a camera. With a pop-up or
+list latched, the 030 offer also accepts 0x301 and 0x302 rows that are
+disabled and empty (status 0, content 0, map 0), as KOMBI leaves them
+when a pop-up interrupts guidance; any content or map status there
+still blocks, and without such an occupant the offer stays strict. Any other content in 0x301, 0x302,
 0x321 or 0x322 still blocks, and KOMBI warnings always win.
 
 Each occupant episode, the time one of them stays in its slot, allows one

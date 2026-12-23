@@ -36,15 +36,15 @@ when its saved turn preferences used to be enabled.
 ## Show over BMW HUD content
 
 With **Show over BMW HUD content** on (the default), a G65 turn asks for
-the HUD while BMW's own HUD navigation, the BMW camera pop-up or the
-media list is on it, instead of waiting for them to go. The car decides.
-The turn stays invisible until the car reports that it has moved BMW's
-content out of the way, and appears only then. The page shows **Over BMW
-content**. If the car keeps BMW's content in front, the turn is withdrawn
-at once and the page shows **BMW refused, yielding**. The app then waits,
-as with the setting off, until that BMW content has gone for more than a
-second. It asks once for each BMW pop-up, list or navigation display and
-never repeats the request while it stays.
+the HUD while BMW's own HUD navigation, a BMW pop-up (such as a camera
+alert) or the media list is on it, instead of waiting for them to go.
+The car decides. The turn stays invisible until the car reports that it
+has moved BMW's content out of the way, and appears only then. The page
+shows **Over BMW content**. If the car keeps BMW's content in front, the
+turn is withdrawn at once and the page shows **BMW refused, yielding**.
+The app then waits, as with the setting off, until that BMW content has
+gone for more than a second. It asks once for each BMW pop-up, list or
+navigation display and never repeats the request while it stays.
 
 BMW safety warnings always stay on the HUD. Other BMW content, phone calls
 and anything the app does not recognise are never covered. Clear the

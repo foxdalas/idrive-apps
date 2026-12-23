@@ -1038,7 +1038,7 @@ private:
     bool hud_warning(int i) const;
     bool hud_parked_card(int i, const SlotInfo &row) const;
     bool hud_handoff(int i, int64_t now_ms);
-    bool hud_normal_rows(int i, bool over) const;
+    bool hud_normal_rows(int i, bool over, bool disabled) const;
     // hud_over: see the .cpp.
     bool hud_over_on(int i) const;
     std::string over_rows_text() const;

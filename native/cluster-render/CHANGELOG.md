@@ -3,11 +3,12 @@
 ## Unreleased
 
 On High3, the G65 HUD can now show its turn over BMW's own HUD
-navigation, the camera pop-up and the media list, when the app asks for
-it. The turn appears only once the car has moved BMW's content out of
-the way. If the car keeps BMW's content in front, the HUD gives way as
-before until that content goes, with no repeated attempts. BMW warnings
-always stay on top.
+navigation, a BMW pop-up (which may be a camera alert) and the media
+list, when the app asks for it, including a pop-up that interrupts
+guidance already on the HUD. The turn appears only once the car has
+moved BMW's content out of the way. If the car keeps BMW's content in
+front, the HUD gives way as before until that content goes, with no
+repeated attempts. BMW warnings always stay on top.
 
 The G65 HUD status line also logs the raw lane position index and the
 lane count, to learn how a car numbers its lanes.

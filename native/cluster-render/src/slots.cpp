@@ -612,12 +612,15 @@ bool SlotManager::hud_over_shown(int i) const
     return hud_over_pending(i) && t_[i].hud_over_granted && !hud_hidden(i);
 }
 
-// The ordinary 030 offer (hud_normal) with stock navigation in the
-// foreground of 302 that a new attempt may stand over. hud_normal itself
+// The ordinary 030 offer (hud_normal) with stock content a new attempt
+// may stand over: navigation in the foreground of 302, or a pop-up or
+// list (16:33:31 on 23 Dec: KOMBI had brought the roadbook forward for
+// 0x600 and left 301 and 302 disabled and empty). hud_normal itself
 // stays strict.
 bool SlotManager::hud_over_normal(int i) const
 {
-    return over_new(i, 0) && hud_normal_rows(i, true);
+    const bool nav = over_new(i, 0), window = over_new(i, 1) || over_new(i, 2);
+    return (nav || window) && hud_normal_rows(i, nav, window);
 }
 
 // Episodes follow the rows. A slot not reported says nothing. A pending
@@ -795,12 +798,15 @@ static uint64_t hud_roadbook_pair(const std::vector<SlotInfo> &rows)
 
 bool SlotManager::hud_normal(int i) const
 {
-    return hud_normal_rows(i, false);
+    return hud_normal_rows(i, false, false);
 }
 
 // over: 302 may hold the stock navigation a new attempt stands over
-// (over_new); every other requirement is hud_normal's.
-bool SlotManager::hud_normal_rows(int i, bool over) const
+// (over_new). disabled: with a 321/322 occupant latched for the attempt,
+// a 301 or 302 row disabled and empty (status 0, content 0, map 0) does
+// not block; content, a map status or a missing row still does. Every
+// other requirement is hud_normal's.
+bool SlotManager::hud_normal_rows(int i, bool over, bool disabled) const
 {
     const auto &t = t_[i];
     if (!t.hud_owner || t.hud_declined || t.contend || !t.yield || t.preload ||
@@ -817,6 +823,7 @@ bool SlotManager::hud_normal_rows(int i, bool over) const
             return false;
         for (const auto &r : f->second)
             if (!retained_roadbook(slot, r) && !(over && slot == 0x302 && (over_row(0, r) || empty_row(r))) &&
+                !(disabled && slot != 0x323 && !r.status && !r.content && !r.klass && !r.map_status) &&
                 (r.status != 1 || r.map_status || (r.content && (slot != 0x323 || r.content != specs_[i].scene_id))))
                 return false;
     }

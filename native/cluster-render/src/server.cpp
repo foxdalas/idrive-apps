@@ -1446,6 +1446,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
         return;
     if (op == "hud_alive" && c.hud_alive_ms >= 0) {
         comp_->hud_quiet(c.id, str(j, "quiet") == "1");
+        comp_->hud_over(c.id, str(j, "over_stock") == "1");
         c.hud_alive_ms = now_ms;
         c.hud_moving = str(j, "traffic") == "1";
         // Separate, opt-in anonymous road replay. A rejected or delayed
@@ -1562,6 +1563,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
         if (guarded_hud && backend_ == "id7" && c.app == "robertn_g65_hud") {
             c.hud_alive_ms = now_ms;
             c.hud_split = str(j, "g65_split") == "1";
+            comp_->hud_over(c.id, str(j, "over_stock") == "1");
         }
         for (const TargetSpec &t : slots_->targets())
             if (t.follows.empty() || trip_guide(t, backend_, c.app))
@@ -2761,8 +2763,10 @@ void Server::report(int64_t now_ms)
             const TargetStatus &s = slots_->status((int)t);
             Client::TargetSent &sent = c.target_sent[t];
             const char *hud_wait = slots_->hud_wait((int)t);
+            const bool hud_over = slots_->hud_over_shown((int)t);
             if (sent.valid && sent.state == s.state && sent.holder == s.holder && sent.rendering == s.rendering &&
-                sent.retry_ms == s.retry_ms && sent.reason == s.reason && sent.hud_wait == hud_wait)
+                sent.retry_ms == s.retry_ms && sent.reason == s.reason && sent.hud_wait == hud_wait &&
+                sent.hud_over == hud_over)
                 continue;
             sent.valid = true;
             sent.state = s.state;
@@ -2771,12 +2775,14 @@ void Server::report(int64_t now_ms)
             sent.retry_ms = s.retry_ms;
             sent.reason = s.reason;
             sent.hud_wait = hud_wait;
+            sent.hud_over = hud_over;
             send(c, cr::json_object({{"ev", cr::json_quote("target")},
                                      {"target", cr::json_quote(slots_->targets()[t].name)},
                                      {"state", cr::json_quote(target_state_name(s.state))},
                                      {"holder", cr::json_quote(holder_name(s.holder))},
                                      {"reason", cr::json_quote(s.reason)},
                                      {"hud_wait", cr::json_quote(hud_wait)},
+                                     {"hud_over", hud_over ? "1" : "0"},
                                      {"retry_in_ms", std::to_string(s.retry_ms >= 0 ? std::max<int64_t>(0, s.retry_ms - now_ms)
                                                                                    : -1)},
                                      {"rendering", cr::json_quote(rendering_name(s.rendering))},

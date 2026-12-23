@@ -199,6 +199,11 @@ const char *SlotManager::hud_wait(int i) const
         return "";
     if (hud_warning(i))
         return "popup";
+    // KOMBI kept stock content over our attempt: give way until it goes.
+    if (hud_over_on(i))
+        for (int k = 0; k < 3; ++k)
+            if (t_[i].hud_ep[k].state == Target::HudEpisode::State::Refused && over_present(k) == 1)
+                return "refused";
     // The phone's roadbook is often foreground at the same time as
     // a list or pop-up. Report the latter until it actually goes away.
     bool unknown = false, roadbook = false, list = false;
@@ -257,6 +262,29 @@ static bool retained_roadbook(uint64_t slot, const SlotInfo &r)
     return slot == 0x302 && r.status <= 1 && r.content == 0x01000200 && !r.klass && !r.map_status;
 }
 
+static const struct {
+    uint64_t slot, content;
+    uint32_t klass;
+} kOverSlots[3] = {{0x302, 0x01000200, 0}, {0x321, 0x01000600, 0}, {0x322, 0x01000251, 512}};
+
+static int over_index(uint64_t slot)
+{
+    for (int k = 0; k < 3; ++k)
+        if (kOverSlots[k].slot == slot)
+            return k;
+    return -1;
+}
+
+static bool over_row(int k, const SlotInfo &r)
+{
+    return r.content == kOverSlots[k].content && r.klass == kOverSlots[k].klass;
+}
+
+static bool empty_row(const SlotInfo &r)
+{
+    return !r.content && !r.map_status;
+}
+
 // High3 disables the empty roadbook bank (302, 301, 300) as a consequence
 // of showing our BRM in 323. Waiting for 300 to be enabled at that point
 // releases our own scene, re-enables 300 and repeats every quiet interval.
@@ -278,6 +306,10 @@ bool SlotManager::hud_owns_navigation(int i, int64_t now_ms, bool handoff, bool 
             // After guidance ends High3 can retain the old ID in the
             // disabled 302 row. It is empty only for this exact tuple.
             if (id == 0x302 && !r.status && retained_roadbook(id, r))
+                continue;
+            // Stock navigation KOMBI parked behind a pending attempt.
+            if (id == 0x302 && !r.status && over_row(0, r) && r.map_status == 3 &&
+                t.hud_ep[0].state == Target::HudEpisode::State::Pending)
                 continue;
             const bool known = id == 0x300 &&
                 ((r.content == 0x01000210 && !r.klass) || (r.content == 0x01000211 && r.klass == 1024));
@@ -359,7 +391,7 @@ const char *SlotManager::hud_window() const
     return label ? label : "none";
 }
 
-void SlotManager::hud_instruction(int i, uint64_t owner, bool standalone)
+void SlotManager::hud_instruction(int i, uint64_t owner, bool standalone, bool over)
 {
     Target &t = t_[i];
     if (owner != t.hud_owner || (owner && standalone != t.hud_standalone)) {
@@ -367,6 +399,7 @@ void SlotManager::hud_instruction(int i, uint64_t owner, bool standalone)
         t.hud_standalone = owner && standalone;
         t.hud_settle = true;
     }
+    t.hud_over = owner && standalone && over;
 }
 
 bool SlotManager::hud_hidden(int i) const
@@ -374,7 +407,317 @@ bool SlotManager::hud_hidden(int i) const
     const auto &t = t_[i];
     if (t.hud_offer && (!t.hud_confirmed || t.hud_offer != t.hud_owner || t.hud_declined))
         return true;
+    // An attempt over stock content stays transparent until KOMBI has
+    // parked or unmapped each occupant and granted our own row.
+    if (hud_over_pending(i) && !hud_over_evidence(i))
+        return true;
     return t.hud_recheck_ms >= 0 || (t.hud_owner && (!hud_roadbooks_.empty() || hud_warning(i) || slot_status(0x300) == 2));
+}
+
+/* hud_over: the standalone G65 HUD stands over stock HUD content instead
+ * of giving way to it, when its owner asks (hud_instruction). Exactly
+ * these occupants, one a slot. Anything else in 301, 302, 321 or 322
+ * blocks as before, and a KOMBI warning (hud_warning) always wins.
+ *
+ * One attempt per occupant episode (Target::HudEpisode), latched before
+ * the request. The layer stays transparent until our own 323 row is
+ * granted (status 2, map 1) and each occupant is explicitly parked or
+ * unmapped (map 0 or 3), with a fresh callback of the same content when
+ * that content reports any. Within the handoff limits (1500 ms from the
+ * request, 250 ms from shown), else on a refusal, a lost owner, a
+ * warning, contradictory rows or the occupant back in the foreground,
+ * the attempt ends: hidden, released, and the episode refused. A refused
+ * episode gives way exactly as before until its occupant has gone. */
+bool SlotManager::hud_over_on(int i) const
+{
+    const auto &t = t_[i];
+    return t.hud_over && t.hud_owner && t.hud_standalone && specs_[i].guarded_hud() &&
+           specs_[i].scene_id == 0x01000400;
+}
+
+// 1: the occupant is mapped in its slot (foreground, background or
+// parked); 0: the slot's rows say it is not; -1: no rows reported.
+int SlotManager::over_present(int k) const
+{
+    const auto rows = slots_.find(kOverSlots[k].slot);
+    if (rows == slots_.end() || rows->second.empty())
+        return -1;
+    for (const auto &r : rows->second)
+        if (over_row(k, r) && r.map_status)
+            return 1;
+    return 0;
+}
+
+// A new attempt may stand over slot k: exactly one occupant there, in
+// the foreground, and the other rows empty. Also the fetch retry of a
+// pending attempt (Target::hud_over_keep).
+bool SlotManager::over_new(int i, int k) const
+{
+    const auto &t = t_[i];
+    const auto &ep = t.hud_ep[k];
+    const bool retry = ep.state == Target::HudEpisode::State::Pending && t.hud_over_keep &&
+                       t.status.state == TargetState::Waiting && t.fresh_retry;
+    if (!hud_over_on(i) || !ep.content || (ep.state != Target::HudEpisode::State::Free && !retry) ||
+        hud_warning(i))
+        return false;
+    const auto rows = slots_.find(kOverSlots[k].slot);
+    if (rows == slots_.end() || rows->second.empty())
+        return false;
+    bool front = false;
+    for (const auto &r : rows->second) {
+        if (over_row(k, r) && r.status == 2 && r.map_status == 1 && !front)
+            front = true;
+        else if (!empty_row(r) && !retained_roadbook(r.slot, r))
+            return false;
+    }
+    return front;
+}
+
+// The rows of slot k an attempt pending on it tolerates while KOMBI
+// arbitrates: the occupant in any map state, or empty rows.
+bool SlotManager::over_held(int i, int k) const
+{
+    const auto &t = t_[i];
+    if (t.hud_ep[k].state != Target::HudEpisode::State::Pending)
+        return false;
+    const auto rows = slots_.find(kOverSlots[k].slot);
+    if (rows == slots_.end() || rows->second.empty())
+        return false;
+    for (const auto &r : rows->second)
+        if (!(over_row(k, r) && r.map_status != 2) && !empty_row(r) && !retained_roadbook(r.slot, r))
+            return false;
+    return true;
+}
+
+bool SlotManager::hud_over_pending(int i) const
+{
+    for (const auto &ep : t_[i].hud_ep)
+        if (ep.state == Target::HudEpisode::State::Pending)
+            return true;
+    return false;
+}
+
+// Explicit evidence only: our complete 323 row granted, each pending
+// occupant parked or unmapped in a complete row set, and its own latest
+// callback, if it has ever reported one, newer than the request and
+// saying the same. A missing row, a status other than 2, map 2 or an
+// old callback is never taken for parked.
+bool SlotManager::hud_over_evidence(int i) const
+{
+    const auto &t = t_[i];
+    const auto &spec = specs_[i];
+    if (!t.requested || t.status.state != TargetState::Shown)
+        return false;
+    const auto own = slots_.find(spec.slot);
+    if (own == slots_.end() || own->second.empty())
+        return false;
+    bool granted = false;
+    for (const auto &r : own->second) {
+        if (r.status == 2 && r.content == spec.scene_id && r.map_status == 1)
+            granted = true;
+        else if (!empty_row(r) && !hud_parked_card(i, r))
+            return false;
+    }
+    if (!granted)
+        return false;
+    for (int k = 0; k < 3; ++k) {
+        const auto &ep = t.hud_ep[k];
+        if (ep.state != Target::HudEpisode::State::Pending)
+            continue;
+        const auto rows = slots_.find(kOverSlots[k].slot);
+        if (rows == slots_.end() || rows->second.empty())
+            return false;
+        for (const auto &r : rows->second)
+            if (!(over_row(k, r) && (r.map_status == 0 || r.map_status == 3)) && !empty_row(r) &&
+                !retained_roadbook(r.slot, r))
+                return false;
+        const auto cb = over_cb_.find(kOverSlots[k].content);
+        if (cb != over_cb_.end() &&
+            (cb->second.second <= ep.cb_seq || (cb->second.first != 0 && cb->second.first != 3)))
+            return false;
+    }
+    return true;
+}
+
+// A pending occupant is in the foreground again, by its row or its own
+// callback since the request.
+bool SlotManager::hud_over_reasserted(int i) const
+{
+    const auto &t = t_[i];
+    for (int k = 0; k < 3; ++k) {
+        const auto &ep = t.hud_ep[k];
+        if (ep.state != Target::HudEpisode::State::Pending)
+            continue;
+        const auto rows = slots_.find(kOverSlots[k].slot);
+        if (rows != slots_.end())
+            for (const auto &r : rows->second)
+                if (over_row(k, r) && (r.map_status == 1 || r.map_status == 2))
+                    return true;
+        const auto cb = over_cb_.find(kOverSlots[k].content);
+        if (cb != over_cb_.end() && cb->second.second > ep.cb_seq &&
+            (cb->second.first == 1 || cb->second.first == 2))
+            return true;
+    }
+    return false;
+}
+
+bool SlotManager::hud_over_shown(int i) const
+{
+    return hud_over_pending(i) && t_[i].hud_over_granted && !hud_hidden(i);
+}
+
+// The ordinary 030 offer (hud_normal) with stock navigation in the
+// foreground of 302 that a new attempt may stand over. hud_normal itself
+// stays strict.
+bool SlotManager::hud_over_normal(int i) const
+{
+    return over_new(i, 0) && hud_normal_rows(i, true);
+}
+
+// Episodes follow the rows. A slot not reported says nothing. A pending
+// attempt keeps its episode whatever the rows say; once it has ended the
+// occupant must stay away kOverGoneMs before another attempt.
+void SlotManager::hud_over_track(int i, int64_t now_ms)
+{
+    auto &t = t_[i];
+    bool ended = false;
+    for (int k = 0; k < 3; ++k) {
+        auto &ep = t.hud_ep[k];
+        const int p = over_present(k);
+        if (p < 0 || ep.state == Target::HudEpisode::State::Pending)
+            continue;
+        if (p) {
+            if (!ep.content) {
+                ep = Target::HudEpisode{};
+                ep.content = kOverSlots[k].content;
+            }
+            ep.gone_ms = -1;
+            continue;
+        }
+        if (!ep.content)
+            continue;
+        if (ep.gone_ms < 0) {
+            ep.gone_ms = now_ms;
+        } else if (now_ms - ep.gone_ms > kOverGoneMs) {
+            if (ep.state == Target::HudEpisode::State::Refused) {
+                log_info("target hud: takeover 0x%llx episode over: 0x%llx away %lld ms; slot 0x%llx %s",
+                         (unsigned long long)kOverSlots[k].slot, (unsigned long long)ep.content,
+                         (long long)(now_ms - ep.gone_ms), (unsigned long long)kOverSlots[k].slot,
+                         rows_text(kOverSlots[k].slot).c_str());
+                ended = true;
+            }
+            ep = Target::HudEpisode{};
+        }
+    }
+    if (!ended || !t.hud_over_declined)
+        return;
+    for (const auto &ep : t.hud_ep)
+        if (ep.state == Target::HudEpisode::State::Refused)
+            return;
+    // The refusal was about the occupant, which has gone: the roadbook
+    // offer is back where it was before the attempt.
+    t.hud_over_declined = false;
+    t.hud_declined = false;
+}
+
+// Before the request: every occupant a new attempt may stand over is
+// latched. 302 only with the 030 offer; without it 302 does not block.
+void SlotManager::hud_over_latch(int i, int64_t now_ms)
+{
+    auto &t = t_[i];
+    for (int k = 0; k < 3; ++k) {
+        if ((k == 0 && !t.hud_offer) || !over_new(i, k))
+            continue;
+        auto &ep = t.hud_ep[k];
+        const bool retry = ep.state == Target::HudEpisode::State::Pending;
+        ep.state = Target::HudEpisode::State::Pending;
+        ep.gone_ms = -1;
+        ep.cb_seq = over_seq_;
+        if (!retry)
+            t.hud_over_granted = false;
+        t.hud_over_owner = t.hud_owner;
+        log_info("target hud: takeover 0x%llx %s (0x%llx); slot 0x302 %s; 0x321 %s; 0x322 %s; 0x323 %s",
+                 (unsigned long long)kOverSlots[k].slot, retry ? "requested again after a failed fetch" : "requested",
+                 (unsigned long long)ep.content, rows_text(0x302).c_str(), rows_text(0x321).c_str(),
+                 rows_text(0x322).c_str(), rows_text(0x323).c_str());
+    }
+    t.hud_over_keep = false;
+    (void)now_ms;
+}
+
+// Ends the pending attempt: each pending episode is refused (latched)
+// until its occupant has gone.
+void SlotManager::hud_over_end(int i, const char *why, bool refused)
+{
+    auto &t = t_[i];
+    std::string which;
+    for (int k = 0; k < 3; ++k) {
+        auto &ep = t.hud_ep[k];
+        if (ep.state != Target::HudEpisode::State::Pending)
+            continue;
+        ep.state = Target::HudEpisode::State::Refused;
+        ep.gone_ms = -1;
+        char b[24];
+        std::snprintf(b, sizeof b, "%s0x%llx", which.empty() ? "" : ",", (unsigned long long)kOverSlots[k].slot);
+        which += b;
+    }
+    if (which.empty())
+        return;
+    log_info("target hud: takeover %s %s: %s; slot 0x302 %s; 0x321 %s; 0x322 %s; 0x323 %s", which.c_str(),
+             refused ? "refused" : "ended", why, rows_text(0x302).c_str(), rows_text(0x321).c_str(),
+             rows_text(0x322).c_str(), rows_text(0x323).c_str());
+    t.hud_over_granted = false;
+    t.hud_over_keep = false;
+}
+
+// Checks a pending attempt each tick. True: it has just ended, and the
+// target must give way at once.
+bool SlotManager::hud_over_fail(int i, int64_t now_ms)
+{
+    auto &t = t_[i];
+    if (!hud_over_pending(i))
+        return false;
+    const char *why = nullptr;
+    const bool retry = t.hud_over_keep && t.status.state == TargetState::Waiting && t.fresh_retry;
+    if (!hud_over_on(i) || t.hud_owner != t.hud_over_owner)
+        why = "owner lost or takeover switched off";
+    else if (hud_warning(i))
+        why = "BMW warning";
+    else if (!t.requested && !retry)
+        why = "not requested";
+    if (!why && t.requested) {
+        const SlotInfo *row = holder_row(i);
+        bool held = true;
+        for (int k = 0; k < 3; ++k)
+            held &= t.hud_ep[k].state != Target::HudEpisode::State::Pending || over_held(i, k);
+        const bool evidence = hud_over_evidence(i);
+        if (t.status.state == TargetState::Parked)
+            why = "not granted, our scene parked";
+        else if (row && !hud_parked_card(i, *row))
+            why = "contradictory 323 rows";
+        else if (evidence && !t.hud_over_granted) {
+            t.hud_over_granted = true;
+            log_info("target hud: takeover granted, stock parked; slot 0x302 %s; 0x321 %s; 0x322 %s; 0x323 %s",
+                     rows_text(0x302).c_str(), rows_text(0x321).c_str(), rows_text(0x322).c_str(),
+                     rows_text(0x323).c_str());
+        } else if (!evidence && hud_over_reasserted(i) && t.hud_over_granted) {
+            log_info("target hud: takeover stock reasserted; slot 0x302 %s; 0x321 %s; 0x322 %s; 0x323 %s",
+                     rows_text(0x302).c_str(), rows_text(0x321).c_str(), rows_text(0x322).c_str(),
+                     rows_text(0x323).c_str());
+            why = "stock reasserted";
+        } else if (!evidence && t.hud_over_granted) {
+            why = "evidence lost";
+        } else if (!held) {
+            why = "contradictory rows";
+        } else if (!evidence && (now_ms - t.last_request_ms >= 1500 ||
+                                 (t.status.state == TargetState::Shown && now_ms - t.shown_ms >= 250))) {
+            why = hud_over_reasserted(i) ? "occupant not parked in time" : "323 not granted in time";
+        }
+    }
+    if (!why)
+        return false;
+    hud_over_end(i, why, true);
+    return true;
 }
 
 // One foreground navigation layout and its parked counterpart, in
@@ -396,6 +739,13 @@ static uint64_t hud_roadbook_pair(const std::vector<SlotInfo> &rows)
 
 bool SlotManager::hud_normal(int i) const
 {
+    return hud_normal_rows(i, false);
+}
+
+// over: 302 may hold the stock navigation a new attempt stands over
+// (over_new); every other requirement is hud_normal's.
+bool SlotManager::hud_normal_rows(int i, bool over) const
+{
     const auto &t = t_[i];
     if (!t.hud_owner || t.hud_declined || t.contend || !t.yield || t.preload ||
         specs_[i].scene_id != 0x01000400 || hud_roadbooks_.size() != 1)
@@ -410,7 +760,7 @@ bool SlotManager::hud_normal(int i) const
         if (f == slots_.end() || f->second.empty())
             return false;
         for (const auto &r : f->second)
-            if (!retained_roadbook(slot, r) &&
+            if (!retained_roadbook(slot, r) && !(over && slot == 0x302 && (over_row(0, r) || empty_row(r))) &&
                 (r.status != 1 || r.map_status || (r.content && (slot != 0x323 || r.content != specs_[i].scene_id))))
                 return false;
     }
@@ -435,7 +785,7 @@ bool SlotManager::hud_handoff(int i, int64_t now_ms)
         }
     }
     if (!t.hud_offer)
-        return !t.requested && hud_normal(i);
+        return !t.requested && (hud_normal(i) || hud_over_normal(i));
     const bool compact = t.hud_offered_layout == 0x01000211;
     if (!t.requested || t.hud_offer != t.hud_owner || t.hud_declined || (compact && !t.hud_standalone) ||
         hud_roadbooks_.count(compact ? 0x01000210 : 0x01000211))
@@ -452,7 +802,7 @@ bool SlotManager::hud_handoff(int i, int64_t now_ms)
         t.hud_recheck_ms = -1;
         log_info("target hud: 030 roadbook parked again, retained 323");
     }
-    if (hud_owns_navigation(i, now_ms, true)) {
+    if (hud_owns_navigation(i, now_ms, true) && (!hud_over_pending(i) || hud_over_evidence(i))) {
         if (!t.hud_confirmed)
             log_info("target hud: 030 turn confirmed, KOMBI granted 323 and parked navigation");
         t.hud_confirmed = true;
@@ -473,6 +823,8 @@ bool SlotManager::hud_handoff(int i, int64_t now_ms)
             if ((!r.content && !r.map_status && r.status <= 1) || retained_roadbook(slot, r))
                 continue;
             if (slot == 0x323 && r.content == specs_[i].scene_id && r.map_status <= 1)
+                continue;
+            if (slot == 0x302 && over_held(i, 0))
                 continue;
             if (slot == 0x300 && r.content == 0x01000210 && !r.klass &&
                 (r.map_status == 0 || (!compact && r.map_status == 1) || r.map_status == 3))
@@ -509,8 +861,10 @@ bool SlotManager::popup_blocks(int i, int64_t now_ms)
         t.hud_unconfirmed = true;
         log_info("target hud: own 323 row missing after refresh, waiting for a new request");
     }
+    const bool over_failed = guarded && hud_over_fail(i, now_ms);
     const bool offer = guarded && hud_handoff(i, now_ms);
-    bool shown = guarded && (hud_warning(i) || t.hud_unconfirmed || (!offer && (!hud_roadbooks_.empty() || t.hud_offer)));
+    bool shown = guarded && (over_failed || hud_warning(i) || t.hud_unconfirmed ||
+                             (!offer && (!hud_roadbooks_.empty() || t.hud_offer)));
     /* Stock content parked behind ours in our own slot (the HMI mapped its
      * content after ours: Google Maps' turn cards on the HUD) - a target
      * that doesn't contend gives way to it, or the HMI moves that content
@@ -524,6 +878,10 @@ bool SlotManager::popup_blocks(int i, int64_t now_ms)
     }
     for (uint64_t slot : spec.yield_slots) {
         if (slot == 0x300 && offer)
+            continue;
+        // Stock content a new or pending attempt stands over (hud_over).
+        const int k = guarded ? over_index(slot) : -1;
+        if (k >= 0 && (t.requested ? over_held(i, k) : (over_new(i, k) || over_held(i, k))))
             continue;
         // All three slots must report available before the first request.
         // An already shown High3 scene can itself disable the empty bank.
@@ -613,6 +971,9 @@ bool SlotManager::fall_back(int i, const std::string &why, int64_t now_ms)
 // observation on any transition, including a warning or background.
 void SlotManager::on_turn_visibility(uint64_t content, uint32_t status)
 {
+    for (const auto &o : kOverSlots)
+        if (content == o.content)
+            over_cb_[content] = {status, ++over_seq_};
     if (content == 0x01000210 || content == 0x01000211) {
         hud_first_roadbook_ = false;
         hud_parked_.erase(content);
@@ -1257,14 +1618,27 @@ void SlotManager::take_down(int i, int64_t now_ms)
 {
     Target &t = t_[i];
     t.hud_recheck_ms = -1;
+    // A pending attempt over stock content ends with our request, except
+    // across a fresh fetch retry of the same attempt.
+    const bool over = hud_over_pending(i) && !t.hud_over_keep;
     if (t.hud_offer) {
         if (!t.hud_confirmed) {
             log_info("target hud: 030 turn not granted, keeping BMW roadbook");
             t.hud_declined = true;
+            // The attempt over stock content was refused, now or by
+            // hud_over_fail just before: only the occupant held the offer.
+            bool refused = over;
+            for (const auto &ep : t.hud_ep)
+                refused |= ep.state == Target::HudEpisode::State::Refused;
+            t.hud_over_declined = refused;
         }
+        if (over)
+            hud_over_end(i, t.hud_confirmed ? "released" : "030 turn not granted", !t.hud_confirmed);
         t.hud_offer = 0;
         t.hud_confirmed = false;
     }
+    if (over)
+        hud_over_end(i, t.hud_over_granted ? "released" : "not granted before release", !t.hud_over_granted);
     if (!t.requested && !t.kept && !t.loaded)
         return;
     if (port_->available()) {
@@ -1517,12 +1891,13 @@ void SlotManager::acquire(int i, int64_t now_ms)
         return;
     if (spec.guarded_hud()) {
         t.hud_refreshed = false;
-        if (hud_normal(i)) {
+        if (hud_normal(i) || hud_over_normal(i)) {
             t.hud_offer = t.hud_owner;
             t.hud_offered_layout = *hud_roadbooks_.begin();
             log_info("target hud: offering 030 turn in 323, layout=%s, waiting for KOMBI arbitration",
                      t.hud_offered_layout == 0x01000211 ? "compact" : "ordinary");
         }
+        hud_over_latch(i, now_ms);
     }
     t.requested = true;
     t.remapped = false;
@@ -1817,6 +2192,7 @@ void SlotManager::on_availability(bool up, int64_t now_ms)
         t_[i].hud_offer = 0;
         t_[i].hud_fetch_retries = 0;
         t_[i].hud_confirmed = t_[i].hud_declined = t_[i].hud_unconfirmed = false;
+        t_[i].hud_over_declined = false;   /* the episodes stay latched */
     }
     away_.clear();
     disabled_.clear();
@@ -2122,6 +2498,8 @@ void SlotManager::on_refused(uint64_t scene_id, Refusal r, const std::string &wh
             ++t.hud_fetch_retries;
             t.hud_offer = 0;
         }
+        // The same attempt over stock content, asked again (hud_over).
+        t.hud_over_keep = hud_over_pending(i);
         log_info("target %s: fetch failed %lld ms after its scene was published; asking again in %lld ms (%d of %d)",
                  specs_[i].name.c_str(), (long long)(now_ms - t.scene_ms), (long long)kFreshRetryMs,
                  t.fresh_retries, kFreshRetries);
@@ -2554,6 +2932,7 @@ void SlotManager::tick(int64_t now_ms)
             // graph, after the display has settled the previous release.
             if (t.scene && !t.requested && !t.loaded && !t.kept && settled(i, now_ms))
                 drop_scene(i);
+            hud_over_track(i, now_ms);
             if (!t.wanted && t.requested && !t.preload &&
                 (t.hud_offer || hud_warning(i) || !hud_roadbooks_.empty())) {
                 release(i, now_ms);
@@ -2570,7 +2949,8 @@ void SlotManager::tick(int64_t now_ms)
             }
             if (t.requested && t.status.state == TargetState::Shown && !t.hud_refreshed &&
                 now_ms - t.shown_ms >= 100 &&
-                (slot_status(spec.slot) != 2 || (t.hud_offer && !t.hud_confirmed))) {
+                (slot_status(spec.slot) != 2 || (t.hud_offer && !t.hud_confirmed) ||
+                 (hud_over_pending(i) && !t.hud_over_granted))) {
                 t.hud_refreshed = true;
                 port_->refresh_slots();
             }
@@ -2850,6 +3230,8 @@ int64_t SlotManager::wake_in_ms(int64_t now_ms) const
         }
         switch (t.status.state) {
         case TargetState::Acquiring:
+            if (hud_over_pending((int)i))
+                at(t.last_request_ms + 1500);
             if (port_->accepted_ms(specs_[i]) >= 0)
                 at(now_ms + kRemindMs);
             else
@@ -2880,7 +3262,7 @@ int64_t SlotManager::wake_in_ms(int64_t now_ms) const
             break;
         case TargetState::Shown:
             if (specs_[i].guarded_hud() && (slot_status(specs_[i].slot) != 2 ||
-                (t.hud_offer && !t.hud_confirmed))) {
+                (t.hud_offer && !t.hud_confirmed) || (hud_over_pending((int)i) && !t.hud_over_granted))) {
                 if (!t.hud_refreshed)
                     at(t.shown_ms + 100);
                 at(t.shown_ms + 250);

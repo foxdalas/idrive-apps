@@ -517,6 +517,9 @@ public:
     // Standalone HUD may have no layers during a warning. Keep optional
     // Maps cues off until the app yields, disconnects, or times out.
     void hud_quiet(uint64_t owner, bool quiet);
+    // The standalone HUD asks to stand over stock HUD content (SlotManager
+    // hud_instruction, PROTOCOL.md over_stock). Off until it says so.
+    void hud_over(uint64_t owner, bool over);
     /* owner has anything on target: a layer (also one a host of target
      * placed elsewhere, LayerParams::hosted), a scene, a canvas, an asset, a
      * value, a cut-out, or a host of it or into it. */
@@ -1076,6 +1079,7 @@ private:
     bool stock_turn_ = false;
     int64_t turn_resume_ms_ = -1;
     std::set<uint64_t> hud_quiet_;
+    std::set<uint64_t> hud_over_;
     bool arrangement_dirty_ = true;
     /* Shader pacing (set_shader_pace_ms): by effect, its shaders' hash. */
     int shader_pace_ms_ = 0, shader_burst_ = 1;

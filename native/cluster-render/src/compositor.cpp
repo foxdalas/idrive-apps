@@ -2180,9 +2180,16 @@ void Compositor::hud_quiet(uint64_t owner, bool quiet)
         mark_arrangement_dirty();
 }
 
+void Compositor::hud_over(uint64_t owner, bool over)
+{
+    if (over ? hud_over_.insert(owner).second : hud_over_.erase(owner) != 0)
+        mark_arrangement_dirty();
+}
+
 void Compositor::remove_owner(uint64_t owner)
 {
     hud_quiet_.erase(owner);
+    hud_over_.erase(owner);
     mark_arrangement_dirty();
     for (Target &t : targets_) {
         const size_t n = t.cuts.size();
@@ -2448,7 +2455,7 @@ void Compositor::arrange(int64_t now_ms)
                 hud_owner = e.owner;
             }
             slots_->hud_instruction((int)ti, eligible && (parts & 1) ? hud_owner : 0,
-                                    standalone && standalone == hud_owner);
+                                    standalone && standalone == hud_owner, hud_over_.count(hud_owner) != 0);
         }
         t.hud_hidden = slots_->hud_hidden((int)ti);
         if (slots_->targets()[ti].trip_preview) {

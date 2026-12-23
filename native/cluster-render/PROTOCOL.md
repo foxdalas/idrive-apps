@@ -250,7 +250,8 @@ High3 can keep 0x01000200 (class 0, map 0) in 0x302 after the HMI
 unmaps it, with the slot either available or disabled. This exact
 retained row counts as empty, so it neither blocks an offer nor
 releases a shown HUD. A mapped 0x01000200 or any other content in
-0x301 or 0x302 still blocks the offer.
+0x301 or 0x302 still blocks the offer, except BMW's navigation with
+`over_stock: 1` (below).
 
 With a confirmed High3 turn, a reduced cluster lane strip (0x01000312)
 alone does not release 0x323. A parked turn card (0x01000361, class 0,
@@ -269,6 +270,34 @@ A normal foreground lane row (0x311) delays the ETA image while the
 renderer parks it. A priority instruction suspends the ETA and prevents
 the normal lane hold. The ordinary row can remain parked between turns
 as long as the dedicated ETA image is ready and its target is granted.
+
+#### Standing over stock HUD content
+
+The standalone app sends `over_stock: 1` in its hello and in every
+`hud_alive` when it wants to stand over stock HUD content rather than give
+way to it. `over_stock: 0`, or no field (older apps), keeps the behaviour
+below unchanged. The service only stands over these exact occupants, one
+row per slot: BMW's HUD navigation 0x01000200 (class 0) in 0x302 during
+the 030 roadbook offer, the pop-up 0x01000600 (class 0) in 0x321 and the
+list 0x01000251 (class 512) in 0x322. Any other content in 0x301, 0x302,
+0x321 or 0x322 still blocks, and KOMBI warnings always win.
+
+Each occupant episode, the time one of them stays in its slot, allows one
+attempt. The service latches it before it asks for 0x323. It keeps the
+latch through a gap of up to 1 s in the occupant, a lapse, an owner
+reconnect, a grant followed by a bounce and a failed fetch. The turn
+stays transparent until the slot table shows our own 0x323 row at status
+2, map 1, and each occupant unmapped or parked (map 0 or 3). If the
+occupant has reported a map status callback before, a newer one must say
+the same. The limits of the roadbook offer apply: 1500 ms from the
+request and 250 ms from shown. A timeout, a refusal, a lost owner, a
+warning, contradictory rows or the occupant returning to the foreground
+hides the turn, releases 0x323 and refuses the episode. A refused
+episode gives way exactly as with `over_stock: 0` until its occupant has
+been away for more than 1 s. While shown over such content the `target`
+event has `hud_over: 1`. The log has one line for each decision
+(`target hud: takeover 0x302 requested`, `... granted, stock parked`,
+`... refused: <reason>`, `... stock reasserted`), with the slot rows.
 
 ### Shared frames
 
@@ -1286,7 +1315,7 @@ Every JSON message has `ev`.
 |---|---|---|
 | `hello` | `proto`, `backend` (`id7`, or `id8` on iDrive 8), `targets` (`map:1088x480,panel:1920x720,hud:800x480`, `hud:480x240` once the service has found the F Series HUD: then a client with anything on `hud` is closed and connects again, so lay out from each hello's sizes, README.md "Targets"; on iDrive 8 `map:874x749,hud:353x203,guide:702x213,widget:2240x896,popup:2240x896`, then any a drop-in adds, README.md "iDrive 8"), `repeat` (1: takes `repeat`), `always_packed` (1: takes a video layer's `always_packed`; absent from older services), `host_edge` (1: takes a `host`'s `edge_*`; absent from older services), `preload` (1: knows a layer's `preload`; absent from older services), `others_fps` (1: knows a layer's `others_fps`; absent from older services), `render_state` (1: takes the [render state](#render-state) fields), `samplers` (1: takes the [mipmaps and samplers](#mipmaps-and-samplers) fields), `host_layers` (1: takes `host` with `into`, `unhost` and a layer's `hosted`; absent from older services), `host_hide` (1: takes a host's `hide`, [Hosting from layers](#hosting-from-layers); absent from older services), `host_layout` (1: takes a host's `layout` and carries it in the `host` event, [The host's layout](#the-hosts-layout); absent from older services), `host_card` (1: takes a `host`'s `card_*` and carries them in the `host` event, [The host's turn card](#the-hosts-turn-card); absent from older services), `fresh_ms` (1: takes a video layer's `fresh_ms`; absent from older services), `canvas` (1: takes [canvases](#canvases) and the stencil fields), `curves` (1: takes the eased `interp`s, [above](#animations)), `nodes` (1: takes [pivots and parents](#part-hierarchies)), `draw` (1: takes [draw modes](#draw-modes-and-instances)), `instances` (1: takes instances above 1, [same place](#draw-modes-and-instances)), `cube` (1: takes [cube maps](#cube-maps)), `values` (1: takes [shared values](#shared-values)), `text` (1: takes [fonts and text layers](#text); 0 where the renderer refused their shaders; absent from older services), `shm_frames` (1: takes [shared frames](#shared-frames); absent from older services and off Linux), `scene_anim` (1: takes the [edit lines](#scene-edits) `--play` and `--skip`, the display able to play a file's animation sequences; 0 where it cannot; absent from older services), `over_order` (1: takes a `scene`'s `over_order`; absent from older services), `cutout` (1: takes [cut-outs](#cut-outs); 0 where the display can't cut layers (iDrive 8); absent from older services, which answer `unknown op`) | after the client's hello |
 | `layer` | `ref`, `state`, `reason` | the layer's state changed |
-| `target` | `target`, `state`, `holder`, `reason`, `retry_in_ms`, `rendering`, `guide_disabled`, `disabled`, optional `hud_wait` | a target's state or guarded HUD wait changed |
+| `target` | `target`, `state`, `holder`, `reason`, `retry_in_ms`, `rendering`, `guide_disabled`, `disabled`, optional `hud_wait`, `hud_over` (1: shown over stock HUD content, [High3 HUD](#high3-hud); absent from older services) | a target's state, guarded HUD wait or `hud_over` changed |
 | `hud_context_expired` | `ref` | the standalone HUD's moving road layer expired, with separate timeouts negotiated |
 | `budget` | `cap_kb_per_s`, `max_kb_per_s`, `floor_kb_per_s`, `reason` | the upload cap changed |
 | `quarantine` | `reason` | in place of the hello, to an app the [loss guard](README.md#loss-guard) keeps off the display until the next ignition cycle; nothing the client sends on that connection reaches the display. A client may stop sending until it reconnects |
@@ -1299,7 +1328,9 @@ Every JSON message has `ev`.
 
 On a guarded `hud:800x480` target, `hud_wait` distinguishes a `roadbook`,
 `list`, `popup`, other `occupied` slot, `unknown` slot status and the
-`quiet` interval before retry. A change sends another target event even
+`quiet` interval before retry. `refused` means KOMBI kept stock content
+over an attempt with `over_stock: 1`, and the HUD gives way until that
+content goes. A change sends another target event even
 when the state remains `waiting`. Empty or missing means there is no
 additional detail. Use the layer state for visibility.
 

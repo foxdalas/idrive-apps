@@ -555,6 +555,9 @@ public:
     static const int64_t kFreshSceneMs = 2000;
     static const int64_t kFreshRetryMs = 250;
     static const int kFreshRetries = 3;
+    /* hud_over: a stock occupant away this long has ended its episode.
+     * KOMBI brought 302's navigation back 284 ms after clearing it. */
+    static const int64_t kOverGoneMs = 1000;
     static const int64_t kRemovalWaitMs = 2000;
     /* On the car the fetches the KOMBI failed after removing a shown scene
      * did so 85-360 ms after the request; its answers to requests alone took
@@ -673,9 +676,14 @@ public:
     const char *hud_wait(int target) const;
     // Exactly one ready WOC HUD turn panel, optionally with its own lane row.
     // Never grant a marker, video or another client's layers this transition.
-    void hud_instruction(int i, uint64_t owner, bool standalone = false);
+    // over: the standalone HUD asks to stand over stock HUD content
+    // (hud_over): stock navigation in 0x302, the 0x321 pop-up 0x01000600,
+    // the 0x322 list 0x01000251. Off: it gives way as before.
+    void hud_instruction(int i, uint64_t owner, bool standalone = false, bool over = false);
     const char *hud_window() const;
     bool hud_hidden(int i) const;
+    // Shown over stock HUD content that KOMBI parked or unmapped for us.
+    bool hud_over_shown(int i) const;
     /* True when the target is requested (Acquiring, Parked, Shown,
      * Lingering): its layers are staged and flushed. */
     bool trip_blocked(int target) const;
@@ -869,6 +877,24 @@ private:
         // transport failures across those publications, per roadbook.
         int hud_fetch_retries = 0;
         bool hud_confirmed = false, hud_declined = false, hud_refreshed = false, hud_unconfirmed = false;
+        /* Standing over stock HUD content (hud_over): one episode a slot of
+         * kOverSlots. An episode is the period one stock occupant stays in
+         * its slot; it allows one attempt, latched before the request and
+         * kept through lapses, reconnects, bounces and failed fetches until
+         * the occupant has been away kOverGoneMs. */
+        struct HudEpisode {
+            enum class State { Free, Pending, Refused };
+            uint64_t content = 0;   /* the occupant; 0: none */
+            int64_t gone_ms = -1;   /* away since then; -1: present, or pending */
+            State state = State::Free;
+            uint64_t cb_seq = 0;    /* the callback count at the request */
+        };
+        HudEpisode hud_ep[3];
+        bool hud_over = false;           /* the owner asks for it (hud_instruction) */
+        uint64_t hud_over_owner = 0;     /* the owner of the pending attempt */
+        bool hud_over_granted = false;   /* the attempt's evidence was complete once */
+        bool hud_over_keep = false;      /* a fresh fetch retry belongs to the attempt */
+        bool hud_over_declined = false;  /* hud_declined came from a refused attempt */
         /* Accepted and not mapped since then (Accepted, not mapped); -1:
          * mapped, or not accepted yet. */
         int64_t unmapped_ms = -1;
@@ -1011,6 +1037,20 @@ private:
     bool hud_warning(int i) const;
     bool hud_parked_card(int i, const SlotInfo &row) const;
     bool hud_handoff(int i, int64_t now_ms);
+    bool hud_normal_rows(int i, bool over) const;
+    // hud_over: see the .cpp.
+    bool hud_over_on(int i) const;
+    int over_present(int k) const;
+    bool over_new(int i, int k) const;
+    bool over_held(int i, int k) const;
+    bool hud_over_pending(int i) const;
+    bool hud_over_evidence(int i) const;
+    bool hud_over_reasserted(int i) const;
+    bool hud_over_normal(int i) const;
+    void hud_over_track(int i, int64_t now_ms);
+    void hud_over_latch(int i, int64_t now_ms);
+    bool hud_over_fail(int i, int64_t now_ms);
+    void hud_over_end(int i, const char *why, bool refused);
     bool popup_blocks(int i, int64_t now_ms);
     /* A shown scene the display removed: evidence for the governor, a
      * share target's only logged. */
@@ -1093,6 +1133,10 @@ private:
     bool hud_first_roadbook_ = true;
     std::set<uint64_t> hud_parked_;  // visibility callback, still need the paired 300 table
     std::set<uint64_t> hud_roadbooks_;  // foreground callbacks can precede the slot table
+    /* The last map status callback of each hud_over occupant, and the
+     * callback count then. */
+    std::map<uint64_t, std::pair<uint32_t, uint64_t>> over_cb_;
+    uint64_t over_seq_ = 0;
     int64_t turn_front_ms_ = -1;
     int64_t slot_poll_ms_ = 0, guide_poll_ms_ = 0;
     std::map<uint64_t, int64_t> released_;   /* scene id -> its release not yet followed by a request */

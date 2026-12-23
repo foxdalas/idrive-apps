@@ -5575,6 +5575,377 @@ static void hud_auto()
 // Replay 2026-12-23 14:48:34-15:01:38 UTC. After a route restart the HMI
 // registered 0x1000200 in 0x302 and kept it unmapped (map 0) while the
 // ordinary roadbook pair stayed in 300. No 030 offer was made for 13 min.
+/* The G65 HUD standing over stock HUD content (hud_over): stock HUD
+ * navigation 0x01000200 in 302, the 0x01000600 pop-up in 321, the
+ * 0x01000251 list in 322. One attempt per occupant episode, shown only
+ * on explicit evidence, KOMBI warnings always first. */
+struct OverRig {
+    static constexpr uint64_t road = 0x01000210, phone = 0x01000211, nav = 0x01000200;
+    static constexpr uint64_t popup = 0x01000600, list = 0x01000251;
+    FakePort port;
+    FakeScenes scenes;
+    SlotManager m{&port, &scenes};
+    int64_t now = 100000;
+    OverRig()
+    {
+        TargetSpec hud;
+        hud.name = "hud"; hud.slot = 0x323; hud.scene_id = kPanelScene;
+        hud.width = 800; hud.height = 480;
+        hud.yield_slots = {0x300, 0x321, 0x322};
+        m.add(hud);
+        calls.clear();
+    }
+    void run(int ms) { for (int d = 0; d < ms; d += 10) m.tick(now += 10); }
+    void owner(uint64_t id, bool over) { m.hud_instruction(0, id, true, over); }
+    // 23 Dec, 14:48:36: BMW guidance in 300 and its HUD navigation in 302.
+    void route(bool nav_mapped)
+    {
+        m.on_other_foreground(road, now);
+        m.on_slots({{0x300, 2, phone, 1024, 3}, {0x300, 2, road, 0, 1}, {0x301, 1},
+                    nav_mapped ? SlotInfo{0x302, 2, nav, 0, 1} : SlotInfo{0x302, 1, nav, 0, 0},
+                    {0x321, 1}, {0x322, 1}, {0x323, 1}}, now);
+    }
+    // No route; a pop-up (k 1) or a list (k 2) in the foreground.
+    void window(int k, uint64_t content = 0, uint32_t klass = 0)
+    {
+        const uint64_t c = content ? content : k == 1 ? popup : list;
+        const uint32_t cl = content ? klass : k == 1 ? 0 : 512;
+        m.on_slots({{0x300, 1}, {0x301, 1}, {0x302, 1},
+                    k == 1 ? SlotInfo{0x321, 2, c, cl, 1} : SlotInfo{0x321, 1},
+                    k == 2 ? SlotInfo{0x322, 2, c, cl, 1} : SlotInfo{0x322, 1}, {0x323, 1}}, now);
+    }
+    void window_gone() { m.on_slots({{0x321, 1}, {0x322, 1}, {0x323, 1}}, now); }
+    // KOMBI's grant of 323 over the route, with 302 parked (map 3) or
+    // still in the foreground (map 1).
+    void grant_route(uint32_t nav_map, bool table_first)
+    {
+        const auto table = [&]() {
+            m.on_slots({{0x300, 0, phone, 1024, 3}, {0x300, 0, road, 0, 3}, {0x301, 0},
+                        SlotInfo{0x302, nav_map == 1 ? 2u : 0u, nav, 0, nav_map},
+                        {0x323, 2, kPanelScene, 0, 1}}, now);
+        };
+        const auto callbacks = [&]() {
+            m.on_turn_visibility(road, 3);
+            m.on_turn_visibility(nav, nav_map);
+        };
+        m.on_shown(kPanelScene, now);
+        if (table_first) {
+            table();
+            run(20);
+            hidden_before_callback = m.hud_hidden(0);
+            callbacks();
+        } else {
+            callbacks();
+            run(20);
+            hidden_before_callback = m.hud_hidden(0);
+            table();
+        }
+    }
+    void grant_window(int k, uint32_t map)
+    {
+        const uint64_t c = k == 1 ? popup : list;
+        const uint32_t cl = k == 1 ? 0 : 512;
+        m.on_shown(kPanelScene, now);
+        m.on_turn_visibility(c, map);
+        m.on_slots({k == 1 ? SlotInfo{0x321, 2, c, cl, map} : SlotInfo{0x321, 1},
+                    k == 2 ? SlotInfo{0x322, 2, c, cl, map} : SlotInfo{0x322, 1},
+                    {0x323, 2, kPanelScene, 0, 1}}, now);
+    }
+    bool hidden_before_callback = false;
+};
+
+static void hud_over_off_unchanged()
+{
+    for (int kind = 0; kind < 3; ++kind)
+        for (int over = 0; over < 2; ++over) {
+            OverRig r;
+            r.m.want(0, true, false, false, true);
+            r.owner(47, over);
+            if (kind == 0) {
+                r.m.on_turn_visibility(OverRig::nav, 1);
+                r.route(true);
+            } else {
+                r.m.on_turn_visibility(kind == 1 ? OverRig::popup : OverRig::list, 1);
+                r.window(kind);
+            }
+            r.run(3000);
+            const auto actions = joined();
+            static const char *const off[] = {"hud over: off, a mapped 302 blocks the offer as before",
+                                              "hud over: off, the 321 pop-up blocks as before",
+                                              "hud over: off, the 322 list blocks as before"};
+            static const char *const on[] = {"hud over: on, 302 navigation gets one transparent request",
+                                             "hud over: on, the 321 pop-up gets one transparent request",
+                                             "hud over: on, the 322 list gets one transparent request"};
+            if (!over)
+                ok(off[kind], !r.m.requested(0) && !has(actions, "request hud") &&
+                                  std::string(r.m.hud_wait(0)) != "refused");
+            else
+                ok(on[kind], r.m.requested(0) && r.m.hud_hidden(0) && has(actions, "request hud") &&
+                                 !has(actions, "take over") && !r.m.hud_over_shown(0));
+        }
+}
+
+static void hud_over_route_302()
+{
+    // 0: callbacks first; 1: table first; 2: 200 never reports callbacks.
+    for (int order = 0; order < 3; ++order) {
+        OverRig r;
+        r.m.want(0, true, false, false, true);
+        r.owner(47, true);
+        if (order != 2)
+            r.m.on_turn_visibility(OverRig::nav, 1);
+        r.route(true);
+        r.run(1500);
+        ok("hud over 302: simultaneous 300 roadbook and 302 navigation wait for the quiet interval", !r.m.requested(0));
+        r.run(100);
+        ok("hud over 302: one offer, transparent", r.m.requested(0) && r.m.hud_hidden(0) && has(joined(), "request hud"));
+        r.grant_route(3, order == 1);
+        if (order != 2)
+            ok("hud over 302: hidden until both the 302 row and its callback agree", r.hidden_before_callback);
+        r.run(50);
+        ok("hud over 302: KOMBI granted 323 and parked 302: shown",
+           r.m.requested(0) && !r.m.hud_hidden(0) && r.m.hud_over_shown(0));
+        r.run(5000);
+        ok("hud over 302: stays shown, no request loop", r.m.requested(0) && !r.m.hud_hidden(0) &&
+                                                       !has(joined(), "request hud"));
+        // Stock reasserts: by its row, by its callback.
+        if (order == 1)
+            r.m.on_turn_visibility(OverRig::nav, 1);
+        else
+            r.m.on_slots({{0x302, 2, OverRig::nav, 0, 1}}, r.now);
+        ok("hud over 302: hidden at once when stock navigation reasserts", r.m.hud_hidden(0));
+        r.run(10);
+        ok("hud over 302: released at once", !r.m.requested(0) && has(joined(), "release hud"));
+        r.route(true);
+        r.run(5000);
+        ok("hud over 302: the reasserted episode is refused: no second request",
+           !r.m.requested(0) && !has(joined(), "request hud") && std::string(r.m.hud_wait(0)) == "refused");
+    }
+}
+
+static void hud_over_route_refused()
+{
+    // 0: grants 323 with 302 still in the foreground; 1: parks our scene;
+    // 2: never answers; 3: the owner reconnects mid-attempt.
+    for (int how = 0; how < 4; ++how) {
+        OverRig r;
+        r.m.want(0, true, false, false, true);
+        r.owner(47, true);
+        r.m.on_turn_visibility(OverRig::nav, 1);
+        r.route(true);
+        r.run(1600);
+        ok("hud over refused: requested", r.m.requested(0) && r.m.hud_hidden(0) && has(joined(), "request hud"));
+        const int64_t asked = r.now;
+        if (how == 0) {
+            r.grant_route(1, true);
+            ok("hud over refused: 302 still mapped keeps the turn transparent", r.m.hud_hidden(0));
+        } else if (how == 1) {
+            r.m.on_parked(kPanelScene, r.now);
+        } else if (how == 3) {
+            r.owner(0, false);
+            r.run(10);
+            r.owner(48, true);
+        }
+        int64_t released = -1;
+        bool visible = false;
+        for (int n = 0; n < 200 && released < 0; ++n) {
+            visible |= r.m.requested(0) && !r.m.hud_hidden(0);
+            r.run(10);
+            if (!r.m.requested(0))
+                released = r.now;
+        }
+        ok("hud over refused: never a visible pixel", !visible);
+        static const char *const names[] = {"hud over refused: 302 left mapped: released within 250 ms of shown",
+                                            "hud over refused: our scene parked: released",
+                                            "hud over refused: no answer: released within 1500 ms",
+                                            "hud over refused: an owner reconnect ends the attempt"};
+        ok(names[how], released >= 0 && released - asked <= 1500 && has(joined(), "release hud"));
+        // Stock HMI back in front; one 284 ms gap in 302 (14:49:21).
+        r.route(true);
+        r.run(3000);
+        r.m.on_slots({{0x302, 1}}, r.now);
+        r.run(280);
+        r.route(true);
+        r.run(5000);
+        ok("hud over refused: no second request while the same 302 episode stays, gap included",
+           !r.m.requested(0) && !has(joined(), "request hud") && std::string(r.m.hud_wait(0)) == "refused");
+        // 302 away longer than the debounce: a new episode, one attempt.
+        r.m.on_turn_visibility(OverRig::nav, 0);
+        r.m.on_slots({{0x302, 1, OverRig::nav, 0, 0}}, r.now);
+        r.run(1200);
+        r.m.on_turn_visibility(OverRig::nav, 1);
+        r.route(true);
+        r.run(1700);
+        const auto again = joined();
+        ok("hud over refused: a new 302 episode allows one attempt",
+           r.m.requested(0) && r.m.hud_hidden(0) && has(again, "request hud"));
+    }
+}
+
+static void hud_over_windows()
+{
+    for (int k = 1; k <= 2; ++k)
+        for (int parks = 0; parks < 2; ++parks) {
+            OverRig r;
+            const uint64_t c = k == 1 ? OverRig::popup : OverRig::list;
+            r.m.want(0, true, false, false, true);
+            r.owner(47, true);
+            r.m.on_turn_visibility(c, 1);
+            r.window(k);
+            r.run(1600);
+            ok(k == 1 ? "hud over 321: one transparent request over the pop-up"
+                      : "hud over 322: one transparent request over the list",
+               r.m.requested(0) && r.m.hud_hidden(0) && has(joined(), "request hud"));
+            r.grant_window(k, parks ? 3 : 1);
+            r.run(50);
+            if (parks) {
+                ok(k == 1 ? "hud over 321: KOMBI parked the pop-up: shown" : "hud over 322: KOMBI parked the list: shown",
+                   r.m.requested(0) && !r.m.hud_hidden(0) && r.m.hud_over_shown(0));
+                r.run(5000);
+                ok("hud over window: kept, no loop", r.m.requested(0) && !r.m.hud_hidden(0) && !has(joined(), "request hud"));
+                // The window reasserts in the foreground.
+                r.grant_window(k, 1);
+                ok("hud over window: hidden at once when it reasserts", r.m.hud_hidden(0));
+                r.run(10);
+                ok("hud over window: released", !r.m.requested(0) && has(joined(), "release hud"));
+            } else {
+                ok("hud over window: KOMBI kept it in front: transparent", r.m.hud_hidden(0));
+                r.run(300);
+                ok("hud over window: released within 250 ms of shown", !r.m.requested(0) && has(joined(), "release hud"));
+            }
+            r.window(k);
+            r.run(15000);
+            ok("hud over window: refused episode yields until it goes",
+               !r.m.requested(0) && !has(joined(), "request hud") && std::string(r.m.hud_wait(0)) == "refused");
+            r.m.on_turn_visibility(c, 0);
+            r.window_gone();
+            r.run(1200);
+            r.m.on_turn_visibility(c, 1);
+            r.window(k);
+            r.run(1700);
+            ok("hud over window: a new window allows one attempt", r.m.requested(0) && r.m.hud_hidden(0) &&
+                                                                   has(joined(), "request hud"));
+        }
+}
+
+static void hud_over_warning()
+{
+    // 0: warning before the attempt; 1: during the attempt; 2: while shown.
+    for (int when = 0; when < 3; ++when) {
+        OverRig r;
+        r.m.want(0, true, false, false, true);
+        r.owner(47, true);
+        r.m.on_turn_visibility(OverRig::popup, 1);
+        r.window(1);
+        if (when == 0) {
+            r.m.on_turn_visibility(kGuideWarning, 1);
+            r.run(4000);
+            ok("hud over warning: no attempt during a KOMBI warning", !r.m.requested(0) && !has(joined(), "request hud"));
+            r.m.on_turn_visibility(kGuideWarning, 0);
+            r.run(1700);
+            ok("hud over warning: the attempt is still available after it", r.m.requested(0) && has(joined(), "request hud"));
+            continue;
+        }
+        r.run(1600);
+        if (when == 2) {
+            r.grant_window(1, 3);
+            r.run(50);
+            ok("hud over warning: shown before the warning", !r.m.hud_hidden(0));
+        }
+        r.m.on_turn_visibility(kGuideWarning, 1);
+        ok("hud over warning: hidden at once", r.m.hud_hidden(0));
+        r.run(10);
+        ok("hud over warning: released at once", !r.m.requested(0) && has(joined(), "release hud"));
+        r.m.on_turn_visibility(kGuideWarning, 0);
+        r.run(5000);
+        ok("hud over warning: the warning refused the episode", !r.m.requested(0) && !has(joined(), "request hud"));
+    }
+}
+
+static void hud_over_fetch_retry()
+{
+    OverRig r;
+    r.m.want(0, true, false, false, true);
+    r.owner(47, true);
+    r.m.on_turn_visibility(OverRig::popup, 1);
+    r.window(1);
+    r.run(1600);
+    joined();
+    r.run(90);
+    r.m.on_refused(kPanelScene, Refusal::FetchFailed, "early fetch failed", r.now);
+    for (int n = 0; n < 50 && !r.m.requested(0); ++n)
+        r.run(10);
+    ok("hud over: an early fetch failure is retried within the same attempt",
+       r.m.requested(0) && r.m.hud_hidden(0) && has(joined(), "request hud"));
+    r.grant_window(1, 3);
+    r.run(50);
+    ok("hud over: the retried attempt can be granted", !r.m.hud_hidden(0) && r.m.hud_over_shown(0));
+}
+
+// Only explicit evidence shows the turn: map 2, a stale callback or our
+// row at status 0 never count as parked or granted.
+static void hud_over_explicit()
+{
+    for (int n = 0; n < 3; ++n) {
+        OverRig r;
+        r.m.want(0, true, false, false, true);
+        r.owner(47, true);
+        r.m.on_turn_visibility(OverRig::popup, 1);
+        r.window(1);
+        r.run(1600);
+        joined();
+        r.m.on_shown(kPanelScene, r.now);
+        if (n == 0) {
+            r.m.on_turn_visibility(OverRig::popup, 2);
+            r.m.on_slots({{0x321, 2, OverRig::popup, 0, 2}, {0x323, 2, kPanelScene, 0, 1}}, r.now);
+        } else if (n == 1) {
+            r.m.on_slots({{0x321, 2, OverRig::popup, 0, 3}, {0x323, 2, kPanelScene, 0, 1}}, r.now);
+        } else {
+            r.m.on_turn_visibility(OverRig::popup, 3);
+            r.m.on_slots({{0x321, 2, OverRig::popup, 0, 3}, {0x323, 0, kPanelScene, 0, 1}}, r.now);
+        }
+        bool visible = false;
+        for (int q = 0; q < 40; ++q) {
+            visible |= r.m.requested(0) && !r.m.hud_hidden(0);
+            r.run(10);
+        }
+        static const char *const names[] = {"hud over: map 2 is not parked: never shown, released",
+                                            "hud over: a parked row without its fresh callback: never shown, released",
+                                            "hud over: our row at status 0 is not a grant: never shown, released"};
+        ok(names[n], !visible && !r.m.requested(0) && has(joined(), "release hud"));
+    }
+}
+
+static void hud_over_unknown()
+{
+    for (int n = 0; n < 5; ++n) {
+        OverRig r;
+        r.m.want(0, true, false, false, true);
+        r.owner(47, true);
+        if (n == 0) {
+            r.route(true);
+            r.m.on_slots({{0x301, 2, 0x12000321, 0, 1}}, r.now);
+        } else if (n == 1) {
+            r.route(false);
+            r.m.on_slots({{0x302, 2, 0x01000201, 0, 1}}, r.now);
+        } else if (n == 2) {
+            r.window(1, 0x01000021, 0);
+        } else if (n == 3) {
+            r.window(1, OverRig::popup, 1);
+        } else {
+            r.route(true);
+            r.m.on_slots({{0x302, 2, OverRig::nav, 0, 1}, {0x302, 2, 0x01000201, 0, 3}}, r.now);
+        }
+        r.run(4000);
+        static const char *const names[] = {"hud over: unknown content in 301 still blocks",
+                                            "hud over: other content in 302 still blocks",
+                                            "hud over: unknown content in 321 still blocks",
+                                            "hud over: 0x600 of another class still blocks",
+                                            "hud over: 302 navigation with another row still blocks"};
+        ok(names[n], !r.m.requested(0) && !has(joined(), "request hud"));
+    }
+}
+
 static void hud_roadbook_unmapped_neighbour()
 {
     const uint64_t road = 0x01000210, phone = 0x01000211;
@@ -6129,6 +6500,14 @@ int main()
     hud_high3_interlock();
     hud_roadbook_030();
     hud_roadbook_unmapped_neighbour();
+    hud_over_off_unchanged();
+    hud_over_route_302();
+    hud_over_route_refused();
+    hud_over_windows();
+    hud_over_warning();
+    hud_over_fetch_retry();
+    hud_over_explicit();
+    hud_over_unknown();
     hud_after_popup_030();
     hud_compact_030();
     {

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+Bend chevrons and the dock band now appear at once, as in the G65,
+instead of fading in. The turn panel and lanes still animate in.
+
 The HUD now draws the G65's own manoeuvre panels and lane row, in the
 G65's own places: its arrows and lane icons, the BMW TN UI and BMW
 Numerals UI fonts at the G65 sizes, its panel backgrounds and lane

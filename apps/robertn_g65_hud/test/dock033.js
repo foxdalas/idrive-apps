@@ -4,6 +4,7 @@
 // our own region above KOMBI's speed and limit sign, pre-rendered once,
 // following the turn layer.
 const assert = require('assert');
+const motion = require('../package/javascript/motion030');
 const { DOCK, band, coverage } = require('../package/javascript/dock030');
 const { palette } = require('../package/javascript/art030');
 const { ROW } = require('../package/javascript/context030');
@@ -35,9 +36,11 @@ assert.deepStrictEqual([opts.x, opts.y, opts.w, opts.h, opts.z, opts.hud_instruc
 const writes = () => h.ops.filter((o) => o[0] === 'pixels' && o[1] === dock.ref).length;
 for (let i = 0; i < 20; ++i) h.tick();
 assert.strictEqual(writes(), 1, 'drawn once');
-assert.strictEqual(dock.alpha, turn.alpha, 'fades with the turn');
+// SHUD's setVisible jumps to its target: no fade, while the turn enters.
 const fades = h.ops.filter((o) => o[0] === 'opacity' && o[1] === dock.ref).map((o) => o[2]);
-assert(fades.length > 2 && fades[fades.length - 1] === 1 && fades.every((v) => v > 0), fades.join());
+assert(fades.every((v) => v === 1 || v === motion.MIN), 'no fade: ' + fades.join());
+assert(h.ops.some((o) => o[0] === 'opacity' && o[1] === turn.ref && o[2] > 0 && o[2] < 1), 'the turn itself fades in');
+assert.strictEqual(dock.alpha, 1);
 h.nav.show = null;
 for (let i = 0; i < 60; ++i) h.tick();
 assert(!h.hud.pictures.has('dock'), 'goes with the turn');

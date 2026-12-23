@@ -306,7 +306,6 @@ class Projection {
             if (passive !== !!(old.panel && old.panel.kind === 'passive'))
                 this._event(passive ? 'junction.shown' : 'junction.cleared');
             const bend = !!(p.panel && p.panel.kind === 'curve');
-            if (bend && (!old.panel || old.panel.kind !== 'curve' || old.panel.side !== p.panel.side)) this.bendStart = now;
             if (bend !== !!(old.panel && old.panel.kind === 'curve')) this._event(bend ? 'bend.shown' : 'bend.cleared');
             // A disappearing context may also be a mode change, a map
             // takeover or a warning. Attribute only an observed feed loss.
@@ -354,7 +353,7 @@ class Projection {
             if (p.road || p.panel) {
                 if (!p.road || this.moving) {
                     const plan = layout(p.road, p.panel, this.setting('roadView'), this.cameraPose && this.cameraPose.zoom);
-                    if (bend && this.setting('motion')) plan.bendAlpha = Math.min(1, (now - this.bendStart) / 500);
+                    // Bend chevrons appear and go at once: SHUD's setVisible has no fade.
                     if (kind && !bend && !passive && this.setting('motion') && now-this.panelStart < motion.ENTER)
                         plan.entry = Math.max(0, Math.floor((now-this.panelStart)/50)/10);
                     this._picture('context', p.state === 'turn' ? COMPANION : SOLO,
@@ -591,14 +590,15 @@ class Projection {
         this.client.opacity(pic.ref, v);
     }
     // SlopeHud's dock band, while a turn layer exists: pre-rendered once,
-    // it fades with the turn layer (transparent while that is held) and
-    // goes with it.
+    // and goes with it. SHUD's setVisible jumps to its target with no fade,
+    // so the band is at full opacity as soon as the turn shows at all, and
+    // transparent while the turn is (held or before its grant).
     _dock() {
         const turn = this.pictures.get('turn');
         if (!turn) return this._remove('dock');
         const colour = token('surface_dock_defaultone').slice(0, 3);
         const pic = this._picture('dock', Dock.DOCK, 'dock|' + colour.join(), () => Dock.band(colour));
-        const a = Math.max(motion.MIN, turn.alpha == null ? 1 : turn.alpha);
+        const a = turn.alpha == null || turn.alpha > motion.MIN ? 1 : motion.MIN;
         if (pic.alpha !== a) this._opacity(pic, a);
     }
     _picture(name, rect, key, render) {

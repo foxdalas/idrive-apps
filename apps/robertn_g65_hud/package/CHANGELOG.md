@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.0
+
 Road view adjusts perspective on approach and briefly widens between
 confirmed close turns when motion is enabled. BMW guidance can show a
 named intermediate junction. Lane guidance adds reported separators,

@@ -80,7 +80,9 @@ Unit.prototype.tool = function (id, v, layouts) {
     var vd = path.join(this.varopt, id, 'versions', v);
     write(path.join(vd, 'component.json'), { id: id, version: v });
     if (layouts) write(path.join(vd, L.FILE_NAME), { version: 1, layouts: layouts });
-    rmrf(path.join(this.varopt, id, 'current'));
+    // current is a link: unlink it. Node 24 and 25 on macOS can leave a
+    // link to a folder behind after a recursive rmSync.
+    try { fs.unlinkSync(path.join(this.varopt, id, 'current')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
     fs.symlinkSync(path.join('versions', v), path.join(this.varopt, id, 'current'));
 };
 Unit.prototype.layouts = function (extra) {

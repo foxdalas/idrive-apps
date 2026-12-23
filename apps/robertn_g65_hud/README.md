@@ -18,6 +18,7 @@ In mgu Store, refresh `foxdalas/idrive-apps` on `card-preview`. Update
 3. **BMW camera alerts** starts on. **Road view (experimental)** and
    **Position marker without a route** start off. Road view needs fresh
    signals. An empty picture cannot indicate that the road is clear.
+   **Show over BMW HUD content** starts on: see below.
 4. To stop the app's display, clear **Show G65 HUD**. **Start with the car**
    controls automatic startup. When disabled, opening the page starts it.
 
@@ -29,6 +30,24 @@ the manoeuvre, distance to it, street and lanes.
 A HUD video selected explicitly in Maps has priority over the
 G65 HUD popup. The old Maps guidance module is off by default, including
 when its saved turn preferences used to be enabled.
+
+## Show over BMW HUD content
+
+With **Show over BMW HUD content** on (the default), a G65 turn asks for
+the HUD while BMW's own HUD navigation, the BMW camera pop-up or the
+media list is on it, instead of waiting for them to go. The car decides.
+The turn stays invisible until the car reports that it has moved BMW's
+content out of the way, and appears only then. The page shows **Over BMW
+content**. If the car keeps BMW's content in front, the turn is withdrawn
+at once and the page shows **BMW refused, yielding**. The app then waits,
+as with the setting off, until that BMW content has gone for more than a
+second. It asks once for each BMW pop-up, list or navigation display and
+never repeats the request while it stays.
+
+BMW safety warnings always stay on the HUD. Other BMW content, phone calls
+and anything the app does not recognise are never covered. Clear the
+setting to give way to all BMW HUD content as before. The setting needs
+Cluster renderer with `over_stock` support; an older renderer ignores it.
 
 ## Experimental traffic and local recording
 
@@ -324,6 +343,7 @@ node test/hud_log.js
 node test/controller.js
 node test/ui.js
 node test/socket.js
+node test/over030.js
 node test/glass.js
 node tools/build.js
 node tools/gallery.js /tmp/g65-hud-preview

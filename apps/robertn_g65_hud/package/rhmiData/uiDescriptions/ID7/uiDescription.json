@@ -151,6 +151,28 @@
         },
         "8": {
           "type": "checkBox",
+          "name": "SET_OVERSTOCK",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 2,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "SID_ROBERTN_G65_HUD_SET_OVERSTOCK",
+                "type": "StringId"
+              }
+            }
+          ]
+        },
+        "9": {
+          "type": "checkBox",
           "name": "SET_ROADVIEW",
           "properties": {
             "Visible": {
@@ -171,7 +193,7 @@
             }
           ]
         },
-        "9": {
+        "10": {
           "type": "checkBox",
           "name": "SET_POSITIONMARKER",
           "properties": {
@@ -193,7 +215,7 @@
             }
           ]
         },
-        "10": {
+        "11": {
           "type": "checkBox",
           "name": "SET_MOTION",
           "properties": {
@@ -215,7 +237,7 @@
             }
           ]
         },
-        "11": {
+        "12": {
           "type": "checkBox",
           "name": "SET_AUTOSTART",
           "properties": {
@@ -237,7 +259,7 @@
             }
           ]
         },
-        "12": {
+        "13": {
           "type": "checkBox",
           "name": "SET_RECORDROAD",
           "properties": {
@@ -259,7 +281,7 @@
             }
           ]
         },
-        "13": {
+        "29": {
           "type": "button",
           "name": "OPEN_LOG",
           "properties": {

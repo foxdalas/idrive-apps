@@ -74,6 +74,9 @@ class ClusterRender extends EventEmitter {
         this.nextRef = 1;
         this.backoff = 0;
         this.closed = true;
+        // Stand over BMW's HUD content (setting overStock). Older
+        // renderers ignore the field and keep giving way.
+        this.overStock = false;
         this._reset();
     }
     _reset() {
@@ -96,7 +99,7 @@ class ClusterRender extends EventEmitter {
         if (this.closed || this.sock) return;
         const sock = this.sock = net.connect(this.path);
         sock.on('connect', () => {
-            if (this.sock === sock) this._send({ op: 'hello', app: this.app, proto: 1, g65_split: 1 });
+            if (this.sock === sock) this._send({ op: 'hello', app: this.app, proto: 1, g65_split: 1, over_stock: this.overStock ? 1 : 0 });
         });
         sock.on('data', (d) => { if (this.sock === sock) this._data(d); });
         sock.on('drain', () => { if (this.sock === sock) { this.blocked = false; this._pump(); } });
@@ -131,7 +134,7 @@ class ClusterRender extends EventEmitter {
                 this.backoff = 0;
                 this.emit('ready');
             } else if (ev && ev.ev === 'target') {
-                this.emit('target', ev.target, ev.state, ev.hud_wait);
+                this.emit('target', ev.target, ev.state, ev.hud_wait, ev.hud_over === 1);
             } else if (ev && this.layers.has(ev.ref)) {
                 if (ev.ev === 'layer') this.emit('layer', ev.ref, ev.state, ev.reason);
                 else if (ev.ev === 'error') this.emit('refused', ev.op, ev.ref, ev.reason);
@@ -154,7 +157,8 @@ class ClusterRender extends EventEmitter {
         // hundred bytes queued in order. Stop only if the renderer has
         // stopped reading altogether.
         if (!this.g65 || !this.sock || this.sock.writableLength > 1024 * 1024) return false;
-        this._send(Object.assign({ op: 'hud_alive', quiet: quiet ? 1 : 0, state, traffic: traffic ? 1 : 0, road, camera }, lanes));
+        this._send(Object.assign({ op: 'hud_alive', quiet: quiet ? 1 : 0, state, traffic: traffic ? 1 : 0, road, camera,
+            over_stock: this.overStock ? 1 : 0 }, lanes));
         return true;
     }
     image(o) {

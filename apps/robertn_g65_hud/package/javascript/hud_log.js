@@ -9,7 +9,7 @@ const ALLOWED = {
     renderer: 'ready unsupported disconnected refused',
     grant: 'under-250ms under-1s at-least-1s',
     slot: 'idle waiting acquiring parked shown suspended blocked failed loading',
-    wait: 'roadbook popup list unknown occupied quiet',
+    wait: 'roadbook popup list unknown occupied quiet refused',
     mode: 'off connecting unsupported waiting-hud hud-off hud-mode waiting-alerts warning no-fix no-turn no-marker vehicle busy error context turn marker',
     phase: 'none preannouncement announcement high-guiding high-guiding-detail passed',
     view: 'highway preview maneuver fixed',

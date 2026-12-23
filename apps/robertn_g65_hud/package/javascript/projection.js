@@ -81,8 +81,9 @@ class Projection {
             this._event(client.g65 ? 'renderer.ready' : 'renderer.unsupported');
             this._tick();
         });
-        client.on('target', (name, state, wait) => {
+        client.on('target', (name, state, wait, over) => {
             if (name !== 'hud') return;
+            this.over = !!over;
             const event = wait ? 'wait.' + wait : 'slot.' + state;
             if (this.lastTarget !== event) {
                 if (this.lastTarget === 'slot.shown' && event.indexOf('wait.') === 0 && this.grantedAt != null) {
@@ -98,6 +99,7 @@ class Projection {
         client.on('disconnected', () => {
             this._event('renderer.disconnected');
             this.lastTarget = null;
+            this.over = false;
             this.resumeRoute = null;
             this.sources.roadView(false);
             if (this.directions) this.directions.camera();
@@ -181,6 +183,7 @@ class Projection {
         });
         this.sources.start();
         this.ctx.settings.onChange(() => { this.nextClaim = 0; this._tick(); });
+        this.client.overStock = this.setting('overStock');
         this.client.connect();
         // While nothing can be drawn and nothing moves, a timer tick only
         // renews the heartbeat and polls the claim; any change of a source,
@@ -222,6 +225,7 @@ class Projection {
                 HudClaim.standing(this.ctx.spec.id, this.client.g65 && this.setting('projection'));
                 this.nextClaim = now + 1000;
             }
+            this.client.overStock = this.setting('overStock');
             this.sources.roadView(!!this.art.vehicles && this._contextWanted('roadView'));
             const traffic = this.sources.traffic;
             if (!traffic.active || !this.setting('recordRoad')) traffic.trace = null;
@@ -333,8 +337,8 @@ class Projection {
             if (this.sources.brake === 0) state = 'waiting-ems';
             else if (this.sources.emergency === 0) state = 'waiting-brake';
         }
-        if (this.moving === moving && this.sentState === state && this.pulsed !== undefined &&
-            now - this.pulsed < (moving || this.sources.traffic.trace ? 100 : 500)) return;
+        if (this.moving === moving && this.sentState === state && this.sentOver === this.client.overStock &&
+            this.pulsed !== undefined && now - this.pulsed < (moving || this.sources.traffic.trace ? 100 : 500)) return;
         const traffic = this.sources.traffic;
         const fields = Object.assign({}, this.directions.laneStatus());
         if (traffic.active) {
@@ -354,6 +358,7 @@ class Projection {
         if (this.client.heartbeat(quiet, state, moving, traffic.status, this.directions.cameraStatus(), fields) === false) return;
         this.moving = moving;
         this.sentState = state;
+        this.sentOver = this.client.overStock;
         this.pulsed = now;
     }
     _turn(m, now, passed, resume) {
@@ -556,8 +561,10 @@ class Projection {
         if (this.pictures.size && !this.drawn()) return ({
             'wait.popup': 'BMW pop-up active', 'wait.list': 'BMW list active',
             'wait.roadbook': 'Waiting for BMW guidance', 'wait.unknown': 'Checking HUD availability',
-            'wait.occupied': 'HUD in use', 'wait.quiet': 'Resuming guidance'
+            'wait.occupied': 'HUD in use', 'wait.quiet': 'Resuming guidance',
+            'wait.refused': 'BMW refused, yielding'
         })[this.lastTarget] || 'Waiting for the HUD slot';
+        if (this.over && this.drawn()) return 'Over BMW content';
         const row = this.pictures.get('row');
         if (this.programme.state === 'turn' && row && row.shown) return 'Turn and lanes';
         return STATES[this.programme.state] || STATES.connecting;

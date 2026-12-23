@@ -114,6 +114,12 @@
       "label": "BMW camera alerts"
     },
     {
+      "key": "overStock",
+      "type": "bool",
+      "default": true,
+      "label": "Show over BMW HUD content"
+    },
+    {
       "key": "roadView",
       "type": "bool",
       "default": false,

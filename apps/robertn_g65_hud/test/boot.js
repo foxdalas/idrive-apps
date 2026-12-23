@@ -135,9 +135,13 @@ async function run(root) {
     assert.strictEqual(saved.recordRoad,false);
     controls.SET_RECORDROAD.emit('action', {});
     await until(() => ctx.settings.get('recordRoad') === true, 'opt-in recording');
+    assert.strictEqual(saved.overStock, true, 'stand over BMW HUD content by default');
+    assert.strictEqual(controls.SET_OVERSTOCK.last[2], true);
+    controls.SET_OVERSTOCK.emit('action', {});
+    await until(() => ctx.settings.get('overStock') === false, 'yield to BMW HUD content again');
     assert.strictEqual(saved.projection, false);
     assert.strictEqual(saved.navDirections, 'near');
-    assert.strictEqual(Object.keys(saved).length, 10);
+    assert.strictEqual(Object.keys(saved).length, 11);
     controls.MAIN.emit('visible', { visible: false });
     controls.SET_PROJECTION.last = controls.SET_NAVDIRECTIONS.last = null;
     controls.MAIN.emit('visible', { visible: true });

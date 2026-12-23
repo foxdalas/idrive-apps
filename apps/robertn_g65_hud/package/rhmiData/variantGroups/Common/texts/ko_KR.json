@@ -13,5 +13,6 @@
   "SID_ROBERTN_G65_HUD_LOG_REFRESH": "Save logs",
   "SID_ROBERTN_G65_HUD_HUD_LOG_TITLE": "HUD log",
   "SID_ROBERTN_G65_HUD_HUD_LOG": "HUD log",
-  "SID_ROBERTN_G65_HUD_SET_RECORDROAD": "Record road data in logs"
+  "SID_ROBERTN_G65_HUD_SET_RECORDROAD": "Record road data in logs",
+  "SID_ROBERTN_G65_HUD_SET_OVERSTOCK": "Show over BMW HUD content"
 }

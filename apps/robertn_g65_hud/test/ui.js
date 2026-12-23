@@ -19,7 +19,7 @@ assert(xml.includes('LT_PreviewTable_1Graphic_1TextBottom'));
 const components = Object.values(desc.containers[ids[0]].components);
 const names = components.map((c) => c.name);
 assert.deepStrictEqual(spec.settings.map((s) => s.key), ['projection', 'navDirections', 'street', 'lanes',
-    'bmwCameras', 'roadView', 'positionMarker', 'motion', 'autoStart', 'recordRoad']);
+    'bmwCameras', 'overStock', 'roadView', 'positionMarker', 'motion', 'autoStart', 'recordRoad']);
 assert.deepStrictEqual(names, ['STATUS'].concat(spec.settings.map((s) => 'SET_' + s.key.toUpperCase()), ['OPEN_LOG', 'MAIN_TITLE']));
 assert.strictEqual(components[0].type, 'label');
 const texts = path.join(app, 'rhmiData/variantGroups/Common/texts');
@@ -41,4 +41,4 @@ assert(!/InternalTasu|DataPowerTrain|TPMS|statusCarSpeed|statusEngine|statusTyre
 for (const f of ['hud.js', 'glass.js', 'showroom.js', 'sensors.js', 'layouts.js', 'hud/glass.json',
     'kit/readonly-diag.js', 'kit/renderd.js', 'kit/display.js', 'shaders.js', 'kit/car.js'])
     assert(!fs.existsSync(path.join(app, 'javascript', f)), f);
-console.log('PASS one native settings page and an offline log, ten settings, ' + locales.length + ' bundles, no instrument modules');
+console.log('PASS one native settings page and an offline log, eleven settings, ' + locales.length + ' bundles, no instrument modules');

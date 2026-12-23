@@ -18,16 +18,25 @@ function header(type, bytes) {
 // Keep a complete pending texture, but transmit only the rectangle which
 // changed since the last write. A car moving a few pixels must not stall
 // the socket or delay guidance/heartbeats by sending 70 KB per pose.
+function pixelWords(buffer) {
+    // Buffer slices can start at any byte. A typed view needs alignment.
+    if (buffer.byteOffset % 4) buffer = Buffer.from(buffer);
+    return new Uint32Array(buffer.buffer, buffer.byteOffset, buffer.length / 4);
+}
+
 function frame(ref, l) {
     const w = l.opts.w, h = l.opts.h, px = l.image, prev = l.sent;
     let left = w, right = 0, top = h, bottom = 0;
     if (prev) {
+        // Only equality matters here, so native byte order is sufficient.
+        const current = pixelWords(px), previous = pixelWords(prev);
         for (let y = 0; y < h; ++y) {
             const start = y * w * 4, end = start + w * 4;
             if (px.compare(prev, start, end, start, end) === 0) continue;
+            const row = y * w;
             let x = 0, last = w;
-            while (x < left && px.readUInt32LE(start + 4 * x) === prev.readUInt32LE(start + 4 * x)) ++x;
-            while (last > right && px.readUInt32LE(start + 4 * last - 4) === prev.readUInt32LE(start + 4 * last - 4)) --last;
+            while (x < left && current[row + x] === previous[row + x]) ++x;
+            while (last > right && current[row + last - 1] === previous[row + last - 1]) --last;
             left = x;
             right = last;
             top = Math.min(top, y);

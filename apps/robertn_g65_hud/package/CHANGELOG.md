@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.2
+
 Update guidance as soon as a navigation event burst arrives. Shorten
 close-range entrances and restore interrupted turns at full brightness.
 Dampen small fluctuations in road and vehicle geometry with motion on.

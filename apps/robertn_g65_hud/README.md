@@ -219,7 +219,7 @@ artwork. Unsupported glyphs can cause a label to be omitted.
 
 | Element | G65 reference | High3 adaptation |
 | --- | --- | --- |
-| Approach | ManeuverPhase vocabulary | 030 estimates phase from the displayed distance. See below |
+| Approach | ManeuverPhase from navigation | 030 `guidingStep`, kept within one phase of the displayed distance. See below |
 | New turn | 500 ms, fade in, 75 to 100 percent, 21 px right and 43 px down | 500 ms beyond 300 m, 400 ms within 300 m and 250 ms within 80 m. Vertical travel is 10 px |
 | Replacement | Old cue fades, moves 28 px right and 57 px down, scales to 133 percent in 500 ms as the new cue arrives | For confirmed successors beyond 80 m, retire the arrow over 150 ms then enter over 350 ms. Other replacements discard the old cue immediately |
 | Lane arrows | Below the street, 32 px masks, 1000 ms fade in | 24 px masks on the right. Entrance takes 1000, 600 or 300 ms at the same thresholds as a new turn. Invalid or withdrawn data clears immediately |
@@ -264,13 +264,19 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   A warning or missing status withdraws all optional pictures. A reserved
   value never clears an observed warning. On provider loss the app waits
   for both fresh clear states. GNSS expires at 2500 ms.
-- With distance available, the cue starts in PREANNOUNCEMENT beyond
-  3 km. It enters ANNOUNCEMENT at 3 km, HIGH_GUIDING at 300 m and
-  HIGH_GUIDING_DETAIL at 80 m. The thresholds are local choices for
-  High3, not measured donor thresholds. Retreat requires more than
-  3200, 350 or 100 m respectively on the same step. Missing distance
-  gives NONE and the normal cue. The existing Near turns filter still
-  applies. A phase change alone never restarts the entrance animation.
+- As in the G65, BMW navigation's `guidingStep` sets the phase: GS0 and
+  GS1 PREANNOUNCEMENT, GS2 ANNOUNCEMENT, GS31 HIGH_GUIDING and GS32
+  HIGH_GUIDING_DETAIL. This mapping is unverified, so a step can move the
+  phase at most one rank away from the one the distance gives, and the
+  app log records each new raw step with its distance. Without a step,
+  the cue starts in PREANNOUNCEMENT beyond 3 km. It enters ANNOUNCEMENT
+  at 3 km, HIGH_GUIDING at 300 m and HIGH_GUIDING_DETAIL at 80 m. The
+  thresholds are local choices for High3, not measured donor thresholds.
+  Retreat requires more than 3200, 350 or 100 m respectively on the same
+  step. Missing distance and step give NONE and the normal cue. The
+  existing Near turns filter still applies. A phase change alone never
+  restarts the entrance animation. In HIGH_GUIDING_DETAIL, and for 3 s
+  after a turn is passed, no bend chevrons appear, as in the G65.
 - When BMW's own route goes from ACTIVE to CALCULATING_ROUTE
   (`Guidance.guidanceState`), the turn layer shows a circular arrow in
   the manoeuvre position for up to 20 s, until the first turn of the
@@ -324,8 +330,8 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   polling falls back to junctions and bends, then bends alone for a
   minute if necessary. Timeouts and malformed replies retry the same
   query after five seconds. Availability on a car is unverified.
-  The HUD log tracks perspective and junction changes. BMW guiding
-  steps, maneuver groups and restrictions are diagnostic only.
+  The HUD log tracks perspective and junction changes. BMW maneuver
+  groups and restrictions are diagnostic only.
 - Road view requests BMW dangerous curves during native guidance only.
   A confirmed left or right bend within 500 m and before the next turn
   can appear with the default SlopeHudDiApp chevrons. They fade in over

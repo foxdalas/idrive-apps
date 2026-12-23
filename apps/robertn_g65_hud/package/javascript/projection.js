@@ -249,6 +249,18 @@ class Projection {
             if (phase.passed) this._event('phase.passed');
             if (phase.passed || phase.name !== (old.turn && old.turn.phase || 'NONE'))
                 this._event('phase.' + phase.name.toLowerCase().replace(/_/g, '-'));
+            // The GS to phase mapping is unverified: log the raw step with
+            // the displayed distance whenever the step or its agreement changes.
+            const stepNote = phase.raw ? [p.turn.uid, phase.raw, phase.agree].join('|') : '';
+            if (stepNote && stepNote !== this.stepNote)
+                this.log.info('phase: ' + phase.raw + ' at ' + (p.turn.dist || '-') + ' ' + (p.turn.unit || '') +
+                    ' -> ' + phase.name + (phase.agree ? '' : ' (distance disagrees)'));
+            this.stepNote = stepNote;
+            if (phase.passed) this.passedAt = now;
+            // SlopeHud: no chevrons while the first manoeuvre is in
+            // HIGH_GUIDING_DETAIL or PASSED (the 3 s delayHiding after it).
+            if (p.panel && p.panel.kind === 'curve' && motion.hidesBends(p.turn, phase.name,
+                this.passedAt != null && now - this.passedAt < motion.PASSED_MS)) p.panel = null;
             this.cameraPose = p.road && this.setting('motion') ?
                 motion.camera(this.cameraPose, p.turn, phase.passed, Nav.metres(p.turn), now) : null;
             p.viewMode = this.cameraPose && this.cameraPose.mode;

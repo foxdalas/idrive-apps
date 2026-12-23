@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+The turn's approach phase now follows BMW navigation's guiding step, as
+in the G65, within one phase of what the distance shows. Bend chevrons
+hide when the turn is right ahead and for 3 s after it is passed.
+
 ## 0.2.7
 
 Road view flickers far less. It is drawn 0.4 s behind the car's

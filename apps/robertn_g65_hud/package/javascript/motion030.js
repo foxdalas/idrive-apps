@@ -76,11 +76,34 @@ const MIN = 0.001;
 function opacity(ms, duration) {
     return Math.max(MIN, Math.round(255 * progress(ms, duration)) / 255);
 }
-// The 030 does not supply SlopeHud's phase. Use displayed ranges, with
-// separate retreat thresholds to tolerate distance rounding at a boundary.
-// A crossed threshold is never evidence that a junction has been passed.
+// SlopeHud takes the phase from navigation. The 030 sends the GuidancePanel
+// guidingStep. The mapping of GS steps to the donor's phases is
+// unverified: GS0 and GS1 are read as PREANNOUNCEMENT, GS2 (from 3 km,
+// as in ProjectedModesApp) as ANNOUNCEMENT, GS31 as HIGH_GUIDING and GS32
+// as HIGH_GUIDING_DETAIL. To stay safe with a wrong mapping, a step may
+// move the phase at most one rank away from the displayed distance.
+const GS_RANK = { GS0: 0, GS1: 0, GS2: 1, GS31: 2, GS32: 3 };
+// Without a step, use displayed ranges, with separate retreat thresholds
+// to tolerate distance rounding at a boundary. A crossed threshold is
+// never evidence that a junction has been passed.
 const phases = ['PREANNOUNCEMENT', 'ANNOUNCEMENT', 'HIGH_GUIDING', 'HIGH_GUIDING_DETAIL'];
 function phase(previous, m, distance) {
+    const result = distancePhase(previous, m, distance);
+    const gs = m && !m.unreliable && m.kind !== 'follow' && m.kind !== 'recalc' && m.guidingStep;
+    if (!Object.prototype.hasOwnProperty.call(GS_RANK, gs)) return result;
+    const near = phases.indexOf(result.name), rank = near < 0 ? GS_RANK[gs] :
+        Math.min(near + 1, Math.max(near - 1, GS_RANK[gs]));
+    // raw: the step as received, for the log; agree: the distance agrees.
+    return { name:phases[rank], passed:result.passed, raw:gs, agree:near === GS_RANK[gs] };
+}
+// The donor hides its chevrons when the first manoeuvre is in these phases.
+// PASSED lasts the donor's 3 s delayHiding after a promotion.
+const PASSED_MS = 3000;
+function hidesBends(m, phaseName, passed) {
+    return !!m && m.kind !== 'recalc' && m.kind !== 'follow' && !m.unreliable &&
+        (passed || phaseName === 'HIGH_GUIDING_DETAIL');
+}
+function distancePhase(previous, m, distance) {
     if (!m || m.unreliable || m.kind === 'follow') return { name:'NONE', passed:false };
     const continuous = previous && !previous.unreliable && previous.routeEpoch === m.routeEpoch &&
         previous.src === m.src && previous.projected === m.projected;
@@ -137,4 +160,4 @@ function revise(before, after, elapsed, near) {
     }
     return frame;
 }
-module.exports = { duration, EXIT, revise, handoff, camera, phase, ENTER, LANES_IN, MIN, pose, tracks, step, opacity };
+module.exports = { duration, EXIT, revise, handoff, camera, phase, hidesBends, GS_RANK, PASSED_MS, ENTER, LANES_IN, MIN, pose, tracks, step, opacity };

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.5
+
 On High3, keep an already granted HUD turn while a repeated instruction
 is checked with the cluster lane strip visible. A parked turn card
 blocks a pending handoff until the slot is clear.

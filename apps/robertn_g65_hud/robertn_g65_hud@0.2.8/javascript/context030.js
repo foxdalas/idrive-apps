@@ -8,8 +8,13 @@
 // request a roadbook handoff. SOLO is ordinary content.
 const { Canvas } = require('./kit/canvas');
 const { bytes, laneGeometry } = require('./art030');
+const Halo = require('./halo030');
 const TURN = { x: 360, y: 96, w: 320, h: 96, px: 17, py: 15, fps: 20, hud_instruction: 1 };
-const ROW = { x: 464, y: 174, w: 210, h: 24, fps: 20, hud_instruction: 1 };
+// The lane strip below the turn, right of the High3 node that starts at
+// x=458 below y=183, ending above y=205 and below the turn's lowest row
+// (y=170). SlopeHud's 32 px lane arrows fit at native size up to six
+// lanes. Cluster renderer accepts this rectangle as a lane part.
+const ROW = { x: 460, y: 172, w: 220, h: 31, fps: 20, hud_instruction: 1 };
 const SOLO = { x: 232, y: 100, w: 224, h: 80, fps: 20 };
 const COMPANION = Object.assign({}, SOLO, { x: 124, hud_instruction: 1 });
 const amber = '#ffcb65';
@@ -285,17 +290,96 @@ function smallChevron(side) {
     }
     return (shrunk[side] = d);
 }
+// Our tightness variants of the chevrons (SlopeHud ChevronTightness has
+// four bitmaps per side): the same art squeezed horizontally about its
+// centre, so a tighter bend shows steeper chevrons. Built once, cached.
+const SQUEEZE_BY = { default: 1, min: .88, medium: .76, max: .64 };
+const squeezed = Object.create(null);
+function tight(d, w, h, tightness, key) {
+    const k = SQUEEZE_BY[tightness] || 1;
+    if (k === 1) return d;
+    const id = key + '/' + tightness;
+    if (squeezed[id]) return squeezed[id];
+    const out = Buffer.alloc(w * h * 4), cx = w / 2;
+    for (let x = 0; x < w; ++x) {
+        const sx = cx + (x + .5 - cx) / k - .5, x0 = Math.floor(sx), f = sx - x0;
+        if (x0 < -1 || x0 >= w) continue;
+        for (let y = 0; y < h; ++y) {
+            const j = (y * w + x) * 4;
+            let r = 0, g = 0, b = 0, a = 0;
+            for (const [u, wt] of [[x0, 1 - f], [x0 + 1, f]]) {
+                if (u < 0 || u >= w || !wt) continue;
+                const i = (y * w + u) * 4, al = d[i + 3] * wt;
+                r += d[i] * al; g += d[i + 1] * al; b += d[i + 2] * al; a += al;
+            }
+            if (!a) continue;
+            out[j] = Math.round(r / a); out[j + 1] = Math.round(g / a); out[j + 2] = Math.round(b / a);
+            out[j + 3] = Math.round(a);
+        }
+    }
+    return (squeezed[id] = out);
+}
 function faded(d, alpha) {
     if (alpha == null || alpha >= 1) return d;
     d = Buffer.from(d);
     for (let i = 3; i < d.length; i += 4) d[i] = Math.round(d[i] * alpha);
     return d;
 }
-function drawBend(part, side, alpha, then) {
-    if (!then) return part.blit({ w: 85, h: 35, d: faded(chevron(side), alpha) }, (part.w - 85) / 2, 7);
-    // An S-bend: the first bend's chevrons, then the opposite ones.
+// SlopeHud's warning colours for the iconic element, applied to our
+// chevrons: yellow = clamp((w-30)/30), red = clamp((w-60)/40), and up to
+// 30 % larger at level 70.
+const YELLOW = [255, 203, 41], RED = [255, 56, 46];
+const clamp = (v) => Math.max(0, Math.min(1, v));
+function warningTint(w) {
+    return { yellow: clamp((w - 30) / 30), red: clamp((w - 60) / 40), scale: 1 + .3 * clamp((w - 30) / 40) };
+}
+function tinted(d, w) {
+    const { yellow, red } = warningTint(w);
+    if (!yellow && !red) return d;
+    const out = Buffer.from(d);
+    for (let i = 0; i < out.length; i += 4) {
+        if (!out[i + 3]) continue;
+        for (let c = 0; c < 3; ++c) {
+            const v = out[i + c] + (YELLOW[c] - out[i + c]) * yellow;
+            out[i + c] = Math.round(v + (RED[c] - v) * red);
+        }
+    }
+    return out;
+}
+// Bilinear RGBA upscale by k, with premultiplied colour.
+function enlarged(d, w, h, k) {
+    const W = Math.ceil(w * k), H = Math.ceil(h * k), out = Buffer.alloc(W * H * 4);
+    for (let y = 0; y < H; ++y) {
+        const sy = (y + .5) / k - .5, y0 = Math.floor(sy), fy = sy - y0;
+        for (let x = 0; x < W; ++x) {
+            const sx = (x + .5) / k - .5, x0 = Math.floor(sx), fx = sx - x0;
+            let r = 0, g = 0, b = 0, a = 0;
+            for (const [u, v, wt] of [[x0, y0, (1 - fx) * (1 - fy)], [x0 + 1, y0, fx * (1 - fy)],
+                [x0, y0 + 1, (1 - fx) * fy], [x0 + 1, y0 + 1, fx * fy]]) {
+                if (u < 0 || v < 0 || u >= w || v >= h || !wt) continue;
+                const i = (v * w + u) * 4, al = d[i + 3] * wt;
+                r += d[i] * al; g += d[i + 1] * al; b += d[i + 2] * al; a += al;
+            }
+            if (a < .5) continue;
+            const j = (y * W + x) * 4;
+            out[j] = Math.round(r / a); out[j + 1] = Math.round(g / a); out[j + 2] = Math.round(b / a); out[j + 3] = Math.round(a);
+        }
+    }
+    return { w: W, h: H, d: out };
+}
+function drawBend(part, side, alpha, then, tightness, warning) {
+    if (!then) {
+        const d = faded(tinted(tight(chevron(side), 85, 35, tightness, side), warning), alpha);
+        const k = warning ? warningTint(warning).scale : 1;
+        if (k === 1) return part.blit({ w: 85, h: 35, d }, (part.w - 85) / 2, 7);
+        // Grow about the chevrons' centre, never into the outer rows.
+        const big = enlarged(d, 85, 35, k);
+        return part.blit(big, Math.round((part.w - big.w) / 2), Math.max(1, Math.round(24.5 - big.h / 2)));
+    }
+    // An S-bend: the first bend's chevrons, then the opposite ones. The
+    // tightness and the warning describe the first bend only.
     const x = Math.round((part.w - 2 * SMALL.w - 4) / 2);
-    part.blit({ w: SMALL.w, h: SMALL.h, d: faded(smallChevron(side), alpha) }, x, 14);
+    part.blit({ w: SMALL.w, h: SMALL.h, d: faded(tinted(tight(smallChevron(side), SMALL.w, SMALL.h, tightness, 's' + side), warning), alpha) }, x, 14);
     part.blit({ w: SMALL.w, h: SMALL.h, d: faded(smallChevron(then), alpha == null ? .78 : alpha * .78) }, x + SMALL.w + 4, 14);
 }
 
@@ -340,7 +424,7 @@ function panelImage(art, plan) {
         const part = new Canvas(plan.inset, SOLO.h);
         if (plan.panel.kind === 'curve') {
             const p = plan.panel;
-            drawBend(part, p.side, plan.bendAlpha, p.then);
+            drawBend(part, p.side, plan.bendAlpha, p.then, p.tightness, p.warning);
             // Inside the bend: the chevrons alone, no distance.
             if (!p.inside && !art.distance(part, p.dist, p.unit, 0, 69, part.w, true))
                 art.compact(part, p.dist + ' ' + p.unit, 2, 68, part.w-4, .94, [255,255,255,255]);
@@ -359,6 +443,10 @@ function panelImage(art, plan) {
             if (entry < 1) for (let i=3; i<part.w*(plan.panel.kind === 'inside' ? 56 : 45)*4; i+=4)
                 part.d[i] = Math.round(part.d[i]*(.7+.3*entry));
         }
+        // SlopeHud's halo: 52 px behind the chevrons, 80 px behind a panel.
+        const bend = plan.panel.kind === 'curve';
+        part.d.set(Halo.halo(part.d, part.w, part.h, bend ? Halo.CHEVRONS : Halo.PANEL,
+            bend && plan.bendAlpha != null ? plan.bendAlpha : 1));
         panelCache = { key, art, part };
     }
     return panelCache.part;
@@ -376,73 +464,123 @@ function context(art, plan) {
     }
     return bytes(cv);
 }
-// With a lane marker the arrows (donor rows 5..30) are squeezed by about
-// 4 % into rows 1..19, leaving row 20 clear above the marker in rows
-// 21..22. The strip's outer rows always stay empty.
-const SQUEEZE = { top: 5 - 25 / 18, step: 25 / 18 };
-// The 320 x 44 donor lane buffer is a white coverage mask. Crop empty
-// margins, then box-filter each 4 x 4 group into 3 x 3 pixels. This keeps
-// diagonal tips, dim secondary directions and both edge ellipses.
+// The 320 x 44 donor lane buffer is a white coverage mask of 32 px arrows
+// (LaneGuidingView). Its content spans rows 5..30; from four lanes up it
+// is centred on x=167. Keep that point at the strip's CENTRE and
+// the native 32 px size while the row fits; a wider row (seven lanes)
+// is scaled down to fit. Arrows take rows 1..26, the own lane marker rows
+// 28..29 below a clear row 27. The outer rows always stay empty.
+const DONOR = { w: 320, h: 44, cx: 167, top: 5, rows: 26 };
+const CENTRE = 110, MARKER_Y = 28;
+// The strip's mapping for a donor buffer: scale and the extent it needs.
+function placement(source) {
+    let lo = DONOR.w, hi = -1;
+    for (let y = DONOR.top; y < DONOR.top + DONOR.rows; ++y) for (let x = 0; x < DONOR.w; ++x)
+        if (source[(y * DONOR.w + x) * 4 + 3]) { if (x < lo) lo = x; if (x > hi) hi = x; }
+    if (hi < 0) return { scale: 1 };
+    const left = DONOR.cx - lo, right = hi + 1 - DONOR.cx;
+    return { scale: Math.min(1, left > 0 ? (CENTRE - 1) / left : 1, right > 0 ? (ROW.w - 1 - CENTRE) / right : 1) };
+}
+const toStrip = (x, scale) => CENTRE + (x - DONOR.cx) * scale;
 function laneStrip(art, lanes) {
-    const out = filterLanes(art, lanes, lanes && lanes.ccp != null && ccpVisible(lanes));
-    if (!out) return null;
+    const source = art.lanes(lanes);
+    if (!source) return null;
+    const { scale } = placement(source);
+    const out = resample(source, scale);
     if (lanes.ccp == null && lanes.bar == null && !lanes.next) return out;
-    // Extras draw at the strip's own pitch, unfiltered, after the arrows.
+    // Extras draw at the strip's own pitch, after the arrows.
     const g = laneGeometry(lanes);
-    const at = (i) => (g.first + i * g.step - 20) * .75;
-    let right = at(g.count - 1) + 12;
+    const at = (i) => toStrip(g.first + i * g.step, scale);
+    let right = at(g.count - 1) + 16 * scale;
     const canvas = new Canvas(0, 0);
     canvas.w = ROW.w; canvas.h = ROW.h; canvas.d = out;
+    const bottom = 1 + Math.ceil(DONOR.rows * scale);
     // SlopeHudDiApp CcpArrow: a blue fill with a light outline under the
     // car's own lane. Shown only for a visible lane of the window.
     const w = lanes.ccp == null ? -1 : lanes.ccp - g.from;
     if (w >= 0 && w < g.count) {
         const cx = at(w);
-        // Rows 21-22 only: row 20 stays clear and so does the bottom row.
-        canvas.triangle([[cx - 4.5, 22.95], [cx, 21.05], [cx + 4.5, 22.95]], CCP);
+        // Two rows below a clear one, above the clear bottom row.
+        canvas.triangle([[cx - 4.5, MARKER_Y + 1.95], [cx, MARKER_Y + .05], [cx + 4.5, MARKER_Y + 1.95]], CCP);
     }
     // LaneGuidingView Bargraph: a narrow bar right of the lanes whose
     // active part drains towards the junction.
     if (lanes.bar != null && right + 7 <= ROW.w) {
-        const x = Math.round(right + 3), top = 2, bottom = 22, fill = Math.round((bottom - top) * lanes.bar);
+        const x = Math.round(right + 3), top = 2, fill = Math.round((bottom - top) * lanes.bar);
         canvas.fillRect(x, top, 3, bottom - top, BAR_TRACK);
         if (fill > 0) canvas.fillRect(x, bottom - fill, 3, fill, [255, 255, 255, 255]);
         right = x + 3;
     }
-    // The following junction, at two thirds of this strip's scale, only
-    // when it fits beside the first row. Never squeeze the first row.
-    const next = lanes.next && secondRow(art, lanes.next);
-    if (next && right + 9 + next.w <= ROW.w) {
-        const x = Math.round(right + 5);
-        canvas.fillRect(x, 4, 1, 16, [156, 190, 235, 112]);
-        for (let y = 0; y < next.h; ++y) for (let i = 0; i < next.w; ++i) {
-            const a = next.d[y * next.w + i];
-            if (a) canvas._blend(x + 4 + i, 4 + y, [202, 221, 247, 255], a / 255);
+    // The following junction, at half this strip's scale, only when it
+    // fits beside the first row. Never squeeze the first row.
+    const next = lanes.next && secondRow(art, lanes.next, scale / 2);
+    if (next && right + 9 + next.w <= ROW.w - 1) {
+        const x = Math.round(right + 5), y = Math.round(1 + (bottom - 1 - next.h) / 2);
+        canvas.fillRect(x, 4, 1, bottom - 6, [156, 190, 235, 112]);
+        for (let j = 0; j < next.h; ++j) for (let i = 0; i < next.w; ++i) {
+            const a = next.d[j * next.w + i];
+            if (a) canvas._blend(x + 4 + i, y + j, [202, 221, 247, 255], a / 255);
         }
     }
     return out;
 }
 const CCP = [0, 136, 255, 255];
-function ccpVisible(lanes) {
-    const g = laneGeometry(lanes), w = lanes.ccp - g.from;
-    return w >= 0 && w < g.count;
-}
 const BAR_TRACK = [255, 255, 255, 70];
-// Second row: the strip's 3/4 donor scale reduced by 2/3 (1/2 overall),
-// cropped to its lanes. Coverage only, tinted like the companion arrow.
-function secondRow(art, lanes) {
-    const strip = filterLanes(art, Object.assign({}, lanes, { next: null }));
-    if (!strip) return null;
-    const g = laneGeometry(lanes);
-    const x0 = Math.max(0, Math.floor((g.first - 18 - 20) * .75)), x1 = Math.min(ROW.w, Math.ceil((g.first + (g.count - 1) * g.step + 18 - 20) * .75));
-    const w = Math.floor((x1 - x0) * 2 / 3), h = 16, d = new Uint8Array(w * h);
-    for (let y = 0; y < h; ++y) for (let x = 0; x < w; ++x) {
-        let sum = 0;
-        for (let v = 0; v < 3; ++v) for (let u = 0; u < 3; ++u) {
-            const sx = x0 + Math.floor((x * 3 + u) / 2), sy = Math.floor((y * 3 + v) / 2);
-            sum += strip[(sy * ROW.w + sx) * 4 + 3];
+// Area-filter the donor content rows into the strip: white coverage only.
+function resample(source, scale) {
+    const out = Buffer.alloc(ROW.w * ROW.h * 4);
+    if (scale === 1) {
+        // Native size: a straight copy of the coverage.
+        const dx = DONOR.cx - CENTRE, dy = DONOR.top - 1;
+        for (let y = 1; y < 1 + DONOR.rows; ++y) for (let x = 1; x < ROW.w - 1; ++x) {
+            const sx = x + dx;
+            if (sx < 0 || sx >= DONOR.w) continue;
+            const alpha = source[((y + dy) * DONOR.w + sx) * 4 + 3];
+            if (!alpha) continue;
+            const j = (y * ROW.w + x) * 4;
+            out[j] = out[j + 1] = out[j + 2] = 255;
+            out[j + 3] = alpha;
         }
-        d[y * w + x] = Math.round(sum / 9);
+        return out;
+    }
+    const h = Math.ceil(DONOR.rows * scale);
+    for (let y = 1; y <= h; ++y) {
+        const sy0 = DONOR.top + (y - 1) / scale, sy1 = Math.min(DONOR.top + DONOR.rows, DONOR.top + y / scale);
+        for (let x = 1; x < ROW.w - 1; ++x) {
+            const sx0 = DONOR.cx + (x - CENTRE) / scale, sx1 = DONOR.cx + (x + 1 - CENTRE) / scale;
+            let sum = 0, area = 0;
+            for (let v = Math.floor(sy0); v < sy1; ++v) {
+                const wy = Math.min(sy1, v + 1) - Math.max(sy0, v);
+                for (let u = Math.floor(sx0); u < sx1; ++u) {
+                    const wx = Math.min(sx1, u + 1) - Math.max(sx0, u);
+                    if (u >= 0 && u < DONOR.w) sum += source[(v * DONOR.w + u) * 4 + 3] * wx * wy;
+                    area += wx * wy;
+                }
+            }
+            const alpha = Math.round(sum / area);
+            if (!alpha) continue;
+            const j = (y * ROW.w + x) * 4;
+            out[j] = out[j + 1] = out[j + 2] = 255;
+            out[j + 3] = alpha;
+        }
+    }
+    return out;
+}
+// Second row: the next junction's donor buffer at `scale`, cropped to its
+// lanes. Coverage only, tinted like the companion arrow.
+function secondRow(art, lanes, scale) {
+    const source = art.lanes(Object.assign({}, lanes, { next: null }));
+    if (!source) return null;
+    const g = laneGeometry(lanes);
+    const x0 = Math.max(0, g.first - 18), x1 = Math.min(DONOR.w, g.first + (g.count - 1) * g.step + 18);
+    const w = Math.floor((x1 - x0) * scale), h = Math.ceil(DONOR.rows * scale), d = new Uint8Array(w * h);
+    for (let y = 0; y < h; ++y) for (let x = 0; x < w; ++x) {
+        let sum = 0, n = 0;
+        for (let v = Math.floor(DONOR.top + y / scale); v < Math.min(DONOR.top + DONOR.rows, DONOR.top + (y + 1) / scale); ++v)
+            for (let u = Math.floor(x0 + x / scale); u < Math.min(x1, x0 + (x + 1) / scale); ++u) {
+                sum += source[(v * DONOR.w + u) * 4 + 3]; n++;
+            }
+        d[y * w + x] = n ? Math.round(sum / n) : 0;
     }
     return { w, h, d };
 }
@@ -456,28 +594,4 @@ function laneView(lanes, on) {
     if (!on.ccp) delete out.ccp;
     return out;
 }
-function filterLanes(art, lanes, squeeze) {
-    const source = art.lanes(lanes);
-    if (!source) return null;
-    const out = Buffer.alloc(ROW.w * ROW.h * 4);
-    for (let y = 0; y < ROW.h; ++y) {
-        let wy = y % 3 + 1, top = (2 + Math.floor(y * 4 / 3)) * 320;
-        if (squeeze) {
-            const sy = SQUEEZE.top + y * SQUEEZE.step, r = Math.floor(sy);
-            if (r + 1 >= 44) continue;
-            wy = (sy - r) * 4; top = r * 320;
-        }
-        for (let x = 0; x < ROW.w; ++x) {
-            const wx = x % 3 + 1, i = (top + 20 + Math.floor(x * 4 / 3)) * 4 + 3;
-            const a = source[i] * (4 - wx) + source[i + 4] * wx;
-            const b = source[i + 1280] * (4 - wx) + source[i + 1284] * wx;
-            const alpha = Math.round(((4 - wy) * a + wy * b) / 16);
-            if (!alpha) continue;
-            const j = (y * ROW.w + x) * 4;
-            out[j] = out[j + 1] = out[j + 2] = 255;
-            out[j + 3] = alpha;
-        }
-    }
-    return out;
-}
-module.exports = { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip, laneView };
+module.exports = { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip, laneView, SQUEEZE_BY, warningTint, MARKER_Y };

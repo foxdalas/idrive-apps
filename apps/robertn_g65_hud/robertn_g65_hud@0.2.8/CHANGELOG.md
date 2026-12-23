@@ -2,6 +2,48 @@
 
 ## Unreleased
 
+## 0.2.8
+
+The turn's approach phase now follows BMW navigation's guiding step, as
+in the G65, within one phase of what the distance shows. Bend chevrons
+hide when the turn is right ahead and for 3 s after it is passed.
+
+Bend chevrons now appear only within 200 m, stay 3 s after the bend,
+and do not appear while ACC is regulating, as in the G65.
+
+Bend chevrons get steeper for tighter bends, in four steps as in the G65,
+from the curve radius BMW navigation prepares for the driver assistance.
+Where the car sends no radius, the usual chevrons stay, and a radius is
+never carried over to another route.
+
+The app log records how much faster than BMW navigation's estimated
+speed you approach a bend, the G65's bend speed warning level. It is
+not shown on the HUD until it has been checked in a car.
+
+Turns, bend chevrons and camera notices have a soft dark halo behind
+them, as in the G65, so they stay legible over BMW content on the HUD.
+
+The following manoeuvre now shows next to the turn whenever navigation
+lists one, however far away, slightly larger, with the distance between
+the two when it is known, as the G65's second panel does.
+
+Lane arrows are larger, 32 px as in the G65, below the turn. Rows of
+seven lanes are reduced to fit. This needs the next Cluster renderer.
+
+A new turn replaces the previous one in a single 500 ms animation, as in
+the G65: the old arrow moves down to the right and grows as it fades
+while the new one comes in, also close to the turn. Turn off Motion to
+skip it.
+
+When BMW navigation recalculates the route, the HUD keeps the last turn
+for 3 s and then clears until the new route's first turn, as the G65
+does, instead of showing a circular arrow for up to 20 s.
+
+For diagnosing missing speed camera notices, the app log now records
+how many events BMW navigation returns for each query, and once per
+route what a camera query with unreliable events and alerts returns.
+Nothing new is shown on the HUD.
+
 ## 0.2.7
 
 Road view flickers far less. It is drawn 0.4 s behind the car's

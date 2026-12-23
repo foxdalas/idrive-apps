@@ -166,6 +166,7 @@ class Traffic030 {
         if (status === 'off' || status === 'down') this.recovering = false;
         else if (status === 'stale' || status === 'timing') this.recovering = true;
         this.status = status;
+        this.ego = null;
         this.axis.reset();
         this.samples = [];
         this.road = this.arrived = this.since = null;
@@ -189,7 +190,8 @@ class Traffic030 {
     push(v) {
         if (!this.active) return;
         const now = this.now();
-        const frame = sceneFrame(v && v.scene !== undefined ? v.scene : v);
+        const scene = v && v.scene !== undefined ? v.scene : v;
+        const frame = sceneFrame(scene);
         if (this.trace) this.trace.add(frame, now);
         if (!frame.road) {
             if (frame.status !== this.status) {
@@ -242,6 +244,11 @@ class Traffic030 {
             else this.clear('timing');
             previous = undefined;
         }
+        // The ego speed (m/s, unverified), for the bend profile only: from
+        // an accepted, fresh, new sample alone. Every clear drops it.
+        const ego = scene.egoVehicle;
+        if (Number.isFinite(ego.absoluteVelocityX) && Math.abs(ego.absoluteVelocityX) <= 100)
+            this.ego = { v: ego.absoluteVelocityX, at: now };
         const continuous = !!previous;
         // Vehicles and lane edges continue only across contiguous samples.
         const near = continuous && stamp - previous.stamp < FRESH_MS ? previous : null;
@@ -312,6 +319,11 @@ class Traffic030 {
             for (const old of this.samples) if (old !== sample && old.road)
                 old.road = Object.assign({}, old.road, cues(old.road, fresh));
         }
+    }
+    /** The latest ego speed in m/s within the last second, or null. */
+    speed() {
+        const now = this.now(), e = this.ego;
+        return e && now >= e.at && now - e.at < 1000 ? e.v : null;
     }
     /** The renderer removed the road layer after a stall. True if the
      *  buffer still holds a picture to resume with. */

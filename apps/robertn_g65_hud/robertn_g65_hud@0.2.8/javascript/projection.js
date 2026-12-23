@@ -2,12 +2,14 @@
 'use strict';
 const { ClusterRender, DEFAULT_PATH } = require('./cluster_render_client');
 const { Sources030 } = require('./sources030');
+const { Adas030, tightness, warningLevel } = require('./adas030');
 const { Art030 } = require('./art030');
 const { HudClaim } = require('./kit/hud_claim');
 const { navKey } = require('./hud_nav');
 const { Trace } = require('./trace030');
 const { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip, laneView } = require('./context030');
 const motion = require('./motion030');
+const Halo = require('./halo030');
 const Nav = require('./nav');
 
 const laneCore = (l) => JSON.stringify([l.lanes, l.rec, l.markers, l.next]);
@@ -41,17 +43,21 @@ function decision(hud) {
     const nav = hud.directions;
     const mode = hud.setting('navDirections');
     let road = hud.setting('roadView') && hud.sources.traffic.view(hud.setting('motion'), true) || null;
+    // SlopeHud drops JoyRoadbook while ACC regulates (keepDistanceState
+    // not OFF or STANDBY), whether or not the ACC cues are drawn.
+    const acc = !!(road && (road.acc || road.assist === 'active' || road.assist === 'override'));
     if (road && !hud.setting('accStatus') && (road.acc || road.assist))
         road = Object.assign({}, road, { acc: false, gap: 0, assist: null, assistGap: 0 });
     const panel = nav.camera();
-    const curve = nav.curve && nav.curve();
+    const curve = !acc && nav.curve && nav.curve();
     const extra = nav.passive && nav.passive();
     const passive = extra && (extra.kind !== 'passive' || hud.setting('street')) && extra;
-    // BMW recalculates its own route: hold the turn slot with the G65
-    // recalculation state instead of blanking it, for RECALC_MS at most.
+    // BMW recalculates its own route: as SlopeHud, keep the turn that was
+    // shown (the high-guiding state) for RECALC_MS, unchanged, then hide.
+    // Nothing was shown: nothing to keep. No recalculation artwork.
     const recalc = mode !== 'off' && !nav.routing() && nav.recalculating && nav.recalculating();
-    if (recalc) return { state: 'turn', road, panel, turn: { kind: 'recalc', dir: null, routeEpoch: recalc.epoch,
-        src: 'recalc', projected: false, dist: null, unit: null, road: '', lanes: null } };
+    const held = recalc && hud.programme && hud.programme.state === 'turn' && hud.programme.turn;
+    if (held) return { state: 'turn', road, panel, turn: held, recalc: true };
     if (mode !== 'off' && nav.routing()) {
         const v = nav.view(mode);
         if (v.show && !v.show.unreliable && v.show.kind !== 'follow')
@@ -84,6 +90,7 @@ class Projection {
         this.pictures = new Map();
         this.listeners = [];
         this.sources = new Sources030(ctx, () => this._tick());
+        this.adas = new Adas030(ctx, () => Nav.mono());
         const client = this.client = new ClusterRender(ctx.spec.id, process.env.HUD_CLUSTER_SOCKET || DEFAULT_PATH);
         client.on('ready', () => {
             this._event(client.g65 ? 'renderer.ready' : 'renderer.unsupported');
@@ -211,6 +218,7 @@ class Projection {
         if (this.navTick) clearImmediate(this.navTick);
         this.navTick = null;
         this.sources.stop();
+        this.adas.stop();
         if (this.directions) this.directions.stop();
         this.client.close();
         this.pictures.clear();
@@ -249,6 +257,20 @@ class Projection {
             if (phase.passed) this._event('phase.passed');
             if (phase.passed || phase.name !== (old.turn && old.turn.phase || 'NONE'))
                 this._event('phase.' + phase.name.toLowerCase().replace(/_/g, '-'));
+            // The GS to phase mapping is unverified: log the raw step with
+            // the displayed distance whenever the step or its agreement changes.
+            const stepNote = phase.raw ? [p.turn.uid, phase.raw, phase.agree].join('|') : '';
+            if (stepNote && stepNote !== this.stepNote)
+                this.log.info('phase: ' + phase.raw + ' at ' + (p.turn.dist || '-') + ' ' + (p.turn.unit || '') +
+                    ' -> ' + phase.name + (phase.agree ? '' : ' (distance disagrees)'));
+            this.stepNote = stepNote;
+            if (phase.passed) this.passedAt = now;
+            // SlopeHud: no chevrons while the first manoeuvre is in
+            // HIGH_GUIDING_DETAIL or PASSED (the 3 s delayHiding after it).
+            if (p.panel && p.panel.kind === 'curve' && motion.hidesBends(p.turn, phase.name,
+                this.passedAt != null && now - this.passedAt < motion.PASSED_MS)) p.panel = null;
+            if (p.panel && p.panel.kind === 'curve' && !p.recalc) p.panel = this._bend(p.panel, now, p.turn && p.turn.routeEpoch);
+            else this._noBend();
             this.cameraPose = p.road && this.setting('motion') ?
                 motion.camera(this.cameraPose, p.turn, phase.passed, Nav.metres(p.turn), now) : null;
             p.viewMode = this.cameraPose && this.cameraPose.mode;
@@ -335,6 +357,41 @@ class Projection {
             this._fail('tick');
         }
     }
+    // The bend's chevron tightness from the ADAS curve profile, polled
+    // only while the chevrons are up and the car moves (or its speed is
+    // unknown). Without data: the default chevrons.
+    // The profile belongs to one route (its epoch); a new route, a
+    // recalculation or no bend drops it. A held bend (after it, range 0)
+    // keeps the tightness last read for it and reads nothing new.
+    // The warning level compares the ADAS estimated bend speed with Road
+    // view's ego speed. Telemetry only, uncalibrated: it is logged when
+    // its band changes and never drawn.
+    _bend(panel, now, epoch) {
+        this.adas.bind(epoch);
+        if (panel.held) {
+            const t = this.bendLook && this.bendLook.epoch === epoch && this.bendLook.side === panel.side && this.bendLook.tightness;
+            return t ? Object.assign({}, panel, { tightness: t }) : panel;
+        }
+        const speed = this.sources.traffic.speed();
+        this.adas.poll(speed === null || Math.abs(speed) > 1.4, now);
+        const t = tightness(this.adas.severity(panel.range, now));
+        this.bendLook = { epoch, side: panel.side, tightness: t !== 'default' && t };
+        const estimate = this.adas.estimate(panel.range, now);
+        const w = speed === null ? null : warningLevel(Math.abs(speed) * 3.6, estimate);
+        const band = w === null ? 'none' : w >= 60 ? 'red' : w >= 30 ? 'yellow' : 'below';
+        if (band !== this.warningBand) {
+            this.warningBand = band;
+            this.log.info('bend warning (not drawn): ' + band + (w === null ? '' : ' level ' + w + ' at ' +
+                Math.round(Math.abs(speed) * 3.6) + ' km/h, estimate ' + estimate + ' km/h, ' + Math.round(panel.range) + ' m'));
+        }
+        return t === 'default' ? panel : Object.assign({}, panel, { tightness: t });
+    }
+    // No bend: the ADAS profile is not kept.
+    _noBend() {
+        if (this.bendLook === undefined && this.warningBand === undefined) return;
+        this.bendLook = this.warningBand = undefined;
+        this.adas.reset();
+    }
     _quiet(p) {
         return QUIET.has(p.state) && !p.road && !p.panel && !this.pictures.size && !this.cameraPose &&
             !this.sources.traffic.road && !(this.directions && this.directions.routing());
@@ -381,18 +438,21 @@ class Projection {
         const near = metres != null && metres <= 300;
         const previous = this.pictures.get('turn');
         const id = turnId(m);
-        if (previous && previous.shown && passed && this.setting('motion') && metres > 80 &&
+        // SlopeHud animates every promoted successor, also close to it.
+        if (previous && previous.shown && passed && this.setting('motion') &&
             previous.at == null && !previous.pending && !previous.held && !this.exit && previous.still) {
             this.exit = { id, before:previous.still, at:now };
             this.client.stopAnimations(previous.ref);
             this.client.opacity(previous.ref,1);
         }
         if (this.exit && (!previous || !previous.shown || this.exit.id !== id || !this.setting('motion') ||
-            now < this.exit.at || now-this.exit.at >= motion.ENTER || !(metres > 80))) this.exit = null;
-        const still = previous && previous.stillKey === key ? previous.still : this.art.turn(m, street);
+            now < this.exit.at || now-this.exit.at >= motion.ENTER)) this.exit = null;
+        // The halo is baked in once per still, never per frame.
+        const still = previous && previous.stillKey === key ? previous.still :
+            Halo.halo(this.art.turn(m, street), TURN.w, TURN.h, Halo.PANEL);
         const elapsed = this.exit && Math.floor((now-this.exit.at)/50)*50;
         const pic = this._picture('turn', TURN, this.exit ? key+'@'+elapsed : key,
-            () => this.exit ? motion.handoff(this.exit.before, still, elapsed) : still);
+            () => this.exit ? motion.handoff(this.exit.before, still, elapsed, near ? .80 : .55) : still);
         pic.still = still;
         pic.stillKey = key;
         if (this.exit) pic.step = step;
@@ -590,7 +650,7 @@ class Projection {
         if (this.over && this.drawn()) return 'Over BMW content';
         const row = this.pictures.get('row');
         if (this.programme.state === 'turn' && row && row.shown) return 'Turn and lanes';
-        if (this.programme.state === 'turn' && this.programme.turn && this.programme.turn.kind === 'recalc') return 'Recalculating route';
+        if (this.programme.state === 'turn' && this.programme.recalc) return 'Recalculating route';
         return STATES[this.programme.state] || STATES.connecting;
     }
 }

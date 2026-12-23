@@ -349,22 +349,12 @@ function routingOf(r) {
 }
 
 /*
- * "Then": the turn after the next, when it comes close behind it (to be in the right lane for both: two lanes turn
- * right and the next turn is left: the left one of them). CarPlay sends a second turn only when Apple Maps shows
- * its own "Then" (the 2026-11-09 drive: a motorway exit then a right turn, straight on then right, a roundabout then
- * the destination), with no distance (unit NONE, rawDistance a fixed 500, the same distance to the destination):
- * shown as it comes. With a distance (BMW's own navigation lists every turn), shown only within THEN_M.
- */
-const THEN_M = 150;          // 11 s at 50 km/h: time to pick the lane for both turns
-/*
- * Two things the 2026-11-09 drive showed CarPlay doing (redline-nav-carplay-2026-11-09.txt), both seen on the HUD as
- * a "then" that made no sense (2026-11-10 drive: a roundabout straight on, "then" a left / right):
- *   - just after a turn, for one reply, the turn just made listed after the new one (07:27:33: straight on, "then"
- *     the right just taken). Its uid is older (smaller) than the new turn's: dropped (staleThen).
- *   - after a straight on, the turn after it however far it is (07:27:35: straight on, "then" a motorway exit 5.1 km
- *     on). The phone gives no gap (the second turn carries the first's distance to the destination). The two real
- *     "then"s of the drive came after a turn (an exit, then right 360 m on; a roundabout, then the destination
- *     250 m on). So with no gap known, no "then" after a straight on (a roundabout's straight-on exit included).
+ * "Then": the turn after the next. CarPlay sends a second turn only when Apple Maps shows its own "Then" (the
+ * 2026-11-09 drive), with no distance (unit NONE, rawDistance a fixed 500, the same distance to the destination).
+ * BMW's own navigation lists every turn with a distance. Both are shown, as SlopeHud's second panel is, however far
+ * apart (thenOf). The 2026-11-09 drive also showed CarPlay, for one reply just after a turn, listing the turn just
+ * made after the new one (07:27:33). Its uid is older (smaller) than the new turn's: dropped (staleThen). A "then"
+ * after a straight on may be far away (07:27:35: a motorway exit 5.1 km on); it now shows as the second panel.
  */
 const STRAIGHT_DEG = 30;     // a roundabout exit within this of straight on counts as straight on
 /** Whether m goes straight on (no turn to make: its "then", with no gap, may be far away). */
@@ -378,9 +368,16 @@ function straightOn(m) {
 function staleThen(uids) {
     return !!uids && typeof uids[0] === 'number' && typeof uids[1] === 'number' && uids[1] < uids[0];
 }
-/** The hint for the turn after a: { kind, dir, ..., gap: metres between them or null }, or null (none, or too far). */
+/*
+ * The second panel. SlopeHud shows the second manoeuvre whenever the list
+ * has two, however far apart, at 0.75 scale. Only a turn listed twice, an
+ * unreliable or unknown one, and (staleThen) the turn just made are
+ * dropped. The gap is printed whenever it is measured from the distances
+ * to the destination.
+ */
+/** The second manoeuvre after a: { kind, dir, ..., gap: metres between them or null }, or null. */
 function thenOf(a, b) {
-    if (!a || !b || b.kind === 'follow') return null;
+    if (!a || !b || b.kind === 'follow' || b.unreliable) return null;
     const same = [a.kind, a.dir, a.geom, a.exit, a.road].join('|') === [b.kind, b.dir, b.geom, b.exit, b.road].join('|');
     // how far apart: shown only from the distances to the destination (exact); the turns' own texts are rounded
     // (300 m / 1.1 km), good enough to decide, not to print
@@ -388,9 +385,7 @@ function thenOf(a, b) {
     if (a.dtd !== null && b.dtd !== null && a.dtd - b.dtd > 0) { gap = a.dtd - b.dtd; shown = true; }
     else if (metres(a) !== null && metres(b) !== null && metres(b) >= metres(a)) gap = metres(b) - metres(a);
     if (same && (gap === null || gap <= 0)) return null;           // the same turn listed twice
-    // no distance at all: the phone decided it's close (it sends a second turn only then)
-    if (gap === null) return b.dist === null && !straightOn(a) ? Object.assign({}, b, { gap: null }) : null;
-    return gap <= THEN_M ? Object.assign({}, b, { gap: shown ? gap : null }) : null;
+    return Object.assign({}, b, { gap: shown ? gap : null });
 }
 
 /** One short log line for a manoeuvre, without the street (its length only). */
@@ -411,8 +406,9 @@ function describe(m) {
  * waits for the cluster to release its own pop-up before showing ours.
  */
 const GIVE_WAY_MS = 15000;
-// A recalculation longer than this is no longer shown: the HUD clears.
-const RECALC_MS = 20000;
+// SlopeHud keeps the high-guiding state this long into a recalculation
+// (delayHiding), then hides it.
+const RECALC_MS = 3000;
 const BACK_MS = 60000;
 /** A clock that never jumps (the head unit's time is set from GPS, backwards or forwards): ms. */
 function mono() { const t = process.hrtime(); return t[0] * 1000 + t[1] / 1e6; }
@@ -591,13 +587,12 @@ function Tracker() {
             // lanes stay with their turn (the car may send them only when they change); rows: [], the route ending or
             // a new turn clear them
             m = Object.assign({}, m, { lanes: lanes.select(m, now, guide() === 'BMW' && !phonesMismatch(route)), t: m === turn ? turnAt : dartAt, src: m === turn ? 'events' : 'dart' });
-            // Keep the first projected step except for an explicit, close
-            // pair of ordered instructions with a measured separation.
+            // A projected pair needs ordered step IDs: the phone may list
+            // the step just taken after the new one.
             if (guide() === 'CAR_PLAY' || guide() === 'ANDROID_AUTO') {
                 m.projected = true;
                 const pair = m.then;
-                if (!pair || !(pair.gap >= 1) || !m.uid || !(pair.uid > m.uid) || pair.unreliable ||
-                    !(metres(m) > 0 && metres(m) <= 300)) m.then = null;
+                if (!pair || !m.uid || !(pair.uid > m.uid) || pair.unreliable) m.then = null;
                 // NavigationStateExtensions.comingRoadName: GS2 begins at
                 // 3000 m. The 030 substitute for Cue.alternateText is the
                 // event description. Only the displayed distance is known.
@@ -688,6 +683,58 @@ function cameraQuery() {
     const query = eventQuery();
     query.viewConfigs[0].viewport.includedTypes = ['INCLUDE_SPEED_CAMERA'];
     return query;
+}
+
+// Diagnostics only (draws nothing): once per route, one camera query
+// also asks for unreliable events (GuidanceEventListConfigFlag
+// ENABLE_UNRELIABLE = 4) and for alerts (filter INCLUDE_ALERTS = 16,
+// which has no GuidanceEventUnion member on 030). The panel still
+// filters unreliable cameras on our side.
+function probeQuery(alerts) {
+    const query = cameraQuery();
+    query.viewConfigs[0].options = ['ENABLE_UNRELIABLE'];
+    if (alerts) query.viewConfigs[0].viewport.includedTypes.push('INCLUDE_ALERTS');
+    return query;
+}
+// The events of every view in a reply, or null for an error or a
+// malformed reply.
+function replyEvents(reply) {
+    const err = reply && reply.GuidanceEventListError;
+    if ((err !== 'NO_ERROR' && err !== 0) || !Array.isArray(reply.viewContent)) return null;
+    const out = [];
+    for (const view of reply.viewContent)
+        if (view && Array.isArray(view.eventsInView)) for (const e of view.eventsInView) out.push(e);
+    return out;
+}
+// One line for a probe reply: element count and kinds, unreliable and
+// usable cameras (after our filter). Never a street or a position.
+function describeProbe(reply) {
+    const events = replyEvents(reply);
+    if (!events) return 'error ' + safeLog(reply ? reply.GuidanceEventListError : 'no reply');
+    const kinds = {};
+    let unreliable = 0, shown = 0;
+    for (const e of events) {
+        const u = unionOf(e), kind = u ? u.kind : 'unknown';
+        kinds[kind] = (kinds[kind] || 0) + 1;
+        if (u && u.body && u.body.unreliable === true) unreliable++;
+    }
+    const camera = cameraPanel(reply);
+    if (camera.panel) shown = 1;
+    const list = Object.keys(kinds).sort().map((k) => k + ' ' + kinds[k]).join(', ');
+    return events.length + ' elements' + (list ? ': ' + list : '') + '; unreliable ' + unreliable + '; camera panel ' +
+        (shown ? camera.status : 'none');
+}
+// The raw element count of each event list reply, per query: logged when
+// it or the error changes, so a steady 1 Hz poll writes nothing.
+class ReplyCounts {
+    constructor() { this.last = {}; }
+    see(query, reply) {
+        const events = replyEvents(reply);
+        const value = events ? events.length + ' elements' : 'error ' + safeLog(reply ? reply.GuidanceEventListError : 'no reply');
+        if (this.last[query] === value) return null;
+        this.last[query] = value;
+        return 'event list ' + query + ': ' + value;
+    }
 }
 
 // A camera panel survives one skipped or failed poll (1 Hz, up to 900 ms
@@ -819,11 +866,12 @@ function roadPanel(reply) {
     return panel ? { status:panel.kind, panel } : bend;
 }
 
-// 030 supplies bend direction but no JoyRoadbook severity (no tightness,
-// no advisory speed). Use the neutral chevrons only. An S-bend is either
-// one LEFT_RIGHT / RIGHT_LEFT event or two opposite bends at most S_M
-// apart. Inside a bend the chevrons stay, without a distance.
-const S_M = 150;
+// 030 supplies bend direction but no JoyRoadbook severity. An S-bend is
+// either one LEFT_RIGHT / RIGHT_LEFT event or two opposite bends at most
+// S_M apart. Inside a bend the chevrons stay, without a distance. As in
+// SlopeHud (MAX_DISTANCE_TO_CURVE), only bends within BEND_M count, and
+// the chevrons stay BEND_HOLD_MS after the last one (delayHiding).
+const S_M = 150, BEND_M = 200, BEND_HOLD_MS = 3000;
 const CURVE_SIDES = [['left'], ['right'], ['left', 'right'], ['right', 'left']];
 function curvePanel(reply) {
     const err = reply && reply.GuidanceEventListError;
@@ -845,13 +893,29 @@ function curvePanel(reply) {
     }
     bends.sort((a, b) => a.range - b.range);
     const first = bends[0];
-    if (!first || first.range > 500) return { status: 'empty' };
+    if (!first || first.range > BEND_M) return { status: 'empty' };
     const panel = { kind: 'curve', side: first.sides[0], range: first.range, dist: first.dist, unit: first.unit };
     if (first.inside) { panel.inside = true; panel.dist = panel.unit = null; }
     const second = bends[1];
     if (first.sides[1]) panel.then = first.sides[1];
     else if (second && second.sides[0] !== first.sides[0] && second.range - first.range <= S_M) panel.then = second.sides[0];
     return { status: 'curve', panel };
+}
+
+// The last bend shown, held without its distance for BEND_HOLD_MS on the
+// same route once the list no longer carries it.
+class BendHold {
+    see(item, session, active, now) {
+        if (item) {
+            this.last = { panel: item, at: now, session };
+            return item;
+        }
+        const b = this.last;
+        if (b && active && b.session === session && now >= b.at && now - b.at < BEND_HOLD_MS)
+            return Object.assign({}, b.panel, { range: 0, inside: true, dist: null, unit: null, held: true });
+        this.last = null;
+        return null;
+    }
 }
 
 /**
@@ -883,6 +947,11 @@ function probe(ctx, note, tap, opts) {
     });
     let elProxy = null, proxyFailedAt = -Infinity, callFailedAt = -Infinity, callFails = 0, asking = false, elErr = '';
     const cameras = opts && opts.cameras;
+    const counts = new ReplyCounts(), count = (query, reply) => { const line = counts.see(query, reply); if (line) note(line); };
+    // The camera probe: latched when sent, once per route session. Only an
+    // explicit INVALID_VIEW_PARAMS earns one more, without alerts. A
+    // timeout or other error ends it: normal queries resume.
+    let probed = null, probeAlerts = true;
     const ask = () => {
         if (stopped || asking || !ctx.signals.proxy || !ctx.signals.call) return;
         const now = mono(), primary = routing() && want();
@@ -903,6 +972,7 @@ function probe(ctx, note, tap, opts) {
             if (primary) {
                 const reply = await ctx.signals.call(p, EVENT_LIST.method, eventQuery(), 900);
                 if (stopped) return;
+                count('manoeuvres', reply);
                 tapped('events', 'reply', reply, askedAt);
             }
             elErr = ''; callFails = 0;
@@ -910,10 +980,25 @@ function probe(ctx, note, tap, opts) {
             const ticket = cameras && cameras.request(mono());
             // Never hold the next 1 Hz manoeuvre poll behind this one.
             if (ticket && ticket.at - now <= 550 && mono() - now <= QUERY_MS - 400) {
+                const session = cameras.session && cameras.session();
+                if (session !== probed && probed !== null && !probeAlerts) probeAlerts = true;
+                const probe = primary && session != null && probed !== session;
+                const alerts = probeAlerts;
+                if (probe) probed = session;
                 let response;
-                try { response = await ctx.signals.call(p, EVENT_LIST.method, cameraQuery(), 350); }
+                try { response = await ctx.signals.call(p, EVENT_LIST.method, probe ? probeQuery(alerts) : cameraQuery(), 350); }
                 catch (e) { response = null; }
-                if (!stopped) cameras.accept(ticket, response, mono());
+                if (stopped) return;
+                if (probe) {
+                    // Diagnostic only: never fed to the panel. The panel's
+                    // TTL covers this one missed camera poll.
+                    note('camera probe' + (alerts ? ' (unreliable, alerts): ' : ' (unreliable): ') + describeProbe(response));
+                    const code = response && response.GuidanceEventListError;
+                    if (alerts && (code === 2 || code === 'INVALID_VIEW_PARAMS')) { probeAlerts = false; probed = null; }
+                } else {
+                    count('cameras', response);
+                    cameras.accept(ticket, response, mono());
+                }
             }
             // Never mix supplemental events into the six turn slots.
             // Use only the remaining time before the next guidance poll.
@@ -929,6 +1014,7 @@ function probe(ctx, note, tap, opts) {
             let reply;
             try { reply = await ctx.signals.call(p, EVENT_LIST.method, query, 250); }
             catch (e) { reply = null; }
+            if (!stopped) count('road', reply);
             if (!stopped) {
                 const received = mono();
                 if (!opts.curves.accept(curve, reply, received)) return;
@@ -998,13 +1084,14 @@ function start(ctx, log, opts) {
     };
     const curves = new SupplementalPanel(() => !!(opts && opts.curvesWanted && opts.curvesWanted() && T.nativeRoute()), T.session, roadPanel);
     curves.permission(true);
+    const bend = new BendHold();
     const P = probe(ctx, note, tap, { cameras, curves, wanted: opts && opts.wanted, routing: () => T.routing() });
     return {
         tap: tap,
         camera: () => cameras.view(mono()),
         curve: () => {
-            const item = curves.view(mono());
-            return item && item.kind === 'curve' ? item : null;
+            const now = mono(), item = curves.view(now);
+            return bend.see(item && item.kind === 'curve' ? item : null, T.session(), curves.active, now);
         },
         passive: () => {
             const item = curves.view(mono());
@@ -1028,4 +1115,4 @@ function start(ctx, log, opts) {
     };
 }
 
-module.exports = { roadPanel, curvePanel, start, probe, mono, Tracker, Cameras030: SupplementalPanel, cameraQuery, CAMERA_TTL, cameraPanel, decodeEvent, decodeEvents, decodeLanes, decodeDart, thenOf, staleThen, straightOn, metres, describe, routingOf, STALE_MS, GIVE_WAY_MS, RECALC_MS, THEN_M };
+module.exports = { roadPanel, curvePanel, start, probe, mono, Tracker, Cameras030: SupplementalPanel, cameraQuery, probeQuery, describeProbe, ReplyCounts, CAMERA_TTL, cameraPanel, decodeEvent, decodeEvents, decodeLanes, decodeDart, thenOf, staleThen, straightOn, metres, describe, routingOf, STALE_MS, GIVE_WAY_MS, RECALC_MS, BEND_M, BEND_HOLD_MS, BendHold };

@@ -208,4 +208,23 @@ function drive(owner) {
     assert(l.lanes.length === 3 && l.bar === undefined && l.ccp === undefined && l.next === undefined);
 }
 
+// The learning gap counts valid observations only: 10 s of the unknown
+// value 255 (or out-of-window values) is a gap, and the learnt 0 is lost.
+{
+    const g = guidance();
+    g.feed(msg(200, 0), 0); g.feed(msg(160, 1), 100); g.feed(msg(120, 1), 200);
+    assert.strictEqual(g.read(200).ccp, 1);
+    for (let t = 1000; t <= 10000; t += 1000) g.feed(msg(120, 255), t);
+    g.feed(msg(120, 1), 11000); g.feed(msg(120, 1), 11100);
+    assert.strictEqual(g.read(11100).ccp, undefined, '255 does not keep the learnt 0 alive');
+    g.feed(msg(120, 0), 11200); g.feed(msg(120, 1), 11300); g.feed(msg(120, 1), 11400);
+    assert.strictEqual(g.read(11400).ccp, 1, 'relearned from a new 0');
+    // A short 255 run within CCP_MS keeps the learning, not the stability.
+    g.feed(msg(120, 255), 12000);
+    g.feed(msg(120, 1), 12500);
+    assert.strictEqual(g.read(12500).ccp, undefined, 'one notification after 255 is not yet stable');
+    g.feed(msg(120, 1), 12600);
+    assert.strictEqual(g.read(12600).ccp, 1);
+}
+
 console.log('PASS second lane row, countdown bar and own lane: gated, leased, keyed and switchable');

@@ -131,15 +131,17 @@ class Lanes030 {
         }
         this.bar = b;
         const n = row.lanes.length, i = v.carPositionLaneIndex;
-        // A gap in the notifications (or a clock step back) breaks the
-        // marker's stability and its learning: both start over.
-        const prior = fresh(this.ccpAt, at, CCP_MS) ? this.ccp : null;
-        if (!fresh(this.ccpAt, at, CCP_MS)) this.ccpSeen = new Set();
-        this.ccpAt = Number.isFinite(at) ? at : null;
+        // A gap of CCP_MS without a valid in-range index (silence, 255,
+        // other values, or a clock step back) breaks the marker's
+        // stability and its learning: both start over.
         let ccp = null;
         if (Number.isInteger(i) && i !== CCP_UNKNOWN && Number.isFinite(at)) {
             if (i < 0 || i >= n) this.ccpBad = true;
             else {
+                const continuous = fresh(this.ccpAt, at, CCP_MS);
+                if (!continuous) this.ccpSeen = new Set();
+                const prior = continuous ? this.ccp : null;
+                this.ccpAt = at;
                 this.ccpSeen.add(i);
                 ccp = { index: i, stable: !!(prior && prior.index === i && prior.sig === sig), sig, at };
             }

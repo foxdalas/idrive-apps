@@ -309,8 +309,9 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   `recommendedCarPositionLaneIndex`. It appears once an index of 0 and
   another in-range value have been seen and two equal notifications
   came in a row; two values without a 0 could be a 1-based count. It
-  hides 3 s after the last confirming notification, and such a gap
-  starts the learning over. 255 is unknown. While it shows, that row's
+  hides 3 s after the last confirming notification. 3 s without a
+  valid in-range index (255 and other values do not count) starts the
+  learning over. 255 is unknown. While it shows, that row's
   arrows are squeezed by about 4 % so the marker sits below them with a
   clear pixel row between. Any value outside the row
   disables it until the next route. The convention is unverified on a car.

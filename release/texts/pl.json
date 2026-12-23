@@ -10,5 +10,9 @@
   "robertn_waze_cluster": {
     "title": "Mapy na zegarach",
     "description": "Wyświetla mapę CarPlay lub Android Auto na zegarach, a jeśli wybierzesz, także na HUD. W obsługiwanych autach włącza się sama po instalacji i ponownym uruchomieniu jednostki głównej."
+  },
+  "robertn_g65_hud": {
+    "title": "G65 HUD",
+    "description": "Wyświetla wskazówki skrętu, pasy ruchu i ostrzeżenia BMW o fotoradarach na wyświetlaczu HUD na przedniej szybie, w stylu BMW G65. Dla iDrive 7. Wymaga aplikacji Renderer zestawu wskaźników."
   }
 }

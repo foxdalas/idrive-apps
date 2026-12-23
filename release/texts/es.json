@@ -10,5 +10,9 @@
   "robertn_waze_cluster": {
     "title": "Mapas en el cuadro",
     "description": "Muestra el mapa de CarPlay o Android Auto en el cuadro de instrumentos y, si lo eliges, en el HUD. En los coches compatibles se activa solo tras instalarlo y reiniciar la unidad principal."
+  },
+  "robertn_g65_hud": {
+    "title": "G65 HUD",
+    "description": "Muestra las indicaciones de giro, los carriles y los avisos de radares de BMW en el HUD del parabrisas, con el estilo del BMW G65. Para iDrive 7. Requiere el Renderizador del cuadro."
   }
 }

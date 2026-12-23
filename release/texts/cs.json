@@ -10,5 +10,9 @@
   "robertn_waze_cluster": {
     "title": "Mapy na přístrojovém štítu",
     "description": "Zobrazí mapu CarPlay nebo Android Auto na přístrojovém štítu a podle volby i na HUD. U podporovaných vozů se zapne sám po instalaci a restartu hlavní jednotky."
+  },
+  "robertn_g65_hud": {
+    "title": "G65 HUD",
+    "description": "Zobrazuje pokyny k odbočení, jízdní pruhy a upozornění BMW na radary na HUD na čelním skle, ve stylu BMW G65. Pro iDrive 7. Vyžaduje Renderer přístrojového štítu."
   }
 }

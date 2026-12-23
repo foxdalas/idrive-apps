@@ -10,5 +10,9 @@
   "robertn_waze_cluster": {
     "title": "Kartat mittaristossa",
     "description": "Näyttää CarPlayn tai Android Auton kartan mittaristossa ja halutessasi HUD-näytössä. Tuetuissa autoissa se kytkeytyy päälle itsestään asennuksen ja pääyksikön uudelleenkäynnistyksen jälkeen."
+  },
+  "robertn_g65_hud": {
+    "title": "G65 HUD",
+    "description": "Näyttää kääntymisohjeet, kaistat ja BMW:n nopeusvalvontakameravaroitukset tuulilasin HUD-näytössä BMW G65:n tyyliin. iDrive 7 -järjestelmään. Vaatii Mittariston piirtäjän."
   }
 }

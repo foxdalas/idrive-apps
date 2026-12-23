@@ -10,5 +10,9 @@
   "robertn_waze_cluster": {
     "title": "Kart i instrumentpanelet",
     "description": "Viser CarPlay- eller Android Auto-kartet i instrumentpanelet og, om du vil, på HUD. På støttede biler slår det seg på av seg selv etter installering og omstart av hovedenheten."
+  },
+  "robertn_g65_hud": {
+    "title": "G65 HUD",
+    "description": "Viser svingveiledning, kjørefelt og BMWs varsler om fotobokser på HUD-en i frontruta, i stil med BMW G65. For iDrive 7. Krever Instrumentpanel-renderer."
   }
 }

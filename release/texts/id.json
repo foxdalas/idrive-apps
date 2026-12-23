@@ -10,5 +10,9 @@
   "robertn_waze_cluster": {
     "title": "Peta di panel instrumen",
     "description": "Menampilkan peta CarPlay atau Android Auto di panel instrumen, dan di HUD jika Anda memilihnya. Pada mobil yang didukung, peta aktif dengan sendirinya setelah dipasang dan head unit dimulai ulang."
+  },
+  "robertn_g65_hud": {
+    "title": "G65 HUD",
+    "description": "Menampilkan petunjuk belok, lajur, dan peringatan kamera kecepatan BMW di HUD kaca depan dengan gaya BMW G65. Untuk iDrive 7. Memerlukan Perender panel instrumen."
   }
 }

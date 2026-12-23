@@ -10,5 +10,9 @@
   "robertn_waze_cluster": {
     "title": "地图仪表盘显示",
     "description": "在仪表盘上显示 CarPlay 或 Android Auto 地图，也可选择显示在 HUD 上。在支持的车辆上，安装并重启主机后自动开启。"
+  },
+  "robertn_g65_hud": {
+    "title": "G65 HUD",
+    "description": "以 BMW G65 的风格，在挡风玻璃 HUD 上显示转弯引导、车道和 BMW 的测速摄像头提醒。适用于 iDrive 7。需要仪表盘渲染器。"
   }
 }

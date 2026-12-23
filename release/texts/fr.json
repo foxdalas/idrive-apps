@@ -10,5 +10,9 @@
   "robertn_waze_cluster": {
     "title": "Cartes au combiné",
     "description": "Affiche la carte CarPlay ou Android Auto sur le combiné d'instruments et, si vous le souhaitez, sur le HUD. Sur les véhicules pris en charge, elle s'active d'elle-même après l'installation et un redémarrage du système."
+  },
+  "robertn_g65_hud": {
+    "title": "G65 HUD",
+    "description": "Affiche les indications de changement de direction, les voies et les alertes radars de BMW sur le HUD du pare-brise, dans le style de la BMW G65. Pour iDrive 7. Nécessite Rendu du combiné."
   }
 }

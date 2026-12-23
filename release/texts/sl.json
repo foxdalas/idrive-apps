@@ -10,5 +10,9 @@
   "robertn_waze_cluster": {
     "title": "Zemljevidi na armaturi",
     "description": "Prikaže zemljevid CarPlay ali Android Auto na armaturi in po želji na HUD. Na podprtih avtomobilih se vklopi sam po namestitvi in ponovnem zagonu enote."
+  },
+  "robertn_g65_hud": {
+    "title": "G65 HUD",
+    "description": "Prikaže navodila za zavijanje, pasove in opozorila BMW na radarje na HUD na vetrobranskem steklu v slogu BMW G65. Za iDrive 7. Potrebuje Izris na armaturi."
   }
 }

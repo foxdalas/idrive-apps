@@ -10,5 +10,9 @@
   "robertn_waze_cluster": {
     "title": "Mapas no quadrante",
     "description": "Mostra o mapa do CarPlay ou do Android Auto no quadrante e, se quiser, no HUD. Em carros compatíveis, liga-se sozinho depois de o instalar e reiniciar a unidade principal."
+  },
+  "robertn_g65_hud": {
+    "title": "G65 HUD",
+    "description": "Mostra as indicações de mudança de direção, as vias e os alertas de radar da BMW no HUD do para-brisas, ao estilo do BMW G65. Para iDrive 7. Requer o Renderizador do quadrante."
   }
 }

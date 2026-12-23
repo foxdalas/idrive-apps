@@ -10,5 +10,9 @@
   "robertn_waze_cluster": {
     "title": "Karten im Kombiinstrument",
     "description": "Zeigt die CarPlay- oder Android-Auto-Karte im Kombiinstrument und auf Wunsch im HUD. Bei unterstützten Fahrzeugen schaltet sie sich nach der Installation und einem Neustart der Headunit von selbst ein."
+  },
+  "robertn_g65_hud": {
+    "title": "G65 HUD",
+    "description": "Zeigt Abbiegehinweise, Fahrspuren und die Blitzerwarnungen von BMW im Head-up-Display auf der Frontscheibe, im Stil des BMW G65. Für iDrive 7. Benötigt den Kombi-Renderer."
   }
 }

@@ -10,5 +10,9 @@
   "robertn_waze_cluster": {
     "title": "地圖儀表板顯示",
     "description": "在儀表板上顯示 CarPlay 或 Android Auto 地圖，也可選擇顯示在 HUD 上。在支援的車輛上，安裝並重新啟動主機後自動開啟。"
+  },
+  "robertn_g65_hud": {
+    "title": "G65 HUD",
+    "description": "以 BMW G65 的風格，在擋風玻璃 HUD 上顯示轉彎導引、車道與 BMW 的測速照相提醒。適用於 iDrive 7。需要儀表板繪製器。"
   }
 }

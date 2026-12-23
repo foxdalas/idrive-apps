@@ -10,5 +10,9 @@
   "robertn_waze_cluster": {
     "title": "Hărți pe bord",
     "description": "Afișează harta CarPlay sau Android Auto pe bord și, dacă alegeți, pe HUD. Pe mașinile compatibile pornește singură după instalare și repornirea unității."
+  },
+  "robertn_g65_hud": {
+    "title": "G65 HUD",
+    "description": "Afișează indicațiile de viraj, benzile și alertele BMW pentru radare pe HUD-ul de pe parbriz, în stilul BMW G65. Pentru iDrive 7. Necesită Randare bord."
   }
 }

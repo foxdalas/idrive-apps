@@ -10,5 +10,9 @@
   "robertn_waze_cluster": {
     "title": "Térkép a műszerfalon",
     "description": "Megjeleníti a CarPlay vagy Android Auto térképet a műszerfalon, és ha kéri, a HUD-on is. Támogatott autókon a telepítés és a fejegység újraindítása után magától bekapcsol."
+  },
+  "robertn_g65_hud": {
+    "title": "G65 HUD",
+    "description": "Kanyarodási utasításokat, sávokat és a BMW traffipax-figyelmeztetéseit jeleníti meg a szélvédőn lévő HUD-on, a BMW G65 stílusában. iDrive 7-hez. A Műszerfal-megjelenítő szükséges hozzá."
   }
 }

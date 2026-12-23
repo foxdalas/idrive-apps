@@ -10,5 +10,9 @@
   "robertn_waze_cluster": {
     "title": "Kaarten in instrumentpaneel",
     "description": "Toont de CarPlay- of Android Auto-kaart in het instrumentpaneel en, als je dat kiest, op de HUD. Op ondersteunde auto's gaat hij vanzelf aan na de installatie en een herstart van de headunit."
+  },
+  "robertn_g65_hud": {
+    "title": "G65 HUD",
+    "description": "Toont afslaginstructies, rijstroken en de flitspaalwaarschuwingen van BMW op de HUD in de voorruit, in de stijl van de BMW G65. Voor iDrive 7. Vereist Instrumentpaneel-renderer."
   }
 }

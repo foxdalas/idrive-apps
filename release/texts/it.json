@@ -10,5 +10,9 @@
   "robertn_waze_cluster": {
     "title": "Mappe sul quadro",
     "description": "Mostra la mappa di CarPlay o Android Auto sul quadro strumenti e, se vuoi, sull'HUD. Sulle auto supportate si attiva da sola dopo l'installazione e il riavvio del sistema."
+  },
+  "robertn_g65_hud": {
+    "title": "G65 HUD",
+    "description": "Mostra le indicazioni di svolta, le corsie e gli avvisi autovelox di BMW sull'HUD del parabrezza, nello stile della BMW G65. Per iDrive 7. Richiede Renderer del quadro."
   }
 }

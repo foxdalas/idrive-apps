@@ -10,5 +10,9 @@
   "robertn_waze_cluster": {
     "title": "Haritalar göstergede",
     "description": "CarPlay veya Android Auto haritasını göstergede, isterseniz HUD'da da gösterir. Desteklenen araçlarda kurulumdan ve ana ünitenin yeniden başlatılmasından sonra kendiliğinden açılır."
+  },
+  "robertn_g65_hud": {
+    "title": "G65 HUD",
+    "description": "Dönüş talimatlarını, şeritleri ve BMW'nin hız kamerası uyarılarını ön camdaki HUD'da BMW G65 tarzında gösterir. iDrive 7 için. Gösterge oluşturucu gerektirir."
   }
 }

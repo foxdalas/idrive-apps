@@ -10,5 +10,9 @@
   "robertn_waze_cluster": {
     "title": "Kartor i kombiinstrumentet",
     "description": "Visar CarPlay- eller Android Auto-kartan i kombiinstrumentet och, om du vill, på HUD. På bilar som stöds slås den på av sig själv efter installationen och en omstart av huvudenheten."
+  },
+  "robertn_g65_hud": {
+    "title": "G65 HUD",
+    "description": "Visar svänganvisningar, körfält och BMW:s varningar för fartkameror på HUD:en i vindrutan, i samma stil som BMW G65. För iDrive 7. Kräver Kombiinstrumentets renderare."
   }
 }

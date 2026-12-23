@@ -10,5 +10,9 @@
   "robertn_waze_cluster": {
     "title": "지도 계기판 표시",
     "description": "CarPlay 또는 Android Auto 지도를 계기판에 표시하고, 선택하면 HUD에도 표시합니다. 지원되는 차량에서는 설치 후 헤드 유닛을 재시작하면 자동으로 켜집니다."
+  },
+  "robertn_g65_hud": {
+    "title": "G65 HUD",
+    "description": "BMW G65 스타일로 회전 안내, 차로, BMW 과속 카메라 경고를 앞유리 HUD에 표시합니다. iDrive 7용입니다. 계기판 렌더러가 필요합니다."
   }
 }

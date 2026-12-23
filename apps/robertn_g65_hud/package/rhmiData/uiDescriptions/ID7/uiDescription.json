@@ -129,72 +129,6 @@
         },
         "7": {
           "type": "checkBox",
-          "name": "SET_LANEBARGRAPH",
-          "properties": {
-            "Visible": {
-              "value": 1,
-              "type": "UInt"
-            },
-            "Focusable": {
-              "value": 2,
-              "type": "UInt"
-            }
-          },
-          "rows": [
-            {
-              "Text": {
-                "value": "SID_ROBERTN_G65_HUD_SET_LANEBARGRAPH",
-                "type": "StringId"
-              }
-            }
-          ]
-        },
-        "8": {
-          "type": "checkBox",
-          "name": "SET_LANESECONDROW",
-          "properties": {
-            "Visible": {
-              "value": 1,
-              "type": "UInt"
-            },
-            "Focusable": {
-              "value": 2,
-              "type": "UInt"
-            }
-          },
-          "rows": [
-            {
-              "Text": {
-                "value": "SID_ROBERTN_G65_HUD_SET_LANESECONDROW",
-                "type": "StringId"
-              }
-            }
-          ]
-        },
-        "9": {
-          "type": "checkBox",
-          "name": "SET_LANECCP",
-          "properties": {
-            "Visible": {
-              "value": 1,
-              "type": "UInt"
-            },
-            "Focusable": {
-              "value": 2,
-              "type": "UInt"
-            }
-          },
-          "rows": [
-            {
-              "Text": {
-                "value": "SID_ROBERTN_G65_HUD_SET_LANECCP",
-                "type": "StringId"
-              }
-            }
-          ]
-        },
-        "10": {
-          "type": "checkBox",
           "name": "SET_BMWCAMERAS",
           "properties": {
             "Visible": {
@@ -215,29 +149,7 @@
             }
           ]
         },
-        "11": {
-          "type": "checkBox",
-          "name": "SET_OVERSTOCK",
-          "properties": {
-            "Visible": {
-              "value": 1,
-              "type": "UInt"
-            },
-            "Focusable": {
-              "value": 2,
-              "type": "UInt"
-            }
-          },
-          "rows": [
-            {
-              "Text": {
-                "value": "SID_ROBERTN_G65_HUD_SET_OVERSTOCK",
-                "type": "StringId"
-              }
-            }
-          ]
-        },
-        "12": {
+        "8": {
           "type": "checkBox",
           "name": "SET_ROADVIEW",
           "properties": {
@@ -259,29 +171,7 @@
             }
           ]
         },
-        "13": {
-          "type": "checkBox",
-          "name": "SET_ACCSTATUS",
-          "properties": {
-            "Visible": {
-              "value": 1,
-              "type": "UInt"
-            },
-            "Focusable": {
-              "value": 2,
-              "type": "UInt"
-            }
-          },
-          "rows": [
-            {
-              "Text": {
-                "value": "SID_ROBERTN_G65_HUD_SET_ACCSTATUS",
-                "type": "StringId"
-              }
-            }
-          ]
-        },
-        "29": {
+        "9": {
           "type": "checkBox",
           "name": "SET_POSITIONMARKER",
           "properties": {
@@ -303,7 +193,7 @@
             }
           ]
         },
-        "30": {
+        "10": {
           "type": "checkBox",
           "name": "SET_MOTION",
           "properties": {
@@ -325,7 +215,7 @@
             }
           ]
         },
-        "31": {
+        "11": {
           "type": "checkBox",
           "name": "SET_AUTOSTART",
           "properties": {
@@ -347,7 +237,7 @@
             }
           ]
         },
-        "32": {
+        "12": {
           "type": "checkBox",
           "name": "SET_RECORDROAD",
           "properties": {
@@ -369,7 +259,7 @@
             }
           ]
         },
-        "33": {
+        "13": {
           "type": "button",
           "name": "OPEN_LOG",
           "properties": {
@@ -386,6 +276,116 @@
             {
               "Text": {
                 "value": "SID_ROBERTN_G65_HUD_HUD_LOG",
+                "type": "StringId"
+              }
+            }
+          ]
+        },
+        "34": {
+          "type": "checkBox",
+          "name": "SET_LANEBARGRAPH",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 2,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "SID_ROBERTN_G65_HUD_SET_LANEBARGRAPH",
+                "type": "StringId"
+              }
+            }
+          ]
+        },
+        "35": {
+          "type": "checkBox",
+          "name": "SET_LANESECONDROW",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 2,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "SID_ROBERTN_G65_HUD_SET_LANESECONDROW",
+                "type": "StringId"
+              }
+            }
+          ]
+        },
+        "36": {
+          "type": "checkBox",
+          "name": "SET_LANECCP",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 2,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "SID_ROBERTN_G65_HUD_SET_LANECCP",
+                "type": "StringId"
+              }
+            }
+          ]
+        },
+        "37": {
+          "type": "checkBox",
+          "name": "SET_OVERSTOCK",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 2,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "SID_ROBERTN_G65_HUD_SET_OVERSTOCK",
+                "type": "StringId"
+              }
+            }
+          ]
+        },
+        "38": {
+          "type": "checkBox",
+          "name": "SET_ACCSTATUS",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 2,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "SID_ROBERTN_G65_HUD_SET_ACCSTATUS",
                 "type": "StringId"
               }
             }

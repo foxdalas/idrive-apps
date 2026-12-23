@@ -16,7 +16,13 @@ assert.strictEqual(detail.properties.ParentState.value, spec.stateIds.MAIN);
 assert.strictEqual(detail.components[detail.properties.Preview.value].name, 'LOG_PREVIEW');
 assert.strictEqual(Object.values(detail.components).filter((c) => c.type === 'label').length, 8);
 assert(xml.includes('LT_PreviewTable_1Graphic_1TextBottom'));
-const components = Object.values(desc.containers[ids[0]].components);
+// application.xml orders the rows; uiDescription holds them by id.
+const byId = desc.containers[ids[0]].components;
+const rows = [...xml.split('<container id="').find((c) => c.startsWith(ids[0] + '"'))
+    .matchAll(/<component id="(\d+)" type="(\w+)"/g)];
+for (const [, id, type] of rows) assert.strictEqual(byId[id].type, type, 'component ' + id);
+assert.deepStrictEqual(rows.map((r) => r[1]).sort(), Object.keys(byId).sort());
+const components = rows.map((r) => byId[r[1]]);
 const names = components.map((c) => c.name);
 assert.deepStrictEqual(spec.settings.map((s) => s.key), ['projection', 'navDirections', 'street', 'lanes',
     'laneBargraph', 'laneSecondRow', 'laneCcp', 'bmwCameras', 'overStock', 'roadView', 'accStatus', 'positionMarker',

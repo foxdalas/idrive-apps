@@ -333,10 +333,14 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   The HUD log tracks perspective and junction changes. BMW maneuver
   groups and restrictions are diagnostic only.
 - Road view requests BMW dangerous curves during native guidance only.
-  A confirmed left or right bend within 500 m and before the next turn
-  can appear with the default SlopeHudDiApp chevrons. They fade in over
-  500 ms with motion enabled and clear immediately on withdrawal. Data
-  expires after 1750 ms. A `LEFT_RIGHT` or `RIGHT_LEFT` event, or two
+  A confirmed left or right bend within 200 m and before the next turn
+  can appear with the SlopeHudDiApp chevrons, as in the G65. They fade
+  in over 500 ms with motion enabled. When BMW stops listing the bend,
+  the chevrons stay 3 s without a distance, as SlopeHud's delayHiding
+  does; a new route clears them at once. While ACC regulates (Road view
+  reports it active, following or overridden), no chevrons appear, even
+  with **ACC status in road view** off: in the G65 the ACC symbol takes
+  over. Data expires after 1750 ms. A `LEFT_RIGHT` or `RIGHT_LEFT` event, or two
   opposite bends at most 150 m apart, draws both chevron groups at 3/5
   scale, the second dimmer. With `isInsideEvent` the chevrons stay
   without a distance. 030 has no bend tightness or advisory speed. Cameras take priority. Event availability on

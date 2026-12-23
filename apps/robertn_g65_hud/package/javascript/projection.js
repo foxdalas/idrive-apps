@@ -41,10 +41,13 @@ function decision(hud) {
     const nav = hud.directions;
     const mode = hud.setting('navDirections');
     let road = hud.setting('roadView') && hud.sources.traffic.view(hud.setting('motion'), true) || null;
+    // SlopeHud drops JoyRoadbook while ACC regulates (keepDistanceState
+    // not OFF or STANDBY), whether or not the ACC cues are drawn.
+    const acc = !!(road && (road.acc || road.assist === 'active' || road.assist === 'override'));
     if (road && !hud.setting('accStatus') && (road.acc || road.assist))
         road = Object.assign({}, road, { acc: false, gap: 0, assist: null, assistGap: 0 });
     const panel = nav.camera();
-    const curve = nav.curve && nav.curve();
+    const curve = !acc && nav.curve && nav.curve();
     const extra = nav.passive && nav.passive();
     const passive = extra && (extra.kind !== 'passive' || hud.setting('street')) && extra;
     // BMW recalculates its own route: hold the turn slot with the G65

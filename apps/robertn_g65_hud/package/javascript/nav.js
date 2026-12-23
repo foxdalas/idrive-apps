@@ -819,11 +819,12 @@ function roadPanel(reply) {
     return panel ? { status:panel.kind, panel } : bend;
 }
 
-// 030 supplies bend direction but no JoyRoadbook severity (no tightness,
-// no advisory speed). Use the neutral chevrons only. An S-bend is either
-// one LEFT_RIGHT / RIGHT_LEFT event or two opposite bends at most S_M
-// apart. Inside a bend the chevrons stay, without a distance.
-const S_M = 150;
+// 030 supplies bend direction but no JoyRoadbook severity. An S-bend is
+// either one LEFT_RIGHT / RIGHT_LEFT event or two opposite bends at most
+// S_M apart. Inside a bend the chevrons stay, without a distance. As in
+// SlopeHud (MAX_DISTANCE_TO_CURVE), only bends within BEND_M count, and
+// the chevrons stay BEND_HOLD_MS after the last one (delayHiding).
+const S_M = 150, BEND_M = 200, BEND_HOLD_MS = 3000;
 const CURVE_SIDES = [['left'], ['right'], ['left', 'right'], ['right', 'left']];
 function curvePanel(reply) {
     const err = reply && reply.GuidanceEventListError;
@@ -845,13 +846,29 @@ function curvePanel(reply) {
     }
     bends.sort((a, b) => a.range - b.range);
     const first = bends[0];
-    if (!first || first.range > 500) return { status: 'empty' };
+    if (!first || first.range > BEND_M) return { status: 'empty' };
     const panel = { kind: 'curve', side: first.sides[0], range: first.range, dist: first.dist, unit: first.unit };
     if (first.inside) { panel.inside = true; panel.dist = panel.unit = null; }
     const second = bends[1];
     if (first.sides[1]) panel.then = first.sides[1];
     else if (second && second.sides[0] !== first.sides[0] && second.range - first.range <= S_M) panel.then = second.sides[0];
     return { status: 'curve', panel };
+}
+
+// The last bend shown, held without its distance for BEND_HOLD_MS on the
+// same route once the list no longer carries it.
+class BendHold {
+    see(item, session, active, now) {
+        if (item) {
+            this.last = { panel: item, at: now, session };
+            return item;
+        }
+        const b = this.last;
+        if (b && active && b.session === session && now >= b.at && now - b.at < BEND_HOLD_MS)
+            return Object.assign({}, b.panel, { range: 0, inside: true, dist: null, unit: null, held: true });
+        this.last = null;
+        return null;
+    }
 }
 
 /**
@@ -998,13 +1015,14 @@ function start(ctx, log, opts) {
     };
     const curves = new SupplementalPanel(() => !!(opts && opts.curvesWanted && opts.curvesWanted() && T.nativeRoute()), T.session, roadPanel);
     curves.permission(true);
+    const bend = new BendHold();
     const P = probe(ctx, note, tap, { cameras, curves, wanted: opts && opts.wanted, routing: () => T.routing() });
     return {
         tap: tap,
         camera: () => cameras.view(mono()),
         curve: () => {
-            const item = curves.view(mono());
-            return item && item.kind === 'curve' ? item : null;
+            const now = mono(), item = curves.view(now);
+            return bend.see(item && item.kind === 'curve' ? item : null, T.session(), curves.active, now);
         },
         passive: () => {
             const item = curves.view(mono());
@@ -1028,4 +1046,4 @@ function start(ctx, log, opts) {
     };
 }
 
-module.exports = { roadPanel, curvePanel, start, probe, mono, Tracker, Cameras030: SupplementalPanel, cameraQuery, CAMERA_TTL, cameraPanel, decodeEvent, decodeEvents, decodeLanes, decodeDart, thenOf, staleThen, straightOn, metres, describe, routingOf, STALE_MS, GIVE_WAY_MS, RECALC_MS, THEN_M };
+module.exports = { roadPanel, curvePanel, start, probe, mono, Tracker, Cameras030: SupplementalPanel, cameraQuery, CAMERA_TTL, cameraPanel, decodeEvent, decodeEvents, decodeLanes, decodeDart, thenOf, staleThen, straightOn, metres, describe, routingOf, STALE_MS, GIVE_WAY_MS, RECALC_MS, THEN_M, BEND_M, BEND_HOLD_MS, BendHold };

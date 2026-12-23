@@ -358,7 +358,9 @@ async function context030(h, ctx, host) {
         assert.strictEqual(h.pictures.get('turn').ref, turn);
         bends = reply(camera('passiveManeuver','60',4,{
             passiveManeuverType:1, description:{elements:[{text:'Diagonal'}]} }));
-        await until(() => h.programme.panel && h.programme.panel.kind === 'passive', 'named junction', 3500);
+        // The bend's chevrons stay 3 s after its last reply (SlopeHud delayHiding).
+        await until(() => h.programme.panel && h.programme.panel.kind === 'curve' && h.programme.panel.held, 'held bend', 2500);
+        await until(() => h.programme.panel && h.programme.panel.kind === 'passive', 'named junction', 5000);
         assert.strictEqual(h.pictures.get('turn').ref, turn);
         assert.strictEqual(h.programme.viewMode, 'maneuver');
         settings.set('motion', false);

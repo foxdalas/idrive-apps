@@ -56,6 +56,12 @@ stopping. Maps is optional for display. Only share the archive privately.
 It can include vehicle diagnostics outside this app. Recording increases
 log volume and shortens the time retained.
 
+For a quick offline check, open [check-recording.html](tools/check-recording.html)
+locally in a browser and select one exported tar.gz or both renderer log
+files from a single export. The page counts road frames, discontinuities,
+object observations and samples from each geometry source without sending
+data anywhere. A numeric zero is a reading. It does not confirm calibration.
+
 From this directory, replay a local log with a current desktop Node:
 
 ```sh

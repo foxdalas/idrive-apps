@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>G65 HUD · Проверка записи</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:clamp(22px,6vw,76px) 5vw;max-width:1080px;background:#080e17;color:#edf6ff;font:17px/1.5 system-ui}
+header{color:#8ed2ff;letter-spacing:3px;font-size:14px;font-weight:650}h1{font-size:clamp(29px,5vw,44px);line-height:1.15;margin:15px 0}
+h2{font-size:21px;margin:26px 0 12px}p,small{color:#acc0d5}small{font-size:14px}label{display:block;cursor:pointer;border:1px dashed #5682a3;border-radius:20px;padding:30px;text-align:center;background:#101e30}
+label:hover,label:focus-within,label.over{border-color:#9bdeff;background:#172b44}input{position:absolute;opacity:0;width:1px;height:1px}
+b{font-weight:600}label b{display:inline-block;background:#98ddff;color:#081526;border-radius:10px;padding:10px 20px;margin-bottom:10px}
+section{padding:10px 22px;background:#101c2a;border-radius:18px}article{display:flex;gap:14px;align-items:center;justify-content:space-between;padding:15px 0;border-bottom:1px solid #293949}
+article:last-child{border:0}strong{font-variant-numeric:tabular-nums;color:#92e8cc;text-align:right}strong.warn{color:#f7ce8c}#status{color:#cae7ff}ol{padding-left:22px}li{margin:9px 0}
+@media(max-width:600px){article{display:grid;gap:5px}strong{text-align:left}}
+</style>
+<header>G65 HUD　 /　 HIGH3 030</header>
+<h1>Проверка записи поездки</h1>
+<p>Архив обрабатывается в этом окне. Файлы остаются на вашем устройстве.</p>
+<label id="drop"><input id="files" type="file" multiple aria-label="Выбрать архив или журналы"><b>Выбрать запись</b><br><small>Перетащите один woc-logs-….tar.gz или файлы cluster-render.log и cluster-render.log.1</small></label>
+<p id="status" role="status"></p><main id="report"></main>
+<h2>Как записать поездку</h2>
+<ol><li>На стоянке в G65 HUD включите <b>Road view (experimental)</b> и <b>Record road data in logs</b>.</li>
+<li>После поездки на стоянке сохраните архив через <b>Maps → Logs → Save logs</b>. Старые записи постепенно перезаписываются.</li>
+<li>Выключите запись в G65 HUD. Настройка сохраняется между поездками.</li></ol>
+<small>Архив может содержать персональные данные. Для локальной проверки подключение к интернету не требуется.</small>
+<script>
+'use strict';
+const byId=id=>document.getElementById(id);
+const limit=32*1024*1024;
+const filePattern=/^cluster-render\.log(?:\.([0-9]{1,3}))?$/;
+const sources=['Ось своей полосы','Модель дорожного полотна','Передняя граница полосы'];
+const fields=['RoadOutputAssistedDrivingView','DAADataServer','LaneBoundaries'];
+const reasons=['','устарело','неизвестный формат','нет подтверждения качества','источник недоступен','нет сообщений'];
+const error=msg=>{throw new Error(msg)};
+function add(logs,name,data) {
+    const m=filePattern.exec(name.split('/').pop());
+    if(!m)return;
+    const index=Number(m[1]||0);
+    if(logs.has(index))error('Дублирующиеся журналы. Выберите одну поездку.');
+    if(data.length>limit || logs.size>=8)error('Слишком много данных. Выберите отдельные журналы.');
+    logs.set(index,new TextDecoder().decode(data));
+}
+async function archive(file,logs) {
+    if(!window.DecompressionStream)error('Для этого браузера распакуйте архив и выберите файлы cluster-render.log отдельно.');
+    const reader=file.stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+    let chunk=new Uint8Array(), total=0;
+    async function read(n,keep=true) {
+        const buf=keep?new Uint8Array(n):null;
+        let pos=0;
+        while(pos<n){
+            if(!chunk.length){
+                const result=await reader.read();
+                if(result.done)error('Неполный архив.');
+                chunk=result.value;
+                total+=chunk.length;
+                if(total>512*1024*1024)error('Архив слишком большой. Выберите журналы отдельно.');
+            }
+            const size=Math.min(n-pos,chunk.length);
+            if(keep)buf.set(chunk.subarray(0,size),pos);
+            chunk=chunk.subarray(size);pos+=size;
+        }
+        return buf;
+    }
+    const field=bytes=>new TextDecoder().decode(bytes).split('\0')[0];
+    try{
+        for(let i=0;i<20000;i++){
+            const header=await read(512);
+            if(!header.some(Boolean)){
+                if((await read(512)).some(Boolean))error('Повреждён конец архива.');
+                // Consume the trailer to check the gzip checksum, within the same bound.
+                if(chunk.some(Boolean))error('Лишние данные после конца архива.');
+                while(true){
+                    const tail=await reader.read();
+                    if(tail.done)break;
+                    total+=tail.value.length;
+                    if(total>512*1024*1024 || tail.value.some(Boolean))error('Лишние данные после конца архива.');
+                }
+                return;
+            }
+            const name=field(header.subarray(0,100));
+            const octal=field(header.subarray(124,136)).trim();
+            const sum=header.reduce((s,v,k)=>s+(k>=148&&k<156?32:v),0);
+            if(sum!==parseInt(field(header.subarray(148,156)),8)||!/^[0-7]+$/.test(octal))error('Ошибочный заголовок tar.');
+            const n=parseInt(octal,8),keep=(header[156]===0||header[156]===48)&&filePattern.test(name.split('/').pop());
+            if(keep&&n>limit)error('Журнал больше 32 МиБ.');
+            const data=await read(n,keep);
+            if(keep)add(logs,name,data);
+            await read((512-n%512)%512,false);
+        }
+        error('Слишком много файлов в архиве.');
+    }finally{await reader.cancel().catch(()=>{});}
+}
+function analyze(logs) {
+    let last=null,frames=0,live=0,cars=0,gaps=0,bad=0,snapshots=0;
+    const feeds=sources.map(()=>({numeric:0,pos:0,neg:0,zero:0,errors:[0,0,0,0,0,0]}));
+    for(const key of [...logs.keys()].sort((a,b)=>b-a)){
+        for(const line of logs.get(key).split(/\r?\n/)){
+            const m=/G65 (road16|curve16) (.*)$/.exec(line);
+            if(!m)continue;
+            if(m[1]==='curve16'){
+                if(m[2].length>20){bad++;continue;}
+                const values=m[2].split(',').map(Number);
+                if(!/^-?\d{1,6}(,-?\d{1,6}){2}$/.test(m[2])||values.some(v=>v< -5||v>200000)){bad++;continue;}
+                snapshots++;
+                values.forEach((v,i)=>{
+                    const f=feeds[i];
+                    if(v<0)f.errors[-v]++;
+                    else{f.numeric++; f[v===100000?'zero':v>100000?'pos':'neg']++;}
+                });
+                continue;
+            }
+            if(m[2].length>850){bad++;last=null;continue;}
+            for(const row of m[2].split(';')){
+                if(!/^-?\d{1,7}(,-?\d{1,7}){3,51}$/.test(row)){bad++;last=null;continue;}
+                const f=row.split(',').map(Number),[seq,time,,reason]=f;
+                if(seq<0||seq>=1000000||time<0||reason<0||reason>9||f.some(x=>Math.abs(x)>3600000)||
+                   (reason?f.length!==4:f.length!==20+8*f[19]||f[19]<0||f[19]>4||
+                    f.some((x,i)=>i>=22&&(i-22)%8===0&&(x<0||x>6)))){bad++;last=null;continue;}
+                if(last&&(seq!==(last.seq+1)%1000000||time<last.time||time-last.time>=300))gaps++;
+                last={seq,time};frames++;
+                if(!reason){live++;if(f[19])cars++;}
+            }
+        }
+    }
+    return {frames,live,cars,gaps,bad,snapshots,feeds};
+}
+function render(r){
+    const root=byId('report');
+    function group(title){
+        const h=document.createElement('h2');h.textContent=title;root.append(h);
+        const box=document.createElement('section');root.append(box);return box;
+    }
+    function row(box,title,detail,value,warn=false){
+        const a=document.createElement('article'),label=document.createElement('div'),desc=document.createElement('small'),n=document.createElement('strong');
+        desc.textContent=detail;label.append(title,document.createElement('br'),desc);n.textContent=value;
+        if(warn)n.className='warn';a.append(label,n);box.append(a);
+    }
+    byId('status').textContent=!r.live&&!r.snapshots?'Запись дороги и геометрии не найдена. Проверьте настройки и время сохранения архива.':
+        !r.live?'Нет кадров с данными о полосе.':r.feeds.some(f=>f.numeric)?'Есть данные о дороге и числовые отсчёты геометрии.':'Дорога записана. Числовых отсчётов геометрии нет.';
+    const road=group('Дорога · road16');
+    row(road,'Кадры с полосой','Из всех полученных событий',r.live+' / '+r.frames,!r.live);
+    row(road,'Кадры с объектами','Включая соседние полосы',String(r.cars),!r.cars);
+    row(road,'Разрывы и повреждения','Смена последовательности, пауза от 300 мс или перезапуск','Разрывы '+r.gaps+' · Ошибки '+r.bad,!!(r.gaps+r.bad));
+    const box=group('Геометрия · curve16');
+    r.feeds.forEach((f,i)=>{
+        const issues=f.errors.map((v,k)=>v?reasons[k]+' × '+v:'').filter(Boolean);
+        const detail=[fields[i],f.numeric?'плюс '+f.pos+' · ноль '+f.zero+' · минус '+f.neg:'',...issues].filter(Boolean).join(' — ');
+        row(box,sources[i],detail,f.numeric+' / '+r.snapshots,!f.numeric);
+    });
+    const note=document.createElement('p');
+    note.textContent='Знаки показывают распределение отсчётов относительно нуля. Направление изгиба и единицы измерения требуют проверки. Кадры описывают входные данные, а не видимость проекции.';
+    root.append(note);
+}
+async function check(files) {
+    const input=byId('files');if(input.disabled||!files.length)return;
+    input.disabled=true;byId('report').replaceChildren();byId('status').textContent='Читаю запись…';
+    try{
+        const logs=new Map();
+        if(files.length===1&&/\.(gz|tgz)$/i.test(files[0].name))await archive(files[0],logs);
+        else for(const file of files){
+            if(!filePattern.test(file.name)||file.size>limit)error('Выберите один архив или журналы cluster-render.log.');
+            add(logs,file.name,new Uint8Array(await file.arrayBuffer()));
+        }
+        if(!logs.size)error('В записи отсутствует cluster-render.log.');
+        render(analyze(logs));
+    }catch(e){byId('status').textContent='Не удалось проверить запись. '+e.message;}
+    finally{input.disabled=false;input.value='';}
+}
+byId('files').onchange=e=>check([...e.target.files]);
+const drop=byId('drop');
+for(const event of ['dragover','dragleave','drop'])drop.addEventListener(event,e=>{
+    e.preventDefault();drop.classList.toggle('over',event==='dragover');
+    if(event==='drop')check([...e.dataTransfer.files]);
+});
+</script>
+</html>

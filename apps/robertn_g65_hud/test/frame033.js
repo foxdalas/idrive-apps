@@ -26,6 +26,9 @@ assert.strictEqual(ctx.ROW, G65.ROW);
 // Everything of the frame's overlays above KOMBI's rows, or right of them.
 for (const r of [G65.TURN, DOCK]) assert(r.y + r.h <= KOMBI.y0, JSON.stringify(r));
 assert(G65.ROW.x > KOMBI.x1, 'the row (and the CCP below it) right of KOMBI\'s area');
+// The one layer below the frame: the row, to y 301, for the CCP under the lanes.
+assert.strictEqual(G65.ROW.y + G65.ROW.h, 301);
+assert(G65.ROW.y + G65.LANE.ccpTop + G65.LANE.ccp[1] <= G65.ROW.y + G65.ROW.h - 1, 'the CCP inside the row layer');
 // The speed-test cover is not part of the frame: it targets KOMBI's area.
 assert.deepStrictEqual([Cover.BOX.x, Cover.BOX.y], [KOMBI.x0 - 6, KOMBI.y0 - 6]);
 console.log('PASS one G65 frame at (0,46): panels, lane row and dock placed from it, ending on KOMBI\'s area');

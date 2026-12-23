@@ -306,6 +306,9 @@ overlays are drawn from its own artwork, in its own layout: the G65's
 (`G65_FRAME` in `frame030.js`, one origin for every G65 overlay and the
 3D scene), so it ends at y 286, exactly where KOMBI's own speed and limit
 sign begin. Positions below are the G65's; in the slot add 46 to y.
+Only the lane row's layer, (512,243) 288 x 58, ends below the frame, at
+y 301 (exclusive), for the own-lane arrow under the lanes; it lies
+wholly right of x 512, clear of KOMBI's x 157-397.
 The panels and lane row come from `hud/g65hud.bin`, which
 `tools/bake-g65.py` bakes from the donor set (the G65 manoeuvre arrows,
 lane icons and fonts) and the app pins by SHA-256. Unsupported glyphs

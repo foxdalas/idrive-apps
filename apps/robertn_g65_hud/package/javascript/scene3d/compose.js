@@ -8,7 +8,10 @@
 // has multisampled canvases).
 const glsl = require('./glsl');
 
-const MASK_CAP = 100;
+// The G65 caps the path mask at 100 pieces; three vec4 arrays of 100 pass
+// the display's 256 vertex uniform vectors, so one part holds 66 (our
+// straight 030 centre line needs a few).
+const MASK_CAP = 66;
 // Frame placement on the 800×480 HUD target: the app's one G65 frame.
 const FRAME = require('../frame030').G65_FRAME;
 

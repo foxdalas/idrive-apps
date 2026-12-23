@@ -14,11 +14,16 @@ const tokens = require('./tokens');
 const CFG = { width: 0.8, thickness: 0.2, hover: 0.1, brightness: 1, highlightLength: 0.15, growSpeed: 150,
     tolerance: 1, fade: 2, laneChangeMs: 2500, laneChangeLength: 100, shortLength: 9, finalOffset: 1,
     pointRadius: 0.28, pointScaleX: 5, maxPieces: 200 };
+// G65's 200 pieces in slices: three vec4 arrays of 67 fit the display's
+// 256 vertex uniform vectors (PROTOCOL.md "Instance data"), so glow and
+// route are three parts each (glow 1-3, route 4-6), drawn in that order.
+const SLICE = 67, SLICES = Math.ceil(CFG.maxPieces / SLICE);
+const GLOWS = [1, 2, 3].slice(0, SLICES), ROUTES = GLOWS.map((n) => n + SLICES), ALL = GLOWS.concat(ROUTES);
 
 const HEAD = glsl.CAMERA + glsl.POSE + glsl.BEZIER + glsl.CULL + `
-uniform vec4 u_i0[200];
-uniform vec4 u_i1[200];
-uniform vec4 u_i2[200];   // piece length, accumulated length
+uniform vec4 u_i0[67];
+uniform vec4 u_i1[67];
+uniform vec4 u_i2[67];    // piece length, accumulated length
 uniform float u_TotalLength;
 uniform float u_Width;
 out float v_u;
@@ -144,27 +149,33 @@ class Ribbon {
         const route = pack.element('Guiding/TRANSFORM/Guiding_Route'), glow = pack.element('Guiding/TRANSFORM/Guiding_Glow');
         const p1 = pack.element('ManeuverPoints/TRANSFORM/Point1');
         this.layer = a.mesh({ canvas: s.canvasD, class: 'content', z: 260 });
-        a.part(this.layer, 1, { vs: GLOW_VS, fs: GLOW_FS, state: glow.state, instances: CFG.maxPieces, use: { Position: 'xyz', TextureCoordinate: 'xy' } });
-        a.part(this.layer, 2, { vs: ROUTE_VS, fs: ROUTE_FS, state: route.state, instances: CFG.maxPieces, use: { Position: 'xyz', TextureCoordinate: 'xy' } });
+        const use = { Position: 'xyz', TextureCoordinate: 'xy' };
+        for (const no of GLOWS) a.part(this.layer, no, { vs: GLOW_VS, fs: GLOW_FS, state: glow.state, instances: SLICE, use });
+        for (const no of ROUTES) a.part(this.layer, no, { vs: ROUTE_VS, fs: ROUTE_FS, state: route.state, instances: SLICE, use });
         const gu = glow.uniforms;
-        for (const no of [1, 2]) {
+        for (const no of ALL) {
             a.link(this.layer, no, 'u_cam', s.camVal);
             a.link(this.layer, no, 'u_pose', s.poseVal);
             a.uniform(this.layer, no, 'u_Width', null, CFG.width);
             a.uniform(this.layer, no, 'u_Brightness', null, CFG.brightness);
         }
-        a.uniform(this.layer, 2, 'u_Thickness', null, CFG.thickness);
-        a.uniform(this.layer, 2, 'u_HoverHeight', null, CFG.hover);
-        a.uniform(this.layer, 2, 'u_HighlightLength', null, CFG.highlightLength);
+        for (const no of ROUTES) {
+            a.uniform(this.layer, no, 'u_Thickness', null, CFG.thickness);
+            a.uniform(this.layer, no, 'u_HoverHeight', null, CFG.hover);
+            a.uniform(this.layer, no, 'u_HighlightLength', null, CFG.highlightLength);
+        }
         const tok = (k) => tokens.token(pack, 'Surface.Scene.Guiding.' + k);
         const colours = { u_Color_Fill_Primary: tok('Main.primary'), u_Color_Fill_Secondary: tok('Main.secondary'),
             u_Color_Side: tok('edge'), u_Color_Side_Secondary: tok('edgeSecondary'), u_Color_Highlight: tok('runningLight') };
-        for (const n of Object.keys(colours)) a.uniform(this.layer, 2, n, 'vec4', colours[n]);
-        a.uniform(this.layer, 1, 'u_InnerColor', 'vec4', tok('Main.glow'));
-        a.uniform(this.layer, 1, 'u_EdgeColor', 'vec4', tok('edgeGlow'));
-        for (const n of ['u_GlowWidth', 'u_GlowFade', 'u_GlowEdgeThickness']) a.uniform(this.layer, 1, n, null, gu[n].value);
-        a.geometry(this.layer, 1, pack.mesh(glow.mesh));
-        a.geometry(this.layer, 2, pack.mesh(route.mesh));
+        for (const no of ROUTES) for (const n of Object.keys(colours)) a.uniform(this.layer, no, n, 'vec4', colours[n]);
+        for (const no of GLOWS) {
+            a.uniform(this.layer, no, 'u_InnerColor', 'vec4', tok('Main.glow'));
+            a.uniform(this.layer, no, 'u_EdgeColor', 'vec4', tok('edgeGlow'));
+            for (const n of ['u_GlowWidth', 'u_GlowFade', 'u_GlowEdgeThickness']) a.uniform(this.layer, no, n, null, gu[n].value);
+        }
+        const gm = pack.mesh(glow.mesh), rm = pack.mesh(route.mesh);
+        for (const no of GLOWS) a.geometry(this.layer, no, gm);
+        for (const no of ROUTES) a.geometry(this.layer, no, rm);
         this.points = a.mesh({ canvas: s.canvasD, class: 'content', z: 280 });
         const pointColours = [tokens.token(pack, 'Surface.Scene.Guiding.ManeuverPoint.upComing'), tokens.token(pack, 'Surface.Scene.Guiding.ManeuverPoint.nextComing')];
         for (const no of [1, 2]) {
@@ -182,7 +193,7 @@ class Ribbon {
     _opacity(to, ms, now, force) {
         const from = force ? to : this._at(this.opacity, now);
         this.opacity = { from, to, start: now, ms };
-        for (const no of [1, 2]) this.s.adapter.animateUniform(this.layer, no, 1, 'u_GlobalOpacity', anim.eased([from], [to], ms));
+        for (const no of ALL) this.s.adapter.animateUniform(this.layer, no, 1, 'u_GlobalOpacity', anim.eased([from], [to], ms));
     }
     _at(x, now) {
         if (!x) return 0;
@@ -197,7 +208,7 @@ class Ribbon {
         else if (running && target <= this.dist.to + CFG.tolerance) return;
         else ms = (target - cur) / CFG.growSpeed * 1000;
         this.dist = { from: ms ? cur : target, to: target, start: now, ms };
-        for (const no of [1, 2]) this.s.adapter.animateUniform(this.layer, no, 2, 'u_Distance', anim.eased([this.dist.from], [target], ms));
+        for (const no of ALL) this.s.adapter.animateUniform(this.layer, no, 2, 'u_Distance', anim.eased([this.dist.from], [target], ms));
     }
     // i: { visible, path: SAND [[x, y], …] from the ego, route: { short,
     // final (m) | null, secondaryStart (m) | null }, laneChange, points:
@@ -228,18 +239,24 @@ class Ribbon {
                 }
                 this.total = acc;
                 const f = acc > 0 ? CFG.fade / acc : 0.01;
-                for (const no of [1, 2]) {
-                    a.uniform(this.layer, no, 'u_i0', 'vec4', i0);
-                    a.uniform(this.layer, no, 'u_i1', 'vec4', i1);
-                    a.uniform(this.layer, no, 'u_i2', 'vec4', i2);
-                    a.uniform(this.layer, no, 'u_TotalLength', null, acc);
-                    a.uniform(this.layer, no, 'u_FadeIn', null, f);
-                    a.uniform(this.layer, no, 'u_FadeOut', null, f);
-                    a.count(this.layer, no, pieces.length);
-                }
                 const sec = i.route && i.route.secondaryStart;
-                a.uniform(this.layer, 2, 'u_EnableSecondary', null, sec !== null && sec !== undefined ? 1 : 0);
-                a.uniform(this.layer, 2, 'u_Distance2nd', null, sec || 0);
+                ALL.forEach((no) => {
+                    const k = (no - 1) % SLICES, n = Math.max(0, Math.min(SLICE, pieces.length - k * SLICE));
+                    if (n) {
+                        const cut = (v) => v.slice(k * SLICE * 4, (k * SLICE + n) * 4);
+                        a.uniform(this.layer, no, 'u_i0', 'vec4', cut(i0));
+                        a.uniform(this.layer, no, 'u_i1', 'vec4', cut(i1));
+                        a.uniform(this.layer, no, 'u_i2', 'vec4', cut(i2));
+                        a.uniform(this.layer, no, 'u_TotalLength', null, acc);
+                        a.uniform(this.layer, no, 'u_FadeIn', null, f);
+                        a.uniform(this.layer, no, 'u_FadeOut', null, f);
+                        if (no > SLICES) {
+                            a.uniform(this.layer, no, 'u_EnableSecondary', null, sec !== null && sec !== undefined ? 1 : 0);
+                            a.uniform(this.layer, no, 'u_Distance2nd', null, sec || 0);
+                        }
+                    }
+                    a.count(this.layer, no, n);
+                });
             }
             this._distance(this.total, now);
         }
@@ -252,7 +269,7 @@ class Ribbon {
         if (lane !== this.lane) {
             this.lane = lane;
             const keys = lane ? [[0, 0], [CFG.laneChangeMs, lane]] : [[0, 0]];
-            a.animateUniform(this.layer, 2, 3, 'u_HighlightAnimation', keys, 'linear', !!lane);
+            for (const no of ROUTES) a.animateUniform(this.layer, no, 3, 'u_HighlightAnimation', keys, 'linear', !!lane);
         }
         // Destinations on the ribbon as points (§7.5): two slots, the
         // first bright.
@@ -272,7 +289,7 @@ class Ribbon {
         const o = this.opacity;
         if (o && o.to === 0 && now >= o.start + o.ms && this.dist && this.dist.to !== 0) {
             this.dist = { from: 0, to: 0, start: now, ms: 0 };
-            for (const no of [1, 2]) this.s.adapter.animateUniform(this.layer, no, 2, 'u_Distance', [[0, 0]]);
+            for (const no of ALL) this.s.adapter.animateUniform(this.layer, no, 2, 'u_Distance', [[0, 0]]);
             this.key = null;
         }
     }

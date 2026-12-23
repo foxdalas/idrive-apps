@@ -5,27 +5,29 @@
 // Everything the scene sends goes through here: canvases, mesh layers,
 // parts with G65 render states, geometry, uniforms, shared values,
 // links, binds and assets, in cluster-render protocol 1 (PROTOCOL.md).
-// Features the renderer may not have yet are used only when its hello
+// Features the renderer may not have are used only when its hello
 // advertises them, each behind one flag below; without one the scene
-// runs on what protocol 1 has, and the difference is logged once:
+// runs on what the older protocol has, and the difference is logged once:
 //
-//   canvas_samples  canvases with `samples` 4 (multisampled, resolved
-//                   before sampling); else canvases are single-sampled
-//   mesh_attrs      `M` mask bits 8, 16, 32 for a_texcoord1 (vec2),
-//                   a_texcoord2 (vec2), a_color1 (vec4), in that order
-//                   after colours; else extra attributes are packed into
-//                   unused components of a_normal, a_texcoord, a_color
-//   part_count      `set` with `ref`, `part`, `count` changes how many of
-//                   a part's instances are drawn, and the index bounds
-//                   count drawn instances; else unused instances are
-//                   collapsed in the vertex shader (u_count) and parts
-//                   that draw nothing hold a 3-index stub geometry
-//   mesh_parts      parts a mesh layer takes (else 16)
-//   layer_links     links a layer takes (else 32)
-//   canvas_depth    1: mesh layers drawn in one canvas with depth share
-//                   its depth buffer (else each clears depth: one depth
-//                   group must fit one layer's parts)
+//   canvas_samples 4  canvases drawn 2x2 supersampled; else single-sampled
+//   canvas_share 1    canvas D draws in canvas R's buffers (one depth and
+//                     colour memory); else D has buffers of its own
+//   attributes 2      `M` mask bits 8, 16, 32 for a_texcoord1 (vec2),
+//                     a_texcoord2 (vec2), a_color1 (vec4); else extra
+//                     attributes are packed into unused components of
+//                     a_normal, a_texcoord, a_color
+//   part_set 1        a part's `count` (instances drawn) by `part_set`,
+//                     the index bounds counting what is drawn; else
+//                     unused instances are collapsed in the vertex shader
+//                     (u_count) and idle parts hold a 3-index stub
+//   uniform_vectors, fragment_uniform_vectors
+//                     a part's shaders are checked against them before
+//                     they are sent (256 and 224 when absent)
 //
+// Limits the scene works within: 32 links and 16 animations a layer, so
+// each element is a mesh layer of its own in canvas D (ordered by its G65
+// render order as z); a mesh layer's pass clears depth, so elements do not
+// depth-test against each other.
 // Nothing here runs per frame: the renderer animates.
 const MASK = { normal: 1, texcoord: 2, color: 4, texcoord1: 8, texcoord2: 16, color1: 32 };
 const WIDTH = { position: 3, normal: 3, texcoord: 2, color: 4, texcoord1: 2, texcoord2: 2, color1: 4 };
@@ -151,6 +153,26 @@ function geometryBody(ref, part, mesh, lay) {
     for (let i = 0; i < idx.length; ++i) { b.writeUInt16LE(idx[i], o); o += 2; }
     return b;
 }
+// Uniform vectors a shader's declarations take (PROTOCOL.md "Instance
+// data"): a scalar or vector one, matN N, arrays times their size,
+// samplers none; comments and # lines left out.
+const VEC = { float: 1, int: 1, bool: 1, uint: 1, vec2: 1, vec3: 1, vec4: 1, ivec2: 1, ivec3: 1, ivec4: 1,
+    bvec2: 1, bvec3: 1, bvec4: 1, mat2: 2, mat3: 3, mat4: 4 };
+function vectors(src) {
+    const body = src.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((l) => l.replace(/\/\/.*$/, ''))
+        .filter((l) => !/^\s*#/.test(l)).join('\n');
+    let n = 0;
+    const re = /\buniform\s+(?:(?:highp|mediump|lowp)\s+)?(\w+)\s+([^;]+);/g;
+    let m;
+    while ((m = re.exec(body))) {
+        const per = VEC[m[1]] || 0;
+        for (const d of m[2].split(',')) {
+            const arr = /\[\s*(\d+)\s*\]/.exec(d);
+            n += per * (arr ? +arr[1] : 1);
+        }
+    }
+    return n;
+}
 const fmt = (v) => (Number.isInteger(v) ? String(v) : String(Math.fround(v)));
 
 class Adapter {
@@ -163,9 +185,10 @@ class Adapter {
     reset() {
         const c = this.client.caps || {};
         this.caps = {
-            msaa: +c.canvas_samples >= 4, attrs: c.mesh_attrs === 1, liveCount: c.part_count === 1,
-            parts: +c.mesh_parts > 16 ? +c.mesh_parts : 16, links: +c.layer_links > 32 ? +c.layer_links : 32,
-            sharedDepth: c.canvas_depth === 1
+            msaa: +c.canvas_samples >= 4, share: c.canvas_share === 1, attrs: c.attributes === 2,
+            liveCount: c.part_set === 1, parts: c.part_set === 1 ? 256 : 16, links: 32,
+            vectors: +c.uniform_vectors > 0 ? +c.uniform_vectors : 256,
+            fragmentVectors: +c.fragment_uniform_vectors > 0 ? +c.fragment_uniform_vectors : 224
         };
         this.layers = new Map();
         this.values = new Map();
@@ -216,6 +239,13 @@ class Adapter {
                 this.note('msaa', 'canvases are single-sampled: the renderer offers no canvas_samples (G65 draws 4 samples)');
             }
         }
+        if (o.share) {
+            if (this.caps.share) msg.share = o.share;
+            else {
+                delete msg.share;
+                this.note('share', 'canvas D has buffers of its own: the renderer offers no canvas_share');
+            }
+        }
         this._send(msg);
         return ref;
     }
@@ -243,7 +273,12 @@ class Adapter {
         const count = instances > 1 || o.counted ? '#define U_COUNT 1\nuniform float u_count;\n' : '';
         const head = '#version 300 es\nprecision highp float;\n';
         const vs = head + prelude(lay) + count + o.vs, fs = head + o.fs;
+        const vv = vectors(vs), fv = vectors(fs);
+        if (vv > this.caps.vectors || fv > this.caps.fragmentVectors)
+            throw new Error('part ' + no + ' of layer ' + layer.ref + ' takes ' + vv + '/' + fv + ' uniform vectors; the display takes ' +
+                this.caps.vectors + '/' + this.caps.fragmentVectors);
         const msg = Object.assign({ op: 'part', ref: layer.ref, part: no, vs, fs, instances }, partState(o.state));
+        if (count && this.caps.liveCount) msg.count = 0;
         if (o.parent) msg.parent = o.parent;
         this._send(msg);
         const p = { no, lay, instances, mesh: null, loaded: null, sentAt: -Infinity, idleSince: 0, active: false,
@@ -266,7 +301,10 @@ class Adapter {
         n = Math.max(0, Math.min(p.instances, n | 0));
         if (n === p.count) return;
         p.count = n;
-        if (this.caps.liveCount) this._send({ op: 'set', ref: layer.ref, part: no, count: n });
+        if (this.caps.liveCount) {
+            if (this.client.partSet) this.client.partSet(layer.ref, no, { count: n });
+            else this._send({ op: 'part_set', ref: layer.ref, part: no, count: n });
+        }
         this.uniform(layer, no, 'u_count', null, n);
         this.active(layer, no, n > 0);
     }
@@ -357,4 +395,4 @@ function stub(mesh) {
     for (const a of Object.keys(mesh.attrs)) attrs[a] = { comps: mesh.attrs[a].comps, data: new Float32Array(mesh.attrs[a].comps) };
     return { vertices: 1, indices: new Uint16Array([0, 0, 0]), attrs };
 }
-module.exports = { Adapter, partState, layout, prelude, geometryBody, BOUND, MASK };
+module.exports = { Adapter, partState, layout, prelude, geometryBody, vectors, BOUND, MASK };

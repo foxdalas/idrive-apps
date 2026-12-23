@@ -185,6 +185,16 @@ class ClusterRender extends EventEmitter {
         this._send(obj);
         return true;
     }
+    // A part's visible (0/1), count (instances drawn) and order, to a
+    // service whose hello has part_set (PROTOCOL.md "Instance data").
+    partSet(ref, part, s) {
+        if (!this.caps || this.caps.part_set !== 1) return false;
+        const m = { op: 'part_set', ref, part };
+        if (s.visible !== undefined) m.visible = s.visible ? 1 : 0;
+        if (s.count !== undefined) m.count = s.count;
+        if (s.order !== undefined) m.order = s.order;
+        return this.send(m);
+    }
     sendBinary(type, body) {
         if (!this.g65 || !this.sock || this.sock.destroyed) return false;
         const m = header(type, body.length);

@@ -82,7 +82,15 @@ assert.ok(sc.build());
 sc.sceneType(new SceneTypes().update(on, 0), 0);
 const ops = c.ops.filter((e) => e.o).map((e) => e.o);
 const canv = ops.filter((o) => o.op === 'canvas');
-assert.deepStrictEqual(canv.map((o) => [o.w, o.h, o.depth, o.clear]), [[800, 240, 0, '0 0 0 1'], [800, 240, 1, '0 0 0 0']]);
+// The G65 driving frame as PROTOCOL.md "Canvas passes" lays it out: R and
+// D 4-sampled, D in R's buffers.
+assert.deepStrictEqual(canv.map((o) => [o.w, o.h, o.depth, o.samples, o.clear]), [[800, 240, 1, 4, '0 0 0 1'], [800, 240, 1, 4, '0 0 0 0']]);
+assert.strictEqual(canv[1].share, canv[0].ref);
+assert.strictEqual(canv[0].share, undefined);
+// Every part's shaders within the display's uniform vectors (256 / 224).
+const { vectors } = require('../package/javascript/scene3d/adapter');
+for (const o of ops.filter((x) => x.op === 'part')) assert.ok(vectors(o.vs) <= 256 && vectors(o.fs) <= 224, 'part ' + o.ref + '/' + o.part);
+assert.strictEqual(vectors('uniform mat4 u_mvp;\n// uniform vec4 x[9];\n#define N 3\nuniform vec4 a[10], b;\nuniform sampler2D s;\n'), 15);
 const layers = ops.filter((o) => o.op === 'layer');
 assert.deepStrictEqual([layers[0].x, layers[0].y, layers[0].w, layers[0].h], [0, 46, 800, 240]);
 const inR = layers.filter((o) => o.canvas === canv[0].ref).map((o) => o.z);
@@ -108,3 +116,30 @@ if (preview.chrome()) {
     assert.ok(px(100, 270).every((v) => v < 8), 'nothing beside the road');
 } else console.log('scene3d_static_road: no headless Chromium, render check skipped');
 console.log('scene3d_static_road ok');
+// The renderer's part_set and canvas share when its hello has them, the
+// older protocol's stand-ins (u_count in the shader, own buffers) when not.
+{
+    const { Adapter } = require('../package/javascript/scene3d/adapter');
+    const run = (caps) => {
+        const sent = [], notes = [];
+        const cl = { caps, send: (o) => sent.push(o), sendBinary() {}, sceneRef: (() => { let r = 100; return () => ++r; })() };
+        const ad = new Adapter(cl, { info() {}, warn: (t) => notes.push(t) });
+        const R = ad.canvas({ w: 8, h: 8, depth: 1, samples: 4 });
+        ad.canvas({ w: 8, h: 8, depth: 1, samples: 4, share: R });
+        const l = ad.mesh({});
+        ad.part(l, 1, { vs: 'void main(){}', fs: 'out vec4 o; void main(){}', state: { depthFunc: 'Disabled', cull: 'Disabled', blending: { opColor: 'Disabled' } }, instances: 4 });
+        ad.count(l, 1, 3);
+        return { sent, notes };
+    };
+    const now = run({ part_set: 1, canvas_share: 1, canvas_samples: 4 });
+    assert.ok(now.sent.some((o) => o.op === 'part_set' && o.count === 3));
+    assert.strictEqual(now.sent.find((o) => o.op === 'part').count, 0);
+    assert.strictEqual(now.sent.filter((o) => o.op === 'canvas')[1].share, 101);
+    assert.strictEqual(now.notes.length, 0);
+    const old = run({});
+    assert.ok(!old.sent.some((o) => o.op === 'part_set'));
+    assert.ok(old.sent.some((o) => o.op === 'uniform' && o.name === 'u_count' && o.v === '3'));
+    assert.strictEqual(old.sent.filter((o) => o.op === 'canvas')[1].share, undefined);
+    assert.strictEqual(old.notes.length, 2);
+    console.log('scene3d adapter caps ok');
+}

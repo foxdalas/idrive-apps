@@ -97,8 +97,10 @@ class Scene3D {
         this.camVal = a.value('vec4', this.state.camera);
         this.poseVal = a.value('vec4', [this.state.pose[0], this.state.pose[1], this.state.pose[2], 0]);
         this.brightVal = a.value('float', [this.state.brightness]);
-        this.canvasR = a.canvas({ w: 800, h: 240, depth: 0, clear: '0 0 0 1', samples: 4 });
-        this.canvasD = a.canvas({ w: 800, h: 240, depth: 1, clear: '0 0 0 0', samples: 4 });
+        // The G65 driving frame (PROTOCOL.md "Canvas passes"): R the road,
+        // D what drives over it, in R's buffers.
+        this.canvasR = a.canvas({ w: 800, h: 240, depth: 1, clear: '0 0 0 1', samples: 4 });
+        this.canvasD = a.canvas({ w: 800, h: 240, depth: 1, clear: '0 0 0 0', samples: 4, share: this.canvasR });
         this.roadLayers = new Map();
         this.textures = new Map();
         this._buildComposites();
@@ -289,7 +291,13 @@ class Scene3D {
             let l = this.roadLayers.get(e.key);
             if (!l && !rows.length) continue;
             l = this._roadLayer(e);
-            const parts = road.chunks(rows, e.arrays, e.per);
+            let parts = road.chunks(rows, e.arrays, e.per);
+            // A layer takes 32 links: as many parts as their links allow.
+            const links = /u_Brightness/.test(e.fs) ? 3 : 2, most = Math.floor(32 / links);
+            if (parts.length > most) {
+                a.note('roadparts:' + e.key, 'road ' + e.key + ': ' + rows.length + ' pieces, ' + most * e.per + ' drawn (32 links a layer)');
+                parts = parts.slice(0, most);
+            }
             if (parts.length) this._roadPart(e, l, parts.length - 1);
             for (let k = 0; k < l.made; ++k) {
                 const no = k + 1, p = parts[k];

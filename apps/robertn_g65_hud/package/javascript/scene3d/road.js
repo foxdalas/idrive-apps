@@ -54,12 +54,13 @@ function dashScale(sand, length) {
     return Math.max(n, 1) / length;
 }
 
-// Caps (Part B §B.1). A part holds at most 240 instances, fewer where
-// its vec4 arrays would leave no room in the part's 4096 numbers for its
-// other uniforms.
+// Caps (Part B §B.1). A part holds as many instances as its vec4 arrays
+// fit in 200 of the display's 256 vertex uniform vectors (the rest for
+// the shader's other uniforms; PROTOCOL.md "Instance data") and in the
+// part's 4096 numbers.
 const CAPS = { lanes: 1600, background: 1600, markings: 1600, markingsFade: 800, highlight: 200, ramps: 200 };
 const PER_PART = 240;
-const perPart = (arrays) => Math.min(PER_PART, Math.floor(3968 / (arrays * 4)));
+const perPart = (arrays) => Math.min(PER_PART, Math.floor(200 / arrays), Math.floor(3968 / (arrays * 4)));
 const scene = (p) => [-p[0], p[1]]; // SAND (x, y) → scene plane (X, Z)
 
 function build(model) {

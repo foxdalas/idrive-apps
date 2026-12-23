@@ -233,10 +233,12 @@ once per run as `3D scene 030 gap: …`:
   steps of 5. The G65 gets it from its navigation.
 
 The renderer draws the scene through one adapter
-(`scene3d/adapter.js`); where the Cluster renderer lacks a feature the
-G65 uses (4-sample canvases, depth shared between layers, a live
-instance count, more vertex attributes), the adapter says so once in
-the log and uses the nearest supported form.
+(`scene3d/adapter.js`), in the G65 driving frame the Cluster renderer
+describes: a 4-sample road canvas, the elements' canvas in its buffers,
+the instances drawn set per part, and every part's shaders within the
+display's uniform vectors (large instance sets are split across parts).
+A Cluster renderer without one of these features gets the older form,
+and the log says so once.
 
 `node tools/preview3d.js <dir>` renders approximate previews of the scene
 with a headless Chromium (WebGL2): useful for review, not a reference for

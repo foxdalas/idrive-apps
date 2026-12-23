@@ -33,7 +33,9 @@ function chrome() {
 function recorder(clock) {
     const ops = [];
     let next = 1;
-    const caps = { ev: 'hello', canvas: 1, values: 1, nodes: 1, draw: 1, instances: 1, render_state: 1, samplers: 1, curves: 1 };
+    const caps = { ev: 'hello', canvas: 1, values: 1, nodes: 1, draw: 1, instances: 1, render_state: 1, samplers: 1, curves: 1,
+        attributes: 2, part_set: 1, part_order: 1, canvas_samples: 4, canvas_share: 1, uniform_vectors: 256,
+        fragment_uniform_vectors: 224 };
     const c = {
         caps, ready: true, g65: true, ops,
         sceneRef: () => next++,
@@ -126,7 +128,8 @@ function apply(e, T) {
   case 'layer': { const l = Object.assign({ seq: seq++, parts: new Map(), uniforms: new Map(), binds: new Map(), links: new Map() }, o);
     if (o.kind === 'effect') { l.prog = prog(o.vs, o.fs, 'effect ' + o.ref); l.look = look(o); }
     objs.set(o.ref, l); layers.push(l); break; }
-  case 'part': { const L = objs.get(o.ref); L.parts.set(o.part, { no: o.part, prog: prog(o.vs, o.fs, 'layer ' + o.ref + ' part ' + o.part), look: look(o), instances: o.instances || 1, uniforms: new Map(), links: new Map(), binds: new Map(), anims: new Map() }); break; }
+  case 'part': { const L = objs.get(o.ref); L.parts.set(o.part, { no: o.part, prog: prog(o.vs, o.fs, 'layer ' + o.ref + ' part ' + o.part), look: look(o), instances: o.instances || 1, drawn: o.count === undefined ? (o.instances || 1) : o.count, visible: o.visible === undefined ? 1 : o.visible, uniforms: new Map(), links: new Map(), binds: new Map(), anims: new Map() }); break; }
+  case 'part_set': { const P = objs.get(o.ref).parts.get(o.part); if (o.count !== undefined) P.drawn = o.count; if (o.visible !== undefined) P.visible = o.visible; break; }
   case 'uniform': { const L = objs.get(o.ref), P = o.part ? L.parts.get(o.part) : L; P.uniforms.set(o.name, { type: o.type, v: o.v.split(' ').map(Number) }); break; }
   case 'link': { const L = objs.get(o.ref), P = o.part ? L.parts.get(o.part) : L; P.links.set(o.name, o.value); break; }
   case 'bind': { const L = objs.get(o.ref), P = o.part ? L.parts.get(o.part) : L; P.binds.set(o.sampler, o.asset); break; }
@@ -178,9 +181,9 @@ function drawLayer(l, fbH, T) {
   if (l.kind === 'mesh') {
     gl.clear(gl.DEPTH_BUFFER_BIT);
     for (const no of Array.from(l.parts.keys()).sort((a, b) => a - b)) {
-      const P = l.parts.get(no); if (!P.vao) continue;
+      const P = l.parts.get(no); if (!P.vao || !P.visible || !P.drawn) continue;
       gl.useProgram(P.prog); state(P.look); setUniforms(P.prog, P, T); binds(P.prog, P);
-      gl.bindVertexArray(P.vao); gl.drawElementsInstanced(gl.TRIANGLES, P.count, gl.UNSIGNED_SHORT, 0, P.instances);
+      gl.bindVertexArray(P.vao); gl.drawElementsInstanced(gl.TRIANGLES, P.count, gl.UNSIGNED_SHORT, 0, P.drawn);
     }
   } else if (l.kind === 'effect') {
     gl.useProgram(l.prog); state(Object.assign({}, l.look, { depth: 0, cull: 'none' }));

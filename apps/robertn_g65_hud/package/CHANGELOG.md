@@ -94,6 +94,10 @@ turn. Camera, bend and call panels stay where they were, over it. The
 bend warning now tints the 3D icon yellow to red. The scene is removed
 while BMW shows a warning or another app uses the HUD.
 
+The 3D scene is drawn with the Cluster renderer's 3D pipeline: smoothed
+edges (four samples a pixel), and only the parts of the scene in use
+cost the display anything.
+
 ## 0.2.8
 
 The turn's approach phase now follows BMW navigation's guiding step, as

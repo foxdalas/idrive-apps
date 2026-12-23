@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
-// Offline only. Usage: node tools/replay-road.js cluster-render.log [new-directory]
+// Offline only. Usage: node tools/replay-road.js cluster-render.log [new-directory [reference-directory]]
 // One PNG per retained observation. Use the arrival column in timeline.json
 // for playback. A gap explicitly breaks the trajectory.
 const fs = require('fs');
@@ -63,7 +63,7 @@ function replay(text, paint) {
     return {packets,gaps,malformed,curve};
 }
 if (require.main===module) {
-    const [, ,file,dir]=process.argv;
+    const [, ,file,dir,reference]=process.argv;
     if (!file || fs.statSync(file).size>32*1024*1024) throw Error('Expected a renderer log up to 32 MiB');
     const timeline=[], art=dir && new Art030();
     if (dir) fs.mkdirSync(dir);
@@ -77,6 +77,7 @@ if (require.main===module) {
         timeline.push(info);
     });
     if (dir) fs.writeFileSync(path.join(dir,'timeline.json'),JSON.stringify({stats,timeline},null,2));
+    if (dir) require('./replay-view')(dir,timeline,reference);
     console.log(JSON.stringify(stats));
     if (!stats.packets) process.exitCode=2;
 }

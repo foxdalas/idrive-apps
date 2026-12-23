@@ -8,22 +8,48 @@
 // request a roadbook handoff. SOLO is ordinary content.
 const { Canvas } = require('./kit/canvas');
 const { bytes } = require('./art030');
-const TURN = { x: 360, y: 96, w: 320, h: 96, px: 17, py: 15, hud_instruction: 1 };
-const ROW = { x: 464, y: 174, w: 210, h: 24, hud_instruction: 1 };
+const TURN = { x: 360, y: 96, w: 320, h: 96, px: 17, py: 15, fps: 20, hud_instruction: 1 };
+const ROW = { x: 464, y: 174, w: 210, h: 24, fps: 20, hud_instruction: 1 };
 const SOLO = { x: 232, y: 100, w: 224, h: 80, fps: 20 };
 const COMPANION = Object.assign({}, SOLO, { x: 124, hud_instruction: 1 });
 const amber = '#ffcb65';
 
-function camera(cv, art, item, w, h) {
+// Small independent 030 symbols. No cost, country or section length
+// is inferred from the presence of a typed GuidancePanel.
+function landmark(cv, kind, x, y) {
+    const ink = '#d5eaff';
+    if (kind === 'tunnel') {
+        cv.arc(x, y+2, 15, 20, -90, 90, ink);
+        for (const dx of [-20,15]) cv.fillRect(x+dx,y+2,5,16,ink);
+        for (const s of [-1,1]) cv.line(x+s*4,y+3,x+s*10,y+17,2,ink);
+    } else if (kind === 'border') {
+        cv.strokeRoundRect(x-23,y-16,46,33,4,3,ink);
+        for (const dy of [-10,-2,6]) cv.fillRect(x-1, y+dy, 2, 5, ink);
+        cv.polyline([[x+10,y-5],[x+15,y],[x+10,y+5]],3,ink);
+        cv.line(x-15,y,x+14,y,3,ink);
+    } else {
+        cv.strokeRoundRect(x-22,y-4,9,21,2,3,ink);
+        cv.line(x-17,y-5,x+20,y-16,5,ink);
+        cv.circle(x+12,y+7,9,ink);
+        cv.fillRect(x+11,y+2,2,10,'#38557b');
+    }
+}
+
+function camera(cv, art, item, w, h, entry) {
     const section = item.kind !== 'single', inside = item.kind === 'inside';
     const x = Math.round(w / 2), y = Math.round(h / 2) - (inside ? 3 : 15);
+    if (['tunnel','border','tollgate'].includes(item.kind)) {
+        landmark(cv,item.kind,x,y);
+        art.distance(cv, item.dist, item.unit, 0, y + 45, w, true);
+        return;
+    }
     cv.strokeRoundRect(x - 21, y - 12, 42, 28, 5, 3.5, amber);
     cv.roundRect(x - 11, y - 17, 21, 6, 2, amber);
     cv.arc(x, y + 2, 6, 9.5, 0, 360, amber);
     cv.circle(x + 14, y - 5, 2.2, amber);
     if (section) {
         for (const dir of [-1, 1]) {
-            const edge = x + dir * 36;
+            const edge = x + dir * (36 + Math.round(8*(1-entry)));
             cv.polyline([[edge - dir * 7, y - 15], [edge, y - 15], [edge, y + 17], [edge - dir * 7, y + 17]], 3, amber);
         }
     }
@@ -247,7 +273,7 @@ function copyToEmpty(cv, src, x) {
 
 let panelCache;
 function panelImage(art, plan) {
-    const key = JSON.stringify(plan.panel) + '|' + plan.bendAlpha + '|' + plan.inset;
+    const key = JSON.stringify(plan.panel) + '|' + plan.bendAlpha + '|' + plan.entry + '|' + plan.inset;
     if (!panelCache || panelCache.key !== key || panelCache.art !== art) {
         const part = new Canvas(plan.inset, SOLO.h);
         if (plan.panel.kind === 'curve') {
@@ -263,7 +289,13 @@ function panelImage(art, plan) {
                 if (!art.compact(part, p.name, 2, 31, part.w-4, .94, [220,234,255,255]))
                     art.line(part, p.name, 3, 31, part.w-6, art.road, [220,234,255,255]);
             }
-        } else camera(part, art, plan.panel, part.w, part.h);
+        } else {
+            const entry = plan.entry == null ? 1 : plan.entry;
+            camera(part, art, plan.panel, part.w, part.h, entry);
+            // Keep the distance and inside indicator readable immediately.
+            if (entry < 1) for (let i=3; i<part.w*(plan.panel.kind === 'inside' ? 56 : 45)*4; i+=4)
+                part.d[i] = Math.round(part.d[i]*(.7+.3*entry));
+        }
         panelCache = { key, art, part };
     }
     return panelCache.part;

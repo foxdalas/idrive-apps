@@ -242,7 +242,9 @@ function decodeEvent(e) {
         m.stop = isFinite(Number(b.stopOverNumber)) && Number(b.stopOverNumber) > 0 ? Math.round(Number(b.stopOverNumber)) : null;
         break;
     case 'vehicleTransportation':
-        m.kind = 'transport'; m.dir = enumOf('VehicleTransportationType', b.type) || 'FERRY';
+        m.dir = enumOf('VehicleTransportationType', b.type);
+        if (!m.dir) return null;
+        m.kind = 'transport';
         break;
     default:
         // a kind newer than the catalog: shown as "follow the route" (a dot) if it has a distance, logged by kind
@@ -728,7 +730,17 @@ function roadPanel(reply) {
     let panel = null;
     for (const event of reply.viewContent[0].eventsInView) {
         const u = unionOf(event);
-        if (!u || u.kind !== 'passiveManeuver') continue;
+        if (!u) continue;
+        if (['tunnel','border','tollgate'].includes(u.kind)) {
+            const b = u.body, d = distOf(b), range = metres(d);
+            if (b.unreliable !== false || b.isInsideEvent === true ||
+                (u.kind === 'tunnel' && b.isInsideEvent !== false) ||
+                !/^[0-9]{1,4}([.,][0-9]{1,2})?$/.test(d.dist) || !(range > 0 && range <= 500)) continue;
+            if (panel && range === panel.range && u.kind !== panel.kind) return { status:'filtered' };
+            if (!panel || range < panel.range) panel = { kind:u.kind, range, dist:d.dist, unit:d.unit };
+            continue;
+        }
+        if (u.kind !== 'passiveManeuver') continue;
         const b = u.body, d = distOf(b), range = metres(d);
         const type = enumOf('PassiveManeuverType', b.passiveManeuverType);
         const name = roadOf(b);
@@ -737,7 +749,7 @@ function roadPanel(reply) {
         if (panel && range === panel.range && name !== panel.name) return { status:'filtered' };
         if (!panel || range < panel.range) panel = { kind:'passive', type, name, range, dist:d.dist, unit:d.unit };
     }
-    return panel ? { status:'passive', panel } : bend;
+    return panel ? { status:panel.kind, panel } : bend;
 }
 
 // 030 supplies bend direction but no JoyRoadbook severity. Only use
@@ -774,7 +786,7 @@ function probe(ctx, note, tap, opts) {
     const want = () => { try { return !!wanted(); } catch (e) { return false; } };
     const tapped = (src, field, v, askedAt) => { try { tap(src, field, v, askedAt); } catch (e) { note('tap error: ' + e); } };
     const subs = [];
-    let bendsOnlyUntil = 0;
+    let bendsOnlyUntil = 0, landmarksAfter = 0;
     let stopped = false;
     if (!ctx.signals || !ctx.signals.watch) { note('no signals here'); return { stop() {} }; }
     SOURCES.forEach((S) => {
@@ -827,6 +839,8 @@ function probe(ctx, note, tap, opts) {
             const query = eventQuery();
             const types = ['INCLUDE_DANGEROUS_CURVES'];
             if (now >= bendsOnlyUntil) types.push('INCLUDE_PASSIVE_MANEUVER_IC', 'INCLUDE_PASSIVE_MANEUVER_JCT');
+            if (types.length > 1 && now >= landmarksAfter)
+                types.push('INCLUDE_TUNNELS', 'INCLUDE_BORDERS', 'INCLUDE_TOLL_MANEUVERS');
             query.viewConfigs[0].viewport.includedTypes = types;
             let reply;
             try { reply = await ctx.signals.call(p, EVENT_LIST.method, query, 250); }
@@ -835,7 +849,10 @@ function probe(ctx, note, tap, opts) {
                 opts.curves.accept(curve, reply, mono());
                 // Keep the original bend query on units rejecting the
                 // combined view. No extra retry in the primary poll.
-                if (types.length > 1 && opts.curves.status === 'error') bendsOnlyUntil = mono() + 60000;
+                if (opts.curves.status === 'error') {
+                    if (types.length > 3) landmarksAfter = mono() + 60000;
+                    else if (types.length > 1) bendsOnlyUntil = mono() + 60000;
+                }
             }
         }).catch((e) => {
             const m = String(e && e.message || e).slice(0, 200);
@@ -904,7 +921,7 @@ function start(ctx, log, opts) {
         },
         passive: () => {
             const item = curves.view(mono());
-            return item && item.kind === 'passive' ? item : null;
+            return item && item.kind !== 'curve' ? item : null;
         },
         cameraStatus: () => cameras.status,
         laneStatus: T.laneStatus,

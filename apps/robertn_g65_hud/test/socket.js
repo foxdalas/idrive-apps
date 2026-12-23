@@ -359,8 +359,12 @@ async function context030(h, ctx, host) {
         settings.set('motion', false);
         assert(!h.cameraPose);
         settings.set('motion', true);
+        bends = reply(camera('tunnel','55',4));
+        await until(() => h.programme.panel && h.programme.panel.kind === 'tunnel', 'tunnel approach', 3500);
+        assert(events.includes('panel.tunnel'));
+        assert.strictEqual(h.pictures.get('turn').ref, turn);
         bends = reply();
-        await until(() => !h.programme.panel, 'withdrawn junction', 2500);
+        await until(() => !h.programme.panel, 'withdrawn tunnel', 2500);
         clearInterval(interval);
         await until(() => h.pictures.has('row') && !h.pictures.has('context'), 'stale traffic restores lane row', 600);
         assert.strictEqual(h.pictures.get('turn').ref, turn);

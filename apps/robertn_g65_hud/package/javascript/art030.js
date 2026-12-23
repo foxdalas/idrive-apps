@@ -11,6 +11,9 @@ const palette = require('./hud/palette.json');
 // native pixel pitch. Nothing here depends on a running Maps process.
 const DIGEST = '7e0da661cf1823eba9266cd7c62b47fd9d067e1ef7337e570427d466feba8ec7';
 const VEHICLES = '16324ebd8a62881f9a5c7dce43607c0364a85a733d85aef1c6e576dc6512ca35';
+// SlopeHudDiApp 4.62.12 maneuver_asset_ferry_ece, 80 px alpha.
+const ferry = { atlasW:80, alpha:require('zlib').inflateSync(Buffer.from(
+    'eNpjYBgFo2AUjIJRMICAVccYCmSoYVz0h/8w0EsF40z//KeqeT3/qWuemBICCA/H5GHWgRN4k2Gc8bv/OAEZ8WH58T81zcNrHOnm4TeOZPMIGEeqeYSMI9U8SSUCYMjnD6bKDlIA4fwR+p8UQER8LKGyeTy3qGseg+kv6prH0EBl85gOUNc8Btl31DWP+ERDbP5dQmXziE00RJcvRCYa4sureiqbx7KFuuYxcK2krnkMDB6rH/2hbnk/CsgC4oH5jR3liQbM6BLMhknlHY35AeIkGMaRfhoWe++maCDLaE59D5M5lcZOnGn8JU+Q08OfJZpw05agJJ4nxXyEzJL2Sp4PbWA8uXTm9ncw69+humBHx+C6Q//A3O+3z1yC2vhxXrKXFD7zeqFWn02WAHHZbOf8QE29P2bbsIFkJFLOEZOeIead8WdEFNRTviOZNlUWLsHof5qweT3/v5zuM0cVE8rZAPbekw05Qqgy5n2nv/zvwVsCcGEXZxQWZiRNxygYBaNgFIyCwQUAPiAYfg==','base64')) };
 const TURNS = 8 + 800 * 72 * 4;
 const LANES = TURNS + 30 * 52 * 52;
 const ROAD = LANES + 13 * 32 * 32;
@@ -214,7 +217,9 @@ class Art030 {
         const size = detail ? 62 : m.phase === 'HIGH_GUIDING' ? 58 : m.phase === 'PREANNOUNCEMENT' ? 42 : 52;
         const ink = size === 42 ? [202,221,247,255] : WHITE;
         const cx = size > 52 ? 46 : 50;
-        if (index >= 0) {
+        if (m.kind === 'transport' && m.dir === 'FERRY') {
+            cv._blit(ferry, 0,0,80,80,cx-size/2,48-size/2,size/80,ink);
+        } else if (index >= 0) {
             const start = TURNS + 52 * 52 * index;
             if (size === 52) this.mask(cv, start, 52, 24, 22, WHITE);
             else cv._blit({ alpha:this.buf.slice(start, start + 52*52), atlasW:52 },

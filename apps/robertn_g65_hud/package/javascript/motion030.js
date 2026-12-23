@@ -3,7 +3,7 @@
 
 // SlopeHudDiApp, ManeuverPanelView and LaneGuidingView. The panel's
 // top-left pivot is (17,15) relative to its padded 320 x 96 texture.
-const ENTER = 500, LANES_IN = 1000;
+const ENTER = 500, EXIT = 150, LANES_IN = 1000;
 // Full sHUD enters from (-21,-43). The 030 slot needs a shorter
 // vertical travel to keep the first visible frame inside the grid.
 const START = { x: -21, y: -10, scale: .75 };
@@ -12,6 +12,33 @@ function pose(ms) {
     const t = progress(ms, ENTER);
     return { x: START.x - START.x * t, y: START.y - START.y * t,
         scale: START.scale + (1 - START.scale) * t, alpha: t };
+}
+// A confirmed successor can share one 320 x 96 texture for 500 ms.
+// Keep the departing icon isolated from both text labels. The incoming
+// distance and street appear together with the new arrow.
+function handoff(before, after, elapsed) {
+    if (elapsed >= ENTER) return after;
+    const frame = elapsed < EXIT ? Buffer.alloc(after.length) : Buffer.from(after);
+    // The full donor surface has space for both arrows. In High3 use
+    // exclusive intervals so opposite directions never overlap, including
+    // in the first frame after a delayed tick.
+    const old = elapsed < EXIT, src = old ? before : after;
+    const u = old ? progress(elapsed,EXIT) : progress(elapsed-EXIT,ENTER-EXIT);
+    const scale = old ? 1 + .33*u : .75 + .25*(1-(1-u)*(1-u));
+    const cx = old ? 46 + 12*u : 46 - 12*(1-u)*(1-u);
+    const cy = old ? 48 + 57*u : 48 - 22*(1-u)*(1-u);
+    const alpha = old ? .65*(1-u) : .55 + .45*u;
+    for (let y=0; y<96; ++y) {
+        const sy = Math.floor(48 + (y+.5-cy)/scale);
+        for (let x=0, j=y*320*4; x<82; ++x,j+=4) {
+            const sx = Math.floor(46 + (x+.5-cx)/scale);
+            if (sx<0 || sx>=82 || sy<0 || sy>=96) { frame.writeUInt32LE(0,j); continue; }
+            const i = (sy*320+sx)*4;
+            frame[j]=src[i]; frame[j+1]=src[i+1]; frame[j+2]=src[i+2];
+            frame[j+3]=Math.round(src[i+3]*alpha);
+        }
+    }
+    return frame;
 }
 // A replacement uses the same slot. Never carry the previous arrow
 // forward while the new direction is already in force.
@@ -51,7 +78,7 @@ function phase(previous, m, distance) {
     const same = continuous && step(previous) === step(m) && previous.uid === m.uid &&
         (m.uid || previous.road === m.road);
     // Retire the old cue only on promotion of its explicitly listed
-    // successor. Never carry the old pixels across this transition.
+    // successor. Ordinary reroutes never qualify for an exit animation.
     const passed = !!(continuous && previous.successor && !previous.successor.unreliable &&
         previous.uid > 0 && m.uid > previous.uid && m.uid === previous.successor.uid &&
         previous.successor.kind === m.kind && previous.successor.dir === m.dir);
@@ -85,4 +112,16 @@ function camera(last, turn, passed, metres, now) {
     return { key, initial, mode, until, at:now, zoom };
 }
 
-module.exports = { camera, phase, ENTER, LANES_IN, MIN, pose, tracks, step, opacity };
+// A revised strip never shows revoked guidance. Fade just the new
+// coverage. Existing lines and unchanged arrows remain at full contrast.
+function revise(before, after, elapsed, near) {
+    if (elapsed >= LANES_IN) return after;
+    const frame = Buffer.from(after);
+    const fade = (near ? .20 : .45)*(1-progress(elapsed,LANES_IN));
+    for (let i=3; i<after.length; i+=4) {
+        const gain = after[i]-before[i];
+        if (gain>0) frame[i] -= Math.round(gain*fade);
+    }
+    return frame;
+}
+module.exports = { EXIT, revise, handoff, camera, phase, ENTER, LANES_IN, MIN, pose, tracks, step, opacity };

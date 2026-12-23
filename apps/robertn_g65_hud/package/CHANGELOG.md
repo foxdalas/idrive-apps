@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Animate confirmed maneuver changes and new lane recommendations.
+Synchronize side boundaries with observed traffic. Add camera entrances,
+the G65 European ferry icon, and optional BMW tunnel, border and toll
+symbols. Record short HUD grants interrupted by another window.
+
 ## 0.2.0
 
 Road view adjusts perspective on approach and briefly widens between

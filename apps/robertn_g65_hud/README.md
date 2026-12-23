@@ -63,7 +63,10 @@ node tools/replay-road.js cluster-render.log
 node tools/replay-road.js cluster-render.log new-output-dir
 ```
 
-The second command produces transparent PNGs plus timeline.json. The
+The second command produces transparent PNGs, timeline.json and a
+local index.html with playback, stepping and speed control. For paired
+playback append a previous output directory from the same recording
+as the third argument. Frame timestamps and reset flags must match. The
 first reports the retained observation count, breaks and geometry source
 statistics. Combine rotated logs oldest first if needed. The replay uses
 quantized inputs and one frame per observation, not an optical recording.
@@ -86,7 +89,9 @@ first. Scan the QR code to copy those lines as plain text, or photograph
 the page. No network, external service, or second app is required. The
 code contains timestamps, the build version and fixed display events.
 It cannot encode an address, coordinates, SDK messages or a phone ID.
-The text is sent before the QR. A failed image leaves the rows available.
+A transition from a shown slot directly into a wait records a grant
+duration bucket before the wait reason. This measures reported slot
+ownership, not optical visibility. The text is sent before the QR. A failed image leaves the rows available.
 
 If Maps is installed, open its **Logs** page after the test and choose
 **Save logs**. The snapshot can include up to 700 recent display events
@@ -140,12 +145,12 @@ artwork. Unsupported glyphs can cause a label to be omitted.
 | --- | --- | --- |
 | Approach | ManeuverPhase vocabulary | 030 estimates phase from the displayed distance. See below |
 | New turn | 500 ms, fade in, 75 to 100 percent, 21 px right and 43 px down | Same timing and horizontal motion. Vertical travel is 10 px to fit the grid |
-| Replacement | Old cue fades, moves 28 px right and 57 px down, scales to 133 percent in 500 ms as the new cue arrives | Retire the previous instruction immediately. Start the new one at 86% scale with a shorter, eased translation over 500 ms |
+| Replacement | Old cue fades, moves 28 px right and 57 px down, scales to 133 percent in 500 ms as the new cue arrives | For confirmed successors beyond 80 m, retire the arrow over 150 ms then enter over 350 ms. Other replacements discard the old cue immediately |
 | Lane arrows | Below the street, 32 px masks, 1000 ms fade in | 24 px masks on the right, same entrance time. Invalid or withdrawn data clears immediately |
 | Phone label | First step, current road above 3 km, maneuver cue up to 3 km | Uses the displayed distance, which may be rounded. Uses current road when cue text is missing |
 | Road | Default segment entrance of 1000 ms | Same entrance duration. Schematic, up to three lanes |
 | Lead vehicle | G65 sHUD Driving meshes and default 500 ms appearance | Seven pre-rendered rear views with adapted scale and lighting |
-| Camera | Full appearance and transitions unverified | Amber symbol, fixed position while Road view is on |
+| Camera | Full appearance and transitions unverified | Amber symbol with a 500 ms entrance and moving section brackets. Clear immediately on loss |
 
 With motion enabled, Road view adapts the G65 CameraStateUseCase
 thresholds to the displayed distance. Inside 200 m the perspective
@@ -155,6 +160,14 @@ successor from maneuver mode, a turn more than 80 m and at most
 70 m. Scale and smoothing are High3 choices. This schematic moves
 the road and observed vehicles together around a fixed cursor.
 It does not recover road geometry or calibrated optical alignment.
+
+A successor transition requires the same route, a reliable advertised
+next event, a matching event ID and direction, and a visible settled
+instruction. Only the outgoing icon remains during its exit. The new
+distance, caption and lane recommendations appear with the new arrow.
+A suspension cancels this transition. The divided timing and horizontal
+travel are High3 adaptations. Revised lane strips remove obsolete pixels
+immediately and fade in added coverage over one second.
 
 The entrance starts on a reported grant. A turn at or below 300 metres
 that has already waited at least 500 ms appears at full opacity.
@@ -193,7 +206,11 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   the available exit number. A preferred lane must also be highlighted.
 - With street names enabled, BMW Road view can show a named junction
   within 500 m before the main turn. Cameras and bends take priority.
-  If the combined query fails, bend-only polling resumes for a minute.
+  The same Road view cell can show a tunnel, toll or border symbol
+  with a confirmed approach distance within 500 m. These are local
+  symbols. Cameras and bends have priority. If the combined query
+  fails, polling falls back to junctions and bends, then bends alone
+  for a minute if necessary. Availability on a car is unverified.
   The HUD log tracks perspective and junction changes. BMW guiding
   steps, maneuver groups and restrictions are diagnostic only.
 - Road view requests BMW dangerous curves during native guidance only.

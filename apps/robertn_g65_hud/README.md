@@ -57,13 +57,20 @@ Cluster renderer with `over_stock` support; an older renderer ignores it.
 ## Hide BMW speed (test)
 
 A test, not a feature. The setting is off whenever the app starts and is
-never saved. While it is on, the car stands (Road view's ego speed is 0;
-no fresh speed counts as unknown) and our HUD shows something, the app
-draws an opaque black box over the place where KOMBI draws its own speed
+never saved. It fails closed: the box needs positive evidence that the
+car stands, both a fresh Road view ego speed (an accepted sample less
+than 300 ms old, valid, not negative, below 0.3 m/s) and the car's own
+confirmed driving direction "standing" (`chassis.SpeedAcceleration`
+`drivingDirection`, read only while the test is on), and our turn
+actually visible (not held, not waiting for its grant). Unknown, stale,
+invalid or negative speed, or any other direction, means no box. While
+all of that holds, the app draws an opaque black box over the place where KOMBI draws its own speed
 and speed limit sign (x 157-397, y 286-377 of the 800 x 480 HUD slot,
 with a 6 px margin), a 2 px dim white outline just outside it and the
-word TEST to its right. As soon as the car moves the box goes and the
-setting switches itself off. The log has the setting going on and off,
+word TEST to its right. Any evidence of motion (0.3 m/s or more either
+way, or a moving direction) removes the box at once and switches the
+setting off. The app tells the renderer the test runs only while the box
+is allowed. The log has the setting going on and off,
 each time the box is shown or hidden and why (`speed test: ...`).
 
 On the HUD black adds no light, so the box shows nothing by itself. Look

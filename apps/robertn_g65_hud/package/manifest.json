@@ -218,6 +218,12 @@
         "number": "s",
         "duration": "s"
       }
+    },
+    "de.bmw.chassis.SpeedAcceleration": {
+      "instances": "1",
+      "attributes": {
+        "drivingDirection": "rs"
+      }
     }
   },
   "services": {

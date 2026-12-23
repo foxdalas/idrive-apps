@@ -263,7 +263,7 @@ class Projection {
             this.client.overStock = this.setting('overStock');
             // The speed test needs the car's speed: Road view's ego speed.
             this.sources.roadView(!!this.art.vehicles && (this._contextWanted('roadView') || this._contextWanted('hideSpeedTest')));
-            this.client.hudTest = !!this.setting('hideSpeedTest');
+            this.sources.standstill(this._contextWanted('hideSpeedTest'));
             const traffic = this.sources.traffic;
             if (!traffic.active || !this.setting('recordRoad')) traffic.trace = null;
             else if (!traffic.trace) traffic.trace = new Trace();
@@ -346,6 +346,7 @@ class Projection {
             }
             // A whole RGBA texture routinely fills Node's write buffer.
             // Check the lease BEFORE a frame write, even on continuous data.
+            this._speedGate(p);
             this._heartbeat(now);
             if (p.state === 'turn') {
                 const r = this.resumeRoute;
@@ -615,32 +616,57 @@ class Projection {
         const a = turn.alpha == null || turn.alpha > motion.MIN ? 1 : motion.MIN;
         if (pic.alpha !== a) this._opacity(pic, a);
     }
-    // "Hide BMW speed (test)", never saved: an opaque box over KOMBI's speed
-    // while the car stands (speed 0) and our HUD is shown. Moving switches
-    // the test off at once. Every change is logged.
-    _speedTest() {
+    // "Hide BMW speed (test)", never saved. It fails closed: the box shows
+    // only on positive evidence that the car stands (a fresh, valid Road
+    // view ego speed, not negative, below 0.3 m/s, AND the car's own
+    // confirmed driving direction "standing") while our turn is actually
+    // visible. Unknown, invalid, stale or negative: no box, no flag.
+    // Evidence of motion switches the test off at once. Logged throughout.
+    // _speedGate runs before the heartbeat, so the renderer hears hud_test
+    // only while the box is allowed; _speedTest draws or removes it after
+    // this tick's layers are settled.
+    _speedGate(p) {
         const on = !!this.setting('hideSpeedTest');
         if (on !== !!this.speedTestOn) this.log.info('speed test: ' + (on ? 'on' : 'off'));
         this.speedTestOn = on;
         let gate = 'off';
         if (on) {
-            const v = this.sources.traffic.speed();
-            const ours = [...this.pictures.values()].some((p) => p.name !== 'cover' && p.shown);
-            if (v != null && v > STANDING) {
+            const t = this.sources.traffic, v = t.speed(), dir = this.sources.direction;
+            if ((v != null && Math.abs(v) >= STANDING) || dir === 'moving') {
                 gate = 'moving';
-                this.log.info('speed test: the car moves (' + Math.round(v * 3.6) + ' km/h), switched off');
+                this.log.info('speed test: the car moves (' + (v != null ? Math.round(Math.abs(v) * 3.6) + ' km/h' : 'driving direction') + '), switched off');
                 this.speedTestOn = false;
-                this.client.hudTest = false;
                 setImmediate(() => this.ctx.settings.set('hideSpeedTest', false));
-            } else if (v == null) gate = 'speed unknown';
-            else if (!ours) gate = 'HUD not shown';
+            } else if (!t.standing()) gate = 'no fresh standstill speed';
+            else if (dir !== 'standing') gate = 'standstill not confirmed';
+            else if (p.state !== 'turn' || !this._turnVisible()) gate = 'turn not shown';
             else gate = 'shown';
         }
+        this.coverAllowed = gate === 'shown';
+        this.client.hudTest = this.coverAllowed;
         if (gate !== this.coverGate && (gate === 'shown' || this.coverGate === 'shown' || on))
-            this.log.info('speed test: cover ' + (gate === 'shown' ? 'shown' : 'hidden (' + gate + ')'));
+            this.log.info('speed test: cover ' + (gate === 'shown' ? 'allowed' : 'hidden (' + gate + ')'));
         this.coverGate = gate;
-        if (gate === 'shown') this._picture('cover', Cover.COVER, 'cover', Cover.picture);
-        else this._remove('cover');
+    }
+    // Our turn layer, drawn and at more than its waiting opacity: not held,
+    // not waiting for its grant.
+    _turnVisible() {
+        const t = this.pictures.get('turn');
+        return !!t && t.shown && !t.held && !this.held && t.alpha != null && t.alpha > motion.MIN;
+    }
+    _speedTest() {
+        const show = this.coverAllowed && this._turnVisible();
+        if (!show && this.coverAllowed) {
+            // The turn went in this tick: no box, and the flag goes too.
+            this.coverAllowed = this.client.hudTest = false;
+            this.log.info('speed test: cover hidden (turn not shown)');
+            this.coverGate = 'turn not shown';
+        }
+        if (show) {
+            const had = this.pictures.has('cover');
+            this._picture('cover', Cover.COVER, 'cover', Cover.picture);
+            if (!had) this.log.info('speed test: cover shown');
+        } else this._remove('cover');
     }
     _picture(name, rect, key, render) {
         let pic = this.pictures.get(name);

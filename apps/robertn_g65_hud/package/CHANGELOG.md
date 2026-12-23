@@ -63,6 +63,11 @@ your lane and the lanes beside it, following the car sideways smoothly
 between reports. The car does not say what kind of line separates the
 lanes, so no lane lines are painted (as in the G65 for unknown lines).
 
+The G65 ego icon floats above the road, leaning into turns, tinted green
+while the assistance holds the car and yellow to red ahead of a sharp
+bend; with ACC on, the G65 distance carpet runs from the icon to the
+car ahead, growing and fading as in the G65.
+
 ## 0.2.8
 
 The turn's approach phase now follows BMW navigation's guiding step, as

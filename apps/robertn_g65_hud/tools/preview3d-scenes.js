@@ -21,9 +21,18 @@ function dynamicRoad(sc) {
     sc.dynamic(new DynamicRoad(new Gaps(null)).update(VIEW));
     sc.brightness(1, 0, 0);
 }
+// ACC following a car 35 m ahead in the ego lane, LSA on both sides.
+function acc(sc) {
+    dynamicRoad(sc);
+    const lateral = { left: 'ACTIVE', right: 'ACTIVE', nextLeft: 'INACTIVE', nextRight: 'INACTIVE' };
+    sc.carpet.update({ keepDistance: 'ACTIVE', lateral, scene: 'DYNAMIC', mask: 'COMBINED_MASK',
+        target: { x: 35, egoLane: true }, stopLine: null }, 0);
+    sc.icon.update({ keepDistance: 'ACTIVE', lateral, accActive: true, yawRate: 0, steering: 0, warningLevel: 0 }, 0);
+}
 const SCENES = [
     { name: 'static-road', setup: staticRoad },
-    { name: 'dynamic-road', setup: dynamicRoad }
+    { name: 'dynamic-road', setup: dynamicRoad },
+    { name: 'acc', setup: acc }
 ];
 function list() { return SCENES; }
 function run(s) {

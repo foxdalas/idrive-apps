@@ -17,6 +17,21 @@ const SCENE = {
     'Surface.Scene.Road.tarmacBrightDynamic': 0xFF424B59,
     'Surface.Scene.Road.TarmacDark': 0xFF253445
 };
+// Iconic element colour sets, steps one to eight (Part E A.5, efficient
+// theme): IconicElement, .ADAS, .Warning, .WarningAcute. Steps 1-2 feed
+// Gradient_L, 3-4 Gradient_R, 5-6 Gradient_Edge, 7-8 Gradient_Back.
+const ICON = {
+    Blue: [0x6F9DE7, 0xF0F5FC, 0x6B98E0, 0x587DB8, 0xFAFCFE, 0xBFD3F4, 0x2C3E5C, 0x587DB8],
+    Green: [0x81FF68, 0x81FF68, 0x37CA2B, 0x0AEF14, 0xA0EC9E, 0x8EE48C, 0x32AF29, 0x32AC29],
+    Yellow: [0xFFFBB0, 0xFFFDDB, 0xEDE001, 0xFFD200, 0xFCEE30, 0xFCF12A, 0xD5CA0C, 0xD0C410],
+    Red: [0xFE6666, 0xFC8383, 0xCF1515, 0xFF0004, 0xE97F7E, 0xDE5E5D, 0xD20808, 0xCE0808]
+};
+// The four sets as 32 RGB triples: set-major, then L, R, Edge, Back.
+function iconSets() {
+    const out = [];
+    for (const set of ['Blue', 'Green', 'Yellow', 'Red']) for (const h of ICON[set]) out.push.apply(out, argb(0xFF000000 | h).slice(0, 3));
+    return out;
+}
 // The token for a ColorTokens path, else the scene file's default.
 function token(pack, path) {
     if (SCENE[path] !== undefined) return argb(SCENE[path]);
@@ -25,4 +40,4 @@ function token(pack, path) {
     if (!Array.isArray(o)) throw new Error('no colour token ' + path);
     return o.length === 3 ? o.concat([1]) : o;
 }
-module.exports = { THEME, SCENE, token, argb };
+module.exports = { THEME, SCENE, ICON, iconSets, token, argb };

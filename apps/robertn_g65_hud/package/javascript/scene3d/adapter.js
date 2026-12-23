@@ -311,6 +311,12 @@ class Adapter {
         this._send({ op: 'animate', ref: val.ref, anim, keys: keys.map((k) => fmt(Math.round(k[0])) + ':' +
             k.slice(1).map(fmt).join(',')).join(' '), loop: 0, interp: interp || 'linear' });
     }
+    // A part uniform (float, vec3 or vec4) animated by the renderer.
+    animateUniform(layer, no, anim, name, keys, interp) {
+        this._send({ op: 'animate', ref: layer.ref, part: no, anim, property: 'uniform', name,
+            keys: keys.map((k) => fmt(Math.round(k[0])) + ':' + k.slice(1).map(fmt).join(',')).join(' '),
+            loop: 0, interp: interp || 'linear' });
+    }
     stop(val, anim) { this._send({ op: 'stop', ref: val.ref, anim }); }
     link(layer, no, name, val) {
         if (layer.links >= this.caps.links) throw new Error('layer ' + layer.ref + ' has ' + this.caps.links + ' links');

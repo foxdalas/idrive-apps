@@ -21,7 +21,7 @@ uniform vec4 u_i0[${MASK_CAP}];
 uniform vec4 u_i1[${MASK_CAP}];
 uniform vec4 u_i2[${MASK_CAP}];
 uniform float u_IsPathMasking;
-uniform vec2 u_mask;
+uniform vec3 u_mask;
 out vec3 v_clip;
 out vec2 v_uv;
 out vec4 v_fade;
@@ -112,5 +112,5 @@ function maskRows(pieces) {
     return pieces.map((p) => [-p[0][0], p[0][1], -p[1][0], p[1][1], -p[2][0], p[2][1], -p[3][0], p[3][1], 1, 1, 1, 1]);
 }
 // Mask type → width and edge fading (RoadMaskSettings).
-const MASK = { NO_MASK: null, REDUCED_MASK: [13, 0.7], COMBINED_MASK: [90, 0.9], ANIMATION_MS: 1000 };
+const MASK = { NO_MASK: null, REDUCED_MASK: [13, 0.7, 0], COMBINED_MASK: [90, 0.9, 0], ANIMATION_MS: 1000 };
 module.exports = { FRAME, MASK_CAP, MASK_VS, MASK_FS, DRIVE_VS, DRIVE_FS, reduced, maskRows, MASK };

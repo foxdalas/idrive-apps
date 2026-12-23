@@ -46,6 +46,27 @@ class Scene3D {
         this.state = { camera: camera.STATES.DEFAULT, pose: [0, 0, 0], brightness: 0, scene: 'EMPTY',
             colorize: [0, 0, 0], mask: 'NO_MASK', road: null, roadFading: 'dynamic' };
         this.built = false;
+        const { Icon } = require('./icon');
+        const { Carpet } = require('./acc');
+        this.icon = new Icon(this);
+        this.carpet = new Carpet(this);
+        this.elements = [this.carpet, this.icon];
+    }
+    // A scene texture as a renderer asset, once per connection.
+    texture(name) {
+        if (this.textures.has(name)) return this.textures.get(name);
+        const t = this.pack.texture(name);
+        let px = t.pixels, format = 'r8';
+        if (t.format !== 'r8') {
+            format = 'rgba8';
+            const n = t.w * t.h, out = Buffer.alloc(n * 4, 255);
+            for (let i = 0; i < n; ++i) px.copy(out, i * 4, i * 3, i * 3 + 3);
+            px = out;
+        }
+        const wrap = (w) => ({ Repeat: 'repeat', Mirror: 'mirror' })[w] || 'clamp';
+        const ref = this.adapter.asset({ format, w: t.w, h: t.h, sampling: 'bilinear', wrap_u: wrap(t.wrapU), wrap_v: wrap(t.wrapV) }, px);
+        this.textures.set(name, ref);
+        return ref;
     }
     // A new connection: make everything again from the state we hold.
     build() {
@@ -64,7 +85,9 @@ class Scene3D {
         this.canvasR = a.canvas({ w: 800, h: 240, depth: 0, clear: '0 0 0 1', samples: 4 });
         this.canvasD = a.canvas({ w: 800, h: 240, depth: 1, clear: '0 0 0 0', samples: 4 });
         this.roadLayers = new Map();
+        this.textures = new Map();
         this._buildComposites();
+        for (const e of this.elements) e.build();
         this.built = true;
         this._applyRoad(true);
         return true;
@@ -163,9 +186,7 @@ class Scene3D {
         if (m) {
             const from = this.maskWidth || m;
             this.maskWidth = m;
-            a._send({ op: 'animate', ref: l.ref, part: 1, anim: 1, property: 'uniform', name: 'u_mask',
-                keys: anim.eased(from, m, compose.MASK.ANIMATION_MS).map((k) => Math.round(k[0]) + ':' + k.slice(1).join(',')).join(' '),
-                loop: 0, interp: 'linear' });
+            a.animateUniform(l, 1, 1, 'u_mask', anim.eased(from, m, compose.MASK.ANIMATION_MS));
         }
     }
     _roadUniforms(e) {
@@ -261,7 +282,9 @@ class Scene3D {
             this.clearAt = null;
             this.road({ lanes: [], boundaries: [], highlight: [] });
         }
-        if (this.built) this.adapter.tick(now);
+        if (!this.built) return;
+        for (const e of this.elements) if (e.tick) e.tick(now);
+        this.adapter.tick(now);
     }
 }
 module.exports = { Scene3D, SETTINGS, uniformDefaults };

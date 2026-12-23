@@ -132,13 +132,6 @@
         "currentLaneGuiding": "rs"
       }
     },
-    "de.bmw.infotainment.navigation.ADAS": {
-      "instances": "1",
-      "attributes": {
-        "curveProfileNavGraph2": "r",
-        "estimatedSpeedProfileNavGraph2": "r"
-      }
-    },
     "de.bmw.infotainment.navigation.guiding.GuidanceEventList": {
       "instances": "Main_Instance",
       "methods": [

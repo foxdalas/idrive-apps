@@ -1,0 +1,1314 @@
+{
+ "de.bmw.dass.pad.communication.RoadOutputAssistedDrivingView": {},
+ "de.bmw.environmentalmodel.DAADataServer": {},
+ "de.bmw.environmentalmodel.LaneBoundaries": {},
+ "de.bmw.infotainment.KombiIF": {
+  "basicConfigKombi": {
+   "get": true,
+   "notify": true
+  },
+  "configurationHUD": {
+   "get": true,
+   "notify": true
+  },
+  "configurationHUD2": {
+   "get": true,
+   "notify": true
+  },
+  "dataInstrumentPack": {
+   "get": true,
+   "notify": true
+  },
+  "displayRangeElectricVehicle": {
+   "get": true,
+   "notify": true
+  },
+  "extendedCCMessage": {
+   "get": false,
+   "notify": false
+  },
+  "hudSelection": {
+   "get": false,
+   "notify": false
+  },
+  "kombiSelection": {
+   "get": false,
+   "notify": false
+  },
+  "operationBordcomputer": {
+   "get": false,
+   "notify": false
+  },
+  "operationConfigKombi": {
+   "get": false,
+   "notify": false
+  },
+  "operationDateWintertimeSummertime": {
+   "get": false,
+   "notify": false
+  },
+  "operationTimeDateUTC": {
+   "get": false,
+   "notify": false
+  },
+  "rangeMapInformation": {
+   "get": false,
+   "notify": false
+  },
+  "receiptInstrumentRequest": {
+   "get": false,
+   "notify": false
+  },
+  "routeDestinationElectricHybrid": {
+   "get": false,
+   "notify": false
+  },
+  "standardCCMessage": {
+   "get": false,
+   "notify": false
+  },
+  "statusActiveCCMessage": {
+   "get": true,
+   "notify": true
+  },
+  "statusAutomaticServiceCallTrigger": {
+   "get": true,
+   "notify": true
+  },
+  "statusAutomaticServiceCallTriggerExt": {
+   "get": true,
+   "notify": true
+  },
+  "statusBOSExternalDisplay": {
+   "get": true,
+   "notify": true
+  },
+  "statusBordcomputerAverage": {
+   "get": true,
+   "notify": true
+  },
+  "statusBordcomputerElectricData": {
+   "get": true,
+   "notify": true
+  },
+  "statusBordcomputerStatus2": {
+   "get": true,
+   "notify": true
+  },
+  "statusBordcomputerTravelData": {
+   "get": true,
+   "notify": true
+  },
+  "statusBordcomputerTravelStart": {
+   "get": true,
+   "notify": true
+  },
+  "statusConfigurationKombi5": {
+   "get": true,
+   "notify": true
+  },
+  "statusConsumptionAverageElectricVehicle": {
+   "get": true,
+   "notify": true
+  },
+  "statusConsumptionValueECOa": {
+   "get": true,
+   "notify": true
+  },
+  "statusConsumptionValueECOb": {
+   "get": true,
+   "notify": true
+  },
+  "statusConsumptionValueECOc": {
+   "get": true,
+   "notify": true
+  },
+  "statusConsumptionValueRegularA": {
+   "get": true,
+   "notify": true
+  },
+  "statusConsumptionValueRegularB": {
+   "get": true,
+   "notify": true
+  },
+  "statusConsumptionValueRegularC": {
+   "get": true,
+   "notify": true
+  },
+  "statusDisplayElectricalPowerDistribution": {
+   "get": true,
+   "notify": true
+  },
+  "statusDisplayMileageSailing": {
+   "get": true,
+   "notify": true
+  },
+  "statusDrivingStyleDisplay": {
+   "get": true,
+   "notify": true
+  },
+  "statusECORange": {
+   "get": true,
+   "notify": true
+  },
+  "statusECORangeWon": {
+   "get": true,
+   "notify": true
+  },
+  "statusEfficiencyValueElectricVehicle1": {
+   "get": true,
+   "notify": true
+  },
+  "statusEfficiencyValueElectricVehicle2": {
+   "get": true,
+   "notify": true
+  },
+  "statusEfficiencyValueElectricVehicle3": {
+   "get": true,
+   "notify": true
+  },
+  "statusEfficiencyValueHybrid1": {
+   "get": true,
+   "notify": true
+  },
+  "statusEfficiencyValueHybrid2": {
+   "get": true,
+   "notify": true
+  },
+  "statusEfficiencyValueHybrid3": {
+   "get": true,
+   "notify": true
+  },
+  "statusHUDSelection": {
+   "get": true,
+   "notify": true
+  },
+  "statusKombiExternalDisplay": {
+   "get": true,
+   "notify": true
+  },
+  "statusKombiSelection": {
+   "get": true,
+   "notify": true
+  },
+  "statusKombiSelectionAvailability": {
+   "get": true,
+   "notify": true
+  },
+  "statusMenuCCMessage": {
+   "get": true,
+   "notify": true
+  },
+  "statusRangeTankStatus": {
+   "get": true,
+   "notify": true
+  },
+  "statusShowTimeDate": {
+   "get": true,
+   "notify": true
+  },
+  "statusTimeDate": {
+   "get": true,
+   "notify": true
+  },
+  "statusTimerExt": {
+   "get": true,
+   "notify": true
+  },
+  "statusWelcomeAnimation": {
+   "get": true,
+   "notify": true
+  },
+  "terminCBS": {
+   "get": false,
+   "notify": false
+  },
+  "timeDate": {
+   "get": false,
+   "notify": false
+  },
+  "timeDateUTC": {
+   "get": true,
+   "notify": true
+  },
+  "timerExt": {
+   "get": false,
+   "notify": false
+  }
+ },
+ "de.bmw.infotainment.a4a.carplay.CarPlayManager": {
+  "entryButtonSetup": {
+   "get": true,
+   "notify": true
+  },
+  "projectedGuidanceActive": {
+   "get": true,
+   "notify": true
+  },
+  "projectedGuidanceMetadataAvailable": {
+   "get": true,
+   "notify": true
+  },
+  "projectedSpeechActive": {
+   "get": true,
+   "notify": true
+  },
+  "projectedTelephonyActive": {
+   "get": true,
+   "notify": true
+  }
+ },
+ "de.bmw.infotainment.connectivity.telephony.ConnectivityAggregator": {
+  "aggregatedCallState": {
+   "get": true,
+   "notify": true
+  }
+ },
+ "de.bmw.infotainment.connectivity.telephony.VoiceCall": {
+  "audioZone": {
+   "get": true,
+   "notify": true
+  },
+  "contactID": {
+   "get": true,
+   "notify": true
+  },
+  "duration": {
+   "get": true,
+   "notify": true
+  },
+  "headrestAudio": {
+   "get": true,
+   "notify": true
+  },
+  "modem": {
+   "get": true,
+   "notify": true
+  },
+  "multiparty": {
+   "get": true,
+   "notify": true
+  },
+  "name": {
+   "get": true,
+   "notify": true
+  },
+  "number": {
+   "get": true,
+   "notify": true
+  },
+  "pictureSource": {
+   "get": true,
+   "notify": true
+  },
+  "state": {
+   "get": true,
+   "notify": true
+  },
+  "switchAudioToModem": {
+   "get": true,
+   "notify": true
+  },
+  "wideband": {
+   "get": true,
+   "notify": true
+  }
+ },
+ "de.bmw.infotainment.dataprivacy.privacysettings.PrivacySettings": {
+  "allSettings": {
+   "get": true,
+   "notify": true
+  },
+  "alwaysListening": {
+   "get": true,
+   "notify": true
+  },
+  "automaticTime": {
+   "get": true,
+   "notify": true
+  },
+  "chargeNow": {
+   "get": true,
+   "notify": true
+  },
+  "driverCameraSystem": {
+   "get": true,
+   "notify": true
+  },
+  "lastStateCall": {
+   "get": true,
+   "notify": true
+  },
+  "learningMap": {
+   "get": true,
+   "notify": true
+  },
+  "learningNavigation": {
+   "get": true,
+   "notify": true
+  },
+  "mapUpdate": {
+   "get": true,
+   "notify": true
+  },
+  "onlineDestinationAndDynamicPOI": {
+   "get": true,
+   "notify": true
+  },
+  "onlineRoutes": {
+   "get": true,
+   "notify": true
+  },
+  "onlineTraffic": {
+   "get": true,
+   "notify": true
+  },
+  "parking": {
+   "get": true,
+   "notify": true
+  },
+  "remote360": {
+   "get": true,
+   "notify": true
+  },
+  "remoteIncar": {
+   "get": true,
+   "notify": true
+  },
+  "remoteIncarDwa": {
+   "get": true,
+   "notify": true
+  },
+  "remoteSoftwareUpdate": {
+   "get": true,
+   "notify": true
+  },
+  "remoteTheftRecorder": {
+   "get": true,
+   "notify": true
+  },
+  "siriusConnected": {
+   "get": true,
+   "notify": true
+  },
+  "speech": {
+   "get": true,
+   "notify": true
+  },
+  "speedLimitNcap": {
+   "get": true,
+   "notify": true
+  },
+  "userProfileCloudSync": {
+   "get": true,
+   "notify": true
+  },
+  "vehicleFinder": {
+   "get": true,
+   "notify": true
+  },
+  "wakeUpWord": {
+   "get": true,
+   "notify": true
+  },
+  "weatherOnMap": {
+   "get": true,
+   "notify": true
+  }
+ },
+ "de.bmw.infotainment.fasus.FASuS": {
+  "controlConfigurationFAS": {
+   "get": false,
+   "notify": true
+  },
+  "dataMueEstimationNormalizationReply": {
+   "get": false,
+   "notify": false
+  },
+  "displayDriverAssistenceSystemLongitudinalGuidance": {
+   "get": false,
+   "notify": true
+  },
+  "displayDrivingAssistentSystemsMode": {
+   "get": false,
+   "notify": true
+  },
+  "displayForesight": {
+   "get": false,
+   "notify": true
+  },
+  "displayForesight2": {
+   "get": true,
+   "notify": true
+  },
+  "iDriveFAS": {
+   "get": false,
+   "notify": false
+  },
+  "iDriveFASExtended": {
+   "get": false,
+   "notify": false
+  },
+  "nightVision": {
+   "get": false,
+   "notify": false
+  },
+  "objectDataSideDriver": {
+   "get": true,
+   "notify": true
+  },
+  "objectDataSidePassenger": {
+   "get": true,
+   "notify": true
+  },
+  "operationZBEFAS": {
+   "get": false,
+   "notify": false
+  },
+  "parkingSpaceDataSideDriver": {
+   "get": true,
+   "notify": true
+  },
+  "parkingSpaceDataSidePassenger": {
+   "get": true,
+   "notify": true
+  },
+  "parkingSystemActivation3": {
+   "get": false,
+   "notify": false
+  },
+  "requestWarnBrakeCoordinatorDisplay": {
+   "get": true,
+   "notify": true
+  },
+  "statusCrossTrafficAlert": {
+   "get": true,
+   "notify": true
+  },
+  "statusDisplayFASManeuver": {
+   "get": true,
+   "notify": true
+  },
+  "statusDisplayFASParking": {
+   "get": true,
+   "notify": true
+  },
+  "statusDistanceSideProtectionLeft": {
+   "get": true,
+   "notify": true
+  },
+  "statusDistanceSideProtectionRight": {
+   "get": true,
+   "notify": true
+  },
+  "statusFAS": {
+   "get": false,
+   "notify": true
+  },
+  "statusIDriveFAS": {
+   "get": true,
+   "notify": true
+  },
+  "statusIDriveFASExtended": {
+   "get": true,
+   "notify": true
+  },
+  "statusNPITextMessage": {
+   "get": true,
+   "notify": true
+  },
+  "statusNextSpeedLimitRecognition": {
+   "get": true,
+   "notify": true
+  },
+  "statusNightVision": {
+   "get": true,
+   "notify": true
+  },
+  "statusOvertakeRecognition": {
+   "get": true,
+   "notify": true
+  },
+  "statusPDCDistanceFront2": {
+   "get": true,
+   "notify": true
+  },
+  "statusPDCDistanceRear2": {
+   "get": true,
+   "notify": true
+  },
+  "statusPDCStatusFunction": {
+   "get": true,
+   "notify": true
+  },
+  "statusParkingSystemDisclaimer": {
+   "get": true,
+   "notify": true
+  },
+  "statusParkingSystemDisplaySymbols": {
+   "get": true,
+   "notify": true
+  },
+  "statusParkingSystemDistance": {
+   "get": true,
+   "notify": true
+  },
+  "statusParkingSystemParkingSpotAllignment": {
+   "get": true,
+   "notify": true
+  },
+  "statusParkingSystemParkingSpotPopUp": {
+   "get": true,
+   "notify": true
+  },
+  "statusParkingSystemParkingSpotSound": {
+   "get": true,
+   "notify": true
+  },
+  "statusParkingSystemState2": {
+   "get": true,
+   "notify": true
+  },
+  "statusParkingSystemTextAndRequest": {
+   "get": true,
+   "notify": true
+  },
+  "statusPositioningInductiveCharging": {
+   "get": true,
+   "notify": true
+  },
+  "statusRequestEMS": {
+   "get": true,
+   "notify": true
+  },
+  "statusRoadSignConfigStatus": {
+   "get": true,
+   "notify": true
+  },
+  "statusSLITextMessage": {
+   "get": true,
+   "notify": true
+  },
+  "statusStateDrivingTrajectory": {
+   "get": true,
+   "notify": true
+  }
+ },
+ "de.bmw.infotainment.hmi.entrypoint.EntryPoint": {
+  "availability": {
+   "get": true,
+   "notify": false
+  },
+  "bookmarkable": {
+   "get": true,
+   "notify": false
+  },
+  "configIcon": {
+   "get": true,
+   "notify": false
+  },
+  "configPreviewText": {
+   "get": true,
+   "notify": false
+  },
+  "configText": {
+   "get": true,
+   "notify": false
+  },
+  "configurable": {
+   "get": true,
+   "notify": false
+  },
+  "focusId": {
+   "get": true,
+   "notify": false
+  },
+  "groupId": {
+   "get": true,
+   "notify": false
+  },
+  "groupState": {
+   "get": true,
+   "notify": true
+  },
+  "icon": {
+   "get": true,
+   "notify": false
+  },
+  "isGroupHeader": {
+   "get": true,
+   "notify": false
+  },
+  "listOrder": {
+   "get": true,
+   "notify": false
+  },
+  "previewIcon": {
+   "get": true,
+   "notify": false
+  },
+  "previewStateId": {
+   "get": true,
+   "notify": false
+  },
+  "previewText": {
+   "get": true,
+   "notify": false
+  },
+  "previewType": {
+   "get": true,
+   "notify": false
+  },
+  "priority": {
+   "get": true,
+   "notify": false
+  },
+  "selected": {
+   "get": true,
+   "notify": false
+  },
+  "text": {
+   "get": true,
+   "notify": false
+  },
+  "uuid": {
+   "get": true,
+   "notify": false
+  }
+ },
+ "de.bmw.infotainment.hmi.entrypoint.EntryPointManager": {},
+ "de.bmw.infotainment.hmi.remote.RemoteHmi": {
+  "capabilityMap": {
+   "get": true,
+   "notify": true
+  }
+ },
+ "de.bmw.infotainment.hmi.remote.RemoteHmiApplication": {
+  "applicationStack": {
+   "get": true,
+   "notify": true
+  },
+  "applicationState": {
+   "get": true,
+   "notify": true
+  },
+  "entryPoints": {
+   "get": true,
+   "notify": false
+  },
+  "uuid": {
+   "get": true,
+   "notify": false
+  }
+ },
+ "de.bmw.infotainment.hmi.resourcemanagement.ResourceBundle": {
+  "currentSize": {
+   "get": true,
+   "notify": true
+  },
+  "maxSize": {
+   "get": true,
+   "notify": false
+  },
+  "resourceHandleLimit": {
+   "get": true,
+   "notify": false
+  },
+  "uuid": {
+   "get": true,
+   "notify": false
+  }
+ },
+ "de.bmw.infotainment.hmi.resourcemanagement.ResourceManager": {},
+ "de.bmw.infotainment.hmi.resourcemanagement.StringBundle": {
+  "resourceHandles": {
+   "get": true,
+   "notify": false
+  },
+  "uuid": {
+   "get": true,
+   "notify": false
+  }
+ },
+ "de.bmw.infotainment.hmi.usecasemanagement.UseCaseInstance": {
+  "interactionState": {
+   "get": true,
+   "notify": false
+  }
+ },
+ "de.bmw.infotainment.hmi.usecasemanagement.UseCaseProvider": {
+  "useCaseMap": {
+   "get": true,
+   "notify": true
+  }
+ },
+ "de.bmw.infotainment.hmi.usecasemanagement.UseCaseRegistry": {
+  "useCaseIds": {
+   "get": true,
+   "notify": false
+  }
+ },
+ "de.bmw.infotainment.lifecycle.lifecycle.Lifecycle": {
+  "entertainmentModeTrigger": {
+   "get": true,
+   "notify": true
+  },
+  "powerStateDetailed": {
+   "get": true,
+   "notify": true
+  },
+  "powerStateDetailedExternal": {
+   "get": true,
+   "notify": true
+  },
+  "rseHmiMenu": {
+   "get": true,
+   "notify": true
+  },
+  "rseLock": {
+   "get": true,
+   "notify": true
+  },
+  "rseLowPowerMode": {
+   "get": true,
+   "notify": true
+  },
+  "theatreMode": {
+   "get": true,
+   "notify": true
+  }
+ },
+ "de.bmw.infotainment.navigation.ADAS": {
+  "chargeStationNavGraph2": {
+   "get": false,
+   "notify": false
+  },
+  "crossoverNavGraph2": {
+   "get": false,
+   "notify": false
+  },
+  "currentSegmentNavGraph2": {
+   "get": false,
+   "notify": false
+  },
+  "curveProfileNavGraph2": {
+   "get": false,
+   "notify": false
+  },
+  "destinationAddressNavGraph2": {
+   "get": false,
+   "notify": false
+  },
+  "energieProfileNavGraph2": {
+   "get": false,
+   "notify": false
+  },
+  "estimatedSpeedProfileNavGraph2": {
+   "get": false,
+   "notify": false
+  },
+  "intermediateGoalNavGraph2": {
+   "get": false,
+   "notify": false
+  },
+  "matchNavigationGraph": {
+   "get": false,
+   "notify": false
+  },
+  "navGraph": {
+   "get": false,
+   "notify": false
+  },
+  "navGraphExtended": {
+   "get": false,
+   "notify": false
+  },
+  "navGraphExtendedLane": {
+   "get": false,
+   "notify": false
+  },
+  "navGraphExtendedSpeed": {
+   "get": false,
+   "notify": false
+  },
+  "navGraphExtendedSpeed2": {
+   "get": false,
+   "notify": false
+  },
+  "navGraphMapData": {
+   "get": false,
+   "notify": false
+  },
+  "navGraphSpeedHazardEvent": {
+   "get": false,
+   "notify": false
+  },
+  "navigationGPS1": {
+   "get": false,
+   "notify": false
+  },
+  "navigationGPS2": {
+   "get": false,
+   "notify": false
+  },
+  "navigationSystemInformation": {
+   "get": false,
+   "notify": false
+  },
+  "resynchronisationNavigationGraph": {
+   "get": false,
+   "notify": true
+  },
+  "routeDescriptionNavGraph2": {
+   "get": false,
+   "notify": false
+  },
+  "routeOffsetNavGraph2": {
+   "get": false,
+   "notify": false
+  },
+  "slopeProfileNavGraph2": {
+   "get": false,
+   "notify": false
+  },
+  "specialStreetFormNavGraph2": {
+   "get": false,
+   "notify": false
+  },
+  "speedLimitProfileNavGraph2": {
+   "get": false,
+   "notify": false
+  },
+  "synchronisationNavigationGraph": {
+   "get": false,
+   "notify": false
+  },
+  "trafficJamNavGraph2": {
+   "get": false,
+   "notify": false
+  },
+  "trafficLightNavGraph2": {
+   "get": false,
+   "notify": false
+  },
+  "trafficSignNavGraph2": {
+   "get": false,
+   "notify": false
+  },
+  "typStreetProfileNavGraph2": {
+   "get": false,
+   "notify": false
+  }
+ },
+ "de.bmw.infotainment.navigation.guiding.Guidance": {
+  "additionalInformationEnabled": {
+   "get": true,
+   "notify": true
+  },
+  "allDestinationsInfo": {
+   "get": true,
+   "notify": true
+  },
+  "allowTpegOnlyForSpeedLimitWarnings": {
+   "get": true,
+   "notify": true
+  },
+  "automaticVoiceGuidanceEnabled": {
+   "get": true,
+   "notify": true
+  },
+  "cityHighwayMapPopupsEnabled": {
+   "get": true,
+   "notify": true
+  },
+  "conclusiveDart": {
+   "get": true,
+   "notify": true
+  },
+  "currentLaneGuiding": {
+   "get": true,
+   "notify": true
+  },
+  "currentRoad": {
+   "get": true,
+   "notify": true
+  },
+  "currentRoute": {
+   "get": true,
+   "notify": true
+  },
+  "currentTrafficSituation": {
+   "get": true,
+   "notify": true
+  },
+  "directionToMecca": {
+   "get": true,
+   "notify": true
+  },
+  "finalDestinationInfo": {
+   "get": true,
+   "notify": true
+  },
+  "generalWarningsEnabled": {
+   "get": true,
+   "notify": true
+  },
+  "guidanceState": {
+   "get": true,
+   "notify": true
+  },
+  "guidingPopupsEnabled": {
+   "get": true,
+   "notify": true
+  },
+  "guidingProvider": {
+   "get": true,
+   "notify": true
+  },
+  "isOnGuidableRoad": {
+   "get": true,
+   "notify": true
+  },
+  "junction3dViewEnabled": {
+   "get": true,
+   "notify": true
+  },
+  "junction3dViewInKombiEnabled": {
+   "get": true,
+   "notify": true
+  },
+  "nextDestinationInfo": {
+   "get": true,
+   "notify": true
+  },
+  "nextIntersection": {
+   "get": true,
+   "notify": true
+  },
+  "resumeGuidanceStatus": {
+   "get": true,
+   "notify": true
+  },
+  "saPaPopupsEnabled": {
+   "get": true,
+   "notify": true
+  },
+  "signboardPopupsEnabled": {
+   "get": true,
+   "notify": true
+  },
+  "speedLimitWarningsEnabled": {
+   "get": true,
+   "notify": true
+  },
+  "trafficFlowInRoutePreviewEnabled": {
+   "get": true,
+   "notify": true
+  },
+  "travelledDistance": {
+   "get": true,
+   "notify": true
+  },
+  "travelledTime": {
+   "get": true,
+   "notify": true
+  },
+  "visualizationInKombiNonNaviEnabled": {
+   "get": true,
+   "notify": true
+  },
+  "voiceGuidanceEnabled": {
+   "get": true,
+   "notify": true
+  },
+  "voiceGuidanceProfile": {
+   "get": true,
+   "notify": true
+  }
+ },
+ "de.bmw.infotainment.navigation.guiding.GuidanceEventList": {
+  "registeredViews": {
+   "get": true,
+   "notify": true
+  }
+ },
+ "de.bmw.infotainment.navigation.positioning.Positioning": {
+  "currentBuildingName": {
+   "get": true,
+   "notify": true
+  },
+  "currentLocation": {
+   "get": true,
+   "notify": true
+  },
+  "currentParkingDistrictName": {
+   "get": true,
+   "notify": true
+  },
+  "currentParkingLevelName": {
+   "get": true,
+   "notify": true
+  },
+  "currentParkingSpotName": {
+   "get": true,
+   "notify": true
+  },
+  "demoModeActive": {
+   "get": true,
+   "notify": true
+  },
+  "demoModeVelocity": {
+   "get": true,
+   "notify": true
+  },
+  "rawPositionData": {
+   "get": true,
+   "notify": true
+  }
+ },
+ "de.bmw.infotainment.navigation.projectedmodeguiding.ProjectedModeGuiding": {
+  "activeRouteChange": {
+   "get": true,
+   "notify": true
+  },
+  "currentLaneGuiding": {
+   "get": true,
+   "notify": true
+  },
+  "currentRoad": {
+   "get": true,
+   "notify": true
+  },
+  "waypoints": {
+   "get": true,
+   "notify": true
+  }
+ },
+ "de.bmw.infotainment.navigation.sichtabsicht.SichtAbsicht": {
+  "assistViewStatus": {
+   "get": true,
+   "notify": true
+  },
+  "configuration": {
+   "get": true,
+   "notify": true
+  },
+  "operatingState": {
+   "get": true,
+   "notify": true
+  },
+  "widgetConfiguration": {
+   "get": true,
+   "notify": true
+  }
+ },
+ "de.bmw.infotainment.personalization.SessionManager": {
+  "currentUserAccountReference": {
+   "get": true,
+   "notify": false
+  }
+ },
+ "de.bmw.infotainment.personalization.UserAccount": {
+  "avatar": {
+   "get": true,
+   "notify": true
+  },
+  "avatarType": {
+   "get": true,
+   "notify": true
+  },
+  "connectedDriveUsername": {
+   "get": true,
+   "notify": true
+  },
+  "creationDate": {
+   "get": true,
+   "notify": false
+  },
+  "emailAddress": {
+   "get": true,
+   "notify": true
+  },
+  "firstName": {
+   "get": true,
+   "notify": true
+  },
+  "gcid": {
+   "get": true,
+   "notify": true
+  },
+  "gender": {
+   "get": true,
+   "notify": true
+  },
+  "id": {
+   "get": true,
+   "notify": false
+  },
+  "lastLoginDate": {
+   "get": true,
+   "notify": true
+  },
+  "name": {
+   "get": true,
+   "notify": true
+  },
+  "pinAuthenticationLocked": {
+   "get": true,
+   "notify": true
+  },
+  "protection": {
+   "get": true,
+   "notify": true
+  },
+  "salutation": {
+   "get": true,
+   "notify": true
+  },
+  "synchronizationEnabled": {
+   "get": true,
+   "notify": true
+  },
+  "synchronizationStatus": {
+   "get": true,
+   "notify": true
+  },
+  "type": {
+   "get": true,
+   "notify": false
+  }
+ },
+ "de.bmw.infotainment.sdi.aap.androidautoprojectedmanager.AndroidAutoProjectedManager": {
+  "entryButtonVisibility": {
+   "get": true,
+   "notify": true
+  },
+  "featureConfiguration": {
+   "get": true,
+   "notify": true
+  },
+  "isVideoStreaming": {
+   "get": true,
+   "notify": true
+  },
+  "projectedGuidanceActive": {
+   "get": true,
+   "notify": true
+  },
+  "projectedGuidanceMetadataAvailable": {
+   "get": true,
+   "notify": true
+  },
+  "projectedSpeechActive": {
+   "get": true,
+   "notify": true
+  },
+  "showAttentionScreen": {
+   "get": true,
+   "notify": true
+  }
+ },
+ "de.bmw.infotainment.telematic.oap.AppBookmarks": {},
+ "de.bmw.infotainment.telematic.oap.AppStatus": {
+  "appStatus": {
+   "get": true,
+   "notify": true
+  },
+  "audioStatus": {
+   "get": true,
+   "notify": true
+  },
+  "hmiStatus": {
+   "get": true,
+   "notify": true
+  }
+ },
+ "de.bmw.infotainment.telematic.oap.PrivateEntryPoint": {},
+ "de.bmw.infotainment.telematic.oap.TriggersControl": {},
+ "de.bmw.infotainment.telematic.oap.WakeUpOnDemand": {},
+ "de.bmw.infotainment.telematic.oap.WodControl": {},
+ "de.bmw.infotainment.telematic.oapcontroller.OAPController": {
+  "systemState": {
+   "get": true,
+   "notify": true
+  }
+ },
+ "de.bmw.infotainment.telematic.provisioning.Provisioning": {
+  "environment": {
+   "get": true,
+   "notify": true
+  },
+  "isTestOTA": {
+   "get": true,
+   "notify": true
+  },
+  "lastTimestamp": {
+   "get": true,
+   "notify": true
+  },
+  "otaID": {
+   "get": true,
+   "notify": false
+  },
+  "provisioningAttributes": {
+   "get": true,
+   "notify": false
+  },
+  "provisioningDataState": {
+   "get": true,
+   "notify": true
+  },
+  "provisioningUpdateState": {
+   "get": true,
+   "notify": true
+  },
+  "updateStartable": {
+   "get": true,
+   "notify": true
+  }
+ },
+ "de.bmw.infrastructure.VehicleCondition": {
+  "RequestConditionVehicle": {
+   "get": false,
+   "notify": false
+  },
+  "StatusInteraction": {
+   "get": false,
+   "notify": false
+  },
+  "VehicleCondition": {
+   "get": false,
+   "notify": true
+  },
+  "WakeUpRegistrationFZM": {
+   "get": false,
+   "notify": false
+  },
+  "requestBusSubnetwork": {
+   "get": false,
+   "notify": false
+  },
+  "vehicleConditionNoCrc": {
+   "get": false,
+   "notify": true
+  }
+ },
+ "org.genivi.nodestatemanager.Consumer": {
+  "BootMode": {
+   "get": true,
+   "notify": true
+  },
+  "RestartReason": {
+   "get": true,
+   "notify": true
+  },
+  "ShutdownReason": {
+   "get": true,
+   "notify": true
+  },
+  "WakeUpReason": {
+   "get": true,
+   "notify": true
+  }
+ }
+}

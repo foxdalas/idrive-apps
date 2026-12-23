@@ -391,7 +391,13 @@ class Projection {
             return t ? Object.assign({}, panel, { tightness: t }) : panel;
         }
         const speed = this.sources.traffic.speed();
-        this.adas.poll(speed === null || Math.abs(speed) > 1.4, now);
+        // navigation.ADAS is not polled: on 030 its NavGraph2 profiles are
+        // setter-only (getter id 0), written by the head unit for the car,
+        // and a read in the manifest makes the app manager refuse the
+        // install (generateSomeipInterfaces). Chevrons keep the default
+        // tightness until another curvature source is wired. Tests set
+        // Adas030.READABLE to exercise the path.
+        if (Adas030.READABLE) this.adas.poll(speed === null || Math.abs(speed) > 1.4, now);
         const t = tightness(this.adas.severity(panel.range, now));
         this.bendLook = { epoch, side: panel.side, tightness: t !== 'default' && t };
         const estimate = this.adas.estimate(panel.range, now);

@@ -10,8 +10,12 @@ const A = require('../package/javascript/adas030');
 const { Art030 } = require('../package/javascript/art030');
 const { context, layout, warningTint } = require('../package/javascript/context030');
 const { harness } = require('./harness');
+const assert0 = require('assert');
+const A030 = require('../package/javascript/adas030').Adas030;
+assert0.strictEqual(A030.READABLE, false, 'navigation.ADAS is not read on 030');
+A030.READABLE = true; // exercise the dormant path
 const manifest = require('../package/manifest.json');
-assert.strictEqual(manifest.proxies[A.IFACE].attributes.estimatedSpeedProfileNavGraph2, 'r');
+assert.strictEqual(manifest.proxies[A.IFACE], undefined);
 
 assert.deepStrictEqual([0, 1, 2, 9, 49, 50, 62, 63, 'LESSTHAN_6_KM_S_H', '_46_MINUS_50_KM_S_H', 'X'].map(A.band),
     [5, 10, 15, 50, 250, null, null, null, 5, 50, null]);

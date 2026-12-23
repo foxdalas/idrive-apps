@@ -44,6 +44,12 @@ tightness steps, included in the app.
 **Own lane marker (experimental)** is now the G65's own-lane arrow: it
 starts under your lane and glides over 2.5 s to the lane navigation
 wants you in. With motion off it goes there at once.
+The app installs again. 0.2.8 asked the head unit to read two
+navigation profiles that on iDrive 7 030 can only be written, and the app
+manager refused the whole update (generateSomeipInterfaces), keeping the
+older version. The request is gone and a test now checks every manifest
+attribute against what 030 offers. Bend chevrons show the default
+tightness until another curvature source is wired.
 
 ## 0.2.8
 

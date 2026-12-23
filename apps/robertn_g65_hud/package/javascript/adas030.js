@@ -187,4 +187,6 @@ class Adas030 {
 function shut(p) {
     if (p && p.shutdown) Promise.resolve().then(() => p.shutdown()).catch(() => {});
 }
+// False on 030: the fields are setter-only and cannot be read by an app.
+Adas030.READABLE = false;
 module.exports = { Adas030, profile, speeds, band, warningLevel, radiusAt, severityOf, tightness, POLL_MS, TTL_MS, RADIUS_STEP, IFACE };

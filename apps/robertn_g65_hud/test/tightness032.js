@@ -9,6 +9,10 @@ const A = require('../package/javascript/adas030');
 const { Art030 } = require('../package/javascript/art030');
 const { context, layout } = require('../package/javascript/context030');
 const { harness } = require('./harness');
+const assert0 = require('assert');
+const A030 = require('../package/javascript/adas030').Adas030;
+assert0.strictEqual(A030.READABLE, false, 'navigation.ADAS is not read on 030');
+A030.READABLE = true; // exercise the dormant path
 const manifest = require('../package/manifest.json');
 
 assert.deepStrictEqual([0, 1, 2, 3, 4, 5, 6, null].map(A.tightness),
@@ -170,6 +174,6 @@ assert.deepStrictEqual([600, 400, 250, 150, 100, 60, 30].map(A.severityOf), [0, 
         a.stop(); await flush();
         assert.deepStrictEqual(shut, [1, 2]);
     }
-    assert.strictEqual(manifest.proxies[A.IFACE].attributes.curveProfileNavGraph2, 'r');
+    assert.strictEqual(manifest.proxies[A.IFACE], undefined, 'navigation.ADAS is not in the manifest: the app manager refuses a read of its setter-only fields');
     console.log('PASS chevron tightness from the ADAS curve radius: mapped, polled at 1 Hz only while needed, four variants');
 })().catch((e) => { console.error(e); process.exit(1); });

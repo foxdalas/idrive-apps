@@ -448,7 +448,13 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   the vehicle is unverified.
 - **Bend tightness.** SlopeHud draws its chevrons in four tightness
   variants from navigation's curve severity: 0 default, 1–2 min, 3–4
-  medium, 5 and more max. 030 sends no severity. While chevrons are up
+  medium, 5 and more max. 030 sends no severity. **Not read from 0.2.9:**
+  on 030 the `navigation.ADAS` NavGraph2 profiles are setter-only (the
+  head unit writes them for the car, getter id 0), and asking to read
+  them in the manifest made the app manager refuse the 0.2.8 install
+  (`UPDATE_FAILED: generateSomeipInterfaces`). Chevrons show the default
+  tightness until another curvature source is wired; the code below stays
+  dormant (`Adas030.READABLE`) and is tested. As designed: while chevrons are up
   and the car moves (Road view's ego speed above 5 km/h, or unknown),
   the app reads `navigation.ADAS.curveProfileNavGraph2` once a second and
   takes the smallest radius of a segment that reaches from the bend to
@@ -468,7 +474,7 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   shown or a stop drops them, and a late reply for an older route is
   ignored. A held bend (the 3 s after it) keeps the tightness last read
   for it.
-- **Bend speed warning (telemetry only).** Nothing is drawn until the
+- **Bend speed warning (telemetry only, not read from 0.2.9, see above).** Nothing is drawn until the
   level below is calibrated on a car: the app logs
   `bend warning (not drawn): none|below|yellow|red level W at V km/h,
   estimate E km/h, R m` when the band changes. SlopeHud tints its ACC symbol with

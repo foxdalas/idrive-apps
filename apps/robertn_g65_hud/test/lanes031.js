@@ -85,28 +85,45 @@ function guidance() {
     assert.strictEqual(h.read(2000).bar, undefined);
 }
 
-// Own lane: only after two different in-range values on this route,
-// stable for two notifications, never after an out-of-range value.
+// Own lane: only after an observed 0 and another in-range value since
+// the last gap, stable for two notifications, confirmed within CCP_MS,
+// never after an out-of-range value.
 {
     const g = guidance();
     for (let t = 0; t < 5; ++t) g.feed(msg(0, 2), t * 1000);
     assert.strictEqual(g.read(5000).ccp, undefined, 'a constant index proves nothing');
     g.feed(msg(0, 1), 5000);
-    assert.strictEqual(g.read(5000).ccp, undefined, 'a changed index waits one notification');
     g.feed(msg(0, 1), 6000);
-    assert.strictEqual(g.read(6000).ccp, 1);
-    g.feed(msg(0, 255), 7000);
-    assert.strictEqual(g.read(7000).ccp, undefined, '255 is unknown');
-    g.feed(msg(0, 2), 8000);
-    g.feed(msg(0, 2), 9000);
-    assert.strictEqual(g.read(9000).ccp, 2);
-    g.feed(msg(0, 3), 10000);
+    assert.strictEqual(g.read(6000).ccp, undefined, 'two in-range values without a 0 could be one-based');
+    g.feed(msg(0, 0), 7000);
+    assert.strictEqual(g.read(7000).ccp, undefined, 'a changed index waits one notification');
+    g.feed(msg(0, 1), 8000);
+    assert.strictEqual(g.read(8000).ccp, undefined, 'a changed index waits one notification');
+    g.feed(msg(0, 1), 9000);
+    assert.strictEqual(g.read(9000).ccp, 1);
+    assert.strictEqual(g.read(9000 + Lanes030.CCP_MS - 1).ccp, 1);
+    assert.strictEqual(g.read(9000 + Lanes030.CCP_MS).ccp, undefined, 'unconfirmed for CCP_MS: withdrawn');
+    assert.strictEqual(g.read(8999).ccp, undefined, 'a confirmation from the future is not fresh');
+    g.feed(msg(0, 255), 10000);
+    assert.strictEqual(g.read(10000).ccp, undefined, '255 is unknown');
     g.feed(msg(0, 2), 11000);
     g.feed(msg(0, 2), 12000);
-    assert.strictEqual(g.read(12000).ccp, undefined, 'one out-of-range value disables it for the route');
+    assert.strictEqual(g.read(12000).ccp, 2);
+    // A silence: stability and learning start over.
+    g.feed(msg(0, 2), 12000 + Lanes030.CCP_MS);
+    g.feed(msg(0, 2), 13000 + Lanes030.CCP_MS);
+    assert.strictEqual(g.read(13000 + Lanes030.CCP_MS).ccp, undefined, 'after a gap a 0 must be seen again');
+    let t = 14000 + Lanes030.CCP_MS;
+    g.feed(msg(0, 0), t); g.feed(msg(0, 2), t + 500); g.feed(msg(0, 2), t + 1000);
+    assert.strictEqual(g.read(t + 1000).ccp, 2, 'relearned');
+    t += 2000;
+    g.feed(msg(0, 3), t);
+    g.feed(msg(0, 2), t + 500);
+    g.feed(msg(0, 2), t + 1000);
+    assert.strictEqual(g.read(t + 1000).ccp, undefined, 'one out-of-range value disables it for the route');
     g.l.reset();
-    g.feed(msg(0, 0), 13000); g.feed(msg(0, 1), 14000); g.feed(msg(0, 1), 15000);
-    assert.strictEqual(g.read(15000).ccp, 1, 'a new route learns again');
+    g.feed(msg(0, 0), 30000); g.feed(msg(0, 1), 31000); g.feed(msg(0, 1), 32000);
+    assert.strictEqual(g.read(32000).ccp, 1, 'a new route learns again');
     // A phone row never carries a position, even with a live index.
     const l = new Lanes030();
     for (const [i, t] of [[0, 0], [1, 1000], [1, 2000]]) l.update('phone', msg(0, i), nav.decodeLanes(msg(0, i)), true, t);
@@ -169,6 +186,26 @@ function drive(owner) {
     g.feed(msg(200, 0), 0); g.feed(msg(170, 1), 100); g.feed(msg(140, 1), 200);
     const row = g.l.select(turn, 300);
     assert(row.bar === undefined && row.ccp === undefined);
+}
+
+// Every extra has its own lease. The same step refreshed every second with
+// no lane packet keeps its first row, never a stale bar, marker or next row.
+{
+    const t = nav.Tracker();
+    t.field('guidance', 'guidanceState', 'ACTIVE', 0);
+    const reply = (now) => t.events({ viewContent: [{ eventsInView: [{ maneuver: { intersection: { direction: 'RIGHT', uid: 1,
+        formattedDistance: { distance: '300', unit: 'METER' }, description: { elements: [{ text: 'Main' }] } } } }] }] }, now, now - 100);
+    reply(500);
+    for (let i = 0; i < 3; i++) t.field('guidance', 'currentLaneGuiding', msg(200 - i * 30, i > 0 ? 1 : 0, NEXT), 600 + 100 * i);
+    const at = (now) => { reply(now); return t.current(now).lanes; };
+    let l = at(1000);
+    assert(l.bar !== undefined && l.ccp === 1 && l.next);
+    l = at(800 + Lanes030.CCP_MS);
+    assert(l.ccp === undefined && l.bar === undefined && l.next, 'marker and bar gone, the next row still fresh');
+    l = at(800 + Lanes030.NEXT_MS);
+    assert(l.lanes.length === 3 && l.next === undefined, 'the next row lapses; the first row stays with its step');
+    l = at(61000);
+    assert(l.lanes.length === 3 && l.bar === undefined && l.ccp === undefined && l.next === undefined);
 }
 
 console.log('PASS second lane row, countdown bar and own lane: gated, leased, keyed and switchable');

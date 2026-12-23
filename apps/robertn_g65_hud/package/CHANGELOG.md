@@ -21,7 +21,9 @@ approach the junction. The bar appears only on BMW navigation, once
 its value moves steadily, and disappears when it stops. An optional
 blue marker under your own lane (Own lane marker, off by default)
 appears only when BMW navigation reports a lane position that has
-proven consistent on the route. Each can be switched off separately.
+proven consistent and zero-based on the route, and hides 3 s after BMW
+stops confirming it. The next junction's lanes go 10 s after BMW last
+sent them. Each can be switched off separately.
 
 Bend chevrons now cover S-bends, shown as the first bend's chevrons
 followed by the opposite ones, and stay while you are inside a bend,

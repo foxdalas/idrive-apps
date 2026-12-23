@@ -17,15 +17,28 @@ const BAR_MS = 3000;
 // Two same-direction changes establish a trend before anything is drawn.
 const BAR_MOVES = 2;
 const CCP_UNKNOWN = 255;
+// The lane index is shown while BMW keeps confirming it. A silence this
+// long withdraws the marker and starts its learning over.
+const CCP_MS = 3000;
+// The next junction's row lasts this long after the packet that carried
+// it, even while the current row is kept for its step.
+const NEXT_MS = 10000;
+// Monotonic freshness: 'at' is a past mono time and less than ms ago.
+// A timestamp from the future, or none, is never fresh.
+function fresh(at, now, ms) {
+    return typeof now === 'number' && typeof at === 'number' && Number.isFinite(at) && now >= at && now - at < ms;
+}
 
 class Lanes030 {
     constructor() { this.reset(); }
     reset() {
         this.projected = false;
         // carPositionLaneIndex convention, learned per route: values seen
-        // in range, and whether any value contradicted a 0-based index.
+        // in range since the last gap, and whether any value contradicted
+        // a 0-based index.
         this.ccpSeen = new Set();
         this.ccpBad = false;
+        this.ccpAt = null;
         this.clear();
     }
     // Rows received at or before 'at' belong to an earlier junction.
@@ -75,8 +88,7 @@ class Lanes030 {
         // lane packet) still shows its row, but never teaches either.
         if (src === 'guidance' && !phoneRoute) this._track(v, row, now);
         else this.bar = this.ccp = null;
-        // Observe the two uncalibrated UInt8 fields only. Neither selects a
-        // lane, sets the distance or controls any pixel on the windscreen.
+        // Diagnostics of the two uncalibrated UInt8 fields.
         const n = row.lanes.length, i = v.carPositionLaneIndex;
         const pos = i == null ? 'missing' : !Number.isInteger(i) || i < 0 || i > n ? 'outside'
             : i === 0 ? 'zero' : i === n ? 'edge' : 'within';
@@ -119,12 +131,17 @@ class Lanes030 {
         }
         this.bar = b;
         const n = row.lanes.length, i = v.carPositionLaneIndex;
+        // A gap in the notifications (or a clock step back) breaks the
+        // marker's stability and its learning: both start over.
+        const prior = fresh(this.ccpAt, at, CCP_MS) ? this.ccp : null;
+        if (!fresh(this.ccpAt, at, CCP_MS)) this.ccpSeen = new Set();
+        this.ccpAt = Number.isFinite(at) ? at : null;
         let ccp = null;
-        if (Number.isInteger(i) && i !== CCP_UNKNOWN) {
+        if (Number.isInteger(i) && i !== CCP_UNKNOWN && Number.isFinite(at)) {
             if (i < 0 || i >= n) this.ccpBad = true;
             else {
                 this.ccpSeen.add(i);
-                ccp = { index: i, stable: !!(this.ccp && this.ccp.index === i && this.ccp.sig === sig), sig };
+                ccp = { index: i, stable: !!(prior && prior.index === i && prior.sig === sig), sig, at };
             }
         }
         this.ccp = ccp;
@@ -134,14 +151,17 @@ class Lanes030 {
     bargraph(now) {
         const b = this.bar;
         if (!b || this.projected || this.source !== 'guidance' || b.trend === 'mixed' || b.trend === 'flat' ||
-            b.moves < BAR_MOVES || !(typeof now !== 'number' || (now >= b.at && now - b.at < BAR_MS))) return null;
+            b.moves < BAR_MOVES || !fresh(b.at, now, BAR_MS)) return null;
         return Math.round(b.shown * 16) / 16;
     }
-    // The car's own lane, only once the field has shown itself live on
-    // this route (two different in-range values) and never out of range.
-    position() {
+    // The car's own lane, only once the field has shown itself live and
+    // zero-based since the last gap: an observed 0 and another in-range
+    // value, never an out-of-range one on this route. Two in-range values
+    // alone could be a one-based count. Confirmed within CCP_MS.
+    position(now) {
         const c = this.ccp;
-        if (!c || !c.stable || this.projected || this.source !== 'guidance' || this.ccpBad || this.ccpSeen.size < 2) return null;
+        if (!c || !c.stable || this.projected || this.source !== 'guidance' || this.ccpBad ||
+            !this.ccpSeen.has(0) || this.ccpSeen.size < 2 || !fresh(c.at, now, CCP_MS)) return null;
         return c.index;
     }
     // native: the route belongs to BMW's own navigation right now (the
@@ -154,9 +174,13 @@ class Lanes030 {
             return null;
         }
         if (!row) return row;
-        const bar = native === true ? this.bargraph(now) : null, ccp = native === true ? this.position() : null;
-        if (bar === null && ccp === null) return row;
+        const bar = native === true ? this.bargraph(now) : null, ccp = native === true ? this.position(now) : null;
+        // The first row keeps its step's semantics; its next-junction row
+        // has its own lease from the packet that carried it.
+        const next = row.next && fresh(this.at[this.projected ? 'phone' : 'guidance'], now, NEXT_MS);
+        if (bar === null && ccp === null && (next || !row.next)) return row;
         const out = Object.assign({}, row);
+        if (!next) delete out.next;
         if (bar !== null) out.bar = bar;
         if (ccp !== null && row.lanes[ccp] && !['BLOCKED', 'ELLIPSIS'].includes(row.lanes[ccp].info)) out.ccp = ccp;
         return out;
@@ -167,3 +191,5 @@ class Lanes030 {
 }
 module.exports = Lanes030;
 module.exports.BAR_MS = BAR_MS;
+module.exports.CCP_MS = CCP_MS;
+module.exports.NEXT_MS = NEXT_MS;

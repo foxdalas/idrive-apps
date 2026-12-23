@@ -290,16 +290,22 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   the available exit number. A preferred lane must also be highlighted.
 - A second `currentLaneGuiding` row that is valid on its own appears at
   half scale right of the first row when it fits. Seven lanes leave no
-  room, and it is omitted. **Next junction lanes** switches it off.
+  room, and it is omitted. It lasts 10 s after the packet that carried
+  it, even while the first row stays with its step. **Next junction
+  lanes** switches it off.
 - The countdown bar uses `bargraphProgress` from BMW navigation only. It
   needs two changes in the same direction on the same lane layout, never
   refills, and hides on a reversal or after 3 s without a change. The
-  remaining share is drawn in 16 steps. Phone rows never draw it: on the
-  CarPlay drive of 23 December the value stayed at 0.
+  remaining share is drawn in 16 steps. Only BMW's own route draws it:
+  on a CarPlay or Android Auto route even BMW's mirrored row never does.
+  On the CarPlay drive of 23 December the value stayed at 0.
 - **Own lane marker** reads `carPositionLaneIndex` from BMW navigation
-  only, as a 0-based index like `recommendedCarPositionLaneIndex`. It
-  appears after two different in-range values on the route and two equal
-  notifications in a row. 255 is unknown. While it shows, that row's
+  only, on BMW's own route, as a 0-based index like
+  `recommendedCarPositionLaneIndex`. It appears once an index of 0 and
+  another in-range value have been seen and two equal notifications
+  came in a row; two values without a 0 could be a 1-based count. It
+  hides 3 s after the last confirming notification, and such a gap
+  starts the learning over. 255 is unknown. While it shows, that row's
   arrows are squeezed by about 4 % so the marker sits below them with a
   clear pixel row between. Any value outside the row
   disables it until the next route. The convention is unverified on a car.

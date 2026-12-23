@@ -106,10 +106,11 @@ assert.deepStrictEqual([600, 400, 250, 150, 100, 60, 30].map(A.severityOf), [0, 
     await flush(); await flush();
     h.tick();
     assert.strictEqual(h.hud.programme.panel.tightness, undefined, 'a late reply for the old route is ignored');
-    // A held bend (range 0) keeps what was read for it, reads nothing.
-    answer(radius(5, 300, 0, 0, 0, 0)); await flush(); await flush();
+    assert.strictEqual(waiting.length, 0, 'one request in flight: the new route waits for the old one and 1 s');
     h.tick(1000); await flush(); await flush();
+    answer(radius(5, 300, 0, 0, 0, 0)); await flush(); await flush();
     h.tick();
+    // A held bend (range 0) keeps what was read for it, reads nothing.
     assert.strictEqual(h.hud.programme.panel.tightness, 'max');
     h.nav.curve = Object.assign({}, h.nav.curve, { held: true, range: 0, inside: true, dist: null, unit: null });
     h.hud.adas.severity = () => { throw new Error('a held bend reads nothing'); };
@@ -128,6 +129,46 @@ assert.deepStrictEqual([600, 400, 250, 150, 100, 60, 30].map(A.severityOf), [0, 
         await flush(); await flush(); await flush();
         assert.deepStrictEqual([got, shut, a.proxy, a.severity(50, 5000)], [0, 1, null, null]);
         assert(!a.poll(true, 9000), 'stopped: no poll');
+    }
+    // Rapid visibility toggles: 20 ticks in 1 s, the bend shown every
+    // other one, the first proxy resolving late. The data resets each
+    // time, the transport never: one proxy, one request a second.
+    {
+        const g = harness({ roadView: true, motion: false });
+        let made = 0, getters = 0, shuts = 0;
+        const resolvers = [];
+        g.ctx.signals.proxy = () => new Promise((ok) => { made++; resolvers.push(() => ok({
+            getValue: () => { getters++; return Promise.resolve(null); }, shutdown: () => shuts++ })); });
+        g.nav.show = { kind: 'turn', dir: 'RIGHT', dist: '800', unit: 'm', road: 'A', routeEpoch: 1, src: 'events', uid: 4 };
+        for (let i = 0; i < 20; i++) {
+            g.nav.curve = i % 2 ? null : bend;
+            g.tick(50); await flush();
+            if (i === 2) { resolvers.reverse().forEach((fn) => fn()); await flush(); }
+        }
+        assert.deepStrictEqual([made, getters], [1, 0], 'one proxy; its stale generation asks nothing');
+        const proxy = g.hud.adas.proxy;
+        for (let i = 0; i < 40; i++) { g.nav.curve = i % 2 ? null : bend; g.tick(50); await flush(); await flush(); }
+        assert.strictEqual(made, 1, 'still one proxy');
+        assert.strictEqual(g.hud.adas.proxy, proxy);
+        assert(getters <= 2 * 2 + 2, 'at most one request a second: ' + getters);
+        g.hud.adas.stop(); await flush();
+        assert.strictEqual(shuts, 1, 'the one proxy shut down');
+        g.ctx.cleanup();
+    }
+    // A late second proxy never replaces or duplicates the first.
+    {
+        const resolvers = [], shut = [];
+        const a = new A.Adas030({ signals: { proxy: () => new Promise((ok) => resolvers.push(ok)) } }, () => 0);
+        a.poll(true, 0); await flush();
+        a.asking = false; a.next = 0;   // a second creation forced while the first is pending
+        a.poll(true, 0); await flush();
+        resolvers[1]({ id: 2, shutdown: () => shut.push(2), getValue: () => Promise.resolve(null) });
+        await flush(); await flush();
+        resolvers[0]({ id: 1, shutdown: () => shut.push(1), getValue: () => Promise.resolve(null) });
+        await flush(); await flush();
+        assert.deepStrictEqual([a.proxy.id, shut], [2, [1]], 'the late one is shut down');
+        a.stop(); await flush();
+        assert.deepStrictEqual(shut, [1, 2]);
     }
     assert.strictEqual(manifest.proxies[A.IFACE].attributes.curveProfileNavGraph2, 'r');
     console.log('PASS chevron tightness from the ADAS curve radius: mapped, polled at 1 Hz only while needed, four variants');

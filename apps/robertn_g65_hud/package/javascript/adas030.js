@@ -101,14 +101,14 @@ class Adas030 {
         this.key = null;
         this.stopped = false;
     }
-    // Drop everything known: a new route, a recalculation, no bend shown.
-    // An outstanding reply is ignored; the next poll may ask at once.
+    // Drop the data known: a new route, a recalculation, no bend shown.
+    // An outstanding reply is ignored. The transport is not reset: the
+    // 1 Hz throttle, the single request in flight and the one proxy hold
+    // across any number of resets.
     reset(key) {
         this.key = key === undefined ? null : key;
         this.gen++;
         this.values = Object.create(null);
-        this.asking = false;
-        this.next = 0;
     }
     // The cache belongs to one route (key): a new key resets it.
     bind(key) {
@@ -128,9 +128,11 @@ class Adas030 {
         this.next = now + POLL_MS;
         this.asking = true;
         const gen = this.gen, live = () => !this.stopped && gen === this.gen;
+        // One request in flight (asking), so one proxy is ever made.
         Promise.resolve().then(() => this.proxy || signals.proxy(IFACE, INSTANCE).then((p) => {
-            // Stopped while it was being made: shut it down, keep nothing.
-            if (this.stopped) { shut(p); return null; }
+            // Stopped while it was being made, or one already there:
+            // shut this one down, keep nothing of it.
+            if (this.stopped || this.proxy) { shut(p); return this.stopped ? null : this.proxy; }
             return (this.proxy = p);
         }, (e) => {
             this.proxyFailedAt = this.now();
@@ -140,7 +142,7 @@ class Adas030 {
             return Promise.resolve().then(() => p.getValue(f, TIMEOUT_MS)).then((v) => this._receive(f, v, gen), () => this._receive(f, null, gen));
         }))).catch((e) => {
             if (!this.noted.proxy) { this.noted.proxy = true; this._note('unavailable: ' + String(e && e.message || e).slice(0, 120)); }
-        }).then(() => { if (gen === this.gen) this.asking = false; });
+        }).then(() => { this.asking = false; });
         return true;
     }
     _receive(field, v, gen) {

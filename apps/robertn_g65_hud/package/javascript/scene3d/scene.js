@@ -54,12 +54,18 @@ class Scene3D {
         const { Carpet } = require('./acc');
         this.icon = new Icon(this);
         this.carpet = new Carpet(this);
+        const { Lateral } = require('./lateral');
+        this.lateral = new Lateral(this);
         const { Ribbon } = require('./ribbon');
         this.ribbon = new Ribbon(this);
-        this.cams = new (require('./camstate').CameraStates)();
+        const camstate = require('./camstate');
+        this.cams = new camstate.CameraStates();
+        const wt = {};
+        for (const k of Object.keys(WSCALE)) wt[k] = WSCALE[k].concat([0]);
+        this.wlink = new camstate.Linked(wt);
         const { Rabbits } = require('./rabbits');
         this.rabbits = new Rabbits(this);
-        this.elements = [this.ribbon, this.carpet, this.rabbits, this.icon];
+        this.elements = [this.lateral, this.ribbon, this.carpet, this.rabbits, this.icon];
     }
     // A scene texture as a renderer asset, once per connection.
     texture(name) {
@@ -140,16 +146,9 @@ class Scene3D {
         this.icon.camera(r, now);
         // Lane boundary widths: linear in the shared progress.
         const st = this.state;
-        if (r.fresh || !st.wrange) {
-            const w0 = st.wrange, x = st.wx === undefined ? 1 : st.wx;
-            const from = w0 ? w0.from.map((f, j) => f + (w0.to[j] - f) * x) : st.wscale;
-            st.wrange = { from, to: WSCALE[r.state].concat([0]) };
-        }
-        const W = st.wrange, at = (x) => W.from.map((f, j) => f + (W.to[j] - f) * x);
         st.camState = r.state;
-        st.wx = r.xs[r.xs.length - 1][1];
-        const keys = r.xs.map(([t, x]) => [t].concat(at(x)));
-        st.wscale = at(st.wx);
+        const keys = this.wlink.step(r);
+        st.wscale = this.wlink.cur;
         if (keys.length > 1 || keys[0].slice(1).join() !== (st.wsent || '')) {
             st.wsent = keys[keys.length - 1].slice(1).join();
             for (const [key, l] of this.roadLayers) {
@@ -157,6 +156,7 @@ class Scene3D {
                 for (let no = 1; no <= l.made; ++no) this.adapter.animateUniform(l, no, 1, 'u_wscale', keys);
             }
         }
+        for (const e of this.elements) if (e.camera && e !== this.icon) e.camera(r, now);
         return r;
     }
     // Camera (L, d + τ, β, η) along keys [[ms, …], …] (camstate.js).

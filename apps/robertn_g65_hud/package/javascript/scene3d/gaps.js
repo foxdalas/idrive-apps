@@ -28,8 +28,10 @@ const GAPS = {
     'camera.highway': 'camera: no HIGHWAY_CAM request in 030 guidance',
     'lsa.nextLanes': 'lsa: no next-left/right lane states in 030',
     'lcw.nonAcute': 'lcw: the non-acute lane change warning has no G65 counterpart; not drawn',
-    'alc.state': 'alc: ALC states only approximate from SichtAbsicht lsaManeuver',
-    'rga.state': 'rga: no road-edge guidance (RGA) state in SichtAbsicht',
+    'alc.state': 'alc: ALC states only approximate from SichtAbsicht lsaManeuver (no blocked state, no ALG state, no lane-change target or progression); the big arrow stays on the next lane centre 20 m ahead',
+    'rga.state': 'rga: the emergency-corridor state (AssistedDrivingViewLateralFunctionInput lsaState 21/22) is not read; the RGA band and its offsets are not drawn',
+    'lsa.style': 'lsa: no keepLaneStyle (HOO, CP60) source read; lines take the NORMAL style and no hands-off wall is drawn',
+    'lcw.source': 'lcw: the lane change warning (AssistedDrivingViewLateralCollisionAvoidance) is not read; no LCW band is drawn',
     'stopline': 'stop line and UCC: no stop line or traffic-light phase in 030'
 };
 class Gaps {

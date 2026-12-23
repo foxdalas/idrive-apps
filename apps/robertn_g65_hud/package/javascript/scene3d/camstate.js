@@ -121,4 +121,21 @@ class CameraStates {
         return { state, keys, xs, ms, fresh: a === 0 };
     }
 }
-module.exports = { CameraStates, requested, progress, curves, PARAMS };
+// A camera-linked value (per-state table of numbers or vectors), linear
+// in the shared progress: step(r) gives its keys for a camstate result.
+class Linked {
+    constructor(table, state) {
+        this.t = table;
+        this.cur = [].concat(table[state || 'DEFAULT']);
+        this.range = null;
+        this.x = 1;
+    }
+    _at(x) { return this.range.from.map((f, j) => f + (this.range.to[j] - f) * x); }
+    step(r) {
+        if (r.fresh || !this.range) this.range = { from: this.cur, to: [].concat(this.t[r.state]) };
+        this.x = r.xs[r.xs.length - 1][1];
+        this.cur = this._at(this.x);
+        return r.xs.map(([t, x]) => [t].concat(this._at(x)));
+    }
+}
+module.exports = { Linked, CameraStates, requested, progress, curves, PARAMS };

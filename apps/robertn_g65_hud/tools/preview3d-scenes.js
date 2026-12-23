@@ -44,12 +44,32 @@ function ribbon(sc) {
     sc.ribbon.update({ visible: true, path: [[0, 0], [150, 0]], route: { short: false, final: 80, secondaryStart: null },
         laneChange: false, points: [80], ms: 0 }, 0);
 }
+// Lane keeping: the left line active (green), the right one warning
+// (yellow), an automatic lane change to the left under way.
+function lsa(sc) {
+    dynamicRoad(sc);
+    const lateral = { left: 'ACTIVE', right: 'WARNING', nextLeft: 'INACTIVE', nextRight: 'INACTIVE' };
+    sc.icon.update({ keepDistance: 'OFF', lateral, accActive: false, yawRate: 0, steering: 0, warningLevel: 0 }, 0);
+    sc.lateral.update({ lateral, style: 'NORMAL', lcw: 'NONE', emergency: 'NONE', laneChange: 'ACTIVE_LEFT', alg: 'OFF',
+        scene: 'DYNAMIC', mask: 'COMBINED_MASK', path: null }, 0);
+}
+// A lane change warning on the right and an emergency corridor on the
+// left, both lines active with the hands-off walls.
+function lcwRga(sc) {
+    dynamicRoad(sc);
+    const lateral = { left: 'ACTIVE', right: 'ACTIVE', nextLeft: 'INACTIVE', nextRight: 'INACTIVE' };
+    sc.icon.update({ keepDistance: 'OFF', lateral, accActive: false, yawRate: 0, steering: 0, warningLevel: 0 }, 0);
+    sc.lateral.update({ lateral, style: 'HOO', lcw: 'RIGHT', emergency: 'LEFT', laneChange: 'OFF', alg: 'OFF',
+        scene: 'DYNAMIC', mask: 'COMBINED_MASK', path: null }, 0);
+}
 const SCENES = [
     { name: 'static-road', setup: staticRoad },
     { name: 'dynamic-road', setup: dynamicRoad },
     { name: 'acc', setup: acc },
     { name: 'dynamic-road-2-cars', setup: twoCars },
-    { name: 'ribbon', setup: ribbon }
+    { name: 'ribbon', setup: ribbon },
+    { name: 'lsa-alc', setup: lsa },
+    { name: 'lcw-rga', setup: lcwRga }
 ];
 function list() { return SCENES; }
 function run(s) {

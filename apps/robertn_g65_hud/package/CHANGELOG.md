@@ -79,6 +79,14 @@ point at the destination and a running light during lane changes. The 3D
 camera moves as the G65's does: it swings down towards a turn as you
 approach it, previews the next turn, and widens the outer lane lines.
 
+Lane keeping shows as the G65 draws it: a line on each edge of your lane,
+growing ahead and fading in and out, white on standby, green while the
+car keeps the lane and yellow when it warns, wider in the turn and
+preview views. An automatic lane change shows the G65 lane-change arrow
+(grey while the car waits for a gap, green while it changes lanes). The
+G65 lane-change warning bands, emergency-corridor band and hands-off
+walls are ready but stay hidden: the car's feed for them is not read yet.
+
 ## 0.2.8
 
 The turn's approach phase now follows BMW navigation's guiding step, as

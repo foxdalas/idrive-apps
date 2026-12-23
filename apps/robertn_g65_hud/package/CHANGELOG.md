@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+New **Calls on the HUD** (on by default): a call card in the G65 style
+shows a ringing, dialled, active or held call with the caller and the
+call time. During a route it sits left of the turn arrow, which stays.
+Names and numbers are never written to the log.
+
 Colours now come from the G65's own HUD design tokens: lane arrows,
 the own-lane arrow, the countdown bar, the dock band, the dark halo,
 bend warnings, secondary text and the Road view scene. Lanes you should

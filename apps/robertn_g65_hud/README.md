@@ -20,7 +20,7 @@ In mgu Store, refresh `foxdalas/idrive-apps` on `card-preview`. Update
    (experimental)** and **Position marker without a route** start off.
    **ACC status in road view** starts on and only applies with Road view. Road view needs fresh
    signals. An empty picture cannot indicate that the road is clear.
-   **Show over BMW HUD content** starts on: see below.
+   **Show over BMW HUD content** and **Calls on the HUD** start on: see below.
 4. To stop the app's display, clear **Show G65 HUD**. **Start with the car**
    controls automatic startup. When disabled, opening the page starts it.
 
@@ -46,10 +46,50 @@ The app then waits, as with the setting off, until that BMW content has
 gone for more than a second. It asks once for each BMW pop-up, list or
 navigation display and never repeats the request while it stays.
 
-BMW safety warnings always stay on the HUD. Other BMW content, phone calls
-and anything the app does not recognise are never covered. Clear the
+BMW safety warnings always stay on the HUD. Other BMW content and
+anything the app does not recognise are never covered. BMW's call pop-up
+uses the same pop-up container as a camera alert, so while a turn is
+shown it can be covered too; the app's own call card then shows the call
+(see Calls on the HUD). Clear the
 setting to give way to all BMW HUD content as before. The setting needs
 Cluster renderer with `over_stock` support; an older renderer ignores it.
+
+## Calls on the HUD
+
+The G65 sHUD has no call card (its calls are on the cluster and the
+Panoramic display), so this card is our own design in SlopeHud's panel
+grammar and the G65 colour tokens. With **Calls on the HUD** on (the
+default) the HUD shows a phone call while it rings, is dialled, is
+active or is on hold:
+
+- a handset icon: white with sound waves while it rings, white with
+  three dots while it dials, green (global_fn_green) while you talk,
+  grey-blue (textcolors_secondary) with a pause mark while it is held;
+- ringing or dialling: the caller's name, else the number;
+- talking or held: the call time (m:ss, h:mm:ss from an hour) and the
+  caller below it.
+
+With a turn shown, the card takes the companion place left of the turn
+(the same rectangle as a camera alert, part of the over-stock handoff)
+and the turn arrow stays. Without a route it takes the SOLO place as
+ordinary content and gives way to BMW's own call pop-up while that is
+up. A BMW camera alert keeps its place; the card comes back after it. A
+call card replaces bend chevrons, a passive road label and Road view's
+picture while it shows.
+
+Sources on 030: `ConnectivityAggregator.aggregatedCallState` (always
+watched; DISCONNECTED, INCOMING, ACTIVE, DIALING, HELD) and, only while
+a call is on and 30 s after it, the `VoiceCall` instances `Call1` to
+`Call9` for `state`, `name`, `number` and `duration`. The call time is
+VoiceCall's `duration` (read as seconds), else the time since the call
+became active. While a call is on and the aggregate has been silent for
+a second, its getter is read, once a second at most. A ring that no
+notification confirms for 90 s ends. The log records only state
+changes, never a name or a number.
+
+Unverified in a car: whether `duration` is seconds, which `CallN`
+instance the car uses, whether the over-stock handoff moves BMW's call
+pop-up, and the card's legibility.
 
 ## Experimental traffic and local recording
 

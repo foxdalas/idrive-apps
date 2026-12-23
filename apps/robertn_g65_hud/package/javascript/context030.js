@@ -11,6 +11,7 @@ const { bytes, laneGeometry } = require('./art030');
 const Halo = require('./halo030');
 const { target: ccpTarget } = require('./ccp030');
 const { token } = require('./tokens030');
+const { clock } = require('./calls030');
 const SECONDARY = token('textcolors_secondary');
 // Scene tokens for the schematic road: tarmac, lane markings, the
 // guiding edge glow, ADAS green and the guiding edge.
@@ -407,6 +408,8 @@ function drawBend(part, side, alpha, then, tightness, warning, art) {
 }
 
 function layout(road, panel, roadEnabled, zoom) {
+    // A call takes the whole context picture: no road beside it.
+    if (panel && panel.kind === 'call') return { panel, inset: SOLO.w, cameraX: 0, road: null };
     // Keep the ego cursor fixed when a camera notice appears or clears.
     const inset = 112;
     // Reserve the right cell while the live lane is acquiring or
@@ -440,12 +443,52 @@ function copyToEmpty(cv, src, x) {
     }
 }
 
+// Our G65-style call card (the G65 sHUD has none): SlopeHud's panel
+// grammar, a 36 px icon cell at (7,7) and the text from x=50, line 1 at
+// the distance's baseline and line 2 at the street's, the same halo and
+// the G65 text tokens. The icon tells the state, so the card needs no
+// words: a white handset with sound waves rings, a green one talks,
+// a grey-blue one with a pause mark is on hold, three dots dial. Line 1:
+// the call time of a talk or hold, else the caller. Line 2: the caller
+// below a call time. The caller is the name, else the number.
+const FN_GREEN = token('global_fn_green'), CONTENT = token('textcolors_content');
+function handset(cv, cx, cy, ink) {
+    const rm = 13, ends = [-62, 62];
+    cv.arc(cx, cy + 8, 10, 16, ends[0], ends[1], ink, { round: true });
+    for (const a of ends) {
+        const t = a * Math.PI / 180;
+        cv.circle(cx + Math.sin(t) * rm, cy + 8 - Math.cos(t) * rm + 3, 5, ink);
+    }
+}
+function callCard(art, card, w, h) {
+    const cv = new Canvas(w, h), cx = 7 + 18, cy = 7 + 26;
+    const ink = card.state === 'active' ? FN_GREEN : card.state === 'held' ? SECONDARY : CONTENT;
+    handset(cv, cx, cy, ink);
+    if (card.state === 'incoming') {
+        for (const r of [6, 11]) cv.arc(cx, cy - 4, r - 1.4, r + 1.4, -42, 42, ink, { round: true });
+    } else if (card.state === 'dialing') {
+        for (const dx of [-7, 0, 7]) cv.circle(cx + dx, cy - 6, 2.2, ink);
+    } else if (card.state === 'held') {
+        for (const dx of [-4, 4]) cv.fillRect(cx + dx - 1.5, cy - 14, 3, 10, ink);
+    }
+    const x = 50, width = w - x - 6;
+    const time = card.seconds == null ? '' : clock(card.seconds);
+    const line = (text, base, colour) => text && art.line(cv, text, x, base, width, art.road, colour);
+    if (time) {
+        line(time, 38, CONTENT);
+        line(card.label, 66, SECONDARY);
+    } else line(card.label, 46, CONTENT);
+    return cv;
+}
+
 let panelCache;
 function panelImage(art, plan) {
     const key = JSON.stringify(plan.panel) + '|' + plan.bendAlpha + '|' + plan.entry + '|' + plan.inset;
     if (!panelCache || panelCache.key !== key || panelCache.art !== art) {
-        const part = new Canvas(plan.inset, SOLO.h);
-        if (plan.panel.kind === 'curve') {
+        let part = new Canvas(plan.inset, SOLO.h);
+        if (plan.panel.kind === 'call') {
+            part = callCard(art, plan.panel, plan.inset, SOLO.h);
+        } else if (plan.panel.kind === 'curve') {
             const p = plan.panel;
             drawBend(part, p.side, plan.bendAlpha, p.then, p.tightness, p.warning, art);
             // Inside the bend: the chevrons alone, no distance.
@@ -649,4 +692,4 @@ function laneView(lanes, on) {
     if (room) out.ccpRoom = true;
     return out;
 }
-module.exports = { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip, laneView, SQUEEZE_BY, warningTint, bendRaster, smallBend, CCP_TOP, CCP_H, CCP_SCALE };
+module.exports = { TURN, ROW, SOLO, COMPANION, layout, context, callCard, laneStrip, laneView, SQUEEZE_BY, warningTint, bendRaster, smallBend, CCP_TOP, CCP_H, CCP_SCALE };

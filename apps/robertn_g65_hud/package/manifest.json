@@ -200,6 +200,31 @@
       "broadcasts": [
         "LaneBoundaries"
       ]
+    },
+    "de.bmw.infotainment.connectivity.telephony.ConnectivityAggregator": {
+      "instances": "1",
+      "attributes": {
+        "aggregatedCallState": "rs"
+      }
+    },
+    "de.bmw.infotainment.connectivity.telephony.VoiceCall": {
+      "instances": [
+        "Call1",
+        "Call2",
+        "Call3",
+        "Call4",
+        "Call5",
+        "Call6",
+        "Call7",
+        "Call8",
+        "Call9"
+      ],
+      "attributes": {
+        "state": "s",
+        "name": "s",
+        "number": "s",
+        "duration": "s"
+      }
     }
   },
   "services": {

@@ -2,6 +2,7 @@
 'use strict';
 const { ClusterRender, DEFAULT_PATH } = require('./cluster_render_client');
 const { Sources030 } = require('./sources030');
+const { Calls030 } = require('./calls030');
 const { Adas030, tightness, warningLevel } = require('./adas030');
 const { Art030 } = require('./art030');
 const { HudClaim } = require('./kit/hud_claim');
@@ -51,7 +52,9 @@ function decision(hud) {
     const acc = !!(road && (road.acc || road.assist === 'active' || road.assist === 'override'));
     if (road && !hud.setting('accStatus') && (road.acc || road.assist))
         road = Object.assign({}, road, { acc: false, gap: 0, assist: null, assistGap: 0 });
-    const panel = nav.camera();
+    const camera = nav.camera();
+    const call = hud.calls && hud.setting('calls') && hud.calls.card() || null;
+    const panel = camera || call;
     const curve = !acc && nav.curve && nav.curve();
     const extra = nav.passive && nav.passive();
     const passive = extra && (extra.kind !== 'passive' || hud.setting('street')) && extra;
@@ -96,6 +99,9 @@ class Projection {
         this.listeners = [];
         this.sources = new Sources030(ctx, () => this._tick());
         this.adas = new Adas030(ctx, () => Nav.mono());
+        // Phone calls for the call card. Its own changes tick like the
+        // navigation's, coalesced.
+        this.calls = new Calls030(ctx, () => this._queueNav(), () => Nav.mono());
         const client = this.client = new ClusterRender(ctx.spec.id, process.env.HUD_CLUSTER_SOCKET || DEFAULT_PATH);
         client.on('ready', () => {
             this._event(client.g65 ? 'renderer.ready' : 'renderer.unsupported');
@@ -206,6 +212,7 @@ class Projection {
             wanted: () => this.client.g65 && this.setting('projection') && this.setting('navDirections') !== 'off'
         });
         this.sources.start();
+        this.calls.start();
         this.ctx.settings.onChange(() => { this.nextClaim = 0; this._tick(); });
         this.client.overStock = this.setting('overStock');
         this.client.connect();
@@ -223,6 +230,7 @@ class Projection {
         if (this.navTick) clearImmediate(this.navTick);
         this.navTick = null;
         this.sources.stop();
+        this.calls.stop();
         this.adas.stop();
         if (this.directions) this.directions.stop();
         this.client.close();

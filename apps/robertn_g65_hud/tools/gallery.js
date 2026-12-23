@@ -93,7 +93,14 @@ const extra = [
     ['in-bend', 'Внутри поворота', { turn: Object.assign({}, right, { dist: '1.2', unit: 'km' }),
         panel: { kind: 'curve', side: 'right', inside: true, range: 0, dist: null, unit: null } },
         'BMW сообщает, что машина уже в повороте (isInsideEvent): шевроны остаются без расстояния.'],
-    ['accented', 'Диакритика', example('Roundabout'), 'Круговое движение и название улицы с диакритикой.']
+    ['accented', 'Диакритика', example('Roundabout'), 'Круговое движение и название улицы с диакритикой.'],
+    ['call-ringing', 'Входящий звонок', { panel: { kind: 'call', state: 'incoming', label: 'Anna Schmidt', seconds: null } },
+        'Наша карточка звонка (у G65 на HUD её нет). Белая трубка с волнами, имя или номер. Без маршрута это обычный контент: всплывающее окно BMW остаётся впереди.'],
+    ['call-route', 'Разговор при ведении', { turn: right, lanes: decodeLanes(LANES),
+        panel: { kind: 'call', state: 'active', label: 'Anna Schmidt', seconds: 754 } },
+        'Во время маршрута карточка занимает место спутника слева, стрелка поворота остаётся. Зелёная трубка, время разговора, ниже имя.'],
+    ['call-solo', 'Разговор без маршрута', { panel: { kind: 'call', state: 'active', label: '+49 170 1234567', seconds: 61 } },
+        'Без маршрута карточка на месте SOLO. Время из VoiceCall.duration, а без него с момента ACTIVE.']
 ];
 for (const [k, title, model, note] of extra) {
     const cv = surface(800, 480);

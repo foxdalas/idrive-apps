@@ -132,6 +132,12 @@
       "label": "BMW camera alerts"
     },
     {
+      "key": "calls",
+      "type": "bool",
+      "default": true,
+      "label": "Calls on the HUD"
+    },
+    {
       "key": "overStock",
       "type": "bool",
       "default": true,

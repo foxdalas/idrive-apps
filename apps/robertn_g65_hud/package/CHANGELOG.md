@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+With the Cluster renderer that is installed now, the HUD keeps drawing
+the turn and lanes in the new layout instead of stopping; standing over
+BMW's own HUD content, the dock band and the speed test need the
+matching renderer.
+
 The call card never shows a caller from an earlier call, never comes
 back after the call ended, and goes if the phone stops reporting the
 call. With Calls on the HUD off, the app reads nothing about calls.

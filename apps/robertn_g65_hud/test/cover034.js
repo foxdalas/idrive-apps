@@ -30,6 +30,7 @@ async function run() {
             c.on('refused', (op, ref, reason) => c.events.push(['refused', ref, reason]));
             c.connect();
             await until(() => c.ready && c.g65, 'G65 client');
+            assert.strictEqual(c.g65Frame, true, 'this renderer says g65_frame');
             return c;
         };
         const opts = Object.assign({ target: 'hud', klass: 'content', z: 0 }, Cover.COVER);

@@ -83,6 +83,9 @@ class ClusterRender extends EventEmitter {
     }
     _reset() {
         this.ready = this.g65 = this.context030 = this.blocked = false;
+        // The renderer takes the G65 frame's handoff rectangles, the dock and
+        // the speed-test cover (hello g65_frame). Older ones: plain layers.
+        this.g65Frame = false;
         this.layers.clear();
         this.inbuf = Buffer.alloc(0);
     }
@@ -132,6 +135,7 @@ class ClusterRender extends EventEmitter {
                 this.g65 = ev.g65_hud === 1 && ev.g65_context === 1 && ev.g65_split === 1 &&
                     ev.guarded_hud === 2 && ev.backend === 'id7' && String(ev.targets || '').split(',').indexOf('hud:800x480') >= 0;
                 this.context030 = this.g65;
+                this.g65Frame = this.g65 && ev.g65_frame === 1;
                 this.ready = true;
                 this.backoff = 0;
                 this.emit('ready');

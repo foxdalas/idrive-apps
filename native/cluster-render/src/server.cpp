@@ -1654,6 +1654,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
                                  {"part_order", "1"},
                                  {"canvas_samples", "4"},
                                  {"canvas_share", "1"},
+                                 {"g65_frame", "1"},
                                  {"uniform_vectors", std::to_string(comp_->vertex_uniform_vectors())},
                                  {"fragment_uniform_vectors", std::to_string(comp_->fragment_uniform_vectors())},
                                  {"instances", comp_->instancing() ? "1" : "0"},

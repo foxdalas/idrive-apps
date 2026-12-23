@@ -97,6 +97,9 @@ class Projection {
         this.log.info('bend chevrons: ' + (this.art.chevrons ? 'SlopeHud pack' : 'own art, ' + this.art.chevronSource));
         this.programme = { state: 'connecting' };
         this.pictures = new Map();
+        // Pictures the renderer refused: made plain (no handoff), or left out.
+        this.plain = new Set();
+        this.skipped = new Set();
         this.ccp = new CcpMotion();
         this.listeners = [];
         this.sources = new Sources030(ctx, () => this._tick());
@@ -106,6 +109,10 @@ class Projection {
         this.calls = new Calls030(ctx, () => this._queueNav(), () => Nav.mono());
         const client = this.client = new ClusterRender(ctx.spec.id, process.env.HUD_CLUSTER_SOCKET || DEFAULT_PATH);
         client.on('ready', () => {
+            // A new connection may be a newer renderer: refusals start over.
+            this.plain.clear();
+            this.skipped.clear();
+            if (client.g65 && !client.g65Frame) this.log.info('renderer without the G65 frame: G65 layers drawn plain, no dock, no speed test');
             this._event(client.g65 ? 'renderer.ready' : 'renderer.unsupported');
             this._tick();
         });
@@ -190,8 +197,23 @@ class Projection {
             // Do not renew a frozen producer from a renderer event.
             this._status();
         });
-        client.on('refused', (op, ref) => {
+        client.on('refused', (op, ref, reason) => {
             this._event('renderer.refused');
+            // A refused rectangle never stops the HUD: a handoff layer is
+            // made again as a plain layer; the dock and the speed-test cover
+            // are left out. Anything else is a real failure.
+            const pic = op === 'layer' ? [...this.pictures.values()].find((p) => p.ref === ref) : null;
+            if (pic && (pic.instruction || pic.name === 'dock' || pic.name === 'cover')) {
+                this.client.drop(ref);
+                this.pictures.delete(pic.name);
+                // A plain dock or cover would block the turn's handoff: left out.
+                if (pic.name === 'dock' || pic.name === 'cover' || this.plain.has(pic.name)) this.skipped.add(pic.name);
+                else this.plain.add(pic.name);
+                this.log.warn('renderer refused the ' + pic.name + ' layer (' + (reason || 'no reason') + '): ' +
+                    (this.skipped.has(pic.name) ? 'left out' : 'drawn without the handoff'));
+                this._queueNav();
+                return;
+            }
             if (op === 'layer' || op === 'pixels') this._fail('renderer refused ' + op + ' ' + ref);
         });
     }
@@ -620,7 +642,8 @@ class Projection {
     // transparent while the turn is (held or before its grant).
     _dock() {
         const turn = this.pictures.get('turn');
-        if (!turn) return this._remove('dock');
+        // The dock band needs the G65 frame renderer (a handoff part).
+        if (!turn || !this.client.g65Frame || this.skipped.has('dock')) return this._remove('dock');
         const colour = token('surface_dock_defaultone').slice(0, 3);
         const pic = this._picture('dock', Dock.DOCK, 'dock|' + colour.join(), () => Dock.band(colour));
         const a = turn.alpha == null || turn.alpha > motion.MIN ? 1 : motion.MIN;
@@ -651,7 +674,8 @@ class Projection {
         let gate = 'off';
         if (on) {
             const t = this.sources.traffic, v = t.speed(), dir = this.sources.direction;
-            if ((v != null && Math.abs(v) >= STANDING) || dir === 'moving') {
+            if (!this.client.g65Frame || this.skipped.has('cover')) gate = 'renderer without the test';
+            else if ((v != null && Math.abs(v) >= STANDING) || dir === 'moving') {
                 gate = 'moving';
                 this.log.info('speed test: the car moves (' + (v != null ? Math.round(Math.abs(v) * 3.6) + ' km/h' : 'driving direction') + '), switched off');
                 this.speedTestOn = false;
@@ -693,8 +717,14 @@ class Projection {
         const pixels = render();
         if (!pic) {
             const opts = Object.assign({ target: 'hud', klass: 'content', z: 0, fps: 5 }, rect);
+            // A renderer without the G65 frame (0.11.8) refuses the G65
+            // turn and row rectangles as HUD instructions: plain layers
+            // there, without the over-stock handoff; so too after a refusal.
+            // The companion rectangle is the same on both.
+            if (opts.hud_instruction && ((!this.client.g65Frame && (name === 'turn' || name === 'row')) || this.plain.has(name)))
+                delete opts.hud_instruction;
             opts.opacity = this.setting('motion') && (name === 'turn' || name === 'row') ? motion.MIN : 1;
-            pic = { name, ref: this.client.image(opts), shown: false, alpha: opts.opacity };
+            pic = { name, ref: this.client.image(opts), shown: false, alpha: opts.opacity, instruction: !!opts.hud_instruction };
             this.pictures.set(name, pic);
         }
         this._write(pic, key, pixels);

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.7
+
 Show road numbers from labelled guidance icons and the distance between
 two close turns when available. Improve street fitting, roundabout exits,
 lane emphasis and turn transitions. Road view can show a reported BMW

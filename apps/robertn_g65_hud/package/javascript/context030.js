@@ -10,6 +10,13 @@ const { Canvas } = require('./kit/canvas');
 const { bytes, laneGeometry } = require('./art030');
 const Halo = require('./halo030');
 const { target: ccpTarget } = require('./ccp030');
+const { token } = require('./tokens030');
+const SECONDARY = token('textcolors_secondary');
+// Scene tokens for the schematic road: tarmac, lane markings, the
+// guiding edge glow, ADAS green and the guiding edge.
+const rgb = (name) => token(name).slice(0, 3);
+const TARMAC = rgb('surface_scene_road_tarmacbright'), MARKING = rgb('surface_scene_road_lanemarking'),
+    GLOW = rgb('surface_scene_guiding_edgeglow'), ADAS = rgb('surface_scene_adas_main'), EDGE = rgb('surface_scene_guiding_edge');
 const TURN = { x: 360, y: 96, w: 320, h: 96, px: 17, py: 15, fps: 20, hud_instruction: 1 };
 // The lane strip below the turn, right of the High3 node that starts at
 // x=458 below y=183, ending above y=205 and below the turn's lowest row
@@ -148,10 +155,10 @@ function changeCue(cv, r, cx) {
     // The short ribbon reports a BMW manoeuvre. Search never draws a
     // trajectory or implies that the adjacent lane is free.
     const sign = r.change % 2 ? -1 : 1, start = r.wide ? 62 : 54;
-    const ink = [150,255,61,Math.round(235*r.alpha)];
+    const ink = ADAS.concat(Math.round(235*r.alpha));
     if (r.change > 2) {
         const x = cx+sign*40;
-        for (const y of [26,35,44]) cv.line(x,y,x+sign*2,y+5,2,[110,206,255,Math.round(210*r.alpha)]);
+        for (const y of [26,35,44]) cv.line(x,y,x+sign*2,y+5,2,EDGE.concat(Math.round(210*r.alpha)));
         return;
     }
     const reach = r.wide ? 32 : 35;
@@ -186,7 +193,7 @@ function changeCue(cv, r, cx) {
 // level as bars ahead of the cursor, green while ACC regulates, grey on
 // standby or while the driver overrides it. A confirmed target already
 // carries its own bars. No drive-off prompt (AccGoRequest) is drawn.
-const ACC_ON = [150, 255, 60], ACC_IDLE = [190, 202, 218];
+const ACC_ON = token('surface_scene_adas_main').slice(0, 3), ACC_IDLE = token('surface_scene_adasinactive_main').slice(0, 3);
 function accState(cv, r, cx) {
     if (!r.assist || r.change) return;
     const a = Math.round(235 * (r.alpha == null ? 1 : r.alpha));
@@ -204,16 +211,16 @@ function drawBase(cv, r, cx) {
     for (let y = top; y <= bottom; y++) {
         const t = (y-top)/(bottom-top), edge = halfFar+(half-halfFar)*t;
         const a = r.alpha*Math.min(1,8*t,6*(1-t)), center = cx+r.shift*edge;
-        cv.fillRect(center-edge,y,edge*2,1,[54,133,225,Math.round(52*a)]);
+        cv.fillRect(center-edge,y,edge*2,1,TARMAC.concat(Math.round(52*a)));
         for (const side of r.sides)
-            cv.fillRect(center+edge*side-1,y,2,1,[84,160,230,Math.round(120*a)]);
+            cv.fillRect(center+edge*side-1,y,2,1,MARKING.concat(Math.round(120*a)));
         for (const sign of [-1,1]) {
             const state = sign < 0 ? r.left : r.right;
             if (state === 0) continue;
             const x = center+sign*edge, k = state === 2 ? a*.38 : a;
-            cv.fillRect(x-3,y,6,1,[44,156,255,Math.round(80*k)]);
+            cv.fillRect(x-3,y,6,1,GLOW.concat(Math.round(80*k)));
             const thick = .85+1.15*t;
-            cv.fillRect(x-thick,y,thick*2,1,[145,207,255,Math.round(240*k)]);
+            cv.fillRect(x-thick,y,thick*2,1,MARKING.concat(Math.round(240*k)));
         }
     }
 }
@@ -236,14 +243,14 @@ function drawRoad(cv, art, r, offset) {
         const x = cx+car.x;
         vehicle(cv,x,car,art.vehicles[car.kind]);
         if (!car.target) continue;
-        const ink=[150,255,60,Math.round(car.alpha*255)], y=car.y+1;
+        const ink=ADAS.concat(Math.round(car.alpha*255)), y=car.y+1;
         for (const sign of [-1,1]) {
             const end=x+sign*(car.width/2+1);
             cv.polyline([[end,y-4],[end,y],[end-sign*4,y]],1.8,ink);
         }
         // Selected ACC gap in steps, never an inferred metric distance.
         // The confirmed count changes immediately. Only the brightness eases in.
-        const bars = [150,255,60,Math.round(ink[3]*(.72+.28*r.gapPhase))];
+        const bars = ADAS.concat(Math.round(ink[3]*(.72+.28*r.gapPhase)));
         for (let i=0; !r.change && i<r.gap; ++i)
             cv.fillRect(x+4*(i-(r.gap-1)/2)-1.5,y+2,3,2,bars);
     }
@@ -331,7 +338,8 @@ function faded(d, alpha) {
 // SlopeHud's warning colours for the iconic element, applied to our
 // chevrons: yellow = clamp((w-30)/30), red = clamp((w-60)/40), and up to
 // 30 % larger at level 70.
-const YELLOW = [255, 203, 41], RED = [255, 56, 46];
+const YELLOW = token('contentcolors_navigation_roadbook_warningyellow').slice(0, 3),
+    RED = token('contentcolors_navigation_roadbook_warningred').slice(0, 3);
 const clamp = (v) => Math.max(0, Math.min(1, v));
 function warningTint(w) {
     return { yellow: clamp((w - 30) / 30), red: clamp((w - 60) / 40), scale: 1 + .3 * clamp((w - 30) / 40) };
@@ -533,7 +541,7 @@ function laneStrip(art, lanes, frame) {
     if (lanes.bar != null && right + 7 <= ROW.w) {
         const x = Math.round(right + 3), top = 2, fill = Math.round((bottom - top) * lanes.bar);
         canvas.fillRect(x, top, 3, bottom - top, BAR_TRACK);
-        if (fill > 0) canvas.fillRect(x, bottom - fill, 3, fill, [255, 255, 255, 255]);
+        if (fill > 0) canvas.fillRect(x, bottom - fill, 3, fill, BAR_FILL);
         right = x + 3;
     }
     // The following junction, at half this strip's scale, only when it
@@ -544,7 +552,7 @@ function laneStrip(art, lanes, frame) {
         canvas.fillRect(x, 4, 1, bottom - 6, [156, 190, 235, 112]);
         for (let j = 0; j < next.h; ++j) for (let i = 0; i < next.w; ++i) {
             const a = next.d[j * next.w + i];
-            if (a) canvas._blend(x + 4 + i, y + j, [202, 221, 247, 255], a / 255);
+            if (a) canvas._blend(x + 4 + i, y + j, SECONDARY, a / 255);
         }
     }
     return out;
@@ -558,11 +566,15 @@ function ccpArrow(cv, x, alpha) {
         [[cx - flat, top + d], [cx, top + d], [cx, bottom - notch - d * .3], [cx - half + d, bottom - d * .6]]];
     const a = (c) => c.slice(0, 3).concat(Math.round(c[3] * alpha));
     for (const t of shape(0)) cv.convex(t, a(CCP_OUTLINE));
-    for (const t of shape(1.2)) cv.convex(t, a(CCP));
+    for (const t of shape(.7)) cv.convex(t, a(CCP));
 }
-const CCP = [0, 136, 255, 255], CCP_OUTLINE = [214, 234, 255, 255];
-const BAR_TRACK = [255, 255, 255, 70];
-// Area-filter the donor content rows into the strip: white coverage only.
+// G65 tokens laneGuidingCcpFill / CcpOutline and the first row's bargraph.
+const CCP = token('contentcolors_navigation_laneguiding_ccpfill'),
+    CCP_OUTLINE = token('contentcolors_navigation_laneguiding_ccpoutline');
+const BAR_TRACK = token('contentcolors_navigation_laneguiding_bargraphfirstrowinactive'),
+    BAR_FILL = token('contentcolors_navigation_laneguiding_bargraphfirstrowactive');
+// Area-filter the donor content rows into the strip, with their colours
+// (the lane tokens: recommended and not recommended).
 function resample(source, scale) {
     const out = Buffer.alloc(ROW.w * ROW.h * 4);
     if (scale === 1) {
@@ -571,10 +583,10 @@ function resample(source, scale) {
         for (let y = 1; y < 1 + DONOR.rows; ++y) for (let x = 1; x < ROW.w - 1; ++x) {
             const sx = x + dx;
             if (sx < 0 || sx >= DONOR.w) continue;
-            const alpha = source[((y + dy) * DONOR.w + sx) * 4 + 3];
+            const i = ((y + dy) * DONOR.w + sx) * 4, alpha = source[i + 3];
             if (!alpha) continue;
             const j = (y * ROW.w + x) * 4;
-            out[j] = out[j + 1] = out[j + 2] = 255;
+            out[j] = source[i]; out[j + 1] = source[i + 1]; out[j + 2] = source[i + 2];
             out[j + 3] = alpha;
         }
         return out;
@@ -584,19 +596,22 @@ function resample(source, scale) {
         const sy0 = DONOR.top + (y - 1) / scale, sy1 = Math.min(DONOR.top + DONOR.rows, DONOR.top + y / scale);
         for (let x = 1; x < ROW.w - 1; ++x) {
             const sx0 = DONOR.cx + (x - CENTRE) / scale, sx1 = DONOR.cx + (x + 1 - CENTRE) / scale;
-            let sum = 0, area = 0;
+            let sum = 0, area = 0, r = 0, g = 0, b = 0;
             for (let v = Math.floor(sy0); v < sy1; ++v) {
                 const wy = Math.min(sy1, v + 1) - Math.max(sy0, v);
                 for (let u = Math.floor(sx0); u < sx1; ++u) {
                     const wx = Math.min(sx1, u + 1) - Math.max(sx0, u);
-                    if (u >= 0 && u < DONOR.w) sum += source[(v * DONOR.w + u) * 4 + 3] * wx * wy;
+                    if (u >= 0 && u < DONOR.w) {
+                        const i = (v * DONOR.w + u) * 4, k = source[i + 3] * wx * wy;
+                        sum += k; r += source[i] * k; g += source[i + 1] * k; b += source[i + 2] * k;
+                    }
                     area += wx * wy;
                 }
             }
             const alpha = Math.round(sum / area);
             if (!alpha) continue;
             const j = (y * ROW.w + x) * 4;
-            out[j] = out[j + 1] = out[j + 2] = 255;
+            out[j] = Math.round(r / sum); out[j + 1] = Math.round(g / sum); out[j + 2] = Math.round(b / sum);
             out[j + 3] = alpha;
         }
     }

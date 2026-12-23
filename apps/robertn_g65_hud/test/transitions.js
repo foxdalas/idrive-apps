@@ -41,7 +41,7 @@ function geometry() {
         art.lanes({ lanes: Array.from({ length: n }, (_, i) => ({ follow: 'STRAIGHT_ON', hi: i === 0 })) });
         assert.strictEqual(got.length, n);
         for (let i = 0; i < n; ++i)
-            assert.deepStrictEqual(got[i], [32, firstX + i * 36 - 470, 198 - 196, i ? 97 : 255]);
+            assert.deepStrictEqual(got[i], [32, firstX + i * 36 - 470, 198 - 196, i ? 140 : 255], 'not recommended: the G65 token at 55 %');
     }
 }
 

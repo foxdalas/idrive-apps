@@ -3,7 +3,7 @@
 // G65 donor viewport. This module has no socket, display service or vehicle
 // input. Only the settings page and the desktop checker use these pixels.
 const zlib = require('zlib');
-const palette = require('../package/javascript/hud/palette.json');
+const palette = require('../package/javascript/tokens030').accents;
 const EMERGENCY = ['NoDisplay', 'PreWarning1', 'PreWarning2', 'DisplayEmergencyStop', 'DisplayWarningStop',
     'DisplayWarningStopHor', 'DisplayWarningStandstill', 'DisplayWarningStandstillAdcall'];
 const ASSIST = { Cruise: 'acc', Dynamic: 'dcc', Limit: 'limiter', CruiseSpeed: 'acc-speed', CruiseChina: 'acc-china' };

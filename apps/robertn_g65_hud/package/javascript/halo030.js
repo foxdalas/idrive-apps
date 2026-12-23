@@ -12,7 +12,9 @@
 // content the picture is drawn over.
 const PANEL = 80, CHEVRONS = 52;
 // FEATHER: the halo fades out over this many pixels towards the box edge.
-const STRENGTH = .55, SOLID = 64, FEATHER = 10;
+// STRENGTH: the G65 token maneuverPanelBackground (#000000 at 0xCC).
+const STRENGTH = require('./tokens030').token('contentcolors_navigation_guiding_maneuverpanelbackground').stops[0][1][3] / 255;
+const SOLID = 64, FEATHER = 10;
 
 // Distance to the nearest pixel with alpha >= SOLID, two-pass chamfer
 // (3-4 weights), in pixels. Only inside [x0,x1) x [y0,y1).

@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+'use strict';
+// The G65 SHUD colour tokens: 23 dark themes, the same token names, and
+// the pictures drawn with them.
+const assert = require('assert');
+const P = require('../package/javascript/hud/palette.json');
+const T = require('../package/javascript/tokens030');
+const { STRENGTH } = require('../package/javascript/halo030');
+const { Art030 } = require('../package/javascript/art030');
+const { laneStrip, ROW, CCP_TOP } = require('../package/javascript/context030');
+const nav = require('../package/javascript/nav');
+
+assert.strictEqual(T.THEMES.length, 23);
+assert.strictEqual(T.DEFAULT, 'personal01');
+const t = T.tokens();
+assert.deepStrictEqual(t.contentcolors_navigation_laneguiding_ccpfill, [0, 136, 255, 255]);
+assert.deepStrictEqual(t.contentcolors_navigation_laneguiding_ccpoutline, [0, 0, 0, 255]);
+assert.deepStrictEqual(t.contentcolors_navigation_laneguiding_notrecommended, [157, 182, 215, 140], '#9DB6D7 at cma 0.55');
+assert.deepStrictEqual(t.surface_dock_defaultone, [109, 146, 255, 255]);
+assert.deepStrictEqual(T.tokens('sport').surface_dock_defaultone, [255, 45, 30, 255]);
+assert.strictEqual(T.tokens('unknown'), t, 'an unknown theme: the default');
+assert.strictEqual(T.accents.efficient, '#0a22f7');
+for (const name of T.THEMES) assert.strictEqual(T.accents[name], '#' + T.tokens(name).surface_dock_defaultone.slice(0, 3).map((v) => ('0' + v.toString(16)).slice(-2)).join(''));
+assert(Object.keys(P.base).length > 20 && !P.base.surface_dock_defaultone, 'theme tokens per theme, the rest shared');
+assert.strictEqual(STRENGTH, 0xcc / 255, 'halo: maneuverPanelBackground alpha');
+
+// Pixels in the token colours.
+const art = new Art030();
+const row = nav.decodeLanes({ rows: [{ lanes: [{ isHighlighted: true, directionsToFollow: ['STRAIGHT_ON'] }, { otherDirections: ['STRAIGHT_ON'] }] }] });
+const strip = laneStrip(art, Object.assign({}, row, { ccp: 0, bar: .5 }));
+const colours = new Set();
+for (let i = 0; i < strip.length; i += 4) if (strip[i + 3] === 255) colours.add(strip.slice(i, i + 3).join());
+assert(colours.has('0,136,255'), 'CCP fill and bar in 0088FF');
+assert(colours.has('255,255,255'), 'recommended lane white');
+let dim = 0;
+for (let y = 1; y < CCP_TOP - 1; ++y) for (let x = 0; x < ROW.w; ++x) {
+    const i = (y * ROW.w + x) * 4;
+    if (strip[i + 3] === 140 && strip[i] === 157 && strip[i + 1] === 182 && strip[i + 2] === 215) dim++;
+}
+assert(dim > 20, 'not recommended lane in 9DB6D7 at 55 %: ' + dim);
+console.log('PASS G65 colour tokens: 23 themes, overlay and scene tokens, lanes, CCP, bar, dock and halo');

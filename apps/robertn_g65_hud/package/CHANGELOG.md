@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Colours now come from the G65's own HUD design tokens: lane arrows,
+the own-lane arrow, the countdown bar, the dock band, the dark halo,
+bend warnings, secondary text and the Road view scene. Lanes you should
+not take are drawn in the G65's grey-blue.
+
 While a turn is shown, the G65's dock band glows faintly across the
 HUD just below the lane arrows, as in the G65. It stays above the
 cluster's own speed and speed limit. Needs the matching Cluster renderer.

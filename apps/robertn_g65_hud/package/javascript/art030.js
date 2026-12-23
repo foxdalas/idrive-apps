@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const { Canvas, rgba } = require('./kit/canvas');
 const arrows = require('./hud_nav');
 const Chevrons = require('./chevrons030');
-const palette = require('./hud/palette.json');
+const { accents: palette, token } = require('./tokens030');
 
 // SHUD030 v1, shared with the 030 preview. Keep the donor masks at their
 // native pixel pitch. Nothing here depends on a running Maps process.
@@ -19,7 +19,10 @@ const TURNS = 8 + 800 * 72 * 4;
 const LANES = TURNS + 30 * 52 * 52;
 const ROAD = LANES + 13 * 32 * 32;
 const NUMBERS = ROAD + 501 * 12 + 61702;
-const WHITE = [255, 255, 255, 255], DIM = [255, 255, 255, 97];
+// G65 tokens: recommended lanes and text, not recommended lanes, secondary text.
+const WHITE = token('contentcolors_navigation_laneguiding_recommended'),
+    DIM = token('contentcolors_navigation_laneguiding_notrecommended'),
+    SECONDARY = token('textcolors_secondary');
 const TURN = { STRAIGHT_ON: 0, SLIGHT_LEFT: 1, LEFT: 2, HARD_LEFT: 3, SLIGHT_RIGHT: 4, RIGHT: 5,
     HARD_RIGHT: 6, UTURN_LEFT: 7, UTURN_RIGHT: 8 };
 const LANE = { STRAIGHT_ON: 0, LEFT: 1, SLIGHT_LEFT: 2, RIGHT: 3, SLIGHT_RIGHT: 4 };
@@ -270,7 +273,7 @@ class Art030 {
         // Keep the text origin fixed as the turn moves into focus.
         const detail = m.phase === 'HIGH_GUIDING_DETAIL';
         const size = detail ? 62 : m.phase === 'HIGH_GUIDING' ? 58 : m.phase === 'PREANNOUNCEMENT' ? 42 : 52;
-        const ink = size === 42 ? [202,221,247,255] : WHITE;
+        const ink = size === 42 ? SECONDARY : WHITE;
         const cx = size > 52 ? 46 : 50;
         if (m.kind === 'transport' && m.dir === 'FERRY') {
             cv._blit(ferry, 0,0,80,80,cx-size/2,48-size/2,size/80,ink);
@@ -296,7 +299,7 @@ class Art030 {
         if (number && !distance && next) return this.turn(Object.assign({}, m, { then:null }), street);
         if (road) this.street(cv, road, m.shield, 82, distance ? 70 : 57, width, m.secondShield);
         if (next) {
-            const ink = [202, 221, 247, 235];
+            const ink = SECONDARY.slice(0, 3).concat(235);
             cv.fillRect(label ? 221 : 252, 24, 1, 49, [156, 190, 235, 112]);
             // SlopeHud's second panel is drawn at 0.75 scale of the first.
             arrows.drawArrow(cv, next, label ? 267 : 279, label ? 36 : 48, NEXT_SCALE, ink, DIM, this);

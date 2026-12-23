@@ -13,9 +13,8 @@ const Halo = require('./halo030');
 const Nav = require('./nav');
 const { CcpMotion } = require('./ccp030');
 const Dock = require('./dock030');
-const { palette } = require('./art030');
+const { token } = require('./tokens030');
 
-const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 const laneCore = (l) => JSON.stringify([l.lanes, l.rec, l.markers, l.next]);
 const turnId = (m) => [m.routeEpoch,m.src,m.projected,m.uid,motion.step(m),m.dir,m.exit,m.exitAngle,m.side].join('|');
 const MARKER = { x: 0, y: 104, w: 800, h: 72 };
@@ -591,8 +590,8 @@ class Projection {
     _dock() {
         const turn = this.pictures.get('turn');
         if (!turn) return this._remove('dock');
-        const colour = palette.personal01;
-        const pic = this._picture('dock', Dock.DOCK, 'dock|' + colour, () => Dock.band(rgbOf(colour)));
+        const colour = token('surface_dock_defaultone').slice(0, 3);
+        const pic = this._picture('dock', Dock.DOCK, 'dock|' + colour.join(), () => Dock.band(colour));
         const a = Math.max(motion.MIN, turn.alpha == null ? 1 : turn.alpha);
         if (pic.alpha !== a) this._opacity(pic, a);
     }

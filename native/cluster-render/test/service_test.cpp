@@ -2054,6 +2054,65 @@ static void hud_yield_choice()
     ok("and gives way", r.svc->slots().status(k).state == TargetState::Waiting);
 }
 
+/* KOMBI disables the HUD slot (0x323 status 0) while our HUD stands over
+ * a 0x321 pop-up (0x01000600) and our row still counts as mapped: the
+ * layer is suspended in the same report and the client is told at the
+ * next exchange, before any release. A 0 then 1 (our row unmapped) in one
+ * drain never shows it in between. */
+static void hud_slot_revoked_live()
+{
+    for (int batched = 0; batched < 2; ++batched) {
+        Rig r;
+        TargetSpec h;
+        h.name = "hud"; h.slot = 0x323; h.scene_id = 0x01000400; h.width = 800; h.height = 480; h.linger_ms = 3000;
+        h.yield_slots = {0x321, 0x322};
+        h.yield_ms = 1500;
+        r.sc.targets.push_back(h);
+        r.start();
+        cr::Client a("g65", r.path);
+        std::vector<std::string> seen;
+        Events ea;
+        ea.wire(a);
+        a.on_layer = [&](uint32_t ref, const std::string &st, const std::string &) { ea.layer[ref] = st; seen.push_back(st); };
+        r.clients = {&a};
+        r.pump(50);
+        const cr::EffectOptions white{"#version 100\nvoid main(){gl_FragColor=vec4(1.0);}", "", 0};
+        cr::LayerOptions lo;
+        lo.target = "hud";
+        lo.contend = true;
+        lo.yield = false;   /* stands over the pop-up */
+        const uint32_t hud = a.effect(lo, white);
+        r.pump(1500);
+        r.port.stock_map(0x321, 0x01000600);   /* the Traffic Camera Information pop-up */
+        r.pump(200);
+        const int k = r.svc->slots().index("hud");
+        ok("hud revoke: shown over the 0x321 pop-up", ea.target["hud"] == "shown" && ea.layer[hud] == "shown" &&
+                                                     r.port.row(0x321, 0x01000600) && r.port.row(0x323, 0x01000400));
+        seen.clear();
+        std::vector<SlotInfo> off(1), on(1);
+        off[0].slot = on[0].slot = 0x323;
+        off[0].content = on[0].content = 0x01000400;
+        off[0].status = 0; off[0].map_status = 1;   /* disabled, our row still mapped */
+        on[0].status = 1; on[0].map_status = 0;     /* enabled again, ours unmapped */
+        r.svc->slots().on_slots(off, r.now);
+        if (batched)
+            r.svc->slots().on_slots(on, r.now);
+        std::string why;
+        ok(batched ? "hud revoke, 0 then 1 in one drain: suspended before any tick"
+                   : "hud revoke: suspended in the same report, before any tick",
+           r.svc->slots().hud_hidden(k) && r.svc->slots().status(k).state == TargetState::Shown);
+        r.pump(5);
+        ok(batched ? "hud revoke, 0 then 1 in one drain: the client told suspended, never shown in between"
+                   : "hud revoke: the client told at the next exchange",
+           ea.layer[hud] == "suspended" && std::find(seen.begin(), seen.end(), "shown") == seen.end());
+        r.pump(100);
+        ok(batched ? "hud revoke, 0 then 1 in one drain: still not shown with our row unmapped"
+                   : "hud revoke: stays suspended while disabled",
+           std::find(seen.begin(), seen.end(), "shown") == seen.end());
+        (void)why;
+    }
+}
+
 /* A sequence of an animation system without a clock of its own, played on
  * a scene file whose upload overdrew the budget: the service sets the
  * system's time once a tick until the sequence's end, leaves ticks out
@@ -5803,6 +5862,7 @@ int main()
     guide_hold_choice();
     layer_remember();
     hud_yield_choice();
+    hud_slot_revoked_live();
     hud_auto_move();
     for (HudRun run : {HudRun::Morning, HudRun::Restart, HudRun::SwitchOff, HudRun::Recovered, HudRun::Suspended})
         hud_link_loss(run);

@@ -2,9 +2,11 @@
 
 ## Unreleased
 
-When the cluster disables the HUD slot, the HUD layer is hidden at once
-and its client is told in the same update, instead of being drawn until
-the client releases it.
+When the cluster disables the HUD slot, the HUD layer is hidden from
+that report on and its client is told at the next update, instead of
+being drawn until the client releases it. It stays hidden until the
+slot is enabled again with the HUD mapped, even if both reports arrive
+together.
 
 On High3, the G65 HUD's larger lane strip (32 px lane arrows, below the
 turn) can take part in a turn handoff, like the previous one.

@@ -2769,7 +2769,19 @@ void SlotManager::settle_loss(int i, Holder h, bool removal, const std::string &
 
 bool SlotManager::hud_slot_revoked(int i) const
 {
-    return specs_[i].slot == kHudSlotId && slot_status(kHudSlotId) == 0;
+    return specs_[i].slot == kHudSlotId && (t_[i].hud_revoked || slot_status(kHudSlotId) == 0);
+}
+
+// A revoked HUD target's own row mapped (1 or 2) in an enabled slot.
+bool SlotManager::hud_slot_back(int i) const
+{
+    if (slot_status(kHudSlotId) <= 0)
+        return false;
+    const auto rows = slots_.find(kHudSlotId);
+    for (const SlotInfo &r : rows->second)
+        if (r.content == specs_[i].scene_id && (r.map_status == 1 || r.map_status == 2))
+            return true;
+    return false;
 }
 
 void SlotManager::on_slots(const std::vector<SlotInfo> &slots, int64_t now_ms)
@@ -2901,6 +2913,10 @@ void SlotManager::on_slots(const std::vector<SlotInfo> &slots, int64_t now_ms)
         if (s.status == 0)
             d = now_ms;
     }
+    if (slot_status(kHudSlotId) == 0)
+        for (size_t i = 0; i < t_.size(); i++)
+            if (specs_[i].slot == kHudSlotId)
+                t_[i].hud_revoked = true;
     if (hud_was != 0 && slot_status(kHudSlotId) == 0)
         for (size_t i = 0; i < t_.size(); i++)
             if (specs_[i].slot == kHudSlotId && (t_[i].requested || t_[i].status.state != TargetState::Idle))
@@ -3017,6 +3033,12 @@ void SlotManager::on_slots(const std::vector<SlotInfo> &slots, int64_t now_ms)
 
 void SlotManager::tick(int64_t now_ms)
 {
+    for (size_t i = 0; i < t_.size(); i++)
+        if (t_[i].hud_revoked && hud_slot_back((int)i)) {
+            t_[i].hud_revoked = false;
+            log_info("target %s: slot 0x%llx enabled with our row mapped: no longer revoked",
+                     specs_[i].name.c_str(), (unsigned long long)kHudSlotId);
+        }
     if (console_live_since && (console_live_since(now_ms) >= 0) != console_live_) {
         console_live_ = !console_live_;
         if (console_live_)

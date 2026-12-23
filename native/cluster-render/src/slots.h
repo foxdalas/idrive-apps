@@ -683,8 +683,10 @@ public:
     const char *hud_window() const;
     bool hud_hidden(int i) const;
     // KOMBI reports the HUD slot 0x323 disabled (status 0): any layer of
-    // a target on it is revoked at once (hud_hidden).
+    // a target on it is revoked at once (hud_hidden), and stays so until a
+    // tick sees the slot enabled with the target's own row mapped.
     bool hud_slot_revoked(int i) const;
+    bool hud_slot_back(int i) const;
     static constexpr uint64_t kHudSlotId = 0x323;
     // Shown over stock HUD content that KOMBI parked or unmapped for us.
     bool hud_over_shown(int i) const;
@@ -897,6 +899,10 @@ private:
         bool hud_over = false;           /* the owner asks for it (hud_instruction) */
         uint64_t hud_over_owner = 0;     /* the owner of the pending attempt */
         bool hud_over_granted = false;   /* the attempt's evidence was complete once, in time */
+        /* Its HUD slot was reported disabled: revoked until a tick sees the
+         * slot enabled with our row mapped again, so a 0 then 1 within one
+         * drain of reports never shows a pixel in between. */
+        bool hud_revoked = false;
         int64_t hud_over_ms = -1;        /* the attempt's first request; fetch retries keep it */
         bool hud_over_keep = false;      /* a fresh fetch retry belongs to the attempt */
         bool hud_over_declined = false;  /* hud_declined came from a refused attempt */

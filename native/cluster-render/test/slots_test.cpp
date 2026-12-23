@@ -6472,7 +6472,18 @@ static void hud_slot_disabled()
         run(10);
         ok("hud 323 disabled: stays hidden while disabled", m.hud_hidden(0));
         m.on_slots({{0x323, 2, kPanelScene, 0, 1}}, now);
-        ok("hud 323 disabled: enabled again, no longer revoked", !m.hud_slot_revoked(0));
+        ok("hud 323 disabled: enabled again: revoked until a tick sees it", m.hud_slot_revoked(0) && m.hud_hidden(0));
+        run(10);
+        ok("hud 323 disabled: a tick with our row mapped again ends it", !m.hud_slot_revoked(0) && !m.hud_hidden(0));
+        // One drain: disabled with our row mapped, then enabled with it
+        // unmapped, before any tick. Never shown in between.
+        logged();
+        m.on_slots({{0x323, 0, kPanelScene, 0, 1}}, now);
+        m.on_slots({{0x323, 1, kPanelScene, 0, 0}}, now);
+        ok("hud 323 disabled: 0 then 1 in one drain stays hidden", m.hud_hidden(0) && m.hud_slot_revoked(0));
+        run(10);
+        ok("hud 323 disabled: and after the tick, with our row unmapped", m.hud_hidden(0) && m.hud_slot_revoked(0));
+        ok("hud 323 disabled: the batched revoke was logged", has(logged(), "slot 0x323 disabled (status 0, was 2)"));
     }
 }
 

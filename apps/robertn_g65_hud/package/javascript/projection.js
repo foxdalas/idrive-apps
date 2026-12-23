@@ -29,7 +29,7 @@ function decision(hud) {
     if (hud.claimBy) return { state: 'busy' };
     const nav = hud.directions;
     const mode = hud.setting('navDirections');
-    const road = hud.setting('roadView') && hud.sources.traffic.view(hud.setting('motion')) || null;
+    const road = hud.setting('roadView') && hud.sources.traffic.view(hud.setting('motion'), true) || null;
     const panel = nav.camera();
     const curve = nav.curve && nav.curve();
     const extra = nav.passive && nav.passive();
@@ -47,7 +47,11 @@ function decision(hud) {
         // It has no instruction flag and cannot displace BMW guidance.
         if (mode === 'route' && !road && !panel) return { state: 'no-turn' };
     }
-    if (road || panel) return { state: 'context', road, panel };
+    // A bare cursor must not acquire the popup slot with Position off.
+    const empty = road && road.left === 0 && road.right === 0 && !road.change &&
+        !road.cars.length && !road.sides.length;
+    if (panel || (road && (!empty || hud.setting('positionMarker'))))
+        return { state: 'context', road, panel };
     if (nav.routing() || !hud.setting('positionMarker')) return { state: 'no-marker' };
     return { state: hud.sources.positionReady() ? 'marker' : 'no-fix' };
 }
@@ -460,7 +464,9 @@ class Projection {
     }
     roadStatus() {
         if (!this.art.vehicles) return 'Artwork unavailable';
-        const status = this.sources.traffic.status;
+        const traffic = this.sources.traffic;
+        if (traffic.road && traffic.recovering) return 'Checking timing';
+        const status = traffic.status;
         return ({ down: 'Unavailable', hidden: 'Hidden by BMW', reduced: 'Reduced by BMW', stale: 'Signal expired',
             geometry: 'No matching lane', timing: 'Checking timing', warning: 'BMW warning', invalid: 'Invalid data',
             vehicles: 'Vehicles', objects: 'Lane only', lanes: 'Lane only' })[status] || 'Waiting';

@@ -10,7 +10,7 @@
   "SID_ROBERTN_G65_HUD_SET_MOTION": "Animate guidance and traffic",
   "SID_ROBERTN_G65_HUD_SET_AUTOSTART": "Start with the car",
   "SID_ROBERTN_G65_HUD_MAIN_TITLE": "G65 HUD",
-  "SID_ROBERTN_G65_HUD_LOG_REFRESH": "Refresh snapshot",
+  "SID_ROBERTN_G65_HUD_LOG_REFRESH": "Save logs",
   "SID_ROBERTN_G65_HUD_HUD_LOG_TITLE": "HUD log",
   "SID_ROBERTN_G65_HUD_HUD_LOG": "HUD log",
   "SID_ROBERTN_G65_HUD_SET_RECORDROAD": "Record road data in logs"

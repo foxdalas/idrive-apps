@@ -216,3 +216,31 @@ for (const pos of [0, 3, 80, 895, 896, pixels.length - 1, pixels.length - 4]) {
 c.pixels(ref, empty);
 receive(empty);
 console.log('PASS changed rectangles and backpressure, single pose ' + sent + ' vs ' + (pixels.length + 19) + ' bytes');
+
+// A burst of queued samples after expiry must not flash the road.
+const live = new Traffic030(() => now);
+live.enable(true);
+function show(stamp, arrival) {
+    now = arrival;
+    live.push(scene(stamp));
+    return live.view(false,true);
+}
+assert(!show(0,0));
+assert(show(80,80));
+now=380;
+assert(!live.view(true,true));
+assert(!show(400,600));
+assert(!show(480,601));
+assert(!show(560,602));
+for (let s=640;s<=1040;s+=80) assert(!show(s,s));
+assert(show(1120,1120));
+live.push({displayState:2});
+assert(!live.view(false,true));
+const Projection = require('../package/javascript/projection');
+const bareRoad = {left:0,right:0,cars:[],sides:[]};
+const bare = {client:{ready:true,g65:true},setting:k=>k!=='positionMarker',
+    sources:{block:()=>null,traffic:{view:()=>bareRoad}},
+    directions:{routing:()=>false,camera:()=>null}};
+assert.strictEqual(Projection.decision(bare).state,'no-marker');
+bare.directions.camera=()=>({kind:'inside'});
+assert.strictEqual(Projection.decision(bare).state,'context');

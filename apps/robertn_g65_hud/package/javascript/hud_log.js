@@ -56,7 +56,7 @@ function snapshot(events) {
 }
 
 // Same ID7 preview geometry as the native Logs page. Leave the lower
-// 220 px free for the RHMI caption. The code is text, never a URL.
+// 220 px free for the RHMI caption. The code holds the local download URL or an offline event summary.
 function graphic(text) {
     const { Canvas } = require('./kit/canvas');
     const { QrCode } = require('./kit/qrcodegen');
@@ -68,6 +68,68 @@ function graphic(text) {
     for (let j = 0; j < code.size; ++j) for (let i = 0; i < code.size; ++i)
         if (code.getModule(i, j)) cv.fillRect(x + (4 + i) * w, y + (4 + j) * w, w, w, '#000000');
     return cv.png();
+}
+
+// Use the same socket-activated archive service as Maps. Only a tap
+// may request a save. Never send a queued save again on reconnect.
+class Archives {
+    constructor(update, socketPath) {
+        this.update = update;
+        this.path = socketPath || '/dev/shm/waze-on-cluster/logs.sock';
+    }
+    open(save) {
+        if (this.socket) {
+            if (save && this.state && !this.state.saving) this.save();
+            else if (save && !this.state) this.pending = true;
+            return;
+        }
+        this.pending = !!save;
+        const sock = this.socket = require('net').createConnection(this.path);
+        let buffer = '';
+        sock.setEncoding('utf8');
+        sock.setTimeout(4000, () => sock.destroy());
+        sock.on('error', () => sock.destroy());
+        sock.on('close', () => {
+            if (sock !== this.socket) return;
+            this.close();
+            this.update();
+        });
+        sock.on('data', data => {
+            if (sock !== this.socket) return;
+            buffer += data;
+            if (buffer.length > 32768) return sock.destroy();
+            let end;
+            while ((end = buffer.indexOf('\n')) >= 0) {
+                let s;
+                try { s = JSON.parse(buffer.slice(0,end)); } catch (e) { return sock.destroy(); }
+                buffer = buffer.slice(end+1);
+                if (!s || s.ev !== 'state' || typeof s.saving !== 'boolean') continue;
+                sock.setTimeout(0);
+                clearTimeout(this.timer);
+                const url = typeof s.url === 'string' &&
+                    /^http:\/\/(?:[0-9]{1,3}\.){3}[0-9]{1,3}:8475\/[a-f0-9]{32}\/$/.test(s.url) ? s.url : null;
+                const count = Array.isArray(s.archives) ? s.archives.length : 0;
+                this.state = {url, saving:s.saving, count, error:!!s.error};
+                const request = this.pending;
+                this.pending = false;
+                if (request && !s.saving) this.save();
+                else this.update();
+            }
+        });
+    }
+    save() {
+        this.state.saving = true;
+        this.socket.write('{"cmd":"save"}\n');
+        // A rate-limited save may not produce a reply. Refresh state once.
+        this.timer = setTimeout(() => { this.close(); this.open(false); }, 4000);
+        this.update();
+    }
+    close() {
+        clearTimeout(this.timer);
+        if (this.socket) this.socket.destroy();
+        this.socket = this.state = null;
+        this.pending = false;
+    }
 }
 
 function install(ctx) {
@@ -101,28 +163,41 @@ function install(ctx) {
             });
         return resources;
     }
+    let activeUrl = null;
+    const archives = new Archives(() => {
+        if (!visible) return;
+        if (pending) restored = true;
+        else refresh(false);
+    });
     async function render(open) {
         if (!await prepare()) return;
         const current = snapshot(readEvents(path.join(ctx.dataDir, ctx.spec.id + '.log')));
+        const service = archives.state;
+        const url = service && service.url;
+        const status = !service ? 'Offline events only' : service.saving ? 'Saving logs…' :
+            service.error ? 'Save failed' : !url ? 'Enable car hotspot' : 'Saved logs • ' + service.count;
+        current.rows.splice(1, 0, 'HUD ' + ctx.spec.version + '  ·  ' + status);
         const caption = (s) => reply('caption', preview.setValue(0, 'Description', s, 'Text'));
         const image = (s) => reply('image', preview.setValue(0, 'Illustration', s, 'ResourceId'));
         const old = active;
         // Clear an old QR in the same batch as the new rows. Publish
         // the text first, even if the image provider is unavailable.
-        if (old && preview) {
+        const reuse = !!(old && url && url === activeUrl && !open);
+        if (old && preview && !reuse) {
             try { await image('hud-log-empty.png'); }
             catch (e) { log.warn('HUD log image reset: ' + e); }
         }
         await Promise.all(Array.from({ length: 8 }, (_, i) => ui.text('LOG_LINE_' + i, current.rows[i] || '')));
         await reply('rows', rhmi.flush());
         if (open) await reply('open', rhmi.openState('HUD_LOG'));
-        if (!preview) return;
+        if (!preview || reuse) return;
+        activeUrl = null;
         active = null;
         await release(old);
         let file;
         try {
-            if (!current.text) {
-                await caption('No events recorded');
+            if (service && !url || !service && !current.text) {
+                await caption(service ? 'Connect to the car hotspot to download logs.' : 'No events recorded');
                 return reply('empty page', rhmi.flush());
             }
             if (!folder) {
@@ -130,13 +205,19 @@ function install(ctx) {
                 fs.chmodSync(folder, 0o755);
             }
             file = path.join(folder, 'hud-' + (++count) + '.png');
-            fs.writeFileSync(file, graphic(current.text), { flag: 'wx' });
+            fs.writeFileSync(file, graphic(url || current.text), { flag: 'wx' });
             fs.chmodSync(file, 0o644);
             await reply('register', rhmi.getResourceBundle().createResourceHandles([file]));
             await image(file);
-            await caption('Scan while parked to copy these events. Times in UTC, newest first.');
+            await caption(url ? 'Save logs, connect to the car hotspot and scan to download the archive.' :
+                'Offline QR • events only. Archive service unavailable.');
             await reply('preview', rhmi.flush());
+            if (url && (!visible || !archives.state || archives.state.url !== url)) {
+                await release(file);
+                return;
+            }
             active = file;
+            activeUrl = url;
         } catch (e) {
             await release(file);
             log.warn('HUD log image: ' + e);
@@ -161,23 +242,37 @@ function install(ctx) {
         });
     }
     ui.onClick('OPEN_LOG', () => refresh(true));
-    ui.onClick('LOG_REFRESH', () => refresh(false));
+    ui.onClick('LOG_REFRESH', () => {
+        archives.open(true);
+        if (!archives.state) return refresh(false);
+    });
     if (page) page.on('visible', (ev) => {
         visible = !!ev && (ev.visible === true || ev.visible === 1 || ev.visible === 'true');
-        if (visible) reopen = false;
-        else opening = false;
+        if (visible) {
+            reopen = false;
+            archives.open(false);
+        } else {
+            opening = false;
+            archives.close();
+            if (activeUrl) {
+                const old = active;
+                activeUrl = active = null;
+                release(old);
+            }
+        }
         if (visible && !pending) refresh(false);
     });
     rhmi.on('restoreHmi', () => {
-        resources = null;
+        resources = activeUrl = null;
         if (pending) restored = true;
         else if (visible) refresh(false);
         else prepare();
     });
     process.once('exit', () => {
+        archives.close();
         if (active) try { fs.unlinkSync(active); } catch (e) {}
         if (folder) try { fs.rmdirSync(folder); } catch (e) {}
     });
     return prepare();
 }
-module.exports = { valid, readEvents, snapshot, graphic, install };
+module.exports = { Archives, valid, readEvents, snapshot, graphic, install };

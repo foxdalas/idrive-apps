@@ -136,6 +136,8 @@ class Traffic030 {
     }
     clear(status) {
         if (this.trace && status === 'down') this.trace.add({status},this.now());
+        if (status === 'off' || status === 'down') this.recovering = false;
+        else if (status === 'stale' || status === 'timing') this.recovering = true;
         this.status = status;
         this.axis.reset();
         this.samples = [];
@@ -200,6 +202,7 @@ class Traffic030 {
             this.samples.length = 0;
             this.road = null;
             this.since = stamp;
+            this.firstArrival = now;
             if (this.status !== 'timing') this.status = 'wait';
         }
         if (!tracked) this.carSince = stamp;
@@ -237,11 +240,19 @@ class Traffic030 {
             change:state.change > 0 && previous.state.change === state.change ? state.change : 0,
             phase:1 };
     }
-    view(animate) {
+    view(animate, forDisplay) {
         const now = this.now();
         if (this.arrived !== null && (now < this.arrived || now >= this.until)) {
             this.counts.gaps++;
             this.clear('stale');
+        }
+        // A delayed burst can contain several consecutive stamps in one
+        // tick. Require continuity on both clocks before showing it again.
+        // Never extend a lease, even for an already visible vehicle.
+        if (forDisplay && this.road && this.recovering) {
+            if (now-this.firstArrival < 500 || this.stamp-this.since < 500 ||
+                this.until-now < DELAY) return null;
+            this.recovering = false;
         }
         if (!this.road || !animate) return this.road;
         const at = Math.min(this.stamp, now - this.origin - DELAY);

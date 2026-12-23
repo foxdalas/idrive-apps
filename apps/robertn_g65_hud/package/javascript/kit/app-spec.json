@@ -23,7 +23,7 @@
         [
           "button",
           "LOG_REFRESH",
-          "Refresh snapshot"
+          "Save logs"
         ],
         [
           "text",

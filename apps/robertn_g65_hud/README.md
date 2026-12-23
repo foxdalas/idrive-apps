@@ -96,18 +96,23 @@ over 250 ms. They do not estimate the physical distance to a vehicle.
 
 ## Read the HUD log
 
-While parked, open **G65 HUD → HUD log** and choose **Refresh snapshot**.
-The latest eight events from one UTC date and app version appear newest
-first. Scan the QR code to copy those lines as plain text, or photograph
-the page. No network, external service, or second app is required. The
-code contains timestamps, the build version and fixed display events.
-It cannot encode an address, coordinates, SDK messages or a phone ID.
-A transition from a shown slot directly into a wait records a grant
-duration bucket before the wait reason. This measures reported slot
-ownership, not optical visibility. The text is sent before the QR. A failed image leaves the rows available.
+While parked, open **G65 HUD → HUD log** and choose **Save logs**.
+Connect your phone to the car hotspot and scan the download QR. Choose
+the newest archive after the save completes. The page shows the running
+HUD version and recent events in UTC. Keep the download URL private.
 
-If Maps is installed, open its **Logs** page after the test and choose
-**Save logs**. The snapshot can include up to 700 recent display events
+This uses the optional waze-on-cluster archive service. The Maps app
+does not need to be open. The archive includes the same diagnostics as
+**Maps → Logs**, including other components. With no service, the offline
+QR only copies the last eight filtered HUD events as text. Projection
+runs independently of the export service.
+
+After a timing gap, Road view waits for 500 ms of continuous observations
+on both the source and arrival clocks. The 300 ms expiry still applies.
+A bare cursor alone cannot open a standalone road popup with Position off.
+Turn instructions and camera notices do not wait for road recovery.
+
+The snapshot can include up to 700 recent display events
 in `g65-hud.log` if the app log is present and readable. The snapshot is
 taken when the logging service starts. The archive also includes independent
 renderer logs captured at save time. Check both timestamps.

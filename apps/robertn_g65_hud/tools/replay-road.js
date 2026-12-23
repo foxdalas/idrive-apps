@@ -55,7 +55,7 @@ function replay(text, paint) {
             now=item.at; last=item.seq;
             if (item.scene) t.push(item.scene);
             else t.clear(item.reason);
-            const road=t.view(true);
+            const road=t.view(true,true);
             paint({frame:packets++,arrival:now,reset,status:t.status,axis:t.axis.sign,
                 vehicles:road ? road.cars.length : 0,change:road ? road.change : 0,acc:!!(road && road.acc)},road);
         }

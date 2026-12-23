@@ -948,8 +948,9 @@ function probe(ctx, note, tap, opts) {
     let elProxy = null, proxyFailedAt = -Infinity, callFailedAt = -Infinity, callFails = 0, asking = false, elErr = '';
     const cameras = opts && opts.cameras;
     const counts = new ReplyCounts(), count = (query, reply) => { const line = counts.see(query, reply); if (line) note(line); };
-    // The camera probe: once per route session; without alerts once more
-    // if the service rejects the view.
+    // The camera probe: latched when sent, once per route session. Only an
+    // explicit INVALID_VIEW_PARAMS earns one more, without alerts. A
+    // timeout or other error ends it: normal queries resume.
     let probed = null, probeAlerts = true;
     const ask = () => {
         if (stopped || asking || !ctx.signals.proxy || !ctx.signals.call) return;
@@ -980,20 +981,24 @@ function probe(ctx, note, tap, opts) {
             // Never hold the next 1 Hz manoeuvre poll behind this one.
             if (ticket && ticket.at - now <= 550 && mono() - now <= QUERY_MS - 400) {
                 const session = cameras.session && cameras.session();
+                if (session !== probed && probed !== null && !probeAlerts) probeAlerts = true;
                 const probe = primary && session != null && probed !== session;
                 const alerts = probeAlerts;
+                if (probe) probed = session;
                 let response;
                 try { response = await ctx.signals.call(p, EVENT_LIST.method, probe ? probeQuery(alerts) : cameraQuery(), 350); }
                 catch (e) { response = null; }
                 if (stopped) return;
                 if (probe) {
+                    // Diagnostic only: never fed to the panel. The panel's
+                    // TTL covers this one missed camera poll.
                     note('camera probe' + (alerts ? ' (unreliable, alerts): ' : ' (unreliable): ') + describeProbe(response));
                     const code = response && response.GuidanceEventListError;
-                    // A rejected view: once more next time, without alerts.
-                    if (alerts && (code === 2 || code === 'INVALID_VIEW_PARAMS')) probeAlerts = false;
-                    else if (response) probed = session;
-                } else count('cameras', response);
-                cameras.accept(ticket, response, mono());
+                    if (alerts && (code === 2 || code === 'INVALID_VIEW_PARAMS')) { probeAlerts = false; probed = null; }
+                } else {
+                    count('cameras', response);
+                    cameras.accept(ticket, response, mono());
+                }
             }
             // Never mix supplemental events into the six turn slots.
             // Use only the remaining time before the next guidance poll.

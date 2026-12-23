@@ -405,9 +405,11 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   when it changes. Once per route, one camera query also sets
   `ENABLE_UNRELIABLE` (option 4) and asks for `INCLUDE_ALERTS` (16), and
   the log gets one `camera probe` line with the element kinds, how many
-  were unreliable and what the panel made of it. Unreliable cameras are
-  still dropped on our side, so the probe changes nothing on the HUD. If
-  BMW rejects that view, the next probe leaves out the alerts.
+  were unreliable and what the panel would make of it. The probe is
+  latched when it is sent and its reply never reaches the panel, so it
+  changes nothing on the HUD; the panel's 2.5 s lease covers the one
+  camera poll it takes. A timeout ends it. Only an explicit
+  `INVALID_VIEW_PARAMS` earns one more probe, without the alerts.
   Until a route provides a first readable turn, independently confirmed
   camera or road content can use the normal context slot. That content
   has no navigation priority. A provider conflict or explicit yield

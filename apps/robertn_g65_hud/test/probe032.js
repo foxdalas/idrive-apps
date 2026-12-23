@@ -36,7 +36,7 @@ assert.strictEqual(Nav.describeProbe(null), 'error no reply');
 }
 
 // In the probe loop.
-async function drive(firstProbe) {
+async function drive(firstProbe, probeReply) {
     const cameras = new Nav.Cameras030(() => true, () => 'route');
     cameras.permission(true);
     const calls = [], notes = [];
@@ -50,6 +50,7 @@ async function drive(firstProbe) {
             if (ms === 900) return reply([]);
             if (query.viewConfigs[0].options.length && firstProbe && calls.filter((c) => c.query.options.length).length === 1)
                 return firstProbe;
+            if (query.viewConfigs[0].options.length && probeReply) return probeReply();
             return reply([cam(true, '200')].concat(query.viewConfigs[0].options.length ? [cam(true, '300')] : []));
         },
     };
@@ -60,7 +61,7 @@ async function drive(firstProbe) {
         probe = Nav.probe({ signals }, (s) => notes.push(s), () => {}, { routing: () => true, cameras });
         global.setInterval = timer;
         process.hrtime = () => [Math.floor(time / 1000), (time % 1000) * 1e6];
-        for (let t = 0; t < 5000; t += 1000) {
+        for (let t = 0; t < (probeReply ? 30000 : 5000); t += 1000) {
             time = t;
             ask();
             for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
@@ -89,6 +90,14 @@ async function run() {
         [[1, 2], [1, 1], [0, 1], [0, 1], [0, 1]]);
     assert(rejected.notes.includes('camera probe (unreliable, alerts): error INVALID_VIEW_PARAMS'));
     assert(rejected.notes.includes('camera probe (unreliable): 2 elements: speedCamera 2; unreliable 2; camera panel none'));
+    // A timed-out probe is latched: normal queries resume at once.
+    const timeout = await drive(null, () => { throw new Error('timeout'); });
+    assert.strictEqual(timeout.calls.length, 30);
+    assert.deepStrictEqual(timeout.calls.filter((c) => c.query.options.length).length, 1, 'one probe in 30 s');
+    assert(timeout.notes.includes('camera probe (unreliable, alerts): error no reply'));
+    // Its reply never reaches the panel, even with a reliable camera.
+    const reliable = await drive(null, () => reply([cam(false, '300')]));
+    assert(reliable.notes.includes('camera probe (unreliable, alerts): 1 elements: speedCamera 1; unreliable 0; camera panel single'));
     console.log('PASS camera probe once per route with unreliable events and alerts, reply counts on change, nothing drawn');
 }
 run().catch((e) => { console.error(e); process.exitCode = 1; });

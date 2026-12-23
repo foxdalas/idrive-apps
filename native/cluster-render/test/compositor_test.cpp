@@ -4210,6 +4210,16 @@ int main()
        !hud_instruction_part(R(0, 164, 800, 40), true) &&
        hud_instruction_part(R(82, 126, 320, 44)) == 2 &&
        hud_instruction_part(R(360, 96, 320, 96)) == 1);
+    ok("030: the speed-cover test rect is a part only while its owner flags the test",
+       hud_instruction_part(R(148, 277, 322, 110), true) == 16 &&
+       hud_test_part(hud_instruction_part(R(148, 277, 322, 110), true), true) == 16 &&
+       hud_test_part(hud_instruction_part(R(148, 277, 322, 110), true), false) == 0 &&
+       !hud_instruction_part(R(148, 277, 322, 110)) &&
+       !hud_test_part(hud_instruction_part(R(148, 277, 322, 110)), true) &&
+       !hud_instruction_part(R(148, 277, 322, 111), true) &&
+       !hud_instruction_part(R(150, 280, 254, 104), true) &&
+       hud_test_part(1, false) == 1 && hud_test_part(2, false) == 2 && hud_test_part(8, false) == 8 &&
+       hud_test_part(0, true) == 0);
     stock_turn_guard();
     image_first_upload();
     repeats();

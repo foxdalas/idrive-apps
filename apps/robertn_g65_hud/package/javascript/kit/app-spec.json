@@ -138,6 +138,13 @@
       "label": "Calls on the HUD"
     },
     {
+      "key": "hideSpeedTest",
+      "type": "bool",
+      "default": false,
+      "label": "Hide BMW speed (test)",
+      "transient": true
+    },
+    {
       "key": "overStock",
       "type": "bool",
       "default": true,

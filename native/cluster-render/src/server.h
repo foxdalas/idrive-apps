@@ -91,6 +91,7 @@ private:
         std::string app;
         int64_t hud_alive_ms = -1;  // bounded lifetime for G65 layers, including static images
         bool hud_moving = false, hud_split = false;
+        bool hud_test = false;   /* hud_test=1: its speed-cover test runs (layer.h) */
         int64_t hud_deadline() const { return hud_alive_ms + (hud_moving ? 500 : 2500); }
         std::string hud_state;
         std::string hud_inputs;

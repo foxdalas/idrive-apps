@@ -1290,7 +1290,7 @@ void Server::op_layer(Client &c, const cr::Json &j, int64_t now_ms)
             if (backend_ != "id7" || !spec.guarded_hud() ||
                 (c.app != "waze-on-cluster" && c.hud_alive_ms < 0) ||
                 iw != lp.rect.w || ih != lp.rect.h || lp.canvas ||
-                !hud_instruction_part(lp.rect, c.hud_alive_ms >= 0)) {
+                !hud_test_part(hud_instruction_part(lp.rect, c.hud_alive_ms >= 0), c.hud_test)) {
                 error(c, "layer", ref, "invalid HUD instruction");
                 return;
             }
@@ -1447,6 +1447,8 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
     if (op == "hud_alive" && c.hud_alive_ms >= 0) {
         comp_->hud_quiet(c.id, str(j, "quiet") == "1");
         comp_->hud_over(c.id, str(j, "over_stock") == "1");
+        c.hud_test = str(j, "hud_test") == "1";
+        comp_->hud_test(c.id, c.hud_test);
         c.hud_alive_ms = now_ms;
         c.hud_moving = str(j, "traffic") == "1";
         // Separate, opt-in anonymous road replay. A rejected or delayed
@@ -1573,6 +1575,8 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
             c.hud_alive_ms = now_ms;
             c.hud_split = str(j, "g65_split") == "1";
             comp_->hud_over(c.id, str(j, "over_stock") == "1");
+            c.hud_test = str(j, "hud_test") == "1";
+            comp_->hud_test(c.id, c.hud_test);
         }
         for (const TargetSpec &t : slots_->targets())
             if (t.follows.empty() || trip_guide(t, backend_, c.app))

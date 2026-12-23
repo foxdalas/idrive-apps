@@ -48,6 +48,9 @@ struct Shown {
     bool budget_ready = true;
 };
 
+constexpr Rect kHudTestCover{148, 277, 322, 110};
+constexpr int kHudTestPart = 16;
+
 // Only fixed High3 rectangles can take part in an instruction handoff.
 // Maps and the previous standalone release retain the original layout.
 inline int hud_instruction_part(const Rect &rect, bool standalone = false)
@@ -64,8 +67,20 @@ inline int hud_instruction_part(const Rect &rect, bool standalone = false)
         if (rect == Rect{465, 71, 310, 110}) return 1;
         if (rect == Rect{512, 197, 288, 58}) return 2;
         if (rect == Rect{0, 190, 800, 40}) return 8;
+        // The G65 HUD's "Hide BMW speed (test)" cover: an opaque box over
+        // KOMBI's speed and limit sign (x 157-397, y 286-377, 6 px margin),
+        // its outline and its TEST label to the right. A part only while its owner flags
+        // the test (hud_test_part); otherwise it blocks a handoff as before.
+        if (rect == kHudTestCover) return kHudTestPart;
     }
     return 0;
+}
+
+// The test cover's part counts only while its owner's hello or hud_alive
+// carries hud_test=1. Every other part is unchanged.
+inline int hud_test_part(int part, bool test)
+{
+    return part == kHudTestPart && !test ? 0 : part;
 }
 
 /* What a client sets on a layer, at any time. */

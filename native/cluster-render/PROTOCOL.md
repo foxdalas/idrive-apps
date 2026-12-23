@@ -305,6 +305,17 @@ event has `hud_over: 1`. The log has one line for each decision
 (`target hud: takeover 0x302 requested`, `... granted, stock parked`,
 `... refused: <reason>`, `... stock reasserted`), with the slot rows.
 
+#### Speed-cover test
+
+For one test the standalone app sends `hud_test: 1` in its hello and in
+every `hud_alive` while it runs, and leaves the field out otherwise. Only
+then is its layer at exactly (148,277) 322 x 110 accepted with
+`hud_instruction: 1` and counted as a handoff part (16) beside the turn:
+an opaque box over KOMBI's speed and limit sign, its outline and its
+label. Without the flag, a layer at that rectangle is refused as a HUD
+instruction and, like any other visible layer, makes the target
+ineligible. The flag changes nothing else.
+
 ### Shared frames
 
 A video layer's frames can go through a buffer both sides map, in place of

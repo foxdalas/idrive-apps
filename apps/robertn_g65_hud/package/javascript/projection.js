@@ -13,6 +13,7 @@ const motion = require('./motion030');
 const Nav = require('./nav');
 const { CcpMotion } = require('./ccp030');
 const Dock = require('./dock030');
+const Cover = require('./cover030');
 const { token } = require('./tokens030');
 
 const laneCore = (l) => JSON.stringify([l.lanes, l.rec, l.markers, l.next]);
@@ -26,6 +27,8 @@ const SOFT = ['no-turn', 'context'];
 // States with nothing on the glass. The 500 ms heartbeat renewal still fits.
 const QUIET = new Set(['off', 'connecting', 'unsupported', 'waiting-hud', 'hud-off', 'hud-mode', 'waiting-alerts',
     'warning', 'vehicle', 'busy', 'no-marker', 'no-fix', 'error']);
+// Below this (m/s) the car stands.
+const STANDING = .3;
 const QUIET_MS = 250;
 const STATES = {
     off: 'Off', connecting: 'Waiting for Cluster renderer', unsupported: 'Needs 030 High3 and Cluster renderer 0.11.2',
@@ -258,7 +261,9 @@ class Projection {
                 this.nextClaim = now + 1000;
             }
             this.client.overStock = this.setting('overStock');
-            this.sources.roadView(!!this.art.vehicles && this._contextWanted('roadView'));
+            // The speed test needs the car's speed: Road view's ego speed.
+            this.sources.roadView(!!this.art.vehicles && (this._contextWanted('roadView') || this._contextWanted('hideSpeedTest')));
+            this.client.hudTest = !!this.setting('hideSpeedTest');
             const traffic = this.sources.traffic;
             if (!traffic.active || !this.setting('recordRoad')) traffic.trace = null;
             else if (!traffic.trace) traffic.trace = new Trace();
@@ -362,6 +367,7 @@ class Projection {
             } else this._remove('context');
             if (p.state === 'marker') this._picture('marker', MARKER, 'position', () => this.art.marker());
             this._dock();
+            this._speedTest();
             this.idleUntil = this._quiet(p) ? now + (this.sources.traffic.trace ? 100 : QUIET_MS) : 0;
             this._status();
         } catch (e) {
@@ -419,6 +425,7 @@ class Projection {
             else if (this.sources.emergency === 0) state = 'waiting-brake';
         }
         if (this.moving === moving && this.sentState === state && this.sentOver === this.client.overStock &&
+            this.sentTest === this.client.hudTest &&
             this.pulsed !== undefined && now - this.pulsed < (moving || this.sources.traffic.trace ? 100 : 500)) return;
         const traffic = this.sources.traffic;
         const fields = Object.assign({}, this.directions.laneStatus());
@@ -440,6 +447,7 @@ class Projection {
         this.moving = moving;
         this.sentState = state;
         this.sentOver = this.client.overStock;
+        this.sentTest = this.client.hudTest;
         this.pulsed = now;
     }
     _turn(m, now, passed, resume) {
@@ -600,6 +608,33 @@ class Projection {
         const pic = this._picture('dock', Dock.DOCK, 'dock|' + colour.join(), () => Dock.band(colour));
         const a = turn.alpha == null || turn.alpha > motion.MIN ? 1 : motion.MIN;
         if (pic.alpha !== a) this._opacity(pic, a);
+    }
+    // "Hide BMW speed (test)", never saved: an opaque box over KOMBI's speed
+    // while the car stands (speed 0) and our HUD is shown. Moving switches
+    // the test off at once. Every change is logged.
+    _speedTest() {
+        const on = !!this.setting('hideSpeedTest');
+        if (on !== !!this.speedTestOn) this.log.info('speed test: ' + (on ? 'on' : 'off'));
+        this.speedTestOn = on;
+        let gate = 'off';
+        if (on) {
+            const v = this.sources.traffic.speed();
+            const ours = [...this.pictures.values()].some((p) => p.name !== 'cover' && p.shown);
+            if (v != null && v > STANDING) {
+                gate = 'moving';
+                this.log.info('speed test: the car moves (' + Math.round(v * 3.6) + ' km/h), switched off');
+                this.speedTestOn = false;
+                this.client.hudTest = false;
+                setImmediate(() => this.ctx.settings.set('hideSpeedTest', false));
+            } else if (v == null) gate = 'speed unknown';
+            else if (!ours) gate = 'HUD not shown';
+            else gate = 'shown';
+        }
+        if (gate !== this.coverGate && (gate === 'shown' || this.coverGate === 'shown' || on))
+            this.log.info('speed test: cover ' + (gate === 'shown' ? 'shown' : 'hidden (' + gate + ')'));
+        this.coverGate = gate;
+        if (gate === 'shown') this._picture('cover', Cover.COVER, 'cover', Cover.picture);
+        else this._remove('cover');
     }
     _picture(name, rect, key, render) {
         let pic = this.pictures.get(name);

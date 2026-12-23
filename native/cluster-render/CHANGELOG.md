@@ -2,9 +2,12 @@
 
 ## Unreleased
 
+For a test in the G65 HUD, its box over the cluster's own speed can stand
+beside its turn over BMW content, only while the app says the test runs.
+
 On High3, the G65 HUD's layers in the G65's own layout (its manoeuvre
 panels, its lane row with the own-lane arrow, and its dock band, a
-full-width glow below the lanes, above the cluster's own speed) can take
+full-width glow behind the lanes, above the cluster's own speed) can take
 part in a turn handoff.
 
 ## 0.11.8

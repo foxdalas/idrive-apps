@@ -520,6 +520,9 @@ public:
     // The standalone HUD asks to stand over stock HUD content (SlotManager
     // hud_instruction, PROTOCOL.md over_stock). Off until it says so.
     void hud_over(uint64_t owner, bool over);
+    // The owner runs the G65 HUD's speed-cover test (hud_test=1): its
+    // cover layer may take part in a handoff (layer.h hud_test_part).
+    void hud_test(uint64_t owner, bool test);
     /* owner has anything on target: a layer (also one a host of target
      * placed elsewhere, LayerParams::hosted), a scene, a canvas, an asset, a
      * value, a cut-out, or a host of it or into it. */
@@ -1080,6 +1083,7 @@ private:
     int64_t turn_resume_ms_ = -1;
     std::set<uint64_t> hud_quiet_;
     std::set<uint64_t> hud_over_;
+    std::set<uint64_t> hud_test_;
     bool arrangement_dirty_ = true;
     /* Shader pacing (set_shader_pace_ms): by effect, its shaders' hash. */
     int shader_pace_ms_ = 0, shader_burst_ = 1;

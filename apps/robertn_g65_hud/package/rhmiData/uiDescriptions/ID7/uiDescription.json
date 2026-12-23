@@ -413,6 +413,28 @@
             }
           ]
         },
+        "40": {
+          "type": "checkBox",
+          "name": "SET_HIDESPEEDTEST",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 2,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "SID_ROBERTN_G65_HUD_SET_HIDESPEEDTEST",
+                "type": "StringId"
+              }
+            }
+          ]
+        },
         "85": {
           "type": "title",
           "name": "MAIN_TITLE",

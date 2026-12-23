@@ -77,6 +77,8 @@ class Settings {
         let saved = {};
         try { saved = JSON.parse(fs.readFileSync(this.file, 'utf8')) || {}; } catch (e) {}
         for (const s of this.schema) {
+            // A transient setting (a test) starts at its default each run.
+            if (s.transient) continue;
             const v = saved[s.key];
             if (s.type === 'bool' ? typeof v === 'boolean' : s.options.some((o) => o[0] === v))
                 this.values[s.key] = v;
@@ -90,7 +92,9 @@ class Settings {
     get(key) { return this.values[key]; }
     set(key, value) {
         this.values[key] = value;
-        try { fs.writeFileSync(this.file, JSON.stringify(this.values, null, 1)); } catch (e) { log.warn('settings save: ' + e); }
+        const kept = {};
+        for (const k of Object.keys(this.values)) { const s = this.item(k); if (!s || !s.transient) kept[k] = this.values[k]; }
+        try { fs.writeFileSync(this.file, JSON.stringify(kept, null, 1)); } catch (e) { log.warn('settings save: ' + e); }
         this.listeners.forEach((fn) => { try { fn(key, value); } catch (e) { log.error(e); } });
     }
     onChange(fn) { this.listeners.push(fn); }
@@ -145,6 +149,12 @@ function wireSettings(ctx) {
             return refresh();
         });
         return refresh;
+    });
+    // A transient setting (a test) can be switched off by the app itself:
+    // show that on its row.
+    settings.onChange((key) => {
+        const i = settings.schema.findIndex((s) => s.key === key);
+        if (i >= 0 && settings.schema[i].transient) rows[i]();
     });
     // MainApp reloads the resource defaults when the tile is reopened.
     // Only reapply the values. Registering another action would toggle twice.

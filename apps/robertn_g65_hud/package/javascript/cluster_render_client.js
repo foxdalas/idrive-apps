@@ -77,6 +77,8 @@ class ClusterRender extends EventEmitter {
         // Stand over BMW's HUD content (setting overStock). Older
         // renderers ignore the field and keep giving way.
         this.overStock = false;
+        // The "Hide BMW speed (test)" cover runs (hud_test, PROTOCOL.md).
+        this.hudTest = false;
         this._reset();
     }
     _reset() {
@@ -162,7 +164,11 @@ class ClusterRender extends EventEmitter {
         return true;
     }
     // Only while set: switched off, the messages are as before.
-    _over() { return this.overStock ? { over_stock: 1 } : {}; }
+    _over() {
+        const o = this.overStock ? { over_stock: 1 } : {};
+        if (this.hudTest) o.hud_test = 1;
+        return o;
+    }
     image(o) {
         if (!this.g65 || o.target !== 'hud' || !Number.isInteger(o.w) || !Number.isInteger(o.h) ||
             o.w < 1 || o.w > 800 || o.h < 1 || o.h > 480) return 0;

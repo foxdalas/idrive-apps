@@ -2186,10 +2186,17 @@ void Compositor::hud_over(uint64_t owner, bool over)
         mark_arrangement_dirty();
 }
 
+void Compositor::hud_test(uint64_t owner, bool test)
+{
+    if (test ? hud_test_.insert(owner).second : hud_test_.erase(owner) != 0)
+        mark_arrangement_dirty();
+}
+
 void Compositor::remove_owner(uint64_t owner)
 {
     hud_quiet_.erase(owner);
     hud_over_.erase(owner);
+    hud_test_.erase(owner);
     mark_arrangement_dirty();
     for (Target &t : targets_) {
         const size_t n = t.cuts.size();
@@ -2448,7 +2455,7 @@ void Compositor::arrange(int64_t now_ms)
                     continue;
                 }
                 if (!eligible) continue;
-                const int part = e.arr_snap.hud_part;
+                const int part = hud_test_part(e.arr_snap.hud_part, hud_test_.count(e.owner) != 0);
                 eligible = part && !(parts & part) && e.layer->layer_kind() == LayerKind::Image &&
                            (!parts || e.owner == hud_owner) && it.visible && (part != 1 || it.ready);
                 parts |= part;

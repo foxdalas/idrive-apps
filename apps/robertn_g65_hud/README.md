@@ -54,6 +54,32 @@ shown it can be covered too; the app's own call card then shows the call
 setting to give way to all BMW HUD content as before. The setting needs
 Cluster renderer with `over_stock` support; an older renderer ignores it.
 
+## Hide BMW speed (test)
+
+A test, not a feature. The setting is off whenever the app starts and is
+never saved. While it is on, the car stands (Road view's ego speed is 0;
+no fresh speed counts as unknown) and our HUD shows something, the app
+draws an opaque black box over the place where KOMBI draws its own speed
+and speed limit sign (x 157-397, y 286-377 of the 800 x 480 HUD slot,
+with a 6 px margin), a 2 px dim white outline just outside it and the
+word TEST to its right. As soon as the car moves the box goes and the
+setting switches itself off. The log has the setting going on and off,
+each time the box is shown or hidden and why (`speed test: ...`).
+
+On the HUD black adds no light, so the box shows nothing by itself. Look
+at the windshield while it is on; there are three outcomes:
+
+1. **The outline and TEST are visible and the speed has gone.** Our layer
+   is drawn above KOMBI's speed: a later version can draw its own speed
+   and limit there.
+2. **The outline and TEST are visible and the speed is still there.**
+   KOMBI draws its speed above our slot: it cannot be covered.
+3. **Neither the outline nor TEST is visible.** The box was not shown:
+   see the log for the reason, or that part of the slot is not projected.
+
+It needs the matching Cluster renderer, which lets this one box stand
+beside the turn over BMW content only while the app flags the test.
+
 ## Calls on the HUD
 
 The G65 sHUD has no call card (its calls are on the cluster and the

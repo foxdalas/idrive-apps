@@ -32,6 +32,10 @@ the G65: the old arrow moves down to the right and grows as it fades
 while the new one comes in, also close to the turn. Turn off Motion to
 skip it.
 
+When BMW navigation recalculates the route, the HUD keeps the last turn
+for 3 s and then clears until the new route's first turn, as the G65
+does, instead of showing a circular arrow for up to 20 s.
+
 ## 0.2.7
 
 Road view flickers far less. It is drawn 0.4 s behind the car's

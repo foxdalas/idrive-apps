@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
-// A BMW route recalculation holds the turn slot with the recalculation
-// state instead of blanking. Only after an active BMW route, at most
-// RECALC_MS, never for a phone route or the first calculation.
+// A BMW route recalculation keeps the turn that was shown, as SlopeHud
+// keeps its high-guiding state, for RECALC_MS (3 s), then hides. No
+// artwork. Only after an active BMW route, never for a phone route or
+// the first calculation.
 const assert = require('assert');
 const Nav = require('../package/javascript/nav');
 const Projection = require('../package/javascript/projection');
-const { Art030 } = require('../package/javascript/art030');
-const { navKey } = require('../package/javascript/hud_nav');
 const { context } = require('./fixture');
 
 const { Tracker, RECALC_MS } = Nav;
+assert.strictEqual(RECALC_MS, 3000, "SlopeHud's delayHiding");
 // The tracker.
 {
     const t = Tracker();
@@ -63,28 +63,27 @@ const { Tracker, RECALC_MS } = Nav;
     assert.strictEqual(a.recalculating(30), null);
 }
 
-// The decision and the picture.
+// The decision: the previous turn, the same object, or nothing.
 {
-    const art = new Art030();
     const recalc = { since: 0, epoch: 4 };
+    const shown = { kind: 'turn', dir: 'RIGHT', dist: '300', unit: 'm', road: 'A', routeEpoch: 3 };
     const hud = { setting: (k) => k !== 'positionMarker', client: { ready: true, g65: true },
         sources: { block: () => null, traffic: { view: () => null } },
+        programme: { state: 'turn', turn: shown },
         directions: { routing: () => false, camera: () => null, curve: () => null, view: () => ({ show: null }),
             recalculating: () => recalc } };
     const p = Projection.decision(hud);
     assert.strictEqual(p.state, 'turn');
-    assert.strictEqual(p.turn.kind, 'recalc');
-    assert.strictEqual(p.turn.routeEpoch, 4);
-    assert.strictEqual(p.turn.lanes, null);
+    assert.strictEqual(p.turn, shown, 'the turn that was shown, unchanged');
+    assert.strictEqual(p.recalc, true);
+    hud.programme = { state: 'no-marker' };
+    assert.notStrictEqual(Projection.decision(hud).state, 'turn', 'nothing shown: nothing held, no artwork');
+    hud.programme = { state: 'turn', turn: shown };
     hud.directions.recalculating = () => null;
-    assert.strictEqual(Projection.decision(hud).state, 'no-marker', 'expired: the slot is released');
+    assert.notStrictEqual(Projection.decision(hud).state, 'turn', 'expired: the slot is released');
     hud.directions.recalculating = () => recalc;
     hud.setting = (k) => k === 'navDirections' ? 'off' : k !== 'positionMarker';
     assert.notStrictEqual(Projection.decision(hud).state, 'turn', 'guidance off shows nothing');
-    const pixels = art.turn(p.turn, true);
-    assert(pixels.some((v, i) => i % 4 === 3 && v), 'the state is drawn');
-    assert(!pixels.equals(art.turn({ kind: 'turn', dir: 'RIGHT' }, true)));
-    assert.strictEqual(navKey(p.turn), navKey(Object.assign({}, p.turn)), 'a stable key: drawn once');
 }
 
 // On the HUD: the turn stays in place of a blank and gives way to the new route.
@@ -120,7 +119,7 @@ const { Tracker, RECALC_MS } = Nav;
     nav.show = null;
     nav.recalc = { since: clock, epoch: 2 };
     tick();
-    assert.strictEqual(hud.programme.turn.kind, 'recalc');
+    assert.strictEqual(hud.programme.turn.dir, 'RIGHT', 'the last turn stays');
     assert(hud.pictures.has('turn'));
     assert.strictEqual(hud.statusText(), 'Recalculating route');
     const writes = ops.filter((o) => o[0] === 'pixels').length;
@@ -137,4 +136,4 @@ const { Tracker, RECALC_MS } = Nav;
     tick();
     assert(!hud.pictures.has('turn'), 'an expired recalculation clears the slot');
 }
-console.log('PASS recalculation holds the turn slot, expires and yields to the new route');
+console.log('PASS recalculation keeps the last turn for 3 s, expires and yields to the new route');

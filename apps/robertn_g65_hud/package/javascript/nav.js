@@ -406,8 +406,9 @@ function describe(m) {
  * waits for the cluster to release its own pop-up before showing ours.
  */
 const GIVE_WAY_MS = 15000;
-// A recalculation longer than this is no longer shown: the HUD clears.
-const RECALC_MS = 20000;
+// SlopeHud keeps the high-guiding state this long into a recalculation
+// (delayHiding), then hides it.
+const RECALC_MS = 3000;
 const BACK_MS = 60000;
 /** A clock that never jumps (the head unit's time is set from GPS, backwards or forwards): ms. */
 function mono() { const t = process.hrtime(); return t[0] * 1000 + t[1] / 1e6; }

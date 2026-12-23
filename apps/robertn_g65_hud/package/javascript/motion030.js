@@ -92,7 +92,7 @@ const GS_RANK = { GS0: 0, GS1: 0, GS2: 1, GS31: 2, GS32: 3 };
 const phases = ['PREANNOUNCEMENT', 'ANNOUNCEMENT', 'HIGH_GUIDING', 'HIGH_GUIDING_DETAIL'];
 function phase(previous, m, distance) {
     const result = distancePhase(previous, m, distance);
-    const gs = m && !m.unreliable && m.kind !== 'follow' && m.kind !== 'recalc' && m.guidingStep;
+    const gs = m && !m.unreliable && m.kind !== 'follow' && m.guidingStep;
     if (!Object.prototype.hasOwnProperty.call(GS_RANK, gs)) return result;
     const near = phases.indexOf(result.name), rank = near < 0 ? GS_RANK[gs] :
         Math.min(near + 1, Math.max(near - 1, GS_RANK[gs]));
@@ -103,7 +103,7 @@ function phase(previous, m, distance) {
 // PASSED lasts the donor's 3 s delayHiding after a promotion.
 const PASSED_MS = 3000;
 function hidesBends(m, phaseName, passed) {
-    return !!m && m.kind !== 'recalc' && m.kind !== 'follow' && !m.unreliable &&
+    return !!m && m.kind !== 'follow' && !m.unreliable &&
         (passed || phaseName === 'HIGH_GUIDING_DETAIL');
 }
 function distancePhase(previous, m, distance) {

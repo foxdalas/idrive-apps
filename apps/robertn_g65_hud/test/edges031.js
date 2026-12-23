@@ -48,8 +48,8 @@ for (const a of dirs) for (const b of dirs) for (const n of [2, 3, 7, 10]) for (
     }
 }
 
-// Turn pictures, including the recalculation state and long labels.
-const turns = [{ kind: 'recalc' }, { kind: 'destination', flag: true }, { kind: 'transport', dir: 'FERRY' }];
+// Turn pictures, including long labels.
+const turns = [{ kind: 'destination', flag: true }, { kind: 'transport', dir: 'FERRY' }];
 for (const dir of dirs.concat(['NONE'])) turns.push({ kind: 'turn', dir });
 for (const dir of ['LEFT', 'RIGHT']) for (const kind of ['keep', 'lanechange', 'branch']) turns.push({ kind, dir });
 for (let exitAngle = 0; exitAngle < 360; exitAngle += 45) turns.push({ kind: 'roundabout', exit: 3, exitAngle, side: 'right' });

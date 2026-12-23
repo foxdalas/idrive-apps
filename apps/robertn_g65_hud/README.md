@@ -281,11 +281,12 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   restarts the entrance animation. In HIGH_GUIDING_DETAIL, and for 3 s
   after a turn is passed, no bend chevrons appear, as in the G65.
 - When BMW's own route goes from ACTIVE to CALCULATING_ROUTE
-  (`Guidance.guidanceState`), the turn layer shows a circular arrow in
-  the manoeuvre position for up to 20 s, until the first turn of the
-  new route. The first calculation of a route, a cancelled route and
-  phone routes (guidanceState stays INACTIVE) show nothing. The symbol
-  is a local design: the donor app has no recalculation artwork.
+  (`Guidance.guidanceState`), the turn that was shown stays, unchanged,
+  for 3 s, as the G65 keeps its high-guiding state for its hiding
+  delay, and then hides until the first turn of the new route. Without
+  a turn shown nothing appears; there is no recalculation artwork. The
+  first calculation of a route, a cancelled route and phone routes
+  (guidanceState stays INACTIVE) keep nothing.
 - PASSED is a transition in the diagnostic log when the advertised
   successor becomes the primary cue on the same route and source.
   Zero distance, a new ID alone or a withdrawn step do not qualify.

@@ -32,7 +32,6 @@ assert.deepStrictEqual(phase(null, cue, 500), { name: 'ANNOUNCEMENT', passed: fa
 assert(hidesBends(cue, 'HIGH_GUIDING_DETAIL', false));
 assert(hidesBends(cue, 'HIGH_GUIDING', true));
 assert(!hidesBends(cue, 'HIGH_GUIDING', false));
-assert(!hidesBends({ kind: 'recalc' }, 'HIGH_GUIDING_DETAIL', true));
 
 // On the HUD: the chevrons of a bend before the turn go in the detail
 // phase, the raw step is logged once per change.

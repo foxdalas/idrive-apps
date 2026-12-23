@@ -239,7 +239,15 @@ class Traffic030 {
                 width: blend ? mix(x.width,y.width,t) : start.width,
                 alpha: fade(now-this.origin-since, VEHICLE_IN) });
         });
-        return Object.assign({}, this.road, { width:mix(a.width,b.width,t), cars,
+        // Put side boundaries on the same delayed clock as their cars.
+        // Never reconstruct a lost lane or interpolate across a lane swap.
+        const sides = this.road.sides.map((side) => {
+            const match = (l) => l.id === side.id && Math.abs(l.center-side.center) < .5;
+            const x = a.sides.find(match), y = b.sides.find(match);
+            if (!x || !y || !samples.slice(i).every(s => s.sides.some(match))) return side;
+            return { id:side.id, center:mix(x.center,y.center,t), width:mix(x.width,y.width,t) };
+        });
+        return Object.assign({}, this.road, { width:mix(a.width,b.width,t), cars, sides,
             offset:this.road.sign*mix(a.offset,b.offset,t),
             phase:fade(now-this.origin-samples[samples.length-1].changeSince, 500),
             alpha:fade(now-this.origin-this.since, ROAD_IN) });

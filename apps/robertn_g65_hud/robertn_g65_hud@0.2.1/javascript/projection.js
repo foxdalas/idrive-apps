@@ -32,14 +32,15 @@ function decision(hud) {
     const road = hud.setting('roadView') && hud.sources.traffic.view(hud.setting('motion')) || null;
     const panel = nav.camera();
     const curve = nav.curve && nav.curve();
-    const passive = nav.passive && hud.setting('street') && nav.passive();
+    const extra = nav.passive && nav.passive();
+    const passive = extra && (extra.kind !== 'passive' || hud.setting('street')) && extra;
     if (mode !== 'off' && nav.routing()) {
         const v = nav.view(mode);
         if (v.show && !v.show.unreliable && v.show.kind !== 'follow')
             return { state: 'turn', turn: v.show, road, panel: panel ||
                 (curve && !v.show.projected && curve.range < Nav.metres(v.show) ? curve :
                     !curve && passive && !v.show.projected && passive.range < Nav.metres(v.show) &&
-                    passive.name !== v.show.road ? passive : null) };
+                    (passive.kind !== 'passive' || passive.name !== v.show.road) ? passive : null) };
         if (v.giveWay || v.mismatch) return { state: 'no-turn' };
         // A route may be active before a phone supplies any step. A
         // separately confirmed camera or lane remains ordinary context.
@@ -69,7 +70,14 @@ class Projection {
         client.on('target', (name, state, wait) => {
             if (name !== 'hud') return;
             const event = wait ? 'wait.' + wait : 'slot.' + state;
-            if (this.lastTarget !== event) this._event(event);
+            if (this.lastTarget !== event) {
+                if (this.lastTarget === 'slot.shown' && event.indexOf('wait.') === 0 && this.grantedAt != null) {
+                    const duration = Nav.mono()-this.grantedAt;
+                    this._event('grant.' + (duration < 250 ? 'under-250ms' : duration < 1000 ? 'under-1s' : 'at-least-1s'));
+                }
+                if (event === 'slot.shown') this.grantedAt = Nav.mono();
+                this._event(event);
+            }
             this.lastTarget = event;
             this._status();
         });
@@ -92,6 +100,16 @@ class Projection {
                 pic.shown = state === 'shown';
                 // A suspended animation may have run out behind an OEM
                 // pop-up. On return show the latest instruction directly.
+                if (!pic.shown && pic.name === 'row' && this.revision) {
+                    this.revision = null;
+                    pic.key = this.laneKey;
+                    this.client.pixels(pic.ref, this.row);
+                }
+                if (!pic.shown && pic.name === 'turn' && this.exit) {
+                    this.exit = null;
+                    pic.key = pic.stillKey;
+                    this.client.pixels(pic.ref, pic.still);
+                }
                 if (!pic.shown && pic.at != null) this._stopMotion(pic);
                 this._motion(pic, Nav.mono());
                 this._status();
@@ -186,6 +204,14 @@ class Projection {
                     this._event('guide.' + value.toLowerCase().replace(/_/g, '-'));
             }
             this.programme = p;
+            const kind = p.panel && p.panel.kind;
+            if (kind !== (old.panel && old.panel.kind)) {
+                this.panelStart = now;
+                if (['single','section','inside','tunnel','border','tollgate'].includes(kind))
+                    this._event('panel.' + kind);
+                else if (old.panel && !['passive','curve'].includes(old.panel.kind))
+                    this._event('panel.cleared');
+            }
             const passive = !!(p.panel && p.panel.kind === 'passive');
             if (passive !== !!(old.panel && old.panel.kind === 'passive'))
                 this._event(passive ? 'junction.shown' : 'junction.cleared');
@@ -206,11 +232,13 @@ class Projection {
             // A whole RGBA texture routinely fills Node's write buffer.
             // Check the lease BEFORE a frame write, even on continuous data.
             this._heartbeat(now);
-            if (p.state === 'turn') this._turn(p.turn, now);
+            if (p.state === 'turn') this._turn(p.turn, now, phase.passed);
             if (p.road || p.panel) {
                 if (!p.road || this.moving) {
                     const plan = layout(p.road, p.panel, this.setting('roadView'), this.cameraPose && this.cameraPose.zoom);
                     if (bend && this.setting('motion')) plan.bendAlpha = Math.min(1, (now - this.bendStart) / 500);
+                    if (kind && !bend && !passive && this.setting('motion') && now-this.panelStart < motion.ENTER)
+                        plan.entry = Math.max(0, Math.floor((now-this.panelStart)/50)/10);
                     this._picture('context', p.state === 'turn' ? COMPANION : SOLO,
                         JSON.stringify(plan), () => context(this.art, plan));
                 }
@@ -255,13 +283,29 @@ class Projection {
         this.sentState = state;
         this.pulsed = now;
     }
-    _turn(m, now) {
+    _turn(m, now, passed) {
         const street = this.setting('street');
         const key = navKey(m.lanes ? Object.assign({}, m, { lanes: null }) : m) + '/' + street;
         const step = motion.step(m);
         const metres = Nav.metres(m);
         const near = metres != null && metres <= 300;
-        const pic = this._picture('turn', TURN, key, () => this.art.turn(m, street));
+        const previous = this.pictures.get('turn');
+        const id = [m.routeEpoch,m.src,m.projected,m.uid,step,m.dir,m.exit,m.exitAngle,m.side].join('|');
+        if (previous && previous.shown && passed && this.setting('motion') && metres > 80 &&
+            previous.at == null && !previous.pending && !this.exit && previous.still) {
+            this.exit = { id, before:previous.still, at:now };
+            this.client.stopAnimations(previous.ref);
+            this.client.opacity(previous.ref,1);
+        }
+        if (this.exit && (!previous || !previous.shown || this.exit.id !== id || !this.setting('motion') ||
+            now < this.exit.at || now-this.exit.at >= motion.ENTER || !(metres > 80))) this.exit = null;
+        const still = previous && previous.stillKey === key ? previous.still : this.art.turn(m, street);
+        const elapsed = this.exit && Math.floor((now-this.exit.at)/50)*50;
+        const pic = this._picture('turn', TURN, this.exit ? key+'@'+elapsed : key,
+            () => this.exit ? motion.handoff(this.exit.before, still, elapsed) : still);
+        pic.still = still;
+        pic.stillKey = key;
+        if (this.exit) pic.step = step;
         pic.near = near;
         if (pic.step !== step) {
             pic.replace = pic.shown && pic.step !== undefined;
@@ -272,15 +316,38 @@ class Projection {
         this._motion(pic, now);
         const laneKey = this.setting('lanes') && m.lanes ? JSON.stringify(m.lanes) : '';
         const revised = this.laneKey !== laneKey;
+        const current = this.pictures.get('row');
         if (revised) {
+            this.revision = current && current.shown && current.at == null && this.row && !passed &&
+                this.setting('motion') ? { before:this.row, at:now } : null;
             this.row = laneKey ? laneStrip(this.art, m.lanes) : null;
             this.laneKey = laneKey;
         }
-        if (!this.row) return this._remove('row');
-        const first = !this.pictures.has('row');
-        const strip = this._picture('row', ROW, laneKey, () => this.row);
+        if (!this.row) {
+            this.revision = null;
+            return this._remove('row');
+        }
+        if (!this.setting('motion') || !current || !current.shown || passed ||
+            (this.revision && now-this.revision.at >= motion.LANES_IN)) this.revision = null;
+        const age = this.revision && Math.floor((now-this.revision.at)/50)*50;
+        if (this.exit && elapsed < motion.EXIT) {
+            // Do not pair a departing direction with a new recommendation.
+            if (current && !current.blank) {
+                this._stopMotion(current);
+                this.client.pixels(current.ref, Buffer.alloc(this.row.length));
+                current.key = null;
+                current.blank = true;
+            }
+            return;
+        }
+        const first = !current;
+        const strip = this._picture('row', ROW, this.revision ? laneKey+'@'+age : laneKey,
+            () => this.revision ? motion.revise(this.revision.before,this.row,age,near) : this.row);
+        strip.blank = false;
         strip.near = near;
-        if (first || revised) { strip.replace = !first; strip.pending = this.setting('motion'); strip.queued = now; }
+        if (this.revision) return;
+        if (first || revised || (this.exit && strip.step !== id)) { strip.replace = !first; strip.pending = this.setting('motion'); strip.queued = now; }
+        strip.step = id;
         this._motion(strip, now);
     }
     _stopMotion(pic) {
@@ -337,6 +404,7 @@ class Projection {
     }
     _clear() {
         this.pictures.forEach((v, key) => this._remove(key));
+        this.exit = this.revision = null;
         this.laneKey = this.row = null;
     }
     drawn() {

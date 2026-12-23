@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.8
+
 When the cluster disables the HUD slot, the HUD layer is hidden from
 that report on and its client is told at the next update, instead of
 being drawn until the client releases it. It stays hidden until the

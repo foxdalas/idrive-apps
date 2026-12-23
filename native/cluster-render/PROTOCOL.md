@@ -51,7 +51,7 @@ lacks.
 | `link` | `ref` (an effect or mesh layer), `part` (a mesh layer's), `name` (the shader's uniform), `value` (a value's ref on the same target; 0: unlinked) ([below](#shared-values)) |
 | `part` | `ref` (a mesh layer), `part` (1 or more), `vs`, `fs`, `depth` (1 default: tested less-or-equal and written; 0), `cull` (`back` default, `front`, `none`), `blend` (`alpha` default, `add`, `none`), and the rest of its render state ([below](#render-state)); or `node` 1 and no shaders: a pivot ([below](#part-hierarchies)); `parent` (a part made before it, [below](#part-hierarchies)); `draw` and `instances` ([below](#draw-modes-and-instances)); `count` and `visible` ([below](#instance-data)) |
 | `transform` | `ref`, `part`, any of `tx`, `ty`, `tz`, `rx`, `ry`, `rz` (degrees, right-handed), `sx`, `sy`, `sz` |
-| `part_set` | `ref`, `part`, any of `visible` (0/1), `count` (instances drawn, 0 to the part's `instances`) ([below](#instance-data)); to a service whose hello has `part_set` 1 |
+| `part_set` | `ref`, `part`, any of `visible` (0/1), `count` (instances drawn, 0 to the part's `instances`) ([below](#instance-data)), `order` (-1000 to 1000, [Canvas passes](#canvas-passes)); to a service whose hello has `part_set` 1 |
 | `animate` | `ref`, `part`, `anim`, `property`, `name`, `keys`, `loop`, `interp` ([below](#animations)); `ref` a value's: `property` `value` or none, no `part` or `name` |
 | `stop` | `ref`, `anim` |
 | `scene` | `ref`, `target`, `file`, `res`, `sha256`, `contend`, `layers`, `layers_order`, `over_order` ([below](#scene-files)); sent again with its ref, another file in place |
@@ -880,6 +880,8 @@ it never reads a picture not drawn yet.
 | `clear` | `0 0 0 0` | the RGBA (0-1) it is cleared to at the start of each frame it is drawn |
 | `once` | 0 | 1: drawn once, and again only with the flush that changes something in it (a layer in it written, moved, shown or hidden; an asset or a canvas a layer in it samples written or drawn), and when its target is shown again after being parked or locked; its layers' animations and `time` do not move it in between |
 | `sampling`, `wrap`, `wrap_u`, `wrap_v`, `anisotropy` | `nearest`, `clamp`, 1 | as an asset's, without mipmaps |
+| `samples` | 1 | 4: drawn with 2x2 samples a pixel ([below](#canvas-samples)); to a service whose hello has `canvas_samples` 4 |
+| `share` | — | the `ref` of a canvas of the client's made before it, drawn in that one's buffers ([below](#canvas-passes)); to a service whose hello has `canvas_share` 1 |
 
 - **Drawn** by the display's renderer, in passes of the canvas's own,
   before the target's own passes and after those of the canvases made
@@ -903,22 +905,100 @@ it never reads a picture not drawn yet.
   write is sent. Its pixels twice (what its passes draw, and the copy
   layers sample: the picture turned so that its first row is its top, as
   an asset's), and once more with `depth`, count in the
-  service's pixel memory. A client's canvases together take at most half
+  service's pixel memory; with `samples` 4 what its passes draw counts four
+  times, and with `share` not at all (the table [below](#canvas-samples)). A client's canvases together take at most half
   of it (8,192 KB of the usual 16 MB): its canvases alone cannot fill it,
   though its canvases, assets and layers together still can. A canvas
   the display draws every frame costs its GPU while something shown samples
   it: a still picture takes `once`.
 - **Limits:** a client has at most 4 canvases and all clients together 8
   (past either: `too many canvases`), and a target's canvases together at
-  most 2048x2048 pixels.
+  most 2048x2048 pixels drawn (a canvas of `samples` 4 four times its
+  pixels).
 - **Dropped** only with no layer drawn in it or sampling it (`canvas in
-  use`); a client gone takes its layers first, then its canvases.
+  use`) and no canvas sharing it (`canvas in use: the canvases sharing it
+  go first`); a client gone takes its layers first, then its canvases.
 - **Made again** in each new scene of its target, with its layers, as
   assets are. The client libraries make canvases with the assets after a
   reconnect, before the layers, and hold a canvas, the layers drawn in it
   and binds of it until the service's hello has `canvas` 1: an older
   service, which knows no `canvas` field, would draw such a layer on the
   target itself.
+
+### Canvas passes
+
+A scene of several passes into one off-screen target, each resolved and
+composited in a fixed order (the G65 HUD's road, then what drives over
+it), is canvases and the layers drawn in them:
+
+- **Order.** A frame draws canvases in the order they were made, each
+  whole (its first pass clearing it, its layers by `class`, `z` and age,
+  then its copy: what layers sample), then the target's own layers by
+  `class`, `z` and age. A layer samples only canvases already drawn in that
+  frame ([above](#canvases)). Within a mesh layer, parts are drawn by
+  their `order` (`part` or `part_set`, -1000 to 1000, 0 by default; to a
+  service whose hello has `part_order` 1), then by their numbers; a part
+  hidden, at `count` 0 or without geometry keeps its place for when it
+  draws again.
+- **Clear.** A canvas's first pass clears its colour to `clear`, and its
+  depth and stencil, every frame it is drawn. A mesh layer's pass clears
+  depth when one of its parts tests it: its parts share one depth buffer,
+  and one mesh layer does not depth-test against another's.
+- **Sharing buffers.** A canvas with `share` draws in the colour and depth
+  buffers of a canvas of the client's made before it, of the same target,
+  `w`, `h`, `samples`, `depth` and `once`, that shares none (else `a
+  canvas shares one of its own that shares none, on its target, of the same
+  w, h, samples, depth and once`; a ref that is no canvas: `share is the
+  ref of a canvas of the client's`). The other canvas's copy is made
+  before this one's first pass clears them, so each keeps its own picture
+  to be sampled, and only that picture is this canvas's own memory.
+- **Blending.** What a canvas holds is premultiplied ([above](#canvases)):
+  composite it with `blend` `premultiplied` (`blend_src` `one`,
+  `blend_dst` `one_minus_src_alpha`). Where a pass must keep the target's
+  alpha apart from its colour, set the alpha factors and operations of
+  its own ([Render state](#render-state)).
+
+The G65 driving frame (800x240, on the HUD target at y 46):
+
+| Step | Made as | Clear | Draws |
+|---|---|---|---|
+| 1 | canvas R: `w` 800, `h` 240, `depth` 1, `samples` 4 | `0 0 0 1` | a mesh layer: the road's parts |
+| 2 | canvas D: the same with `share` R | `0 0 0 0` | a mesh layer: the elements as parts, `order` by their G65 render order (205 to 430) |
+| 3 | on the target, a mesh layer | — | the masking path, its fragment shader sampling R at its screen position (`blend_src` `src_alpha`, `blend_dst` `one_minus_src_alpha`, `blend_src_alpha` `one`, `blend_dst_alpha` `one`) |
+| 4 | on the target, an effect layer at y 46 | — | D, `blend` `premultiplied` (`blend_src_alpha` `one`, `blend_dst_alpha` `one`) |
+
+### Canvas samples
+
+Send `samples` 4 only to a service whose hello has `canvas_samples` 4. Such
+a canvas's passes draw in buffers of twice its `w` and `h` (2x2 samples a
+pixel, on an ordered grid), its layers' rects, views and quads in its own
+pixels as any canvas's, and its copy makes each pixel layers sample the
+plain average of its four samples, read exactly: the box resolve of a GPU's
+4x multisampling, with each sample shaded (supersampling; a shader's
+`gl_FragCoord` is in the larger buffer's pixels, and lines and points are
+as many of those pixels wide). The display's GPU draws four times the
+pixels into it.
+
+The renderer supersamples instead of multisampling: what the cluster's
+RAMSES 19 renderer takes for a multisampled render buffer cannot be read
+by a sampler, so its resolve would be a blit pass (unproven on the cluster)
+into a buffer that still has to be turned over by a copy, and the
+multisampled depth buffer has to be held besides. In bytes, for the G65
+frame (800x240, `depth` 1):
+
+| | Supersampled (`samples` 4) | Multisampled (not offered) |
+|---|---:|---:|
+| what the passes draw in, colour | 3,072,000 | 3,072,000 |
+| depth and stencil | 3,072,000 | 3,072,000 |
+| resolve | — | 768,000 |
+| what layers sample | 768,000 | 768,000 |
+| canvas R | 6,912,000 | 7,680,000 |
+| canvas D sharing R's buffers | 768,000 | 1,536,000 |
+| both | 7,680,000 | 9,216,000 |
+
+Both supersampled canvases fit a client's half of the pixel memory (8,388,608
+of the usual 16 MB); multisampled they would not, so the limit needs no
+change and the stock cluster keeps the other half.
 
 ### Scene files
 
@@ -1408,7 +1488,7 @@ Every JSON message has `ev`.
 
 | ev | Fields | When |
 |---|---|---|
-| `hello` | `proto`, `backend` (`id7`, or `id8` on iDrive 8), `targets` (`map:1088x480,panel:1920x720,hud:800x480`, `hud:480x240` once the service has found the F Series HUD: then a client with anything on `hud` is closed and connects again, so lay out from each hello's sizes, README.md "Targets"; on iDrive 8 `map:874x749,hud:353x203,guide:702x213,widget:2240x896,popup:2240x896`, then any a drop-in adds, README.md "iDrive 8"), `repeat` (1: takes `repeat`), `always_packed` (1: takes a video layer's `always_packed`; absent from older services), `host_edge` (1: takes a `host`'s `edge_*`; absent from older services), `preload` (1: knows a layer's `preload`; absent from older services), `others_fps` (1: knows a layer's `others_fps`; absent from older services), `render_state` (1: takes the [render state](#render-state) fields), `samplers` (1: takes the [mipmaps and samplers](#mipmaps-and-samplers) fields), `host_layers` (1: takes `host` with `into`, `unhost` and a layer's `hosted`; absent from older services), `host_hide` (1: takes a host's `hide`, [Hosting from layers](#hosting-from-layers); absent from older services), `host_layout` (1: takes a host's `layout` and carries it in the `host` event, [The host's layout](#the-hosts-layout); absent from older services), `host_card` (1: takes a `host`'s `card_*` and carries them in the `host` event, [The host's turn card](#the-hosts-turn-card); absent from older services), `fresh_ms` (1: takes a video layer's `fresh_ms`; absent from older services), `canvas` (1: takes [canvases](#canvases) and the stencil fields), `curves` (1: takes the eased `interp`s, [above](#animations)), `nodes` (1: takes [pivots and parents](#part-hierarchies)), `draw` (1: takes [draw modes](#draw-modes-and-instances)), `instances` (1: takes instances above 1, [same place](#draw-modes-and-instances)), `cube` (1: takes [cube maps](#cube-maps)), `values` (1: takes [shared values](#shared-values)), `text` (1: takes [fonts and text layers](#text); 0 where the renderer refused their shaders; absent from older services), `attributes` (2: takes a part's `a_texcoord1`, `a_texcoord2` and `a_color1`, [Mesh geometry](#mesh-geometry-m); absent from older services), `part_set` (1: takes a part's `count` and `visible` and the `part_set` op, [Instance data](#instance-data)), `uniform_vectors` and `fragment_uniform_vectors` (the uniform vectors a part's vertex and fragment shader may take, [same place](#instance-data)), `shm_frames` (1: takes [shared frames](#shared-frames); absent from older services and off Linux), `scene_anim` (1: takes the [edit lines](#scene-edits) `--play` and `--skip`, the display able to play a file's animation sequences; 0 where it cannot; absent from older services), `over_order` (1: takes a `scene`'s `over_order`; absent from older services), `cutout` (1: takes [cut-outs](#cut-outs); 0 where the display can't cut layers (iDrive 8); absent from older services, which answer `unknown op`) | after the client's hello |
+| `hello` | `proto`, `backend` (`id7`, or `id8` on iDrive 8), `targets` (`map:1088x480,panel:1920x720,hud:800x480`, `hud:480x240` once the service has found the F Series HUD: then a client with anything on `hud` is closed and connects again, so lay out from each hello's sizes, README.md "Targets"; on iDrive 8 `map:874x749,hud:353x203,guide:702x213,widget:2240x896,popup:2240x896`, then any a drop-in adds, README.md "iDrive 8"), `repeat` (1: takes `repeat`), `always_packed` (1: takes a video layer's `always_packed`; absent from older services), `host_edge` (1: takes a `host`'s `edge_*`; absent from older services), `preload` (1: knows a layer's `preload`; absent from older services), `others_fps` (1: knows a layer's `others_fps`; absent from older services), `render_state` (1: takes the [render state](#render-state) fields), `samplers` (1: takes the [mipmaps and samplers](#mipmaps-and-samplers) fields), `host_layers` (1: takes `host` with `into`, `unhost` and a layer's `hosted`; absent from older services), `host_hide` (1: takes a host's `hide`, [Hosting from layers](#hosting-from-layers); absent from older services), `host_layout` (1: takes a host's `layout` and carries it in the `host` event, [The host's layout](#the-hosts-layout); absent from older services), `host_card` (1: takes a `host`'s `card_*` and carries them in the `host` event, [The host's turn card](#the-hosts-turn-card); absent from older services), `fresh_ms` (1: takes a video layer's `fresh_ms`; absent from older services), `canvas` (1: takes [canvases](#canvases) and the stencil fields), `curves` (1: takes the eased `interp`s, [above](#animations)), `nodes` (1: takes [pivots and parents](#part-hierarchies)), `draw` (1: takes [draw modes](#draw-modes-and-instances)), `instances` (1: takes instances above 1, [same place](#draw-modes-and-instances)), `cube` (1: takes [cube maps](#cube-maps)), `values` (1: takes [shared values](#shared-values)), `text` (1: takes [fonts and text layers](#text); 0 where the renderer refused their shaders; absent from older services), `attributes` (2: takes a part's `a_texcoord1`, `a_texcoord2` and `a_color1`, [Mesh geometry](#mesh-geometry-m); absent from older services), `part_set` (1: takes a part's `count` and `visible` and the `part_set` op, [Instance data](#instance-data)), `part_order` (1: takes a part's `order`, [Canvas passes](#canvas-passes)), `canvas_samples` (4: takes a canvas's `samples` 4, [Canvas samples](#canvas-samples)), `canvas_share` (1: takes a canvas's `share`, [Canvas passes](#canvas-passes)), `uniform_vectors` and `fragment_uniform_vectors` (the uniform vectors a part's vertex and fragment shader may take, [same place](#instance-data)), `shm_frames` (1: takes [shared frames](#shared-frames); absent from older services and off Linux), `scene_anim` (1: takes the [edit lines](#scene-edits) `--play` and `--skip`, the display able to play a file's animation sequences; 0 where it cannot; absent from older services), `over_order` (1: takes a `scene`'s `over_order`; absent from older services), `cutout` (1: takes [cut-outs](#cut-outs); 0 where the display can't cut layers (iDrive 8); absent from older services, which answer `unknown op`) | after the client's hello |
 | `layer` | `ref`, `state`, `reason` | the layer's state changed |
 | `target` | `target`, `state`, `holder`, `reason`, `retry_in_ms`, `rendering`, `guide_disabled`, `disabled`, optional `hud_wait`, `hud_over` (1, only while shown over stock HUD content, [High3 HUD](#high3-hud); absent otherwise and from older services) | a target's state, guarded HUD wait or `hud_over` changed |
 | `hud_context_expired` | `ref` | the standalone HUD's moving road layer expired, with separate timeouts negotiated |

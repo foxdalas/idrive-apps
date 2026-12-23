@@ -880,7 +880,8 @@ uint32_t Compositor::client_parts(uint64_t owner) const
     return n;
 }
 
-uint32_t Compositor::add_canvas(uint64_t owner, int target, const CanvasSpec &spec, std::string *err)
+uint32_t Compositor::add_canvas(uint64_t owner, int target, const CanvasSpec &spec, std::string *err,
+                                uint32_t share)
 {
     if (target < 0 || target >= (int)targets_.size()) {
         *err = "unknown target";
@@ -890,8 +891,25 @@ uint32_t Compositor::add_canvas(uint64_t owner, int target, const CanvasSpec &sp
         *err = e;
         return 0;
     }
+    const Canvas *with = nullptr;
+    if (share) {
+        auto sh = canvases_.find(share);
+        if (sh == canvases_.end() || sh->second.owner != owner) {
+            *err = "share is a canvas of the client's";
+            return 0;
+        }
+        with = sh->second.canvas.get();
+        const CanvasSpec &o = with->spec();
+        if (with->share() || with->target() != target || o.w != spec.w || o.h != spec.h ||
+            o.samples != spec.samples || o.depth != spec.depth || o.once != spec.once) {
+            *err = "a canvas shares one of its own that shares none, on its target, of the same w, h, samples, "
+                   "depth and once";
+            return 0;
+        }
+    }
     uint32_t mine = 0;
-    uint64_t pixels = (uint64_t)spec.w * spec.h, own = Canvas::memory(spec);
+    const uint64_t mem = Canvas::memory(spec, with != nullptr);
+    uint64_t pixels = (uint64_t)spec.w * spec.h * spec.samples, own = mem;
     for (const auto &kv : canvases_) {
         mine += kv.second.owner == owner;
         if (kv.second.owner == owner)
@@ -913,13 +931,13 @@ uint32_t Compositor::add_canvas(uint64_t owner, int target, const CanvasSpec &sp
                std::to_string(limits_.pixel_bytes / 2 / 1024) + " KB)";
         return 0;
     }
-    if (memory() + Canvas::memory(spec) > limits_.pixel_bytes) {
+    if (memory() + mem > limits_.pixel_bytes) {
         *err = "the service's pixel memory is full";
         return 0;
     }
     const uint32_t id = next_id_++;
     CanvasEntry &ce = canvases_[id];
-    ce.canvas.reset(new Canvas(id, target, spec));
+    ce.canvas.reset(new Canvas(id, target, spec, with));
     ce.owner = owner;
     Target &t = targets_[target];
     if (t.graph) {
@@ -1424,8 +1442,13 @@ bool Compositor::remove_asset(uint64_t owner, uint32_t id, std::string *err)
     }
     auto cv = canvases_.find(id);
     if (cv != canvases_.end() && cv->second.owner == owner) {
-        if (!cv->second.layers.empty() || sampled(id)) {
-            *err = cv->second.layers.empty() ? "canvas in use" : "canvas in use: its layers go first";
+        bool shared = false;
+        for (const auto &ck : canvases_)
+            shared = shared || ck.second.canvas->share() == cv->second.canvas.get();
+        if (!cv->second.layers.empty() || sampled(id) || shared) {
+            *err = !cv->second.layers.empty() ? "canvas in use: its layers go first"
+                   : shared                   ? "canvas in use: the canvases sharing it go first"
+                                              : "canvas in use";
             return false;
         }
         Target &t = targets_[cv->second.canvas->target()];

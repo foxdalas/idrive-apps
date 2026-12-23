@@ -4214,6 +4214,143 @@ static void extra_attributes()
     ok("attributes: the service holds a_texcoord2's bytes after the positions", rm && rm->part_bytes(2) == 3 * 5 * 4 + 6);
 }
 
+/* The G65 passes (PROTOCOL.md "Canvas passes"): the road canvas, 800x240
+ * with depth and 4 samples, and the driving canvas sharing its buffers fit
+ * a client's half of the pixel memory together (7,680,000 bytes) where two
+ * of their own would not; a share of another kind, of a canvas that
+ * shares, or of none is refused, and the canvas shared is dropped only
+ * after the one sharing it. A layer's parts are drawn by their order, then
+ * their numbers, the renderer told each part's place. */
+static void canvas_passes()
+{
+    Rig r;
+    cr::Client c("g65", r.path);
+    Events e;
+    e.wire(c);
+    r.clients = {&c};
+    r.pump(50);
+    Raw hello(r.path);
+    hello.send("{\"op\":\"hello\",\"app\":\"raw\",\"proto\":1}");
+    r.pump(20);
+    const std::string h = hello.events();
+    ok("passes: the hello gives canvas_samples, canvas_share and part_order",
+       h.find("\"canvas_samples\":4") != std::string::npos && h.find("\"canvas_share\":1") != std::string::npos &&
+           h.find("\"part_order\":1") != std::string::npos);
+    cr::CanvasOptions road;
+    road.target = "panel";
+    road.w = 800;
+    road.h = 240;
+    road.depth = true;
+    road.samples = 4;
+    road.clear[3] = 1;
+    const uint32_t rc = c.canvas(road);
+    cr::CanvasOptions driving = road;
+    driving.clear[3] = 0;
+    driving.share = rc;
+    const uint32_t dc = c.canvas(driving);
+    /* the HUD frame on screen: the road, then the driving canvas over it */
+    cr::LayerOptions frame;
+    frame.target = "panel";
+    frame.klass = "overlay";
+    frame.y = 46;
+    frame.w = 800;
+    frame.h = 240;
+    const uint32_t shown = c.effect(frame, cr::EffectOptions{"#version 100\nprecision mediump float;\n"
+                                                             "uniform sampler2D u_road;\nuniform sampler2D u_drive;\n"
+                                                             "varying vec2 v_uv;\nvoid main(){vec4 d=texture2D(u_drive,v_uv);"
+                                                             "gl_FragColor=d+texture2D(u_road,v_uv)*(1.0-d.a);}",
+                                                             "", 0});
+    c.bind(shown, "u_road", rc);
+    c.bind(shown, "u_drive", dc);
+    r.pump(300);
+    FakeGraph *g = r.gpu.graph("panel");
+    int rh = 0, dh = 0;
+    if (g)
+        for (const auto &kv : g->shown.canvases)
+            (kv.second.spec.share ? dh : rh) = kv.first;
+    ok("passes: both canvases made, 4 samples, the second drawing in the first's buffers",
+       rc && dc && rh && dh && g->shown.canvases.at(rh).spec.samples == 4 && g->shown.canvases.at(dh).spec.share == rh &&
+           g->shown.canvases.at(dh).spec.clear[3] == 0.0f);
+    ok("passes: no error so far", e.errors.empty());
+    cr::CanvasOptions third = road;
+    c.canvas(third);
+    r.pump(100);
+    ok("passes: a third of its own goes past the client's half of the pixel memory",
+       e.errors.size() == 1 && e.errors[0].find("a client's canvases together are at most half") != std::string::npos);
+    Raw raw(r.path);
+    raw.send("{\"op\":\"hello\",\"app\":\"raw\",\"proto\":1}");
+    raw.send("{\"op\":\"canvas\",\"ref\":1,\"target\":\"panel\",\"w\":100,\"h\":50,\"samples\":4}");
+    raw.send("{\"op\":\"canvas\",\"ref\":2,\"target\":\"panel\",\"w\":100,\"h\":50,\"share\":1}");
+    raw.send("{\"op\":\"canvas\",\"ref\":3,\"target\":\"panel\",\"w\":100,\"h\":50,\"samples\":4,\"share\":1}");
+    raw.send("{\"op\":\"canvas\",\"ref\":4,\"target\":\"panel\",\"w\":100,\"h\":50,\"samples\":4,\"share\":3}");
+    raw.send("{\"op\":\"canvas\",\"ref\":5,\"target\":\"panel\",\"w\":100,\"h\":50,\"share\":9}");
+    raw.send("{\"op\":\"canvas\",\"ref\":6,\"target\":\"panel\",\"w\":100,\"h\":50,\"samples\":2}");
+    raw.send("{\"op\":\"drop\",\"ref\":1}");
+    raw.send("{\"op\":\"drop\",\"ref\":3}");
+    raw.send("{\"op\":\"drop\",\"ref\":1}");
+    r.pump(200);
+    const std::string ev = raw.events();
+    auto count = [&](const std::string &what) {
+        int n = 0;
+        for (size_t at = ev.find(what); at != std::string::npos; at = ev.find(what, at + 1))
+            n++;
+        return n;
+    };
+    ok("passes: a share of another kind refused",
+       ev.find("\"ref\":2,\"reason\":\"a canvas shares one of its own that shares none") != std::string::npos);
+    ok("passes: a share of a canvas that shares refused",
+       ev.find("\"ref\":4,\"reason\":\"a canvas shares one of its own that shares none") != std::string::npos);
+    ok("passes: a share of no canvas refused",
+       ev.find("\"ref\":5,\"reason\":\"share is the ref of a canvas of the client's") != std::string::npos);
+    ok("passes: 2 samples refused", ev.find("a canvas's samples are 1 or 4") != std::string::npos);
+    ok("passes: the canvas shared dropped only after the one sharing it",
+       count("canvas in use: the canvases sharing it go first") == 1 && count("\"op\":\"drop\"") == 1);
+
+    /* part order */
+    cr::LayerOptions in;
+    in.w = 800;
+    in.h = 240;
+    const uint32_t m = c.mesh_in(dc, in, cr::MeshOptions());
+    cr::PartOptions po;
+    po.vs = "#version 300 es\nin vec3 a_position;uniform mat4 u_mvp;void main(){gl_Position=u_mvp*vec4(a_position,1.0);}";
+    po.fs = "#version 300 es\nprecision mediump float;out vec4 o;void main(){o=vec4(1.0);}";
+    for (uint32_t k = 1; k <= 3; k++)
+        c.part(m, k, po) && c.geometry(m, k, cube());
+    cr::PartSet first;
+    first.order = -5;
+    c.part_set(m, 3, first);
+    r.pump(300);
+    g = r.gpu.graph("panel");
+    std::vector<std::pair<int32_t, int>> ranks;   /* rank, made */
+    if (g)
+        for (const auto &kv : g->shown.parts)
+            if (kv.second.look.instances <= 1 && !kv.second.pivot)
+                ranks.push_back({kv.second.rank, kv.first});
+    std::sort(ranks.begin(), ranks.end(), [](const std::pair<int32_t, int> &a, const std::pair<int32_t, int> &b) {
+        return a.second < b.second;
+    });
+    ok("passes: part 3 at order -5 drawn first, then 1 and 2",
+       ranks.size() == 3 && ranks[2].first == 0 && ranks[0].first == 1 && ranks[1].first == 2);
+    r.svc.reset();
+    r.start();
+    r.pump(3000);
+    g = r.gpu.graph("panel");
+    ranks.clear();
+    int shares = 0;
+    if (g) {
+        for (const auto &kv : g->shown.parts)
+            if (!kv.second.pivot)
+                ranks.push_back({kv.second.rank, kv.first});
+        for (const auto &kv : g->shown.canvases)
+            shares += kv.second.spec.share != 0 && g->shown.canvases.count(kv.second.spec.share);
+    }
+    std::sort(ranks.begin(), ranks.end(), [](const std::pair<int32_t, int> &a, const std::pair<int32_t, int> &b) {
+        return a.second < b.second;
+    });
+    ok("passes: after a service restart, the share and the order made again",
+       shares == 1 && ranks.size() == 3 && ranks[2].first == 0 && ranks[0].first == 1 && ranks[1].first == 2);
+}
+
 /* Instance data as uniform arrays (PROTOCOL.md "Instance data"): the hello
  * gives the uniform vectors a part's shaders may take; a part of 41
  * instances whose vertex shader reads 6 vec4s each from one array by
@@ -6124,6 +6261,7 @@ int main()
     motion_over_socket();
     extra_attributes();
     instance_arrays();
+    canvas_passes();
     animations_after_a_reconnect();
     values_over_socket();
     text_helper();

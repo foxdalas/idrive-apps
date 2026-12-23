@@ -177,6 +177,14 @@ struct CanvasOptions {
     float clear[4] = {0, 0, 0, 0};
     bool once = false;       /* drawn again only when what is in it changes */
     SamplerOptions sampler;  /* no mipmaps */
+    /* To a service whose hello has canvas_samples 4: 4, drawn with 2x2
+     * samples a pixel, resolved to their average (PROTOCOL.md "Canvas
+     * samples"). */
+    unsigned samples = 1;
+    /* To a service whose hello has canvas_share: the ref of a canvas of
+     * this client's, made before, of the same target, w, h, samples, depth
+     * and once, that shares none: this one draws in its buffers. */
+    uint32_t share = 0;
 };
 
 /* A font's table over an r8 asset (PROTOCOL.md "Text"): glyphs

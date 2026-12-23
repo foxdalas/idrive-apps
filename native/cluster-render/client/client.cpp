@@ -657,6 +657,10 @@ std::string Client::layer_json(uint32_t ref, const Layer &l) const
             kv.push_back({"depth", "1"});
         if (l.co.once)
             kv.push_back({"once", "1"});
+        if (l.co.samples == 4)
+            kv.push_back({"samples", "4"});
+        if (l.co.share)
+            kv.push_back({"share", num(l.co.share)});
         kv.push_back({"clear", json_quote(num(l.co.clear[0]) + " " + num(l.co.clear[1]) + " " + num(l.co.clear[2]) +
                                           " " + num(l.co.clear[3]))});
         const std::pair<const char *, const std::string *> named[] = {{"sampling", &l.co.sampler.sampling},
@@ -904,8 +908,13 @@ bool Client::set_text_style(uint32_t ref, const TextLayerOptions &to)
 
 uint32_t Client::canvas(const CanvasOptions &co)
 {
-    if (!co.w || !co.h || co.w > 2048 || co.h > 2048)
+    if (!co.w || !co.h || co.w > 2048 || co.h > 2048 || (co.samples != 1 && co.samples != 4))
         return 0;
+    if (co.share) {
+        auto sh = layers_.find(co.share);
+        if (sh == layers_.end() || sh->second.kind != "canvas" || sh->second.co.share)
+            return 0;
+    }
     Layer l;
     l.kind = "canvas";
     l.co = co;

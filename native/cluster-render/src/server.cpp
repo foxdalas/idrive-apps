@@ -1610,6 +1610,9 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
                                  {"draw", "1"},
                                  {"attributes", "2"},
                                  {"part_set", "1"},
+                                 {"part_order", "1"},
+                                 {"canvas_samples", "4"},
+                                 {"canvas_share", "1"},
                                  {"uniform_vectors", std::to_string(comp_->vertex_uniform_vectors())},
                                  {"fragment_uniform_vectors", std::to_string(comp_->fragment_uniform_vectors())},
                                  {"instances", comp_->instancing() ? "1" : "0"},
@@ -1879,7 +1882,7 @@ bool Server::stencil_ok(const LayerParams &p) const
 
 void Server::op_canvas(Client &c, const cr::Json &j)
 {
-    double ref_d = 0, w = 0, h = 0, depth = 0, once = 0;
+    double ref_d = 0, w = 0, h = 0, depth = 0, once = 0, samples = 1, share_d = 0;
     std::string err;
     if (!num(j, "ref", 1, 4294967295.0, &ref_d, &err) || ref_d == 0) {
         error(c, "canvas", 0, err.empty() ? "ref missing" : err);
@@ -1898,6 +1901,7 @@ void Server::op_canvas(Client &c, const cr::Json &j)
     CanvasSpec cs;
     if (!num(j, "w", 1, Canvas::kMaxSide, &w, &err) || !num(j, "h", 1, Canvas::kMaxSide, &h, &err) ||
         !num(j, "depth", 0, 1, &depth, &err) || !num(j, "once", 0, 1, &once, &err) ||
+        !num(j, "samples", 1, 4, &samples, &err) || !num(j, "share", 0, 4294967295.0, &share_d, &err) ||
         !sampler_fields(j, &cs.sampler, &err)) {
         error(c, "canvas", ref, err);
         return;
@@ -1919,14 +1923,29 @@ void Server::op_canvas(Client &c, const cr::Json &j)
     cs.h = (uint32_t)h;
     cs.depth = depth != 0;
     cs.once = once != 0;
-    const uint32_t id = comp_->add_canvas(c.id, target, cs, &err);
+    if (samples != 1 && samples != 4) {
+        error(c, "canvas", ref, "a canvas's samples are 1 or 4");
+        return;
+    }
+    cs.samples = (uint32_t)samples;
+    uint32_t share = 0;
+    if (j.count("share")) {
+        auto sh = c.assets.find((uint32_t)share_d);
+        if (sh == c.assets.end() || !comp_->canvas(sh->second)) {
+            error(c, "canvas", ref, "share is the ref of a canvas of the client's");
+            return;
+        }
+        share = sh->second;
+    }
+    const uint32_t id = comp_->add_canvas(c.id, target, cs, &err, share);
     if (!id) {
         error(c, "canvas", ref, err);
         return;
     }
     c.assets[ref] = id;
-    log_info("client %llu (%s): canvas %u on %s (%ux%u%s%s)", (unsigned long long)c.id, c.app.c_str(), id,
-             slots_->targets()[target].name.c_str(), cs.w, cs.h, cs.depth ? ", depth" : "", cs.once ? ", once" : "");
+    log_info("client %llu (%s): canvas %u on %s (%ux%u%s%s%s%s)", (unsigned long long)c.id, c.app.c_str(), id,
+             slots_->targets()[target].name.c_str(), cs.w, cs.h, cs.depth ? ", depth" : "", cs.once ? ", once" : "",
+             cs.samples == 4 ? ", 4 samples" : "", share ? ", shared" : "");
 }
 
 void Server::op_value(Client &c, const cr::Json &j)
@@ -2441,7 +2460,7 @@ void Server::op_on_layer(Client &c, const std::string &op, uint32_t ref, Layer *
         else if (err.empty() && (pivot || look_fields(j, false, &look, &err, stencil_ok(l->params))) &&
                  comp_->add_part(c.id, l->id(), part, pivot ? "" : str(j, "vs"), pivot ? "" : str(j, "fs"), look,
                                  (uint32_t)parent, &err) &&
-                 !pivot && (j.count("count") || j.count("visible")))
+                 !pivot && (j.count("count") || j.count("visible") || j.count("order")))
             part_set(c, l, part, j, &err);
         if (!err.empty())
             error(c, op, ref, err);
@@ -2497,13 +2516,16 @@ bool Server::part_set(Client &c, Layer *l, uint32_t part, const cr::Json &j, std
     bool visible = true;
     uint32_t count = 0;
     m->draw_state(part, &visible, &count);
-    double vis = visible ? 1 : 0, n = count;
-    if (!num(j, "visible", 0, 1, &vis, err) || !num(j, "count", 0, kMaxInstances, &n, err))
+    double vis = visible ? 1 : 0, n = count, order = 0;
+    if (!num(j, "visible", 0, 1, &vis, err) || !num(j, "count", 0, kMaxInstances, &n, err) ||
+        !num(j, "order", -1000, 1000, &order, err))
         return false;
-    if (n != (double)(uint32_t)n) {
-        *err = "count is a whole number from 0 to the part's instances";
+    if (n != (double)(uint32_t)n || order != (double)(int32_t)order) {
+        *err = "count and order are whole numbers";
         return false;
     }
+    if (j.count("order") && !m->set_order(part, (int32_t)order, err))
+        return false;
     return comp_->part_draw(c.id, l->id(), part, vis != 0, (uint32_t)n, err);
 }
 

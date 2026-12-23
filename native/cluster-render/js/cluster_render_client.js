@@ -469,6 +469,8 @@ class ClusterRender extends EventEmitter {
             const m = { op: 'canvas', ref: ref, target: o.target, w: o.w, h: o.h };
             if (o.depth) m.depth = 1;
             if (o.once) m.once = 1;
+            if (o.samples === 4) m.samples = 4;
+            if (o.share) m.share = o.share;
             if (o.clear) m.clear = [].concat(o.clear).join(' ');
             ['sampling', 'wrap', 'wrap_u', 'wrap_v', 'anisotropy'].forEach((k) => { if (o[k] !== undefined) m[k] = o[k]; });
             return m;
@@ -595,7 +597,11 @@ class ClusterRender extends EventEmitter {
      * opts target, w, h (up to 2048), depth (a depth-stencil buffer of its
      * own), clear ([r, g, b, a], 0-1), once (drawn again only when what is
      * in it changes), sampling, wrap, wrap_u, wrap_v, anisotropy (no
-     * mipmaps). An effect or mesh layer made with canvas: its ref draws in
+     * mipmaps), to a service whose hello has canvas_samples 4: samples 4
+     * (2x2 a pixel, resolved to their average), and with canvas_share:
+     * share, the ref of a canvas made before, of the same target, w, h,
+     * samples, depth and once, whose buffers this one draws in (PROTOCOL.md
+     * "Canvas passes"). An effect or mesh layer made with canvas: its ref draws in
      * it; bind() samples it as an asset, best with blend 'premultiplied'; a
      * layer in a canvas samples only canvases made before its own. The
      * canvas, its layers and binds of it are held until a hello with canvas
@@ -604,6 +610,11 @@ class ClusterRender extends EventEmitter {
     canvas(opts) {
         const o = opts || {};
         if (!(o.w > 0 && o.h > 0 && o.w <= 2048 && o.h <= 2048)) return 0;
+        if (o.samples !== undefined && o.samples !== 1 && o.samples !== 4) return 0;
+        if (o.share) {
+            const sh = this.layers.get(o.share);
+            if (!sh || sh.kind !== 'canvas' || sh.opts.share) return 0;
+        }
         return this._add('canvas', o);
     }
 

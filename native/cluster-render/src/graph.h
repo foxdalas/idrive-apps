@@ -620,6 +620,16 @@ struct CanvasSpec {
     float clear[4] = {0, 0, 0, 0};
     Sampler sampler;
     bool once = false;
+    /* 1, or 4: drawn at twice each side (2x2 samples a pixel, ordered
+     * grid), and each pixel of what layers sample the average of its four
+     * (PROTOCOL.md "Canvas samples"). */
+    uint32_t samples = 1;
+    /* A canvas made before in the same graph, of the same sides, samples,
+     * depth and once, that is not itself sharing: this one's passes draw in
+     * its colour and depth buffers (after its copy pass, so it keeps its
+     * picture) and only what layers sample is this one's own. 0: its own
+     * buffers. Given to Graph::canvas() as the other's handle. */
+    int share = 0;
 };
 
 /* Canvases' render orders (Graph::canvas): a block of kCanvasSpan each,
@@ -639,6 +649,8 @@ struct CanvasReadback {
     int depth_format = -1, depth_type = -1, depth_access = -1;
     bool copy_writes_alpha = false, copy_blends = true, enabled = false;
     int32_t first_order = 0, copy_order = 0;
+    uint32_t color_w = 0, color_h = 0;   /* what its passes draw in */
+    bool borrowed = false;                /* those buffers another canvas's */
 };
 
 /* One target's scene. */
@@ -745,6 +757,9 @@ public:
      * hidden or at 0 costs the GPU nothing. False where the backend has
      * no such state. */
     virtual bool part_draw(int, bool, uint32_t) { return false; }
+    /* The part's place in its view's draw order: lower first (its layer's
+     * rank of it, MeshLayer). False where the backend has none. */
+    virtual bool part_order(int, int32_t) { return false; }
 
     /* Plays a by the renderer, nothing sent per frame, on:
      * - a quad: Rotate 1 value (degrees clockwise about its pivot), Translate

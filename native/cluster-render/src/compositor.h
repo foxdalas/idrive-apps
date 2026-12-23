@@ -370,7 +370,9 @@ public:
      * with LayerParams::canvas. Bound, dropped and listed as an asset
      * (bind(), remove_asset()); dropped only with no layer in it or
      * sampling it. 0 with *err when refused. */
-    uint32_t add_canvas(uint64_t owner, int target, const CanvasSpec &spec, std::string *err);
+    /* share: a canvas of the client's whose buffers this one draws in
+     * (CanvasSpec::share), of the same kind; 0: none. */
+    uint32_t add_canvas(uint64_t owner, int target, const CanvasSpec &spec, std::string *err, uint32_t share = 0);
     const Canvas *canvas(uint32_t id) const;
     std::vector<const Canvas *> canvases() const;
     static const uint32_t kClientCanvases = 4, kCanvases = 8;

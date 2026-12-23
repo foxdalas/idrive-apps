@@ -25,6 +25,15 @@ says both, `cluster-render.conf` raises them) is refused before it can
 fail on the cluster. PROTOCOL.md "Instance data" shows how to split the
 G65 road's 1,600 lane pieces over parts.
 
+Canvas passes: a canvas can draw in the buffers of one made before it
+(`share`), each keeping its own picture, so the G65 HUD's road and driving
+passes take one depth buffer; a canvas of `samples` 4 is drawn at twice
+each side and resolved to the exact average of its four samples, the
+equivalent of the G65's 4x multisampling, both canvases together within a
+client's half of the pixel memory; and a mesh layer's parts draw in the
+order given (`order`). The hello says `canvas_share`, `canvas_samples` and
+`part_order`. PROTOCOL.md "Canvas passes" maps the G65 passes.
+
 ## 0.11.8
 
 When the cluster disables the HUD slot, the HUD layer is hidden from

@@ -93,6 +93,12 @@ public:
      * past its instances, or (target_room as set_geometry()'s) what it
      * would draw goes past a bound. */
     bool set_draw(uint32_t part, bool visible, uint32_t count, std::string *err, uint64_t target_room);
+    /* The part's draw order in the layer (-1000 to 1000, 0 as made): parts
+     * are drawn by it, then by their numbers. False with *err for a pivot
+     * or no such part. */
+    bool set_order(uint32_t part, int32_t order, std::string *err);
+    /* Its place in that order (0 first), -1 for a pivot or no such part. */
+    int32_t rank(uint32_t part) const;
     /* The part's drawn state as the client set it; false: no such part. */
     bool draw_state(uint32_t part, bool *visible, uint32_t *count) const;
     bool set_pose(uint32_t part, const Pose &p);
@@ -153,10 +159,15 @@ private:
         bool pivot = false;         /* draws nothing (add_part() with no effect) */
         uint32_t parent = 0;        /* the part it follows; 0: the view */
         bool visible = true;        /* set_draw() */
+        int32_t order = 0;          /* set_order() */
+        int32_t rank = -1;          /* its place given to the scene; -1: none yet */
         uint32_t count = 1;         /* instances drawn (set_draw()); look.instances until set */
         /* What it draws, in indices drawn: its indices times its count while visible. */
         uint64_t drawn() const { return have && visible ? (uint64_t)data.index.size() * count : 0; }
     };
+    /* Each drawing part's place, (order, number), given to the scene where
+     * it changed. */
+    void rerank();
     /* Its drawn state to the scene (not a pivot's). */
     bool apply_draw(const Part &p);
     /* What a part of indices drawing count instances while visible adds to

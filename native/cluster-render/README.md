@@ -485,6 +485,13 @@ Beside the layers:
   `cluster-render.conf`), so a large set such as the G65 road's 1,600 lane
   pieces is split over parts of one mesh layer (up to 256 parts a layer,
   PROTOCOL.md "Instance data").
+- **Canvas passes:** canvases are drawn in the order made, each cleared,
+  drawn and resolved before the next; one can draw in another's colour and
+  depth buffers (`share`) and keep its own picture; a canvas of `samples`
+  4 is supersampled 2x2 and resolved to the average of its samples, the
+  equivalent of 4x multisampling, and a mesh layer's parts draw in the
+  order given (`order`): the G65 HUD's road and driving passes,
+  PROTOCOL.md "Canvas passes" and "Canvas samples".
 - **Part hierarchies:** a mesh part can follow another part or a pivot that
   draws nothing, so one animation turns a whole assembly (PROTOCOL.md "Part
   hierarchies").

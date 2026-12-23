@@ -2,6 +2,7 @@
  * Copyright (C) 2026 Robert Nisipeanu */
 #include "mesh_layer.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -121,6 +122,7 @@ bool MeshLayer::create(uint32_t number, Part &p)
     }
     p.uniforms.dirty_all();
     p.upload = p.have;
+    p.rank = -1;
     return true;
 }
 
@@ -154,6 +156,8 @@ bool MeshLayer::add_part(uint32_t part, int effect, unsigned attributes, const P
         *err = std::string("the renderer refused the ") + (effect ? "part" : "pivot");
         return false;
     }
+    if (effect)
+        rerank();
     return true;
 }
 
@@ -218,6 +222,52 @@ bool MeshLayer::set_draw(uint32_t part, bool visible, uint32_t count, std::strin
         log_error("layer %u: %s", id_, refusal_.c_str());
     }
     return true;
+}
+
+bool MeshLayer::set_order(uint32_t part, int32_t order, std::string *err)
+{
+    auto it = parts_.find(part);
+    if (it == parts_.end() || it->second.pivot) {
+        *err = it == parts_.end() ? "no such part" : "a pivot draws nothing";
+        return false;
+    }
+    if (it->second.order != order) {
+        it->second.order = order;
+        rerank();
+    }
+    return true;
+}
+
+int32_t MeshLayer::rank(uint32_t part) const
+{
+    std::vector<std::pair<int32_t, uint32_t>> v;
+    for (const auto &kv : parts_)
+        if (!kv.second.pivot)
+            v.push_back({kv.second.order, kv.first});
+    std::sort(v.begin(), v.end());
+    for (size_t i = 0; i < v.size(); i++)
+        if (v[i].second == part)
+            return (int32_t)i;
+    return -1;
+}
+
+void MeshLayer::rerank()
+{
+    if (!g_)
+        return;
+    std::vector<std::pair<int32_t, uint32_t>> v;
+    for (const auto &kv : parts_)
+        if (!kv.second.pivot && kv.second.handle)
+            v.push_back({kv.second.order, kv.first});
+    std::sort(v.begin(), v.end());
+    for (size_t i = 0; i < v.size(); i++) {
+        Part &p = parts_[v[i].second];
+        if (p.rank == (int32_t)i)
+            continue;
+        p.rank = (int32_t)i;
+        if (!g_->part_order(p.handle, p.rank))
+            log_warn("layer %u: part %u not ordered", id_, v[i].second);
+    }
 }
 
 bool MeshLayer::draw_state(uint32_t part, bool *visible, uint32_t *count) const
@@ -338,6 +388,7 @@ bool MeshLayer::attach(Graph *g, int64_t, std::string *err)
         detach(true);
         return false;
     }
+    rerank();
     drawn_ = false;
     refusal_.clear();
     start_animations();

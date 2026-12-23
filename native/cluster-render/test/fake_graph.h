@@ -95,6 +95,7 @@ struct FakePart {
     bool visible = true;  /* part_draw() */
     uint32_t count = 1;   /* instances drawn (part_draw()); its look's until then */
     int draws = 0;        /* part_draw() calls */
+    int32_t rank = -1;    /* part_order(); -1: none given */
     std::map<std::string, int> links;   /* uniform -> value (link()) */
     std::map<std::string, int> textures;
     std::map<std::string, std::vector<float>> uniforms;
@@ -522,6 +523,14 @@ public:
         pending.parts[next] = p;
         return next++;
     }
+    bool part_order(int part, int32_t rank) override
+    {
+        auto it = pending.parts.find(part);
+        if (it == pending.parts.end() || it->second.pivot)
+            return false;
+        it->second.rank = rank;
+        return true;
+    }
     bool part_draw(int part, bool visible, uint32_t count) override
     {
         auto it = pending.parts.find(part);
@@ -543,8 +552,15 @@ public:
     }
     int canvas(const CanvasSpec &c) override
     {
-        if (refuse_canvases || !c.w || !c.h || sampling_mips(c.sampler.sampling))
+        if (refuse_canvases || !c.w || !c.h || sampling_mips(c.sampler.sampling) || (c.samples != 1 && c.samples != 4))
             return 0;
+        if (c.share) {   /* as the backends: an earlier canvas of the same kind, not itself sharing */
+            auto o = pending.canvases.find(c.share);
+            if (o == pending.canvases.end() || o->second.spec.share || o->second.spec.w != c.w ||
+                o->second.spec.h != c.h || o->second.spec.samples != c.samples || o->second.spec.depth != c.depth ||
+                o->second.spec.once != c.once)
+                return 0;
+        }
         pending.canvases[next].spec = c;
         pending.buffers[next] = fake_buffer(TexFormat::RGBA8, c.w, c.h, {}, c.sampler);
         return next++;

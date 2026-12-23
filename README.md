@@ -6,20 +6,26 @@ Check the settings and display with the vehicle parked.
 
 | What to install | Components from this branch |
 | --- | --- |
-| Windshield directions | G65 HUD 0.1.6 and Cluster renderer 0.11.4 |
+| Windshield directions | G65 HUD 0.1.7 and Cluster renderer 0.11.4 |
 | Cluster card and ETA | Maps on cluster (card preview) 0.11.11, waze-on-cluster 0.20.1 and Cluster renderer 0.11.4 |
 | Both | All four components with one shared renderer |
 
 ## Cluster renderer 0.11.4
 
-With G65 HUD 0.1.6 already installed, update the renderer alone.
+If Cluster renderer 0.11.4 is installed, update G65 HUD alone.
 After a pop-up, the standalone app can request the slot with a ready
 turn even if compact phone guidance was left in front. It waits for
 a grant and confirmation that the old instruction has been parked.
 A confirmed turn can stay through a cluster lane layout change or a
 parked turn card. BMW warnings and active pop-ups retain priority.
 
-## G65 HUD 0.1.6
+## G65 HUD 0.1.7
+
+Street names include a compact shield for a leading route icon with a
+readable number. A plus sign gives the distance after the first turn.
+Only confirmed close pairs get the distance. For BMW guidance, Road view
+can show chevrons for a reported single bend before the next instruction.
+Their shape does not measure severity. A camera takes precedence.
 
 For iDrive 7 with High3 and firmware 030.016.002. Art and glyphs are
 included. No separate graphics pack is required. Maps is optional.
@@ -57,7 +63,7 @@ Priority BMW messages can still interrupt the display.
 ## Road replay (optional)
 
 When parked, enable **Record road data in logs** alongside Road view.
-Only the two new components, G65 HUD 0.1.6 and Cluster renderer 0.11.4,
+Only the two new components, G65 HUD 0.1.7 and Cluster renderer 0.11.4,
 are needed for recording. Switch recording off after the trip.
 The setting persists. The rotating renderer log can include relative
 positions, relative speed, selected ACC gap, anonymous track numbers,
@@ -83,4 +89,4 @@ See the [offline replay tool](https://github.com/foxdalas/idrive-apps/tree/card-
 
 ## Corresponding source
 
-Built from [the combined preview source](https://github.com/foxdalas/idrive-apps/tree/fcd44447a344af1ff73fd54589d519ab077c7178) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud robertn_waze_cluster waze-on-cluster cluster-render` with the project build dependencies. This branch unpacks the four artifacts and points the native component manifest at the prebuilt files for the Store's repo tree format. See LICENSE and bundled third-party notices.
+Built from [the combined preview source](https://github.com/foxdalas/idrive-apps/tree/e80479afc52bd3648c3fee96098a9614d544ce60) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud robertn_waze_cluster waze-on-cluster cluster-render` with the project build dependencies. This branch unpacks the four artifacts and points the native component manifest at the prebuilt files for the Store's repo tree format. See LICENSE and bundled third-party notices.

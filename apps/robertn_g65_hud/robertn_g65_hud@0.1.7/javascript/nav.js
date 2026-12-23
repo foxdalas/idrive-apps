@@ -103,6 +103,16 @@ function unionOf(e) {
 // A 030 Description is a sequence of text, Spacer and DescriptionIcon.
 // Preserve route numbers supplied as icon text. A resource handle alone
 // cannot be interpreted as a road number or a shield on this display.
+// Use only the leading DescriptionIcon. Other BMW resource IDs and
+// road names are not route numbers. Preserve the full fallback string.
+function shieldOf(b) {
+    const els = b && b.description && b.description.elements;
+    const first = Array.isArray(els) && els[0];
+    const label = first && !first.text && first.icon && first.icon.text;
+    if (typeof label !== 'string' || !/^(?:[A-Z]{1,3}[ -]?)?[0-9]{1,4}[A-Z]?$/.test(label) || label.length > 7)
+        return null;
+    return label;
+}
 function roadOf(b) {
     const els = b && b.description && Array.isArray(b.description.elements) ? b.description.elements : [];
     const words = [];
@@ -169,9 +179,11 @@ function decodeEvent(e) {
     if (!u) return null;
     const b = u.body, d = distOf(b);
     if (SKIP[u.kind]) return null;
-    const dtd = Number(b.distanceToDestination);
+    const dtd = b.distanceToDestination;
     const m = { kind: null, dir: null, geom: null, exit: null, exitAngle: null, side: null, flag: null, stop: null, dist: d.dist, unit: d.unit, uk: d.uk, road: roadOf(b), unreliable: b.unreliable === true,
-        dtd: isFinite(dtd) && dtd >= 0 ? dtd : null };
+        dtd: Number.isFinite(dtd) && dtd >= 0 && dtd < 0xffffffff ? dtd : null };
+    const shield = shieldOf(b);
+    if (shield) m.shield = shield;
     if (Number.isSafeInteger(b.uid) && b.uid > 0) m.uid = b.uid;
     switch (u.kind) {
     case 'intersection':
@@ -182,14 +194,16 @@ function decodeEvent(e) {
         break;
     case 'roundabout': {
         m.kind = 'roundabout';
-        const n = Number(b.exitNumber), a = Number(b.exitAngle);
+        const n = b.exitNumber, a = b.exitAngle;
         // UInt8 / UInt16 in the catalog: 255 / 65535-like values are "unknown", not exit 255 or a 15 degree angle
-        m.exit = isFinite(n) && n > 0 && n < 100 ? Math.round(n) : null;
-        m.exitAngle = isFinite(a) && a >= -360 && a <= 720 ? ((a % 360) + 360) % 360 : null;
+        m.exit = Number.isInteger(n) && n > 0 && n < 100 ? Math.round(n) : null;
+        m.exitAngle = Number.isInteger(a) && a >= -360 && a <= 360 ? ((a % 360) + 360) % 360 : null;
         // driveDirection: the traffic side (LEFT: drive on the left, clockwise roundabouts; seen: LEFT on the drive, in
         // Australia, with a lane for right turns and U-turns). exitAngle: degrees clockwise from straight on (hud-nav.js)
         // missing or unknown: left (the only side seen on a car yet; the arrow still points at the exit's angle)
-        m.side = enumOf('Side', b.driveDirection) === 'RIGHT' ? 'right' : 'left';
+        const side = enumOf('Side', b.driveDirection);
+        m.side = side === 'RIGHT' ? 'right' : side === 'LEFT' ? 'left' : null;
+        if (!m.side) m.exitAngle = null;
         break;
     }
     case 'alongMainRoad':
@@ -412,9 +426,10 @@ function Tracker() {
     };
     /** Showing needs a route: once CarPlay / Android Auto / BMW said for certain, that; else the provider will do. */
     const routing = () => (route.sureSeen ? routeSure(route) : routingOf(route));
-    let epoch = 0, currentRoad = '';
-    const reset = (now) => { epoch++; currentRoad = ''; turn = null; dart = null; lanes.reset(); turnKey = ''; stepUid = null; route.resetAt = now; };
+    let epoch = 0, currentRoad = '', currentShield = null;
+    const reset = (now) => { epoch++; currentRoad = ''; currentShield = null; turn = null; dart = null; lanes.reset(); turnKey = ''; stepUid = null; route.resetAt = now; };
     const self = {
+        nativeRoute: () => routing() && guide() === 'BMW',
         session: () => epoch + '/' + routing(),
         /** A field of one of the sources (navlog.js's names): guidance / phone / carplay / androidauto; 'available'. */
         field(src, name, v, now) {
@@ -425,7 +440,7 @@ function Tracker() {
                 if (v !== false) return;
                 if (src === 'phone' && (guide() === 'CAR_PLAY' || guide() === 'ANDROID_AUTO')) {
                     lanes.clear();
-                    currentRoad = '';
+                    currentRoad = ''; currentShield = null;
                     turn = null;
                     route.resetAt = now;
                 }
@@ -441,7 +456,10 @@ function Tracker() {
                 // route. It cannot refresh or replace a missing phone step.
                 if (guide() === 'BMW') { dart = decodeDart(v); dartAt = now; seen(dart, now, dart && dart.uid); }
             } else if (name === 'currentRoad' && src === 'phone') {
-                if (guide() === 'CAR_PLAY' || guide() === 'ANDROID_AUTO') currentRoad = roadOf({ description: v });
+                if (guide() === 'CAR_PLAY' || guide() === 'ANDROID_AUTO') {
+                    currentRoad = roadOf({ description: v });
+                    currentShield = shieldOf({ description: v });
+                }
             } else if (name === 'currentLaneGuiding') {
                 if (!routing() || phonesMismatch(route)) return;
                 lanes.update(src, v, decodeLanes(v), guide() === 'CAR_PLAY' || guide() === 'ANDROID_AUTO');
@@ -493,16 +511,21 @@ function Tracker() {
             // lanes stay with their turn (the car may send them only when they change); rows: [], the route ending or
             // a new turn clear them
             m = Object.assign({}, m, { lanes: lanes.select(m), t: m === turn ? turnAt : dartAt, src: m === turn ? 'events' : 'dart' });
-            // ProjectedModesApp passes just the first projected step to sHUD.
-            // A BMW route can still announce an explicit following turn.
+            // Keep the first projected step except for an explicit, close
+            // pair of ordered instructions with a measured separation.
             if (guide() === 'CAR_PLAY' || guide() === 'ANDROID_AUTO') {
                 m.projected = true;
-                m.then = null;
+                const pair = m.then;
+                if (!pair || !(pair.gap >= 1) || !m.uid || !(pair.uid > m.uid) || pair.unreliable ||
+                    !(metres(m) > 0 && metres(m) <= 300)) m.then = null;
                 // NavigationStateExtensions.comingRoadName: GS2 begins at
                 // 3000 m. The 030 substitute for Cue.alternateText is the
                 // event description. Only the displayed distance is known.
                 const range = metres(m);
-                if (range !== null) m.road = range > 3000 ? currentRoad : m.road || currentRoad;
+                if (range !== null && (range > 3000 || !m.road)) {
+                    m.road = currentRoad;
+                    m.shield = currentShield;
+                }
             }
             return m;
         },
@@ -613,8 +636,9 @@ function cameraPanel(reply) {
 
 // Use a separate view and backoff. A failed or unsupported camera query
 // cannot evict the turn list or consume one of its six slots.
-class Cameras030 {
-    constructor(enabled, session) {
+class SupplementalPanel {
+    constructor(enabled, session, decode) {
+        this.decode = decode || cameraPanel;
         this.enabled = enabled;
         this.session = session;
         this.allowed = null;
@@ -657,12 +681,34 @@ class Cameras030 {
     accept(ticket, reply, now) {
         this.view(now);
         if (ticket.era !== this.era || ticket.at > now || now - ticket.at >= CAMERA_TTL) return;
-        const decoded = cameraPanel(reply);
+        const decoded = this.decode(reply);
         this.status = decoded.status;
         this.stamp = ticket.at;
         this.panel = decoded.panel || null;
         this.next = decoded.status === 'error' ? now + 5000 : 0;
     }
+}
+
+// 030 supplies bend direction but no JoyRoadbook severity. Only use
+// the neutral chevrons for a confirmed single bend ahead of the turn.
+function curvePanel(reply) {
+    const err = reply && reply.GuidanceEventListError;
+    const view = reply && Array.isArray(reply.viewContent) && reply.viewContent[0];
+    if ((err !== 0 && err !== 'NO_ERROR') || !view || !Array.isArray(view.eventsInView))
+        return { status: 'error' };
+    let panel = null;
+    for (const event of view.eventsInView) {
+        const u = unionOf(event);
+        if (!u || u.kind !== 'dangerousCurve') continue;
+        const b = u.body, dir = b.dangerousCurveDirection, d = distOf(b);
+        const side = dir === 0 || dir === 'LEFT' ? 'left' : dir === 1 || dir === 'RIGHT' ? 'right' : null;
+        const range = metres(d);
+        if (!side || b.unreliable !== false || b.isInsideEvent !== false || !/^[0-9]{1,4}([.,][0-9]{1,2})?$/.test(d.dist) ||
+            !(range > 0) || panel && range === panel.range && side !== panel.side) return { status: 'filtered' };
+        if (range <= 500 && (!panel || range < panel.range))
+            panel = { kind: 'curve', side, range, dist: d.dist, unit: d.unit };
+    }
+    return panel ? { status: 'curve', panel } : { status: 'empty' };
 }
 
 /**
@@ -715,11 +761,23 @@ function probe(ctx, note, tap, opts) {
             elErr = ''; callFails = 0;
             // Keep the 1 Hz manoeuvre poll first even on a busy native queue.
             const ticket = cameras && cameras.request(mono());
-            if (!ticket || ticket.at - now > 550) return;
-            let response;
-            try { response = await ctx.signals.call(p, EVENT_LIST.method, cameraQuery(), 350); }
-            catch (e) { response = null; }
-            if (!stopped) cameras.accept(ticket, response, mono());
+            if (ticket && ticket.at - now <= 550) {
+                let response;
+                try { response = await ctx.signals.call(p, EVENT_LIST.method, cameraQuery(), 350); }
+                catch (e) { response = null; }
+                if (!stopped) cameras.accept(ticket, response, mono());
+            }
+            // Never mix supplemental events into the six turn slots.
+            // Use only the remaining time before the next guidance poll.
+            if (stopped || !primary || !opts || !opts.curves || mono()-now > 600) return;
+            const curve = opts.curves.request(mono());
+            if (!curve) return;
+            const query = eventQuery();
+            query.viewConfigs[0].viewport.includedTypes = ['INCLUDE_DANGEROUS_CURVES'];
+            let reply;
+            try { reply = await ctx.signals.call(p, EVENT_LIST.method, query, 250); }
+            catch (e) { reply = null; }
+            if (!stopped) opts.curves.accept(curve, reply, mono());
         }).catch((e) => {
             const m = String(e && e.message || e).slice(0, 200);
             if (elProxy) {
@@ -754,7 +812,7 @@ function probe(ctx, note, tap, opts) {
  */
 function start(ctx, log, opts) {
     const T = Tracker();
-    const cameras = new Cameras030(opts && opts.camerasWanted || (() => false), T.session);
+    const cameras = new SupplementalPanel(opts && opts.camerasWanted || (() => false), T.session);
     let lastLine = '', lastErrNote = null;
     const note = (s) => { try { if (log) log.info('directions: ' + s); } catch (e) { /* no log */ } };
     const tap = (src, name, v, askedAt) => {
@@ -775,10 +833,13 @@ function start(ctx, log, opts) {
             T.field(src, name, v, now);
         } catch (e) { note('error ' + e); }
     };
-    const P = probe(ctx, note, tap, { cameras, wanted: opts && opts.wanted, routing: () => T.routing() });
+    const curves = new SupplementalPanel(() => !!(opts && opts.curvesWanted && opts.curvesWanted() && T.nativeRoute()), T.session, curvePanel);
+    curves.permission(true);
+    const P = probe(ctx, note, tap, { cameras, curves, wanted: opts && opts.wanted, routing: () => T.routing() });
     return {
         tap: tap,
         camera: () => cameras.view(mono()),
+        curve: () => curves.view(mono()),
         cameraStatus: () => cameras.status,
         laneStatus: T.laneStatus,
         view(mode) {
@@ -796,4 +857,4 @@ function start(ctx, log, opts) {
     };
 }
 
-module.exports = { start, probe, mono, Tracker, Cameras030, cameraQuery, cameraPanel, decodeEvent, decodeEvents, decodeLanes, decodeDart, thenOf, staleThen, straightOn, metres, describe, routingOf, STALE_MS, GIVE_WAY_MS, THEN_M };
+module.exports = { curvePanel, start, probe, mono, Tracker, Cameras030: SupplementalPanel, cameraQuery, cameraPanel, decodeEvent, decodeEvents, decodeLanes, decodeDart, thenOf, staleThen, straightOn, metres, describe, routingOf, STALE_MS, GIVE_WAY_MS, THEN_M };

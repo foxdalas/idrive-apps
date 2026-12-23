@@ -31,10 +31,12 @@ function decision(hud) {
     const mode = hud.setting('navDirections');
     const road = hud.setting('roadView') && hud.sources.traffic.view(hud.setting('motion')) || null;
     const panel = nav.camera();
+    const curve = nav.curve && nav.curve();
     if (mode !== 'off' && nav.routing()) {
         const v = nav.view(mode);
         if (v.show && !v.show.unreliable && v.show.kind !== 'follow')
-            return { state: 'turn', turn: v.show, road, panel };
+            return { state: 'turn', turn: v.show, road, panel: panel ||
+                (curve && !v.show.projected && curve.range < Nav.metres(v.show) ? curve : null) };
         if (v.giveWay || v.mismatch) return { state: 'no-turn' };
         // A route may be active before a phone supplies any step. A
         // separately confirmed camera or lane remains ordinary context.
@@ -119,6 +121,7 @@ class Projection {
     start() {
         this.started = true;
         this.directions = Nav.start(this.ctx, this.log, {
+            curvesWanted: () => this._contextWanted('roadView') && this.setting('navDirections') !== 'off',
             camerasWanted: () => this._contextWanted('bmwCameras'),
             wanted: () => this.client.g65 && this.setting('projection') && this.setting('navDirections') !== 'off'
         });
@@ -164,6 +167,9 @@ class Projection {
             this.sources.recordGeometry(!!traffic.trace);
             const old = this.programme, p = decision(this);
             this.programme = p;
+            const bend = !!(p.panel && p.panel.kind === 'curve');
+            if (bend && (!old.panel || old.panel.kind !== 'curve' || old.panel.side !== p.panel.side)) this.bendStart = now;
+            if (bend !== !!(old.panel && old.panel.kind === 'curve')) this._event(bend ? 'bend.shown' : 'bend.cleared');
             // A disappearing context may also be a mode change, a map
             // takeover or a warning. Attribute only an observed feed loss.
             if (old.road && !p.road && this.sources.traffic.active) {
@@ -182,6 +188,7 @@ class Projection {
             if (p.road || p.panel) {
                 if (!p.road || this.moving) {
                     const plan = layout(p.road, p.panel, this.setting('roadView'));
+                    if (bend && this.setting('motion')) plan.bendAlpha = Math.min(1, (now - this.bendStart) / 500);
                     this._picture('context', p.state === 'turn' ? COMPANION : SOLO,
                         JSON.stringify(plan), () => context(this.art, plan));
                 }

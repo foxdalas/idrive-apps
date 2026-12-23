@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.1.7
+
+Show road numbers from labelled guidance icons and the distance between
+two close turns when available. Improve street fitting, roundabout exits,
+lane emphasis and turn transitions. Road view can show a reported BMW
+bend before the next maneuver. Camera alerts take priority.
+
 ## 0.1.6
 
 Show independent lane edges, seven vehicle classes and confirmed ACC

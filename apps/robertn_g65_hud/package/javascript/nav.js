@@ -70,6 +70,10 @@ const ENUMS = {
     MainRoadDirection: ['LEFT', 'RIGHT'],
     VehicleTransportationType: ['FERRY', 'CAR_TRAIN'],
     AdditionalLaneInfo: ['NONE', 'ELLIPSIS', 'BUS', 'HOV', 'SCOOTER', 'BIKE', 'TOLL_ETC', 'TOLL_CASH', 'TOLL_ETC_CASH', 'BLOCKED'],
+    GuidingStep: ['GS0', 'GS1', 'GS2', 'GS31', 'GS32'],
+    CombinedManeuverType: ['SINGLE', 'FIRST', 'MIDDLE', 'LAST'],
+    ManeuverRestriction: ['NONE', 'PEDESTRIAN_ZONE', 'RESTRICTED_AREA'],
+    PassiveManeuverType: ['JUNCTION', 'INTERSECTION'],
     LaneMarker: [null, 'SOLID', 'DASHED'],
     DistanceUnit: ['NONE', 'KM', 'MILE_UK', 'MILE_US', 'METER', 'YARD', 'FEET'],
     ProjectedModeGuidingProvider: ['NONE', 'CAR_PLAY', 'ANDROID_AUTO', 'CAR_LIFE', 'OTHER'],
@@ -112,6 +116,13 @@ function shieldOf(b) {
     if (typeof label !== 'string' || !/^(?:[A-Z]{1,3}[ -]?)?[0-9]{1,4}[A-Z]?$/.test(label) || label.length > 7)
         return null;
     return label;
+}
+// Only a second explicit road icon can create a second shield.
+function secondShield(b) {
+    if (!shieldOf(b)) return null;
+    const els = b.description.elements;
+    const i = els[1] && (els[1].spacer === 'SLASH' || els[1].spacer === 4) ? 2 : 1;
+    return shieldOf({description:{elements:[els[i]]}});
 }
 function roadOf(b) {
     const els = b && b.description && Array.isArray(b.description.elements) ? b.description.elements : [];
@@ -182,8 +193,20 @@ function decodeEvent(e) {
     const dtd = b.distanceToDestination;
     const m = { kind: null, dir: null, geom: null, exit: null, exitAngle: null, side: null, flag: null, stop: null, dist: d.dist, unit: d.unit, uk: d.uk, road: roadOf(b), unreliable: b.unreliable === true,
         dtd: Number.isFinite(dtd) && dtd >= 0 && dtd < 0xffffffff ? dtd : null };
+    // Observe the actual enums. GS codes are not assumed to be a
+    // one-to-one mapping to the donor's ManeuverPhase vocabulary.
+    const gs = enumOf('GuidingStep', b.guidingStep);
+    const group = enumOf('CombinedManeuverType', b.combinedManeuverType);
+    const restriction = enumOf('ManeuverRestriction', b.maneuverRestriction);
+    if (gs) m.guidingStep = gs;
+    if (group) m.combinedManeuverType = group;
+    if (restriction && restriction !== 'NONE') m.maneuverRestriction = restriction;
     const shield = shieldOf(b);
-    if (shield) m.shield = shield;
+    if (shield) {
+        m.shield = shield;
+        const second = secondShield(b);
+        if (second) m.secondShield = second;
+    }
     if (Number.isSafeInteger(b.uid) && b.uid > 0) m.uid = b.uid;
     switch (u.kind) {
     case 'intersection':
@@ -426,8 +449,8 @@ function Tracker() {
     };
     /** Showing needs a route: once CarPlay / Android Auto / BMW said for certain, that; else the provider will do. */
     const routing = () => (route.sureSeen ? routeSure(route) : routingOf(route));
-    let epoch = 0, currentRoad = '', currentShield = null;
-    const reset = (now) => { epoch++; currentRoad = ''; currentShield = null; turn = null; dart = null; lanes.reset(); turnKey = ''; stepUid = null; route.resetAt = now; };
+    let epoch = 0, currentRoad = '', currentShield = null, currentSecond = null;
+    const reset = (now) => { epoch++; currentRoad = ''; currentShield = currentSecond = null; turn = null; dart = null; lanes.reset(); turnKey = ''; stepUid = null; route.resetAt = now; };
     const self = {
         nativeRoute: () => routing() && guide() === 'BMW',
         session: () => epoch + '/' + routing(),
@@ -440,7 +463,7 @@ function Tracker() {
                 if (v !== false) return;
                 if (src === 'phone' && (guide() === 'CAR_PLAY' || guide() === 'ANDROID_AUTO')) {
                     lanes.clear();
-                    currentRoad = ''; currentShield = null;
+                    currentRoad = ''; currentShield = currentSecond = null;
                     turn = null;
                     route.resetAt = now;
                 }
@@ -459,6 +482,7 @@ function Tracker() {
                 if (guide() === 'CAR_PLAY' || guide() === 'ANDROID_AUTO') {
                     currentRoad = roadOf({ description: v });
                     currentShield = shieldOf({ description: v });
+                    currentSecond = secondShield({ description: v });
                 }
             } else if (name === 'currentLaneGuiding') {
                 if (!routing() || phonesMismatch(route)) return;
@@ -530,6 +554,7 @@ function Tracker() {
                 if (range !== null && (range > 3000 || !m.road)) {
                     m.road = currentRoad;
                     m.shield = currentShield;
+                    m.secondShield = currentSecond;
                 }
             }
             return m;
@@ -695,6 +720,26 @@ class SupplementalPanel {
     }
 }
 
+// A named intermediate junction is an optional caption only. It never
+// counts as an instruction, selects a lane, or requests a handoff.
+function roadPanel(reply) {
+    const bend = curvePanel(reply);
+    if (bend.status !== 'empty') return bend;
+    let panel = null;
+    for (const event of reply.viewContent[0].eventsInView) {
+        const u = unionOf(event);
+        if (!u || u.kind !== 'passiveManeuver') continue;
+        const b = u.body, d = distOf(b), range = metres(d);
+        const type = enumOf('PassiveManeuverType', b.passiveManeuverType);
+        const name = roadOf(b);
+        if (b.unreliable !== false || !type || !name || b.isInsideEvent ||
+            !/^[0-9]{1,4}([.,][0-9]{1,2})?$/.test(d.dist) || !(range > 0 && range <= 500)) continue;
+        if (panel && range === panel.range && name !== panel.name) return { status:'filtered' };
+        if (!panel || range < panel.range) panel = { kind:'passive', type, name, range, dist:d.dist, unit:d.unit };
+    }
+    return panel ? { status:'passive', panel } : bend;
+}
+
 // 030 supplies bend direction but no JoyRoadbook severity. Only use
 // the neutral chevrons for a confirmed single bend ahead of the turn.
 function curvePanel(reply) {
@@ -729,6 +774,7 @@ function probe(ctx, note, tap, opts) {
     const want = () => { try { return !!wanted(); } catch (e) { return false; } };
     const tapped = (src, field, v, askedAt) => { try { tap(src, field, v, askedAt); } catch (e) { note('tap error: ' + e); } };
     const subs = [];
+    let bendsOnlyUntil = 0;
     let stopped = false;
     if (!ctx.signals || !ctx.signals.watch) { note('no signals here'); return { stop() {} }; }
     SOURCES.forEach((S) => {
@@ -779,11 +825,18 @@ function probe(ctx, note, tap, opts) {
             const curve = opts.curves.request(mono());
             if (!curve) return;
             const query = eventQuery();
-            query.viewConfigs[0].viewport.includedTypes = ['INCLUDE_DANGEROUS_CURVES'];
+            const types = ['INCLUDE_DANGEROUS_CURVES'];
+            if (now >= bendsOnlyUntil) types.push('INCLUDE_PASSIVE_MANEUVER_IC', 'INCLUDE_PASSIVE_MANEUVER_JCT');
+            query.viewConfigs[0].viewport.includedTypes = types;
             let reply;
             try { reply = await ctx.signals.call(p, EVENT_LIST.method, query, 250); }
             catch (e) { reply = null; }
-            if (!stopped) opts.curves.accept(curve, reply, mono());
+            if (!stopped) {
+                opts.curves.accept(curve, reply, mono());
+                // Keep the original bend query on units rejecting the
+                // combined view. No extra retry in the primary poll.
+                if (types.length > 1 && opts.curves.status === 'error') bendsOnlyUntil = mono() + 60000;
+            }
         }).catch((e) => {
             const m = String(e && e.message || e).slice(0, 200);
             if (elProxy) {
@@ -839,13 +892,20 @@ function start(ctx, log, opts) {
             T.field(src, name, v, now);
         } catch (e) { note('error ' + e); }
     };
-    const curves = new SupplementalPanel(() => !!(opts && opts.curvesWanted && opts.curvesWanted() && T.nativeRoute()), T.session, curvePanel);
+    const curves = new SupplementalPanel(() => !!(opts && opts.curvesWanted && opts.curvesWanted() && T.nativeRoute()), T.session, roadPanel);
     curves.permission(true);
     const P = probe(ctx, note, tap, { cameras, curves, wanted: opts && opts.wanted, routing: () => T.routing() });
     return {
         tap: tap,
         camera: () => cameras.view(mono()),
-        curve: () => curves.view(mono()),
+        curve: () => {
+            const item = curves.view(mono());
+            return item && item.kind === 'curve' ? item : null;
+        },
+        passive: () => {
+            const item = curves.view(mono());
+            return item && item.kind === 'passive' ? item : null;
+        },
         cameraStatus: () => cameras.status,
         laneStatus: T.laneStatus,
         view(mode) {
@@ -863,4 +923,4 @@ function start(ctx, log, opts) {
     };
 }
 
-module.exports = { curvePanel, start, probe, mono, Tracker, Cameras030: SupplementalPanel, cameraQuery, cameraPanel, decodeEvent, decodeEvents, decodeLanes, decodeDart, thenOf, staleThen, straightOn, metres, describe, routingOf, STALE_MS, GIVE_WAY_MS, THEN_M };
+module.exports = { roadPanel, curvePanel, start, probe, mono, Tracker, Cameras030: SupplementalPanel, cameraQuery, cameraPanel, decodeEvent, decodeEvents, decodeLanes, decodeDart, thenOf, staleThen, straightOn, metres, describe, routingOf, STALE_MS, GIVE_WAY_MS, THEN_M };

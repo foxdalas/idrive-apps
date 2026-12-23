@@ -147,6 +147,15 @@ artwork. Unsupported glyphs can cause a label to be omitted.
 | Lead vehicle | G65 sHUD Driving meshes and default 500 ms appearance | Seven pre-rendered rear views with adapted scale and lighting |
 | Camera | Full appearance and transitions unverified | Amber symbol, fixed position while Road view is on |
 
+With motion enabled, Road view adapts the G65 CameraStateUseCase
+thresholds to the displayed distance. Inside 200 m the perspective
+tightens over two thirds of the initial approach. On a confirmed
+successor from maneuver mode, a turn more than 80 m and at most
+200 m away widens the view for up to three seconds, ending below
+70 m. Scale and smoothing are High3 choices. This schematic moves
+the road and observed vehicles together around a fixed cursor.
+It does not recover road geometry or calibrated optical alignment.
+
 The entrance starts on a reported grant. A turn at or below 300 metres
 that has already waited at least 500 ms appears at full opacity.
 A distance or street update leaves the turn in place. The physical popup
@@ -174,12 +183,19 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   flags. It polls GuidanceEventList while routing. A route change discards
   previous queries. A phone step expires after three seconds. Confirmed
   lane recommendations follow the step until a change or an explicit clear.
-- A leading route icon with a readable number can become a shield.
+- Up to two explicit numbered road icons can become shields when they fit.
+  Lane rows use reported solid and dashed separators, closure marks
+  and special lane labels where available.
   On phone guidance a second instruction requires an ordered, reliable
   step pair within 300 m of the first turn and at most 150 m apart.
   The plus distance uses route distances before display rounding.
   A roundabout without a known angle or driving side shows a ring and
   the available exit number. A preferred lane must also be highlighted.
+- With street names enabled, BMW Road view can show a named junction
+  within 500 m before the main turn. Cameras and bends take priority.
+  If the combined query fails, bend-only polling resumes for a minute.
+  The HUD log tracks perspective and junction changes. BMW guiding
+  steps, maneuver groups and restrictions are diagnostic only.
 - Road view requests BMW dangerous curves during native guidance only.
   A confirmed left or right bend within 500 m and before the next turn
   can appear with the default SlopeHudDiApp chevrons. They fade in over

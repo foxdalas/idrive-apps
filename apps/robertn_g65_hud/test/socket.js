@@ -351,8 +351,16 @@ async function context030(h, ctx, host) {
         await until(() => h.programme.panel && h.programme.panel.kind === 'curve', 'typed bend before the turn', 3500);
         assert.strictEqual(h.programme.panel.side, 'right');
         assert.strictEqual(h.pictures.get('turn').ref, turn);
+        bends = reply(camera('passiveManeuver','60',4,{
+            passiveManeuverType:1, description:{elements:[{text:'Diagonal'}]} }));
+        await until(() => h.programme.panel && h.programme.panel.kind === 'passive', 'named junction', 3500);
+        assert.strictEqual(h.pictures.get('turn').ref, turn);
+        assert.strictEqual(h.programme.viewMode, 'maneuver');
+        settings.set('motion', false);
+        assert(!h.cameraPose);
+        settings.set('motion', true);
         bends = reply();
-        await until(() => !h.programme.panel, 'withdrawn bend', 2500);
+        await until(() => !h.programme.panel, 'withdrawn junction', 2500);
         clearInterval(interval);
         await until(() => h.pictures.has('row') && !h.pictures.has('context'), 'stale traffic restores lane row', 600);
         assert.strictEqual(h.pictures.get('turn').ref, turn);

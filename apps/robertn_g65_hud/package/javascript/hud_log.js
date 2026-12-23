@@ -11,6 +11,9 @@ const ALLOWED = {
     wait: 'roadbook popup list unknown occupied quiet',
     mode: 'off connecting unsupported waiting-hud hud-off hud-mode waiting-alerts warning no-fix no-turn no-marker vehicle busy error context turn marker',
     phase: 'none preannouncement announcement high-guiding high-guiding-detail passed',
+    view: 'highway preview maneuver fixed',
+    guide: 'gs0 gs1 gs2 gs31 gs32 single first middle last pedestrian-zone restricted-area',
+    junction: 'shown cleared',
     bend: 'shown cleared',
     road: 'expired stale timing geometry down hidden reduced warning invalid',
     layer: 'waiting shown suspended stalled hidden error removed'
@@ -30,7 +33,7 @@ function readEvents(file) {
             const st = fs.lstatSync(file + suffix);
             if (!st.isFile() || st.size > 512 * 1024) continue;
             for (const line of fs.readFileSync(file + suffix, 'utf8').split('\n')) {
-                const m = /^(\d{4}-\d\d-\d\d)T(\d\d:\d\d:\d\d)\.\d{3}Z HUD (\d{1,3}\.\d{1,3}\.\d{1,3}) ([a-z.\-]{3,30})$/.exec(line);
+                const m = /^(\d{4}-\d\d-\d\d)T(\d\d:\d\d:\d\d)\.\d{3}Z HUD (\d{1,3}\.\d{1,3}\.\d{1,3}) ([a-z0-9.\-]{3,30})$/.exec(line);
                 if (m && valid(m[4])) events.push({ date: m[1], time: m[2], version: m[3], event: m[4] });
             }
         } catch (e) { /* first launch or rotation */ }

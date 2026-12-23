@@ -73,6 +73,12 @@ for (const rect of [COMPANION, SOLO]) for (const kind of ['single', 'section', '
         const road = x ? { width: 3.6, cars: [{ kind: 'large', x, width: 2.1 }] } : null;
         if (panel || road) check('context', rect, context(art, layout(road, panel)));
     }
+for (const zoom of [-.35, 0, .5, 1]) for (const x of [3, 32, 90, 160]) {
+    const road = { width:3.6, left:1, right:1, alpha:1, cars:[{ kind:'car', x, width:1.9, alpha:1 }] };
+    const plan = layout(road, {kind:'passive',name:'Avinguda Diagonal',dist:'120',unit:'m'}, true, zoom);
+    assert.strictEqual(plan.road.cars.length, 1);
+    check('junction and road', COMPANION, context(art, plan));
+}
 check('position', { x: 0, y: 104, w: 800, h: 72 }, art.marker('personal01'));
 for (const side of ['left', 'right']) for (const [dist, unit] of [['1600','ft'], ['0.3','mi'], ['500','m']])
     check('bend', COMPANION, context(art, layout(null, {kind:'curve', side, dist, unit}, true)));

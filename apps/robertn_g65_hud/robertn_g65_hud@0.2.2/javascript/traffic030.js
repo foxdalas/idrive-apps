@@ -102,6 +102,29 @@ function target(frame, previous) {
 const mix = (a, b, t) => a + (b - a) * t;
 const fade = (age, duration) => Math.min(1, Math.max(0, age / duration));
 
+// A small reversal between two observations often moves the projected
+// edge by a pixel. Only damp local extrema bracketed inside DELAY.
+// Never extend the observation lifetime or smooth identity changes.
+function damp(a,b,c,limit) {
+    if ((b-a)*(b-c)<=0 || Math.max(Math.abs(a-b),Math.abs(c-b))>limit) return b;
+    const closest = Math.abs(b-a)<Math.abs(b-c) ? a : c;
+    return mix(b,closest,.6);
+}
+function filtered(samples, index, select, limits) {
+    const mid = samples[index], value = select(mid);
+    const prev = samples[index-1], next = samples[index+1];
+    if (!value || !prev || !next || mid.stamp-prev.stamp>DELAY || next.stamp-mid.stamp>DELAY)
+        return value;
+    const a=select(prev), c=select(next);
+    if (!a || !c) return value;
+    const copy=Object.assign({},value);
+    for (const k of Object.keys(limits)) copy[k]=damp(a[k],value[k],c[k],limits[k]);
+    return copy;
+}
+const bodyLimits={x:.25,lateral:.12,width:.12}, roadLimits={offset:.10,width:.15};
+const edgeLimits={center:.10,width:.15};
+const identity = x => x;
+
 class Traffic030 {
     constructor(clock) {
         this.now = clock;
@@ -194,7 +217,7 @@ class Traffic030 {
         sample.changeSince = continuous && previous.state.change === state.change ? previous.changeSince : stamp;
         this.samples.push(sample);
         while (this.samples.length > 12 ||
-               (this.samples.length > 2 && this.samples[1].stamp < stamp - DELAY))
+               (this.samples.length > 3 && this.samples[2].stamp < stamp - DELAY))
             this.samples.shift();
         if (!continuous) return;
         this.status = tracked ? 'vehicles' : frame.status === 'vehicles' ? 'objects' : frame.status;
@@ -207,8 +230,10 @@ class Traffic030 {
         }
         const acc = !!(tracked && car.following && previous.car.following && state.acc === 1 &&
             state.follow === 1 && previous.state.acc === 1 && previous.state.follow === 1);
+        const gap=acc && state.gap > 0 ? state.gap : 0;
+        if (!this.road || !tracked || this.road.gap !== gap) this.gapSince = stamp;
         this.road = { width:sample.width, cars, sign, sides, offset:sign*r.offset,
-            left:state.left, right:state.right, acc, gap:acc && state.gap > 0 ? state.gap : 0,
+            left:state.left, right:state.right, acc, gap,
             change:state.change > 0 && previous.state.change === state.change ? state.change : 0,
             phase:1 };
     }
@@ -225,12 +250,18 @@ class Traffic030 {
         const samples = this.samples;
         let i = 0;
         while (i + 2 < samples.length && samples[i + 1].stamp <= at) ++i;
-        const a = samples[i], b = samples[i + 1];
+        const a = filtered(samples,i,identity,roadLimits);
+        const b = filtered(samples,i+1,identity,roadLimits);
         const t = Math.max(0, Math.min(1, (at - a.stamp) / (b.stamp - a.stamp)));
         const cars = this.road.cars.map((car) => {
             const since = car.since == null ? this.carSince : car.since;
             const get = (s) => car.since == null ? s.car : s.adjacent.find((o) => o.lane === car.lane && same(o,car));
-            const x = get(a), y = get(b);
+            const select = s => {
+                if (s.stamp < since) return null;
+                const o=get(s);
+                return same(o,car) && o.lane===car.lane ? o : null;
+            };
+            const x=filtered(samples,i,select,bodyLimits), y=filtered(samples,i+1,select,bodyLimits);
             const blend = a.stamp >= since && same(x, car) && same(y, car);
             const start = blend ? x : get(samples.find((s) => s.stamp >= since && same(get(s),car)));
             return Object.assign({}, car, {
@@ -243,12 +274,14 @@ class Traffic030 {
         // Never reconstruct a lost lane or interpolate across a lane swap.
         const sides = this.road.sides.map((side) => {
             const match = (l) => l.id === side.id && Math.abs(l.center-side.center) < .5;
-            const x = a.sides.find(match), y = b.sides.find(match);
+            const select=s => s.sides.find(match);
+            const x=filtered(samples,i,select,edgeLimits), y=filtered(samples,i+1,select,edgeLimits);
             if (!x || !y || !samples.slice(i).every(s => s.sides.some(match))) return side;
             return { id:side.id, center:mix(x.center,y.center,t), width:mix(x.width,y.width,t) };
         });
         return Object.assign({}, this.road, { width:mix(a.width,b.width,t), cars, sides,
             offset:this.road.sign*mix(a.offset,b.offset,t),
+            gapPhase:fade(now-this.origin-this.gapSince,250),
             phase:fade(now-this.origin-samples[samples.length-1].changeSince, 500),
             alpha:fade(now-this.origin-this.since, ROAD_IN) });
     }

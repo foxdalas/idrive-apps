@@ -42,7 +42,16 @@ function handoff(before, after, elapsed) {
 }
 // A replacement uses the same slot. Never carry the previous arrow
 // forward while the new direction is already in force.
-function tracks(replace) {
+function duration(primary, near, urgent) {
+    return primary ? (urgent ? 250 : near ? 400 : ENTER) : (urgent ? 300 : near ? 600 : LANES_IN);
+}
+function tracks(replace, ms) {
+    const list = entrance(replace);
+    if (ms && ms !== ENTER) for (const track of list)
+        for (const key of track.keys) key[0] = Math.round(key[0]*ms/ENTER);
+    return list;
+}
+function entrance(replace) {
     if (replace) return [
         { property:'translate', keys:[[0,-12,-7,0],[100,-6,-4,0],[220,-2,-1,0],[340,-.5,-.25,0],[ENTER,0,0,0]] },
         { property:'scale', keys:[[0,.86,.86,1],[100,.928,.928,1],[220,.975,.975,1],[340,.995,.995,1],[ENTER,1,1,1]] }
@@ -108,7 +117,11 @@ function camera(last, turn, passed, metres, now) {
     // distance travelled before the first observation.
     const from = last ? last.zoom : 0;
     const limit = last ? Math.min(100, Math.max(0, now-last.at)) / 500 : 0;
-    const zoom = from + Math.max(-limit, Math.min(limit, target-from));
+    // Limit rapid travel and settle small changes without a hard stop.
+    const delta=target-from;
+    const advance=Math.abs(delta) <= .015 ? Math.min(Math.abs(delta),limit) :
+        Math.min(limit, Math.abs(delta)*(1-Math.exp(-limit*12)));
+    const zoom=Math.abs(delta)<=limit && Math.abs(delta)-advance<.01 ? target : from+Math.sign(delta)*advance;
     return { key, initial, mode, until, at:now, zoom };
 }
 
@@ -124,4 +137,4 @@ function revise(before, after, elapsed, near) {
     }
     return frame;
 }
-module.exports = { EXIT, revise, handoff, camera, phase, ENTER, LANES_IN, MIN, pose, tracks, step, opacity };
+module.exports = { duration, EXIT, revise, handoff, camera, phase, ENTER, LANES_IN, MIN, pose, tracks, step, opacity };

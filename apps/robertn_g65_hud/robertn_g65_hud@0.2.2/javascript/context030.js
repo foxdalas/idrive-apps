@@ -89,6 +89,7 @@ function vehicle(cv, cx, car, model) {
 }
 
 const snap = (x) => Math.round(x * 8) / 8;
+const ease = t => t*t*(3-2*t);
 const opacity = (v) => v == null ? 1 : Math.round(v * 32) / 32;
 // Height/width of the rear views in vehicles.bin. Fit the full
 // object, including tyres, without covering the ego cursor.
@@ -117,12 +118,12 @@ function perspective(road, w, h, zoom) {
         const height = snap(width * ratio);
         if (width < (ratio > 1.8 ? 4 : 7) || y-height < 1 || Math.abs(x)+width/2 > cx-3 ||
             cars.some((c) => Math.abs(x-c.x) < (c.width+width)/2+3 && y>c.y-c.height-3 && c.y>y-height-3)) continue;
-        cars.push({ x, y, width, height, kind:car.kind, alpha:opacity(car.alpha), target:!!(road.acc && car.following) });
+        cars.push({ x, y, width, height, kind:car.kind, alpha:opacity(car.alpha == null ? 1 : ease(car.alpha)), target:!!(road.acc && car.following) });
     }
     const change = road.change || 0;
     return { cx, top, bottom, half, halfFar, cars, alpha:opacity(road.alpha), wide,
         shift:wide ? snap(road.offset*2/road.width) : 0,
-        left:road.left, right:road.right, gap:road.gap || 0, change,
+        left:road.left, right:road.right, gap:road.gap || 0, gapPhase:road.gap ? opacity(road.gapPhase) : 1, change,
         phase:change ? opacity(road.phase) : 0,
         sides:wide ? road.sides.map((s) => snap(road.sign*(s.center+Math.sign(s.center)*s.width/2)*2/road.width)) : [] };
 }
@@ -149,16 +150,20 @@ function changeCue(cv, r, cx) {
         cv.polyline([[x-sign*5,52],[x,57],[x-sign*5,62]],2.5,ink);
         return;
     }
-    const n = Math.round(16*r.phase);
+    const extent = ease(r.phase);
+    const n = Math.ceil(16*extent);
     if (!n) return;
     const points = [];
     for (let i=0; i<=n; ++i) {
-        const t=i/16;
+        const t=Math.min(extent,i/16);
         points.push([cx+sign*reach*t*t*(3-2*t),start-t*(start-end)]);
     }
     cv.polyline(points,3.8,ink);
     const x=points[n][0], y=points[n][1];
-    if (n >= 12) cv.triangle([[x-6,y+2],[x,y-6],[x+6,y+2]],ink);
+    if (extent > .65) {
+        const d=6*ease(Math.min(1,(extent-.65)/.35));
+        if (d>=.5) cv.triangle([[x-d,y+d/3],[x,y-d],[x+d,y+d/3]],ink);
+    }
 }
 
 function drawBase(cv, r, cx) {
@@ -204,8 +209,10 @@ function drawRoad(cv, art, r, offset) {
             cv.polyline([[end,y-4],[end,y],[end-sign*4,y]],1.8,ink);
         }
         // Selected ACC gap in steps, never an inferred metric distance.
+        // The confirmed count changes immediately. Only the brightness eases in.
+        const bars = [150,255,60,Math.round(ink[3]*(.72+.28*r.gapPhase))];
         for (let i=0; !r.change && i<r.gap; ++i)
-            cv.fillRect(x+4*(i-(r.gap-1)/2)-1.5,y+2,3,2,ink);
+            cv.fillRect(x+4*(i-(r.gap-1)/2)-1.5,y+2,3,2,bars);
     }
     if (r.wide) {
         const cursor={w:68,h:30,d:Buffer.alloc(68*30*4)};

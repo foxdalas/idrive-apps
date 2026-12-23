@@ -908,6 +908,7 @@ function start(ctx, log, opts) {
             }
             T.field(src, name, v, now);
         } catch (e) { note('error ' + e); }
+        finally { if (opts && opts.changed) opts.changed(); }
     };
     const curves = new SupplementalPanel(() => !!(opts && opts.curvesWanted && opts.curvesWanted() && T.nativeRoute()), T.session, roadPanel);
     curves.permission(true);

@@ -13,7 +13,8 @@ assert.strictEqual(art.fitStreet('Independence Boulevard',221),'Independence Blv
 assert.strictEqual(art.fitStreet('Avenida de la Constitución',221),'Av. de la Constitución');
 assert(art.fitStreet('Carretera de Sant Feliu de Guíxols C-65',160).endsWith('… C-65'));
 assert(art.fitStreet('улица Академика Королёва',221).startsWith('ул.'));
-for (const [near,urgent,ms] of [[true,true,250],[true,false,400],[false,false,500]]) {
+// One 500 ms panel animation at every distance, as in SlopeHud.
+for (const [near,urgent,ms] of [[true,true,500],[true,false,500],[false,false,500]]) {
     for (const track of motion.tracks(true,motion.duration(true,near,urgent)))
         assert.strictEqual(track.keys[track.keys.length-1][0],ms);
 }

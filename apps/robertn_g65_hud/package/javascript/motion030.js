@@ -13,49 +13,52 @@ function pose(ms) {
     return { x: START.x - START.x * t, y: START.y - START.y * t,
         scale: START.scale + (1 - START.scale) * t, alpha: t };
 }
-// A confirmed successor can share one 320 x 96 texture for 500 ms.
-// Keep the departing icon isolated from both text labels. The incoming
-// distance and street appear together with the new arrow.
-function handoff(before, after, elapsed) {
+// SlopeHud's AnimatedContent on the manoeuvre uid: one 500 ms animation
+// in which the old panel fades out while it grows to 1.333 and moves 28 px
+// right and 57 px down, and the new one fades in from 0.75 scale 21 px to
+// the left (and, on High3, 10 px up). A confirmed successor shares one
+// 320 x 96 texture for it. Only the arrows move: the incoming distance and
+// street appear at once, with the new arrow; the old text goes at once.
+// The departing arrow is clipped at the texture's edge.
+const EXIT_TO = { x: 28, y: 57, scale: 4 / 3 };
+function handoff(before, after, elapsed, floor) {
     if (elapsed >= ENTER) return after;
-    const frame = elapsed < EXIT ? Buffer.alloc(after.length) : Buffer.from(after);
-    // The full donor surface has space for both arrows. In High3 use
-    // exclusive intervals so opposite directions never overlap, including
-    // in the first frame after a delayed tick.
-    const old = elapsed < EXIT, src = old ? before : after;
-    const u = old ? progress(elapsed,EXIT) : progress(elapsed-EXIT,ENTER-EXIT);
-    const scale = old ? 1 + .33*u : .75 + .25*(1-(1-u)*(1-u));
-    const cx = old ? 46 + 12*u : 46 - 12*(1-u)*(1-u);
-    const cy = old ? 48 + 57*u : 48 - 22*(1-u)*(1-u);
-    const alpha = old ? .65*(1-u) : .55 + .45*u;
-    for (let y=0; y<96; ++y) {
-        const sy = Math.floor(48 + (y+.5-cy)/scale);
-        for (let x=0, j=y*320*4; x<82; ++x,j+=4) {
-            const sx = Math.floor(46 + (x+.5-cx)/scale);
-            if (sx<0 || sx>=82 || sy<0 || sy>=96) { frame.writeUInt32LE(0,j); continue; }
-            const i = (sy*320+sx)*4;
-            frame[j]=src[i]; frame[j+1]=src[i+1]; frame[j+2]=src[i+2];
-            frame[j+3]=Math.round(src[i+3]*alpha);
+    const frame = Buffer.from(after);
+    const u = progress(elapsed, ENTER), e = 1 - (1 - u) * (1 - u);
+    const low = floor == null ? .55 : floor;
+    // Clear the icon cell, then draw the outgoing arrow and the incoming
+    // one over it.
+    for (let y = 0; y < 96; ++y) frame.fill(0, y * 320 * 4, (y * 320 + 82) * 4);
+    const layers = [
+        { src: before, scale: 1 + (EXIT_TO.scale - 1) * u, cx: 46 + EXIT_TO.x * u, cy: 48 + EXIT_TO.y * u, alpha: .65 * (1 - u) },
+        { src: after, scale: START.scale + (1 - START.scale) * e, cx: 46 + START.x * (1 - e), cy: 48 + START.y * (1 - e),
+            alpha: low + (1 - low) * u }
+    ];
+    for (const l of layers) {
+        if (l.alpha <= 0) continue;
+        for (let y = 0; y < 96; ++y) {
+            const sy = Math.floor(48 + (y + .5 - l.cy) / l.scale);
+            if (sy < 0 || sy >= 96) continue;
+            for (let x = 0, j = y * 320 * 4; x < 82; ++x, j += 4) {
+                const sx = Math.floor(46 + (x + .5 - l.cx) / l.scale);
+                if (sx < 0 || sx >= 82) continue;
+                const i = (sy * 320 + sx) * 4, a = l.src[i + 3] * l.alpha / 255;
+                if (!a) continue;
+                const b = frame[j + 3] / 255, out = a + b * (1 - a);
+                for (let c = 0; c < 3; ++c) frame[j + c] = Math.round((l.src[i + c] * a + frame[j + c] * b * (1 - a)) / out);
+                frame[j + 3] = Math.round(out * 255);
+            }
         }
     }
     return frame;
 }
-// A replacement uses the same slot. Never carry the previous arrow
-// forward while the new direction is already in force.
+// One 500 ms animation for every new step, as in SlopeHud. The opacity
+// floors in Projection keep a replacement legible from its first frame.
+// The lane row keeps its shorter entrances close to the turn.
 function duration(primary, near, urgent) {
-    return primary ? (urgent ? 250 : near ? 400 : ENTER) : (urgent ? 300 : near ? 600 : LANES_IN);
+    return primary ? ENTER : (urgent ? 300 : near ? 600 : LANES_IN);
 }
-function tracks(replace, ms) {
-    const list = entrance(replace);
-    if (ms && ms !== ENTER) for (const track of list)
-        for (const key of track.keys) key[0] = Math.round(key[0]*ms/ENTER);
-    return list;
-}
-function entrance(replace) {
-    if (replace) return [
-        { property:'translate', keys:[[0,-12,-7,0],[100,-6,-4,0],[220,-2,-1,0],[340,-.5,-.25,0],[ENTER,0,0,0]] },
-        { property:'scale', keys:[[0,.86,.86,1],[100,.928,.928,1],[220,.975,.975,1],[340,.995,.995,1],[ENTER,1,1,1]] }
-    ];
+function tracks() {
     return [
         { property: 'translate', keys: [[0, START.x, START.y, 0], [ENTER, 0, 0, 0]] },
         { property: 'scale', keys: [[0, START.scale, START.scale, 1], [ENTER, 1, 1, 1]] }
@@ -160,4 +163,4 @@ function revise(before, after, elapsed, near) {
     }
     return frame;
 }
-module.exports = { duration, EXIT, revise, handoff, camera, phase, hidesBends, GS_RANK, PASSED_MS, ENTER, LANES_IN, MIN, pose, tracks, step, opacity };
+module.exports = { duration, EXIT, EXIT_TO, revise, handoff, camera, phase, hidesBends, GS_RANK, PASSED_MS, ENTER, LANES_IN, MIN, pose, tracks, step, opacity };

@@ -27,6 +27,11 @@ the two when it is known, as the G65's second panel does.
 Lane arrows are larger, 32 px as in the G65, below the turn. Rows of
 seven lanes are reduced to fit. This needs the next Cluster renderer.
 
+A new turn replaces the previous one in a single 500 ms animation, as in
+the G65: the old arrow moves down to the right and grows as it fades
+while the new one comes in, also close to the turn. Turn off Motion to
+skip it.
+
 ## 0.2.7
 
 Road view flickers far less. It is drawn 0.4 s behind the car's

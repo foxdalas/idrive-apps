@@ -46,8 +46,9 @@ const frames = new Set();
 for (let t=0;t<=500;t+=50) {
     const f=motion.handoff(a,b,t);
     frames.add(f.toString('base64'));
+    // The new text appears at once with the new arrow (one 500 ms animation).
     for(let i=0;i<96;i++)
-        assert(f.slice((320*i+82)*4,(320*i+320)*4).equals(t<motion.EXIT ? Buffer.alloc(238*4) : b.slice((320*i+82)*4,(320*i+320)*4)));
+        assert(f.slice((320*i+82)*4,(320*i+320)*4).equals(b.slice((320*i+82)*4,(320*i+320)*4)));
 }
 assert.strictEqual(frames.size,11);
 assert(motion.handoff(a,b,500).equals(b));
@@ -70,15 +71,17 @@ active=false;
 h._turn(turn,960,false);
 assert(!h.exit && image.equals(require('../package/javascript/halo030').halo(b,320,96,80)));
 active=true;
+// A successor 50 m away animates too, as in SlopeHud.
 h._turn(Object.assign({},turn,{uid:3,dist:'50'}),1000,true);
-assert(!h.exit && image.equals(pic.still));
+assert(h.exit && !image.equals(pic.still));
 console.log('PASS successor, interruption, urgent turns, lane changes, camera animation and landmarks');
+// Both arrows share the 500 ms: the old one fades out, the new one in.
 const blank = Buffer.alloc(a.length);
-for (let t=0;t<500;t+=50) {
-    const absent = t<150 ? motion.handoff(blank,b,t) : motion.handoff(a,blank,t);
-    for(let i=0;i<96;i++)
-        assert(absent.slice(i*1280,i*1280+328).equals(Buffer.alloc(328)));
-}
+const ink = (f) => { let n=0; for(let i=0;i<96;i++) for(let x=0;x<82;x++) n+=f[(i*320+x)*4+3]; return n; };
+const o=t=>ink(motion.handoff(a,blank,t)), n=t=>ink(motion.handoff(blank,b,t));
+for (let t=0;t<500;t+=50) assert.strictEqual(ink(motion.handoff(blank,blank,t)),0);
+assert(o(250)>0 && n(250)>0, 'both arrows at mid-animation');
+assert(o(450)<o(0)/3 && n(450)>n(0), 'the old fades out while the new fades in');
 const row={rec:0,lanes:[{hi:true,others:[],follow:'LEFT',info:'NONE'}]};
 h.client.image=opts=>opts.w===require('../package/javascript/context030').ROW.w?2:1;
 const rendered={};

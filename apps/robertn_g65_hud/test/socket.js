@@ -132,7 +132,8 @@ async function turns(h, ctx, host, states) {
     await until(() => picture().nextAnim > animation, 'next step motion');
     assert(picture().opts.opacity >= .80 && picture().opts.opacity < 1);
     assert.deepStrictEqual(Array.from(picture().anims.values(), (a) => a.keys), [
-        '0:-12,-7,0 50:-6,-4,0 110:-2,-1,0 170:-0.5,-0.25,0 250:0,0,0','0:0.86,0.86,1 50:0.928,0.928,1 110:0.975,0.975,1 170:0.995,0.995,1 250:1,1,1'
+        // SlopeHud's one 500 ms entrance, also for a replacement close to the turn.
+        '0:-21,-10,0 500:0,0,0','0:0.75,0.75,1 500:1,1,1'
     ]);
     ctx.settings.set('motion', false);
     assert.strictEqual(picture().opts.opacity, 1);

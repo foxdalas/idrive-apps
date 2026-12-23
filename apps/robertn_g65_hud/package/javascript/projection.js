@@ -417,20 +417,21 @@ class Projection {
         const near = metres != null && metres <= 300;
         const previous = this.pictures.get('turn');
         const id = turnId(m);
-        if (previous && previous.shown && passed && this.setting('motion') && metres > 80 &&
+        // SlopeHud animates every promoted successor, also close to it.
+        if (previous && previous.shown && passed && this.setting('motion') &&
             previous.at == null && !previous.pending && !previous.held && !this.exit && previous.still) {
             this.exit = { id, before:previous.still, at:now };
             this.client.stopAnimations(previous.ref);
             this.client.opacity(previous.ref,1);
         }
         if (this.exit && (!previous || !previous.shown || this.exit.id !== id || !this.setting('motion') ||
-            now < this.exit.at || now-this.exit.at >= motion.ENTER || !(metres > 80))) this.exit = null;
+            now < this.exit.at || now-this.exit.at >= motion.ENTER)) this.exit = null;
         // The halo is baked in once per still, never per frame.
         const still = previous && previous.stillKey === key ? previous.still :
             Halo.halo(this.art.turn(m, street), TURN.w, TURN.h, Halo.PANEL);
         const elapsed = this.exit && Math.floor((now-this.exit.at)/50)*50;
         const pic = this._picture('turn', TURN, this.exit ? key+'@'+elapsed : key,
-            () => this.exit ? motion.handoff(this.exit.before, still, elapsed) : still);
+            () => this.exit ? motion.handoff(this.exit.before, still, elapsed, near ? .80 : .55) : still);
         pic.still = still;
         pic.stillKey = key;
         if (this.exit) pic.step = step;

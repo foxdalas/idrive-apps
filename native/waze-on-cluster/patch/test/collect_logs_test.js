@@ -13,7 +13,9 @@ var fs = require('fs');
 var path = require('path');
 var tmp = require('./tmp.js');
 
-var dir = tmp.dir();
+// logs_extra.js accepts a file only at its real path; macOS's temp dir
+// is under /var, a link to /private/var.
+var dir = fs.realpathSync(tmp.dir());
 var CUR = path.join(dir, 'current');
 fs.mkdirSync(CUR);
 fs.copyFileSync(path.join(__dirname, '..', '..', 'tools', 'collect-logs.sh'), path.join(CUR, 'collect-logs.sh'));

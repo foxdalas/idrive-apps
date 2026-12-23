@@ -46,6 +46,8 @@ struct ServiceConfig {
     /* The uniform vectors a part's shaders may declare (mesh_layer.h
      * uniform_vectors()): GLES 3.0's least, until a car's GPU is known */
     uint32_t vertex_uniform_vectors = 256, fragment_uniform_vectors = 224;
+    /* The frame guard's budgets (frame_guard.h; cluster-render.conf frame_*) */
+    FrameGuardConfig frame_guard;
     std::string socket_path = "/dev/shm/cluster-render/render.sock";
     unsigned socket_mode = 0660;
     std::string socket_group;

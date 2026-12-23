@@ -104,6 +104,18 @@ bool crs::service_config(const cld::Config &cfg, int generation, ServiceConfig *
         *err = "uniform_vectors (128-4096) or fragment_uniform_vectors (16-4096) out of range";
         return false;
     }
+    const long display_fps = cfg.num("frame_display_fps"), budget_mpx = cfg.num("frame_budget_mpx_per_s"),
+               budget_cpu = cfg.num("frame_budget_cpu_ms_per_s"), recover = cfg.num("frame_recover_ms");
+    if (display_fps < 1 || display_fps > 240 || budget_mpx < 0 || budget_mpx > 100000 || budget_cpu < 0 ||
+        budget_cpu > 1000 || recover < 1000 || recover > 3600000) {
+        *err = "frame_display_fps (1-240), frame_budget_mpx_per_s (0-100000), frame_budget_cpu_ms_per_s (0-1000) or "
+               "frame_recover_ms (1000-3600000) out of range";
+        return false;
+    }
+    sc.frame_guard.display_fps = (uint32_t)display_fps;
+    sc.frame_guard.gpu_px = (uint64_t)budget_mpx * 1000000;
+    sc.frame_guard.cpu_us = (uint64_t)budget_cpu * 1000;
+    sc.frame_guard.recover_ms = recover;
     sc.vertex_uniform_vectors = (uint32_t)vertex_vectors;
     sc.fragment_uniform_vectors = (uint32_t)fragment_vectors;
     const long shader_pace = cfg.num("shader_pace_ms"), shader_burst = cfg.num("shader_burst");

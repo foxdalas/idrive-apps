@@ -262,6 +262,10 @@ void define_keys(cld::Config *cfg)
     cfg->define("id8_instancing", "0");
     cfg->define("uniform_vectors", "256");
     cfg->define("fragment_uniform_vectors", "224");
+    cfg->define("frame_display_fps", "60");
+    cfg->define("frame_budget_mpx_per_s", "125");
+    cfg->define("frame_budget_cpu_ms_per_s", "150");
+    cfg->define("frame_recover_ms", "60000");
     cfg->define("scene_realtime_offset_ms", "0");
     cfg->define("upload_kb_per_s", "5500");
     cfg->define("upload_floor_kb_per_s", "2000");

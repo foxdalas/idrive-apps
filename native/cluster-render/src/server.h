@@ -126,6 +126,7 @@ private:
         std::map<std::string, std::string> hosting_sent;   /* by target: its last hosting event (its host from layers) */
         std::map<uint32_t, std::string> frame_error;  /* by ref: the last frame error sent */
         bool budget_sent_valid = false;
+        std::map<int, uint64_t> frame_cap_sent;   /* target -> its frame guard's generation sent */
         uint64_t budget_cap_sent = 0;
         std::string budget_reason_sent;
         uint32_t fps_cap_sent = 0;   /* the fps of its last fps_cap event; 0: none or none sent */

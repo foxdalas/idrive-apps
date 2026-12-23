@@ -12,6 +12,7 @@
  *   cr.on('layer', (ref, state, reason) => { ... });   // shown, waiting, suspended, stalled, hidden, error
  *   cr.on('target', (name, state, holder, reason, guideDisabled, disabled) => { ... });
  *   cr.on('budget', (capKb, maxKb, reason) => { ... });
+ *   cr.on('frame_cap', (target, fps, reason) => { ... });   // 0: every frame
  *   cr.on('fps_cap', (fps, app) => { ... });   // another app holds this one's videos (0: released)
  *   cr.on('quarantine', (reason) => { ... });   // kept off the display until the next ignition cycle ('': connection gone)
  *   cr.on('ready', () => cr.pixels(badge, null, rgba));   // after every (re)connect
@@ -369,6 +370,8 @@ class ClusterRender extends EventEmitter {
             this.emit('target', ev.target, ev.state, ev.holder, ev.reason, ev.guide_disabled === 1, ev.disabled === 1);
         } else if (ev.ev === 'budget') {
             this.emit('budget', ev.cap_kb_per_s, ev.max_kb_per_s, ev.reason);
+        } else if (ev.ev === 'frame_cap') {
+            this.emit('frame_cap', ev.target, ev.fps, ev.reason);
         } else if (ev.ev === 'quarantine') {
             this.quarantine = ev.reason || 'quarantined';
             this.emit('quarantine', this.quarantine);

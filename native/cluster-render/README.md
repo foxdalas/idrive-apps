@@ -258,6 +258,20 @@ Every client's layers on a target are drawn in that target's scene.
   since) and the shown map's slot lists it, the map is unmapped and mapped again (no
   fetch), which shows the area again; logged as `INCIDENT` lines.
 
+### Frame guard
+
+What the display's GPU draws for the service's canvases, and what the
+head unit's CPU spends rendering a target, are held to budgets
+(`frame_budget_mpx_per_s` 125, `frame_budget_cpu_ms_per_s` 150 in
+`cluster-render.conf`) by drawing those canvases less often: every frame,
+then 30, 20, 15 and 10 times a second, stepped down after a full 5 s window
+over budget and back up after a minute well within it, as the upload
+governor steps (`src/frame_guard.h`). The cluster sends no GPU time back,
+so the GPU's share is modelled from the pixels drawn; only a car shows what
+it really takes. Stock content and layers drawn on a target directly are
+never slowed, and no priority is raised. A client hears of each step
+(`frame_cap`), and the status has a `frames` line.
+
 ### Upload budget
 
 Every head-unit participant shares one link to the KOMBI, and too much

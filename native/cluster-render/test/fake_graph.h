@@ -79,6 +79,7 @@ struct FakeCanvas {
     CanvasSpec spec;
     int redraws = 0;   /* redraw() calls */
     bool enabled = true;   /* enable_canvas() */
+    bool paced = false;    /* pace_canvas() */
 };
 
 struct FakePart {
@@ -580,6 +581,14 @@ public:
         if (it == pending.canvases.end())
             return false;
         it->second.redraws++;
+        return true;
+    }
+    bool pace_canvas(int c, bool paced) override
+    {
+        auto it = pending.canvases.find(c);
+        if (it == pending.canvases.end() || it->second.spec.once)
+            return false;
+        it->second.paced = paced;
         return true;
     }
     bool enable_canvas(int c, bool on) override

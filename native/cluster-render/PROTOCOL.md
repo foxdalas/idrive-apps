@@ -1000,6 +1000,25 @@ Both supersampled canvases fit a client's half of the pixel memory (8,388,608
 of the usual 16 MB); multisampled they would not, so the limit needs no
 change and the stock cluster keeps the other half.
 
+### Frame guard
+
+The service holds what each target's canvases cost a second to a budget
+(`cluster-render.conf` `frame_*`; README.md "Frame guard"): the display's
+GPU by the pixels they draw (each draw a canvas's `w` x `h` x `samples`
+and its copy's `w` x `h`; one drawn every frame counted at
+`frame_display_fps`, 60), and the head unit's CPU by the service's own
+render of the target. A full 5 s window over either steps the target's
+canvases (not drawn `once`) down from every frame to 30, 20, 15 and 10
+draws a second, at least 15 s apart; a level comes back up after
+`frame_recover_ms` (60 s) with the cost at the level above within 80% of
+the budget. A canvas so paced keeps its picture between draws, as one drawn
+`once` does, and what its layers change shows at its next draw. Nothing
+else slows: not the layers drawn on the target itself, not the stock
+cluster's content, and the service's priority never changes. Each change
+comes as a `frame_cap` event to every client and a `frames` line of the
+status. The G65 frame (two 800x240 canvases of `samples` 4, 1.92 Mpx a
+draw) is 115 Mpx/s every frame at 60, within the shipped 125.
+
 ### Scene files
 
 On a target with `<target>_scene_files` 1 (cluster-render.conf; 0, off, on
@@ -1493,6 +1512,7 @@ Every JSON message has `ev`.
 | `target` | `target`, `state`, `holder`, `reason`, `retry_in_ms`, `rendering`, `guide_disabled`, `disabled`, optional `hud_wait`, `hud_over` (1, only while shown over stock HUD content, [High3 HUD](#high3-hud); absent otherwise and from older services) | a target's state, guarded HUD wait or `hud_over` changed |
 | `hud_context_expired` | `ref` | the standalone HUD's moving road layer expired, with separate timeouts negotiated |
 | `budget` | `cap_kb_per_s`, `max_kb_per_s`, `floor_kb_per_s`, `reason` | the upload cap changed |
+| `frame_cap` | `target`, `fps` (0: every frame again), `reason` | the [frame guard](#frame-guard) draws the target's canvases at most `fps` times a second |
 | `quarantine` | `reason` | in place of the hello, to an app the [loss guard](README.md#loss-guard) keeps off the display until the next ignition cycle; nothing the client sends on that connection reaches the display. A client may stop sending until it reconnects |
 | `fps_cap` | `fps` (0: not held any more), `app` (the client whose layer holds it; empty with 0) | another client's `others_fps` holds this client's video layers to `fps` updates a second, at another rate, or no longer ([above](#bandwidth-for-a-layer)) |
 | `shm` | `ref`, `ok` (1: the layer's frames may go through its shared buffer), `reason` (why not, with 0) | the answer to `shm` |

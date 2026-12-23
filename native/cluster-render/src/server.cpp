@@ -2874,6 +2874,17 @@ void Server::report(int64_t now_ms)
                                      {"floor_kb_per_s", std::to_string(gov.floor() / 1024)},
                                      {"reason", cr::json_quote(gov.reason())}}));
         }
+        for (size_t t = 0; t < slots_->targets().size(); t++) {
+            const FrameGuard *fg = comp_->frame_guard((int)t);
+            uint64_t &sent = c.frame_cap_sent[(int)t];
+            if (!fg || fg->generation() == sent)
+                continue;
+            sent = fg->generation();
+            send(c, cr::json_object({{"ev", cr::json_quote("frame_cap")},
+                                     {"target", cr::json_quote(slots_->targets()[t].name)},
+                                     {"fps", std::to_string(fg->fps())},
+                                     {"reason", cr::json_quote(fg->reason())}}));
+        }
         for (const auto &kv : c.refs) {
             if (SceneEdits *e = comp_->edits(c.id, kv.second))
                 for (const EditProblem &p : e->take_problems())
@@ -2930,6 +2941,16 @@ std::string Server::format_status(int64_t now_ms, bool live) const
     s += line;
     if (ceiling_text)
         s += ceiling_text();
+    for (size_t t = 0; t < slots_->targets().size(); t++) {
+        const FrameGuard *fg = comp_->frame_guard((int)t);
+        if (!fg || !fg->generation())
+            continue;
+        std::snprintf(line, sizeof line, "frames %s: canvases drawn %s (GPU %.1f Mpx/s, CPU %llu ms/s): %s\n",
+                      slots_->targets()[t].name.c_str(),
+                      fg->fps() ? (std::to_string(fg->fps()) + " a second").c_str() : "every frame",
+                      fg->gpu_px_per_s() / 1e6, (unsigned long long)(fg->cpu_us_per_s() / 1000), fg->reason().c_str());
+        s += line;
+    }
     if (!fps_requests_.empty())
         s += "others_fps: " + fps_requests_ + "\n";
     for (size_t t = 0; t < slots_->targets().size(); t++) {

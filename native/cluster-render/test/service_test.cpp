@@ -4214,6 +4214,82 @@ static void extra_attributes()
     ok("attributes: the service holds a_texcoord2's bytes after the positions", rm && rm->part_bytes(2) == 3 * 5 * 4 + 6);
 }
 
+/* The frame guard (README.md "Frame guard") over the socket: a canvas
+ * drawn every frame past a GPU budget of 1 Mpx/s is paced at 30 a second
+ * once the window is full, the client told (frame_cap) and the status
+ * saying so; the renderer then draws it about 30 times a second; a canvas
+ * drawn once and the layers on screen are not paced. */
+static void frame_guard_over_socket()
+{
+    Rig r;
+    r.sc.frame_guard.gpu_px = 1000000;
+    r.start();
+    cr::Client c("g65", r.path);
+    Events e;
+    e.wire(c);
+    std::string cap_target, cap_reason;
+    unsigned cap_fps = 999;
+    c.on_frame_cap = [&](const std::string &t, unsigned fps, const std::string &why) {
+        cap_target = t;
+        cap_fps = fps;
+        cap_reason = why;
+    };
+    r.clients = {&c};
+    r.pump(50);
+    cr::CanvasOptions co;
+    co.target = "panel";
+    co.w = 320;
+    co.h = 160;
+    const uint32_t cv = c.canvas(co);
+    cr::CanvasOptions still = co;
+    still.once = true;
+    const uint32_t sv = c.canvas(still);
+    cr::LayerOptions in;
+    in.w = 320;
+    in.h = 160;
+    c.effect_in(cv, in, cr::EffectOptions{"#version 100\nprecision mediump float;\nvoid main(){gl_FragColor=vec4(1.0);}",
+                                          "", 0});
+    cr::LayerOptions lo;
+    lo.target = "panel";
+    lo.klass = "overlay";
+    lo.w = 320;
+    lo.h = 160;
+    const uint32_t shown = c.effect(lo, cr::EffectOptions{"#version 100\nprecision mediump float;\n"
+                                                          "uniform sampler2D u_a;\nuniform sampler2D u_b;\nvarying vec2 v_uv;\n"
+                                                          "void main(){gl_FragColor=texture2D(u_a,v_uv)+texture2D(u_b,v_uv);}",
+                                                          "", 0});
+    c.bind(shown, "u_a", cv);
+    c.bind(shown, "u_b", sv);
+    r.pump(2000);
+    FakeGraph *g = r.gpu.graph("panel");
+    auto find = [&](bool once) -> const FakeCanvas * {
+        if (g)
+            for (const auto &kv : g->shown.canvases)
+                if (kv.second.spec.once == once)
+                    return &kv.second;
+        return nullptr;
+    };
+    ok("frame guard: drawn every frame before the window is full", find(false) && !find(false)->paced && cap_fps == 999);
+    r.pump(4000);
+    g = r.gpu.graph("panel");
+    const FakeCanvas *fc = find(false);
+    ok("frame guard: past the budget, the canvas paced, the client told 30 a second and why",
+       fc && fc->paced && cap_target == "panel" && cap_fps == 30 && cap_reason.find("the display's GPU") != std::string::npos);
+    ok("frame guard: the canvas drawn once not paced", find(true) && !find(true)->paced);
+    const int before = fc ? fc->redraws : 0;
+    r.pump(2000);
+    g = r.gpu.graph("panel");
+    fc = find(false);
+    const int drawn = fc ? fc->redraws - before : 0;
+    ok("frame guard: paced, the renderer draws it about 30 times a second", drawn >= 54 && drawn <= 62);
+    if (drawn < 54 || drawn > 62)
+        std::printf("     %d redraws in 2 s\n", drawn);
+    const std::string st = r.svc->server().status_text(r.now);
+    ok("frame guard: the status says so",
+       st.find("frames panel: canvases drawn 30 a second") != std::string::npos);
+    ok("frame guard: no error", e.errors.empty());
+}
+
 /* The G65 passes (PROTOCOL.md "Canvas passes"): the road canvas, 800x240
  * with depth and 4 samples, and the driving canvas sharing its buffers fit
  * a client's half of the pixel memory together (7,680,000 bytes) where two
@@ -6262,6 +6338,7 @@ int main()
     extra_attributes();
     instance_arrays();
     canvas_passes();
+    frame_guard_over_socket();
     animations_after_a_reconnect();
     values_over_socket();
     text_helper();

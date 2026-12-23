@@ -34,6 +34,14 @@ client's half of the pixel memory; and a mesh layer's parts draw in the
 order given (`order`). The hello says `canvas_share`, `canvas_samples` and
 `part_order`. PROTOCOL.md "Canvas passes" maps the G65 passes.
 
+A frame guard holds what a target's canvases cost a second, the cluster's
+GPU by the pixels they draw and the head unit's CPU by the service's
+render of the target, to budgets in `cluster-render.conf`: past one, the
+service's own canvases are drawn less often (30, 20, 15, then 10 a second)
+and come back once well within it; stock content and the service's
+priority are never touched. Clients get a `frame_cap` event, and the
+status a `frames` line.
+
 ## 0.11.8
 
 When the cluster disables the HUD slot, the HUD layer is hidden from

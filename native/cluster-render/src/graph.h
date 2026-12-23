@@ -859,6 +859,10 @@ public:
     /* A canvas not drawn once: drawn each frame while enabled (as it is
      * made), not drawn at all while not, keeping its last picture. */
     virtual bool enable_canvas(int, bool) { return false; }
+    /* A canvas not drawn once, paced (the frame guard, frame_guard.h):
+     * drawn once, and again only on redraw(), as one drawn once is; not
+     * paced: drawn each frame again. False where the backend cannot. */
+    virtual bool pace_canvas(int, bool) { return false; }
     /* What the library holds for the canvas; false where it cannot say. */
     virtual bool read_canvas(int, CanvasReadback *) const { return false; }
     virtual int quad_in(int canvas, int effect, const Rect &r) { return canvas ? 0 : quad(effect, r); }

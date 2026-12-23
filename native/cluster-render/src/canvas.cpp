@@ -62,6 +62,7 @@ public:
         return g_->part_draw(part, visible, instances);
     }
     bool part_order(int part, int32_t rank) override { return g_->part_order(part, rank); }
+    bool pace_canvas(int canvas, bool paced) override { return g_->pace_canvas(canvas, paced); }
     bool geometry(int part, const Geometry &g) override { return g_->geometry(part, g); }
     bool pose(int part, const Pose &p) override { return g_->pose(part, p); }
     void drop_part(int part) override { g_->drop_part(part); }
@@ -119,7 +120,31 @@ bool Canvas::attach(Graph *g)
     refused_.clear();
     adapter_.reset(new Adapter(g, handle_));
     dirty_ = enabled_ = true;
+    drawn_ms_ = -1;
+    if (fps_ && !g_->pace_canvas(handle_, true))
+        log_warn("canvas %u: not paced", id_);
     return true;
+}
+
+void Canvas::pace(uint32_t fps)
+{
+    if (spec_.once || fps == fps_)
+        return;
+    const bool was = fps_ != 0;
+    fps_ = fps;
+    drawn_ms_ = -1;
+    if (g_ && was != (fps != 0) && !g_->pace_canvas(handle_, fps != 0))
+        log_warn("canvas %u: not %s", id_, fps ? "paced" : "drawn every frame again");
+}
+
+int64_t Canvas::wake_in_ms(int64_t now_ms) const
+{
+    if (!g_ || !fps_ || !enabled_)
+        return -1;
+    if (drawn_ms_ < 0)
+        return 1;
+    const int64_t at = drawn_ms_ + 1000 / fps_;
+    return at > now_ms ? at - now_ms : 1;
 }
 
 bool Canvas::enable(bool on)
@@ -144,9 +169,18 @@ void Canvas::detach(bool drop)
     staged_ = false;
 }
 
-Stage Canvas::stage()
+Stage Canvas::stage(int64_t now_ms)
 {
     staged_ = false;
+    if (g_ && fps_ && enabled_) {
+        if (drawn_ms_ >= 0 && now_ms - drawn_ms_ < 1000 / fps_)
+            return Stage::Idle;
+        if (!g_->redraw(handle_))
+            return Stage::Failed;
+        drawn_ms_ = now_ms;
+        staged_ = true;
+        return Stage::Wrote;
+    }
     if (!g_ || !dirty_ || !spec_.once)
         return Stage::Idle;
     if (!g_->redraw(handle_))

@@ -515,6 +515,10 @@ public:
     std::function<void(const std::string &op, uint32_t ref, const std::string &reason)> on_error;
     /* The shared upload cap changed (governor): KB/s now, the ceiling, why. */
     std::function<void(unsigned cap_kb, unsigned max_kb, const std::string &reason)> on_budget;
+    /* The service's frame guard draws the client's canvases on target at
+     * most fps times a second (0: every frame again), and why (PROTOCOL.md
+     * "Frame guard"). */
+    std::function<void(const std::string &target, unsigned fps, const std::string &reason)> on_frame_cap;
     /* The answer to request_status(): the service's status text. */
     std::function<void(const std::string &text)> on_status;
     /* A target hosted, moved, shown, hidden or not hosted any more (h.into

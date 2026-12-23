@@ -142,6 +142,8 @@ Compositor::~Compositor()
 bool Compositor::init(std::string *err)
 {
     targets_.resize(slots_->targets().size());
+    for (Target &t : targets_)
+        t.guard.configure(guard_cfg_);
     atlas_fx_ = gpu_->effect(kQuadVertexShader, crk::kAtlasFragmentShader, err);
     if (atlas_fx_)
         block_fx_ = gpu_->effect(kQuadVertexShader, crk::kBlockFragmentShader, err);
@@ -831,6 +833,45 @@ bool Compositor::geometry(uint64_t owner, uint32_t layer, uint32_t part, MeshDat
     return true;
 }
 
+void Compositor::set_frame_guard(const FrameGuardConfig &c)
+{
+    for (Target &t : targets_)
+        t.guard.configure(c);
+    guard_cfg_ = c;
+}
+
+uint64_t Compositor::frame_guard_generation() const
+{
+    uint64_t g = 0;
+    for (const Target &t : targets_)
+        g += t.guard.generation();
+    return g;
+}
+
+void Compositor::guard_frames(int ti, Target &t, int64_t now_ms, uint64_t cpu_us)
+{
+    uint64_t every = 0;
+    bool any = false;
+    for (const auto &ck : canvases_) {
+        const Canvas &cv = *ck.second.canvas;
+        if (cv.target() != ti || !cv.attached() || cv.spec().once)
+            continue;
+        any = true;
+        if (!cv.paced() && cv.due())
+            every += cv.draw_pixels();
+    }
+    /* only the service's own canvases slow down: none, nothing to guard */
+    if (!any)
+        return;
+    if (!t.guard.sample(now_ms, cpu_us, every, t.drawn_px))
+        return;
+    status_gen_++;
+    for (auto &ck : canvases_)
+        if (ck.second.canvas->target() == ti)
+            ck.second.canvas->pace(t.guard.fps());
+    t.dirty = true;
+}
+
 uint64_t Compositor::target_room(const MeshLayer *m) const
 {
     /* what the target's other mesh layers draw, on screen or in a canvas */
@@ -938,6 +979,7 @@ uint32_t Compositor::add_canvas(uint64_t owner, int target, const CanvasSpec &sp
     const uint32_t id = next_id_++;
     CanvasEntry &ce = canvases_[id];
     ce.canvas.reset(new Canvas(id, target, spec, with));
+    ce.canvas->pace(targets_[target].guard.fps());
     ce.owner = owner;
     Target &t = targets_[target];
     if (t.graph) {
@@ -2869,10 +2911,14 @@ void Compositor::render(int64_t now_ms)
     render_order_.insert(render_order_.end(), render_later_.begin(), render_later_.end());
     refill_keys(now_ms);
     for (int ti : render_order_) {
-        if (targets_[ti].file && !targets_[ti].graph)
+        if (targets_[ti].file && !targets_[ti].graph) {
             render_file(ti, targets_[ti], now_ms);
-        else
-            render_target(ti, targets_[ti], now_ms);
+            continue;
+        }
+        const int64_t t0 = clock_us_();
+        targets_[ti].drawn_px = 0;
+        render_target(ti, targets_[ti], now_ms);
+        guard_frames(ti, targets_[ti], now_ms, (uint64_t)std::max<int64_t>(0, clock_us_() - t0));
     }
     /* Video objects waiting for another target's flush to drop buffers. */
     for (const Target &t : targets_)
@@ -2993,9 +3039,10 @@ void Compositor::render_target(int ti, Target &t, int64_t now_ms)
             Canvas &cv = *ck.second.canvas;
             if (cv.target() != ti)
                 continue;
-            const Stage s = cv.stage();
+            const Stage s = cv.stage(now_ms);
             if (s == Stage::Idle)
                 continue;
+            t.drawn_px += cv.draw_pixels();
             staged_canvases.push_back(&cv);
             wrote = wrote || s == Stage::Wrote;
             failed = failed || s == Stage::Failed;
@@ -3655,10 +3702,18 @@ int64_t Compositor::wake_in_ms(int64_t now_ms) const
         if (slots_->flushing(kv.second.layer->target()))
             at(kv.second.layer->wake_in_ms(now_ms));
     if (!canvases_.empty())
-        for (const auto &ck : canvases_)
+        for (const auto &ck : canvases_) {
             for (const auto &kv : ck.second.layers)
                 if (slots_->flushing(kv.second.layer->target()))
                     at(kv.second.layer->wake_in_ms(now_ms));
+            const Canvas &cv = *ck.second.canvas;
+            if (slots_->flushing(cv.target())) {
+                at(cv.wake_in_ms(now_ms));
+                /* drawn every frame: its cost sampled for the frame guard */
+                if (!cv.spec().once && !cv.paced() && cv.due())
+                    at(kGuardSampleMs);
+            }
+        }
     for (size_t ti = 0; ti < targets_.size(); ti++) {
         const Target &t = targets_[ti];
         if (t.composite && slots_->flushing((int)ti))

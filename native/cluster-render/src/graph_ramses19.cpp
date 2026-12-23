@@ -1269,6 +1269,24 @@ public:
         return good;
     }
 
+    bool pace_canvas(int canvas, bool paced) override
+    {
+        auto it = canvases_.find(canvas);
+        if (it == canvases_.end() || it->second.once)
+            return false;
+        Surface &sf = it->second;
+        if (sf.paced == paced)
+            return true;
+        sf.paced = paced;
+        bool good = ok(sf.copy_pass->setRenderOnce(paced));
+        for (Segment &seg : sf.segments)
+            good = ok(seg.pass->setRenderOnce(paced)) && good;
+        for (auto &kv : views_)
+            if (kv.second.surface == canvas)
+                good = ok(kv.second.pass->setRenderOnce(paced)) && good;
+        return good;
+    }
+
     bool read_canvas(int canvas, CanvasReadback *out) const override
     {
         auto it = canvases_.find(canvas);
@@ -1420,7 +1438,7 @@ public:
         auto it = canvases_.find(canvas);
         if (it == canvases_.end())
             return false;
-        if (!it->second.once)
+        if (!it->second.once && !it->second.paced)
             return true;
         bool good = true;
         for (Segment &seg : it->second.segments)
@@ -1559,6 +1577,7 @@ private:
         bool enabled = true;   /* enable_canvas() */
         uint32_t scale = 1;    /* what it draws in is scale times its sides (4 samples: 2) */
         bool borrowed = false; /* rt, color and depth another canvas's (CanvasSpec::share) */
+        bool paced = false;    /* pace_canvas() */
         /* The copy: color turned over into shown, which layers sample. */
         ramses::RenderBuffer *shown = nullptr;
         ramses::RenderTarget *shown_rt = nullptr;
@@ -2024,7 +2043,7 @@ private:
         if (!canvas)
             return true;
         const Surface &sf = canvases_.at(canvas);
-        return ok(pass->setRenderTarget(sf.rt)) && (!sf.once || ok(pass->setRenderOnce(true))) &&
+        return ok(pass->setRenderTarget(sf.rt)) && (!(sf.once || sf.paced) || ok(pass->setRenderOnce(true))) &&
                (sf.enabled || ok(pass->setEnabled(false)));
     }
 

@@ -351,6 +351,8 @@ void Client::read_events()
         } else if (ev == "budget" && on_budget) {
             on_budget((unsigned)std::strtoul(j["cap_kb_per_s"].c_str(), nullptr, 10),
                       (unsigned)std::strtoul(j["max_kb_per_s"].c_str(), nullptr, 10), j["reason"]);
+        } else if (ev == "frame_cap" && on_frame_cap) {
+            on_frame_cap(j["target"], (unsigned)std::strtoul(j["fps"].c_str(), nullptr, 10), j["reason"]);
         } else if (ev == "quarantine") {
             quarantine = j["reason"].empty() ? std::string("quarantined") : j["reason"];
             if (on_quarantine)

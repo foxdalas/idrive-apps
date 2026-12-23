@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.7
+
 On High3, the G65 HUD can now show its turn over BMW's own HUD
 navigation, a BMW pop-up (which may be a camera alert) and the media
 list, when the app asks for it, including a pop-up that interrupts

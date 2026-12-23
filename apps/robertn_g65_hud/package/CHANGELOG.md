@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.7
+
 Road view flickers far less. It is drawn 0.4 s behind the car's
 camera data and moves smoothly between two received frames, so a late
 frame no longer blanks the lanes and the car ahead. After a short gap

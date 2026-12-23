@@ -12,8 +12,18 @@ function staticRoad(sc) {
     sc.road(road.staticModel(150));
     sc.brightness(1, 0, 0);
 }
+// Two lanes, the neighbour on the left, the ego 0.3 m right of centre.
+const VIEW = { width: 3.5, sign: 1, offset: 0.3, sides: [{ id: 2, center: 3.5, width: 3.5 }], cars: [] };
+function dynamicRoad(sc) {
+    const { DynamicRoad } = require('../package/javascript/scene3d/dynamic');
+    const { Gaps } = require('../package/javascript/scene3d/gaps');
+    sc.colorize([0, 1, 0]);
+    sc.dynamic(new DynamicRoad(new Gaps(null)).update(VIEW));
+    sc.brightness(1, 0, 0);
+}
 const SCENES = [
-    { name: 'static-road', setup: staticRoad }
+    { name: 'static-road', setup: staticRoad },
+    { name: 'dynamic-road', setup: dynamicRoad }
 ];
 function list() { return SCENES; }
 function run(s) {
@@ -26,4 +36,4 @@ function run(s) {
     now += s.at || 2000;
     return render(c.ops, now);
 }
-module.exports = { list, run, SCENES };
+module.exports = { list, run, SCENES, VIEW };

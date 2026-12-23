@@ -112,6 +112,16 @@ class Scene3D {
         if (ms > 0) this.adapter.animate(this.poseVal, 1, anim.linear(from.concat([0]), p.concat([0]), ms));
         else { this.adapter.stop(this.poseVal, 1); this.adapter.set(this.poseVal, p.concat([0])); }
     }
+    // A dynamic road update (dynamic.js): new rows and/or the pose,
+    // interpolated by the renderer along the given keys.
+    dynamic(u) {
+        if (u.model) this.road(u.model);
+        if (!u.pose) return;
+        const p = u.pose;
+        if (!p.keys) return this.pose(p.pose, 0);
+        this.state.pose = p.pose;
+        if (this.built) this.adapter.animate(this.poseVal, 1, p.keys.map((k) => k.concat([0])));
+    }
     // Road brightness (Part C §5.1) towards `to` over ms, from where it is.
     brightness(to, ms, now) {
         const at = this._brightAt(now);

@@ -3,7 +3,8 @@
 // High3 desktop measurements in 800 x 480 overlay coordinates. These
 // limits describe the normal display. They do not measure windshield
 // visibility. The G65 panels and lane row are in the G65 frame, unscaled
-// at (0,0); everything stays clear of KOMBI's own speed and limit sign.
+// at (0,46): nothing of ours reaches y 286 over KOMBI's own speed and
+// limit sign (x 157-397); right of it the own-lane arrow may go lower.
 // The optional JSON is a local set of [left,top,right,bottom] bounds of
 // stock nodes to stay clear of.
 const assert = require('assert');
@@ -35,11 +36,12 @@ function check(name, box, image) {
         top = Math.floor(py + Math.min(top - py, (top - py) * p.scale) + p.y);
     }
     left += x - 1; top += y - 1; right += x + 1; bottom += y + 1;
-    assert(left >= 0 && top >= 0 && right <= 800 && bottom <= 286, name + ' outside the slot ' + [left,top,right,bottom]);
-    // The G65 frame: the panels end above the lane row (198), the row
-    // (with the own-lane arrow) above the KOMBI area; contexts as before.
-    if (box === ROW) assert(left >= 512 && top >= 197 && bottom <= 256, name + ' ' + [left, top, right, bottom]);
-    else if (box === TURN) assert(bottom <= 182, name + ' ' + [left, top, right, bottom]);
+    assert(left >= 0 && top >= 0 && right <= 800 && bottom <= 480, name + ' outside the slot ' + [left,top,right,bottom]);
+    assert(bottom <= 286 || left > 397, name + ' reaches the KOMBI rows ' + [left,top,right,bottom]);
+    // The G65 frame at y 46: the panels end above the lane row (244), the
+    // row with the own-lane arrow right of KOMBI's area; contexts as before.
+    if (box === ROW) assert(left >= 512 && top >= 243 && bottom <= 302, name + ' ' + [left, top, right, bottom]);
+    else if (box === TURN) assert(bottom <= 228, name + ' ' + [left, top, right, bottom]);
     else assert(left >= 120 && top >= 100 && right <= 680 && bottom <= 178, name + ' outside grid ' + [left,top,right,bottom]);
     for (const [l, t, r, b] of stock) {
         const gap = Math.max(left - r, l - right, top - b, t - bottom);

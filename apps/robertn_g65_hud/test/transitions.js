@@ -10,10 +10,10 @@ const { Art030 } = require('../package/javascript/art030');
 const { reply } = require('./events030');
 
 function geometry() {
-    // The G65 frame unscaled at (0,0): the primary panel at (487,115), the
-    // pivot of its entrance; the lane row from (513,198).
-    assert.deepStrictEqual([TURN.x + TURN.px, TURN.y + TURN.py], [487, 115]);
-    assert.deepStrictEqual([ROW.x, ROW.y, ROW.w, ROW.h], [512, 197, 288, 58]);
+    // The G65 frame unscaled at (0,46): the primary panel at (487,161)
+    // (G65 (487,115)), the pivot of its entrance; the lane row from (513,244).
+    assert.deepStrictEqual([TURN.x + TURN.px, TURN.y + TURN.py], [487, 161]);
+    assert.deepStrictEqual([ROW.x, ROW.y, ROW.w, ROW.h], [512, 243, 288, 58]);
     assert.deepStrictEqual([ENTER, LANES_IN], [500, 1000]);
     assert.deepStrictEqual(pose(0), { x: -21, y: -43, scale: .75, alpha: 0 });
     assert.deepStrictEqual(pose(250), { x: -10.5, y: -21.5, scale: .875, alpha: .5 });
@@ -45,9 +45,9 @@ function geometry() {
     };
     const turn = art.turn({ kind: 'turn', dir: 'RIGHT', road: 'Park', dist: '175', unit: 'm' }, true);
     const arrow = ink(turn, TURN, 0, 487 + 65 - TURN.x), text = ink(turn, TURN, 487 + 65 - TURN.x);
-    assert(arrow[0] >= 494 && arrow[1] >= 122 && arrow[2] < 546 && arrow[3] < 174, 'the arrow in its 52 px box at (494,122): ' + arrow);
+    assert(arrow[0] >= 494 && arrow[1] >= 168 && arrow[2] < 546 && arrow[3] < 220, 'the arrow in its 52 px box at (494,168): ' + arrow);
     assert(text[0] >= 552 && text[0] <= 555 && text[2] < 487 + 286, 'text from x=552: ' + text);
-    assert(text[1] >= 115 && text[3] <= 115 + 65, 'text inside the panel: ' + text);
+    assert(text[1] >= 161 && text[3] <= 161 + 65, 'text inside the panel: ' + text);
     for (const [n, firstX] of [[2, 567], [3, 567], [4, 567], [5, 549], [6, 528]]) {
         const row = laneStrip(art, { lanes: Array.from({ length: n }, (_, i) => ({ follow: 'STRAIGHT_ON', hi: i === 0 })) });
         const first = ink(row, ROW, 0, firstX - ROW.x + 33);

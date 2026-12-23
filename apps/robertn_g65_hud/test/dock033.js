@@ -10,9 +10,10 @@ const { palette } = require('../package/javascript/art030');
 const { ROW } = require('../package/javascript/context030');
 const { harness } = require('./harness');
 
-assert.deepStrictEqual([DOCK.x, DOCK.y, DOCK.w, DOCK.h, DOCK.z, DOCK.hud_instruction], [0, 190, 800, 40, -1, 1]);
+assert.deepStrictEqual([DOCK.x, DOCK.y, DOCK.w, DOCK.h, DOCK.z, DOCK.hud_instruction], [0, 236, 800, 40, -1, 1]);
+assert.strictEqual(DOCK.y, require('../package/javascript/frame030').G65_FRAME.y + 190, 'G65 y 190 in the frame at y 46');
 assert(DOCK.y + DOCK.h <= 286, 'clear of the KOMBI speed area');
-assert.strictEqual(ROW.y + 1 - DOCK.y, 8, 'its top 8 px above the lanes, as in the G65 (190 vs 198)');
+assert.strictEqual(ROW.y + 1 - DOCK.y, 8, 'its top 8 px above the lanes, as in the G65 (236 vs 244)');
 const m = coverage();
 let peak = 0, low = 0;
 for (let y = 0; y < DOCK.h; ++y) for (let x = 0; x < DOCK.w; ++x) {
@@ -32,7 +33,8 @@ h.tick();
 const dock = h.hud.pictures.get('dock'), turn = h.hud.pictures.get('turn');
 assert(dock && turn, 'a dock with the turn');
 const opts = h.images.get(dock.ref);
-assert.deepStrictEqual([opts.x, opts.y, opts.w, opts.h, opts.z, opts.hud_instruction], [0, 190, 800, 40, -1, 1]);
+assert.deepStrictEqual([opts.x, opts.y, opts.w, opts.h, opts.z, opts.hud_instruction], [0, 236, 800, 40, -1, 1]);
+assert.strictEqual(DOCK.y, require('../package/javascript/frame030').G65_FRAME.y + 190, 'G65 y 190 in the frame at y 46');
 const writes = () => h.ops.filter((o) => o[0] === 'pixels' && o[1] === dock.ref).length;
 for (let i = 0; i < 20; ++i) h.tick();
 assert.strictEqual(writes(), 1, 'drawn once');
@@ -46,4 +48,4 @@ for (let i = 0; i < 60; ++i) h.tick();
 assert(!h.hud.pictures.has('dock'), 'goes with the turn');
 assert(h.ops.some((o) => o[0] === 'drop' && o[1] === dock.ref));
 h.ctx.cleanup();
-console.log('PASS dock band: G65 mask in the dock colour at y=190, clear of the KOMBI speed, drawn once, with the turn');
+console.log('PASS dock band: G65 mask in the dock colour at G65 y=190 (slot 236), clear of the KOMBI speed, drawn once, with the turn');

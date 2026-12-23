@@ -88,11 +88,11 @@ function viewport(input, source) {
         insert(s.showSpeed ? idle.slice(0, 800 * 36 * 4) : idle, 800, s.showSpeed ? 36 : 72, 0, 154);
     }
     if (s.maneuver) {
-        // The G65 panels and lane row at their own place in the frame (the
-        // own-lane arrow below 240 is cut off).
-        const T = G65.TURN, R = G65.ROW, n = T.w * T.h * 4;
-        insert(s.maneuver.slice(0, n), T.w, T.h, T.x, T.y);
-        insert(s.maneuver.slice(n), R.w, R.h, R.x, R.y);
+        // The G65 panels and lane row at their own place in the G65 frame
+        // (the own-lane arrow below 240 is cut off).
+        const T = G65.TURN, R = G65.ROW, F = G65.G65_FRAME, n = T.w * T.h * 4;
+        insert(s.maneuver.slice(0, n), T.w, T.h, T.x - F.x, T.y - F.y);
+        insert(s.maneuver.slice(n), R.w, R.h, R.x - F.x, R.y - F.y);
     }
     if (s.severity !== 'NoDisplay' && s.severity !== 'DisplayEmergencyStop') {
         insert(get('warning-mask', 800 * 240 * 4), 800, 240, 0, 0);

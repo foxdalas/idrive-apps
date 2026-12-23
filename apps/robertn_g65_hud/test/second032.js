@@ -39,8 +39,8 @@ assert.strictEqual(Nav.thenOf({ kind: 'turn', dir: 'LEFT', dtd: null, dist: '50'
 // The gap, in the first manoeuvre's units.
 assert.deepStrictEqual([[80, 'm'], [2400, 'km'], [12345, 'km'], [100, 'ft'], [100, 'mi', true], [100, 'yd'], [2000, 'mi']]
     .map(([g, u, uk]) => gapLabel(g, u, uk)), ['+80 m', '+2.4 km', '+12.3 km', '+328 ft', '+109 yd', '+109 yd', '+1.2 mi']);
-// The secondary panel: the G65's, at 0.75 from (466,72), with the label.
-assert.deepStrictEqual([G65.TURN.x + G65.SECONDARY_AT.x, G65.TURN.y + G65.SECONDARY_AT.y, G65.SECONDARY_AT.scale], [466, 72, .75]);
+// The secondary panel: the G65's, at 0.75 from (466,118) (G65 (466,72)), with the label.
+assert.deepStrictEqual([G65.TURN.x + G65.SECONDARY_AT.x, G65.TURN.y + G65.SECONDARY_AT.y, G65.SECONDARY_AT.scale], [466, 118, .75]);
 const art = new Art030();
 const first = { kind: 'turn', dir: 'RIGHT', dist: '600', unit: 'm', road: 'Main' };
 const alone = art.turn(first, true), pair = art.turn(Object.assign({}, first, { then: { kind: 'turn', dir: 'LEFT', gap: 2400 } }), true);

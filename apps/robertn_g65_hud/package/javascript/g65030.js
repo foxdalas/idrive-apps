@@ -7,8 +7,8 @@
 // tokens. hud/g65hud.bin is baked by tools/bake-g65.py from the donor
 // set; its SHA-256 is pinned here.
 //
-// Geometry: the G65's 800 x 240 frame unscaled at (0,0) of our 800 x 480
-// HUD slot (layout.json):
+// Geometry: the G65's 800 x 240 frame unscaled at G65_FRAME (0,46) of
+// our 800 x 480 HUD slot (frame030.js); in G65 coordinates (layout.json):
 //   primary panel (487,115) 286 x 65: icon (7,7) 52 x 52, text from 65,
 //     221 wide, line 2 at 28;
 //   secondary panel (466,72) at 0.75 (scaled from its top left corner);
@@ -22,6 +22,9 @@ const crypto = require('crypto');
 const zlib = require('zlib');
 const { Canvas } = require('./kit/canvas');
 const { token } = require('./tokens030');
+const { G65_FRAME } = require('./frame030');
+// A G65 position in the slot.
+const FX = G65_FRAME.x, FY = G65_FRAME.y;
 
 const FILE = path.join(__dirname, 'hud/g65hud.bin');
 const DIGEST = '6d87ab88787e6fe73fbd93b365a3a27879c22337531fd98fb88fe69d3c884707';
@@ -32,11 +35,11 @@ const DIGEST = '6d87ab88787e6fe73fbd93b365a3a27879c22337531fd98fb88fe69d3c884707
 // starts 1 px up and left of the G65 position; the row ends at x=800.
 // The pivot (px, py) is the primary panel's top left corner, about which
 // the G65 scales a panel as it enters (motion030.js).
-const TURN = { x: 465, y: 71, w: 310, h: 110, px: 22, py: 44, fps: 20, hud_instruction: 1 };
-const PRIMARY = { x: 487 - TURN.x, y: 115 - TURN.y, w: 286, h: 65 };
-const SECONDARY_AT = { x: 466 - TURN.x, y: 72 - TURN.y, scale: .75 };
-const ROW = { x: 512, y: 197, w: 288, h: 58, fps: 20, hud_instruction: 1 };
-const O = { x: 513 - ROW.x, y: 198 - ROW.y };
+const TURN = { x: FX + 465, y: FY + 71, w: 310, h: 110, px: 22, py: 44, fps: 20, hud_instruction: 1 };
+const PRIMARY = { x: FX + 487 - TURN.x, y: FY + 115 - TURN.y, w: 286, h: 65 };
+const SECONDARY_AT = { x: FX + 466 - TURN.x, y: FY + 72 - TURN.y, scale: .75 };
+const ROW = { x: FX + 512, y: FY + 197, w: 288, h: 58, fps: 20, hud_instruction: 1 };
+const O = { x: FX + 513 - ROW.x, y: FY + 198 - ROW.y };
 const LANE = { h: 35, icon: 32, gap: 4, pad: 2, pitch: 36, bar: [11, 30], ccp: [19, 20], ccpTop: O.y + 36 };
 // The first icon's x in the row, by lane count (layout.json offsetByCount).
 const OFFSET = { 1: 54, 2: 54, 3: 54, 4: 54, 5: 36, 6: 15 };
@@ -384,5 +387,5 @@ function laneRow(art, lanes, frame, aim) {
     return bytes(cv);
 }
 
-module.exports = { O, load, Face, icon, panel, maneuverPanel, bytes, laneRow, ccpArrow, maneuverName, laneIcons, roundabouts, get, colourAt,
+module.exports = { G65_FRAME, O, load, Face, icon, panel, maneuverPanel, bytes, laneRow, ccpArrow, maneuverName, laneIcons, roundabouts, get, colourAt,
     TURN, PRIMARY, SECONDARY_AT, ROW, LANE, OFFSET, RADIUS, LANE_RADIUS, OUTLINE, C, FILE, DIGEST };

@@ -96,8 +96,8 @@ async function turns(h, ctx, host, states) {
     const primary = h.pictures.get('turn').ref, row = h.pictures.get('row').ref;
     const picture = () => h.client.layers.get(primary);
     const strip = () => h.client.layers.get(row);
-    assert.deepStrictEqual([picture().opts.x, picture().opts.y, picture().opts.px, picture().opts.py], [465, 71, 22, 44]);
-    assert.deepStrictEqual([strip().opts.x, strip().opts.y], [512, 197]);
+    assert.deepStrictEqual([picture().opts.x, picture().opts.y, picture().opts.px, picture().opts.py], [465, 117, 22, 44]);
+    assert.deepStrictEqual([strip().opts.x, strip().opts.y], [512, 243]);
     assert.deepStrictEqual(Array.from(picture().anims.values(), (a) => [a.property, a.keys, a.interp]), [
         ['translate', '0:-21,-43,0 500:0,0,0', 'linear'], ['scale', '0:0.75,0.75,1 500:1,1,1', 'linear']
     ]);
@@ -348,7 +348,7 @@ async function context030(h, ctx, host) {
         assert(h.pictures.has('row'));
         // The dock band: a turn part the real service accepts.
         const dock = h.client.layers.get(h.pictures.get('dock').ref);
-        assert.deepStrictEqual([dock.opts.y, dock.opts.h, dock.opts.hud_instruction], [190, 40, 1]);
+        assert.deepStrictEqual([dock.opts.y, dock.opts.h, dock.opts.hud_instruction], [236, 40, 1]);
         assert(!h.failed);
         const companion = h.client.layers.get(h.pictures.get('context').ref);
         assert.strictEqual(companion.opts.x, 124);

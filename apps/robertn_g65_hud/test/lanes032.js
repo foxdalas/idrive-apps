@@ -9,10 +9,10 @@ const { laneStrip, ROW, TURN, CCP_TOP } = require('../package/javascript/context
 const G65 = require('../package/javascript/g65030');
 const nav = require('../package/javascript/nav');
 
-// LaneGuidingView in the G65 frame, unscaled at (0,0) of our slot.
-assert.deepStrictEqual([ROW.x, ROW.y, ROW.w, ROW.h], [512, 197, 288, 58], 'from (513,198), with a clear 1 px border');
+// LaneGuidingView in the G65 frame, unscaled at (0,46) of our slot.
+assert.deepStrictEqual([ROW.x, ROW.y, ROW.w, ROW.h], [512, 243, 288, 58], 'from (513,244), with a clear 1 px border');
 const X = 1, Y = 1;
-assert(ROW.y + ROW.h <= 286 && ROW.x + ROW.w <= 800, 'above the KOMBI speed area, inside the slot');
+assert(ROW.x > 397 && ROW.x + ROW.w <= 800 && ROW.y + ROW.h <= 480, 'right of the KOMBI speed area, inside the slot');
 const art = new Art030();
 const row = (n, extra) => Object.assign(nav.decodeLanes({ rows: [{ lanes: Array.from({ length: n }, (_, i) =>
     i === n - 1 ? { isHighlighted: true, directionsToFollow: ['STRAIGHT_ON'] } : { otherDirections: ['STRAIGHT_ON'] }) }] }), extra);

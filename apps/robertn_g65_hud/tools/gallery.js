@@ -106,7 +106,7 @@ const extra = [
 ];
 for (const [k, title, model, note] of extra) {
     const cv = surface(800, 480);
-    cv.blit(surface(800, 240, showroom.compose(art, model, () => true)), 0, 42);
+    cv.blit(surface(800, 480, showroom.compose(art, model, () => true)), 0, 0);
     image('live', k, title, cv, note);
 }
 const scenes = {
@@ -134,7 +134,7 @@ for (const [k, item] of Object.entries(scenes)) {
     const [title, m, lanes, note] = item;
     const cv = surface(800, 480);
     if (m) {
-        cv.blit(surface(800, 240, showroom.compose(art, { turn: m, lanes }, () => true)), 0, 42);
+        cv.blit(surface(800, 480, showroom.compose(art, { turn: m, lanes }, () => true)), 0, 0);
     } else cv.blit(surface(800, 72, art.marker('personal01')), 0, 104);
     image('live', k, title, cv, note || 'Подсказка появляется после того, как KOMBI разрешает занять навигационный слот.');
 }

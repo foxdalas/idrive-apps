@@ -13,7 +13,7 @@
 const { Canvas } = require('./kit/canvas');
 const G65 = require('./g65030');
 
-const KOMBI = { x0: 157, y0: 286, x1: 397, y1: 377 };   // inclusive
+const { KOMBI } = require('./frame030');
 const MARGIN = 6, LINE = 2;
 const COVER = { x: 148, y: 277, w: 322, h: 110, fps: 1, hud_instruction: 1 };
 const BOX = { x: KOMBI.x0 - MARGIN, y: KOMBI.y0 - MARGIN,

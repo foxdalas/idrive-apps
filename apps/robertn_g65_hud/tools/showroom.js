@@ -25,8 +25,9 @@ function example(scene, miles) {
 
 function compose(art, model, get) {
     const { turn, road, panel } = model;
-    const cv = new Canvas(800, 240);
-    const copy = (r, pixels) => cv.blit({ w: r.w, h: r.h, d: pixels }, r.x, r.y - 42);
+    // The whole 800 x 480 slot, in slot coordinates.
+    const cv = new Canvas(800, 480);
+    const copy = (r, pixels) => cv.blit({ w: r.w, h: r.h, d: pixels }, r.x, r.y);
     const row = turn && get('lanes') && laneStrip(art, model.lanes);
     if (turn) copy(TURN, art.turn(turn, get('street')));
     if (road || panel) copy(turn ? COMPANION : SOLO, context(art, layout(road, panel, get('roadView'))));
@@ -36,9 +37,9 @@ function compose(art, model, get) {
         const Dock = require('../package/javascript/dock030');
         const { token } = require('../package/javascript/tokens030');
         const band = Dock.band(token('surface_dock_defaultone').slice(0, 3)), D = Dock.DOCK;
-        const under = new Canvas(800, 240);
-        under.blit({ w: D.w, h: D.h, d: band }, D.x, D.y - 42);
-        under.blit({ w: 800, h: 240, d: cv.d }, 0, 0);
+        const under = new Canvas(800, 480);
+        under.blit({ w: D.w, h: D.h, d: band }, D.x, D.y);
+        under.blit({ w: 800, h: 480, d: cv.d }, 0, 0);
         return Buffer.from(under.d);
     }
     return Buffer.from(cv.d);

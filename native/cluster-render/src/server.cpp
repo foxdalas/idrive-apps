@@ -596,12 +596,39 @@ void Server::expire_hud(Client &c, int64_t now_ms)
     }
 }
 
+void Server::expire_cover(Client &c, int64_t now_ms)
+{
+    const bool lease = c.hud_test && c.hud_test_ms >= 0 && now_ms - c.hud_test_ms < kHudTestLeaseMs;
+    const bool alive = c.hud_alive_ms >= 0 && !c.parked && !c.closing && now_ms < c.hud_deadline();
+    if (lease && alive)
+        return;
+    for (auto it = c.refs.begin(); it != c.refs.end();) {
+        Layer *l = comp_->layer(c.id, it->second);
+        if (!l || !(l->params.rect == kHudTestCover)) {
+            ++it;
+            continue;
+        }
+        const uint32_t ref = it->first;
+        comp_->remove(c.id, it->second);
+        it = c.refs.erase(it);
+        c.layer_sent.erase(ref);
+        c.frame_error.erase(ref);
+        c.shm.erase(ref);
+        ++status_gen_;
+        send(c, cr::json_object({{"ev", cr::json_quote("hud_test_expired")}, {"ref", std::to_string(ref)}}));
+        log_info("G65 HUD speed-test cover removed: %s (ref %u, client %llu)",
+                 !c.hud_test ? "test flag dropped" : !alive ? "heartbeat lapsed" : "test lease expired",
+                 ref, (unsigned long long)c.id);
+    }
+}
+
 void Server::handle(const std::vector<pollfd> &fds, size_t first, int64_t now_ms)
 {
     const size_t n = clients_.size();
     for (size_t i = 0; i < n && first + 1 + i < fds.size(); i++) {
         Client &c = clients_[i];
         expire_hud(c, now_ms);
+        expire_cover(c, now_ms);
         if (c.closing)
             continue;
         const short re = fds[first + 1 + i].revents;
@@ -1016,7 +1043,9 @@ int64_t Server::wake_in_ms(int64_t now_ms) const
     for (const Client &c : clients_) {
         if (c.hud_alive_ms < 0 || c.parked || c.closing)
             continue;
-        const int64_t delay = std::max<int64_t>(1, c.hud_deadline() - now_ms);
+        int64_t delay = std::max<int64_t>(1, c.hud_deadline() - now_ms);
+        if (c.hud_test && c.hud_test_ms >= 0)
+            delay = std::min(delay, std::max<int64_t>(1, c.hud_test_ms + kHudTestLeaseMs - now_ms));
         if (next < 0 || delay < next) next = delay;
     }
     return next;
@@ -1239,6 +1268,13 @@ void Server::op_layer(Client &c, const cr::Json &j, int64_t now_ms)
     }
     if (spec.guarded_hud() && c.hud_alive_ms >= 0)
         lp.hud_source = LayerParams::HudSource::Standalone;
+    // The speed-test cover rectangle is reserved on a guarded HUD: only the
+    // G65 HUD's own image, as a HUD instruction while its test runs.
+    if (spec.guarded_hud() && !lp.canvas && lp.rect == kHudTestCover &&
+        (kind != "image" || str(j, "hud_instruction") != "1")) {
+        error(c, "layer", ref, "reserved HUD test rectangle");
+        return;
+    }
     lp.lane_capable = backend_ == "id7" && c.app == "waze-on-cluster" && spec.name == "map" &&
                       kind == "image" && !lp.canvas;
     if (!spec.follows.empty() && (kind != "image" || !trip_rect(lp))) {
@@ -1448,8 +1484,11 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
         comp_->hud_quiet(c.id, str(j, "quiet") == "1");
         comp_->hud_over(c.id, str(j, "over_stock") == "1");
         c.hud_test = str(j, "hud_test") == "1";
+        if (c.hud_test)
+            c.hud_test_ms = now_ms;
         comp_->hud_test(c.id, c.hud_test);
         c.hud_alive_ms = now_ms;
+        expire_cover(c, now_ms);
         c.hud_moving = str(j, "traffic") == "1";
         // Separate, opt-in anonymous road replay. A rejected or delayed
         // batch must never affect the heartbeat or block ordinary cues.
@@ -1576,7 +1615,9 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
             c.hud_split = str(j, "g65_split") == "1";
             comp_->hud_over(c.id, str(j, "over_stock") == "1");
             c.hud_test = str(j, "hud_test") == "1";
+            c.hud_test_ms = c.hud_test ? now_ms : -1;
             comp_->hud_test(c.id, c.hud_test);
+            expire_cover(c, now_ms);
         }
         for (const TargetSpec &t : slots_->targets())
             if (t.follows.empty() || trip_guide(t, backend_, c.app))
@@ -1613,6 +1654,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
                                  {"part_order", "1"},
                                  {"canvas_samples", "4"},
                                  {"canvas_share", "1"},
+                                 {"g65_frame", "1"},
                                  {"uniform_vectors", std::to_string(comp_->vertex_uniform_vectors())},
                                  {"fragment_uniform_vectors", std::to_string(comp_->fragment_uniform_vectors())},
                                  {"instances", comp_->instancing() ? "1" : "0"},

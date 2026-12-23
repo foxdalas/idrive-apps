@@ -38,6 +38,16 @@ function withdrawn(before, after) {
     if (!after) return true;
     return !!(before.assist && !after.assist) || !!(before.acc && !after.acc) || before.assistGap > after.assistGap;
 }
+// DrivingDirectionVehicleConfirmed: 'standing' only for FAHRZEUG_STEHT,
+// 'moving' for the three moving values, null for anything else (an error,
+// unfilled, reserved or missing).
+const DIRECTIONS = { FAHRZEUG_STEHT: 0, FAHRZEUG_FAEHRT_VORWAERTS: 1, FAHRZEUG_FAEHRT_RUECKWAERTS: 2, FAHRZEUG_FAEHRT: 3 };
+function direction(v) {
+    const n = typeof v === 'string' ? DIRECTIONS[v] : v;
+    if (n === 0) return 'standing';
+    if (n === 1 || n === 2 || n === 3) return 'moving';
+    return null;
+}
 class Sources030 {
     constructor(ctx, changed, clock) {
         this.ctx = ctx;
@@ -108,6 +118,20 @@ class Sources030 {
             this.unwatchRoad = null;
         }
     }
+    // chassis.SpeedAcceleration drivingDirection, watched only while a
+    // speed-cover test wants it: the car's own confirmed standstill.
+    standstill(enabled) {
+        if (enabled === !!this.unwatchDirection) return;
+        this.direction = null;
+        if (enabled) {
+            this.unwatchDirection = this.watch('de.bmw.chassis.SpeedAcceleration', '1', {
+                drivingDirection: (v) => { this.direction = direction(v && v.drivingDirectionConfirmed); }
+            }, () => { this.direction = null; });
+        } else {
+            this.unwatchDirection();
+            this.unwatchDirection = null;
+        }
+    }
     watch(name, instance, handlers, reset, periodic) {
         let closed = false, subscription;
         const changed = (fn) => (v) => {
@@ -152,8 +176,10 @@ class Sources030 {
         this.recordGeometry(false);
         this.stopped = true;
         this.vehicle.stop();
+        this.unwatchDirection = null;
+        this.direction = null;
         this.subs.splice(0).forEach((s) => s.shutdown());
     }
 }
 
-module.exports = { Sources030, hudMode, validFix };
+module.exports = { Sources030, hudMode, validFix, direction };

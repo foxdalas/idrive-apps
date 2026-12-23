@@ -8,7 +8,7 @@ const { Art030 } = require('./art030');
 const { HudClaim } = require('./kit/hud_claim');
 const { navKey } = require('./hud_nav');
 const { Trace } = require('./trace030');
-const { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip, laneView } = require('./context030');
+const { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip, laneView, forgetCall } = require('./context030');
 const motion = require('./motion030');
 const Nav = require('./nav');
 const { CcpMotion } = require('./ccp030');
@@ -97,6 +97,9 @@ class Projection {
         this.log.info('bend chevrons: ' + (this.art.chevrons ? 'SlopeHud pack' : 'own art, ' + this.art.chevronSource));
         this.programme = { state: 'connecting' };
         this.pictures = new Map();
+        // Pictures the renderer refused: made plain (no handoff), or left out.
+        this.plain = new Set();
+        this.skipped = new Set();
         this.ccp = new CcpMotion();
         this.listeners = [];
         this.sources = new Sources030(ctx, () => this._tick());
@@ -109,6 +112,10 @@ class Projection {
         this.drive3d = new Drive3D(client, this.log);
         client.on('ready', () => {
             if (client.g65) this.drive3d.ready();
+            // A new connection may be a newer renderer: refusals start over.
+            this.plain.clear();
+            this.skipped.clear();
+            if (client.g65 && !client.g65Frame) this.log.info('renderer without the G65 frame: G65 layers drawn plain, no dock, no speed test');
             this._event(client.g65 ? 'renderer.ready' : 'renderer.unsupported');
             this._tick();
         });
@@ -172,6 +179,14 @@ class Projection {
             }
         });
         client.on('expired', (ref) => {
+            const cover = this.pictures.get('cover');
+            if (cover && cover.ref === ref) {
+                // The renderer's lease on the speed-test cover ran out (a
+                // stall) or our flag dropped: the next allowed tick makes a new one.
+                this.pictures.delete('cover');
+                this.log.info('speed test: cover removed by the renderer');
+                return;
+            }
             const pic = this.pictures.get('context');
             if (!pic || pic.ref !== ref) return;
             this._event('road.expired');
@@ -186,8 +201,23 @@ class Projection {
             // Do not renew a frozen producer from a renderer event.
             this._status();
         });
-        client.on('refused', (op, ref) => {
+        client.on('refused', (op, ref, reason) => {
             this._event('renderer.refused');
+            // A refused rectangle never stops the HUD: a handoff layer is
+            // made again as a plain layer; the dock and the speed-test cover
+            // are left out. Anything else is a real failure.
+            const pic = op === 'layer' ? [...this.pictures.values()].find((p) => p.ref === ref) : null;
+            if (pic && (pic.instruction || pic.name === 'dock' || pic.name === 'cover')) {
+                this.client.drop(ref);
+                this.pictures.delete(pic.name);
+                // A plain dock or cover would block the turn's handoff: left out.
+                if (pic.name === 'dock' || pic.name === 'cover' || this.plain.has(pic.name)) this.skipped.add(pic.name);
+                else this.plain.add(pic.name);
+                this.log.warn('renderer refused the ' + pic.name + ' layer (' + (reason || 'no reason') + '): ' +
+                    (this.skipped.has(pic.name) ? 'left out' : 'drawn without the handoff'));
+                this._queueNav();
+                return;
+            }
             if (op === 'layer' || op === 'pixels') this._fail('renderer refused ' + op + ' ' + ref);
         });
     }
@@ -218,7 +248,7 @@ class Projection {
             wanted: () => this.client.g65 && this.setting('projection') && this.setting('navDirections') !== 'off'
         });
         this.sources.start();
-        this.calls.start();
+        this._calls();
         this.ctx.settings.onChange(() => { this.nextClaim = 0; this._tick(); });
         this.client.overStock = this.setting('overStock');
         this.client.connect();
@@ -265,9 +295,10 @@ class Projection {
                 this.nextClaim = now + 1000;
             }
             this.client.overStock = this.setting('overStock');
+            this._calls();
             // The speed test needs the car's speed: Road view's ego speed.
             this.sources.roadView(this._contextWanted('roadView') || this._contextWanted('hideSpeedTest'));
-            this.client.hudTest = !!this.setting('hideSpeedTest');
+            this.sources.standstill(this._contextWanted('hideSpeedTest'));
             const traffic = this.sources.traffic;
             if (!traffic.active || !this.setting('recordRoad')) traffic.trace = null;
             else if (!traffic.trace) traffic.trace = new Trace();
@@ -350,6 +381,7 @@ class Projection {
             }
             // A whole RGBA texture routinely fills Node's write buffer.
             // Check the lease BEFORE a frame write, even on continuous data.
+            this._speedGate(p);
             this._heartbeat(now);
             if (p.state === 'turn') {
                 const r = this.resumeRoute;
@@ -373,7 +405,8 @@ class Projection {
             if (p.state === 'marker') this._picture('marker', MARKER, 'position', () => this.art.marker());
             this._dock();
             this._speedTest();
-            this.idleUntil = this._quiet(p) ? now + (this.sources.traffic.trace ? 100 : QUIET_MS) : 0;
+            // The speed-test cover's renderer lease is 500 ms: no idle ticks while it is up.
+            this.idleUntil = this._quiet(p) && !this.coverAllowed ? now + (this.sources.traffic.trace ? 100 : QUIET_MS) : 0;
             this._status();
         } catch (e) {
             this.log.error('HUD tick: ' + (e.stack || e));
@@ -450,8 +483,8 @@ class Projection {
             else if (this.sources.emergency === 0) state = 'waiting-brake';
         }
         if (this.moving === moving && this.sentState === state && this.sentOver === this.client.overStock &&
-            this.sentTest === this.client.hudTest &&
-            this.pulsed !== undefined && now - this.pulsed < (moving || this.sources.traffic.trace ? 100 : 500)) return;
+            this.sentTest === this.client.hudTest && this.pulsed !== undefined &&
+            now - this.pulsed < (moving || this.sources.traffic.trace || this.client.hudTest ? 100 : 500)) return;
         const traffic = this.sources.traffic;
         const fields = Object.assign({}, this.directions.laneStatus());
         if (traffic.active) {
@@ -628,38 +661,74 @@ class Projection {
     // transparent while the turn is (held or before its grant).
     _dock() {
         const turn = this.pictures.get('turn');
-        if (!turn) return this._remove('dock');
+        // The dock band needs the G65 frame renderer (a handoff part).
+        if (!turn || !this.client.g65Frame || this.skipped.has('dock')) return this._remove('dock');
         const colour = token('surface_dock_defaultone').slice(0, 3);
         const pic = this._picture('dock', Dock.DOCK, 'dock|' + colour.join(), () => Dock.band(colour));
         const a = turn.alpha == null || turn.alpha > motion.MIN ? 1 : motion.MIN;
         if (pic.alpha !== a) this._opacity(pic, a);
     }
-    // "Hide BMW speed (test)", never saved: an opaque box over KOMBI's speed
-    // while the car stands (speed 0) and our HUD is shown. Moving switches
-    // the test off at once. Every change is logged.
-    _speedTest() {
+    // "Hide BMW speed (test)", never saved. It fails closed: the box shows
+    // only on positive evidence that the car stands (a fresh, valid Road
+    // view ego speed, not negative, below 0.3 m/s, AND the car's own
+    // confirmed driving direction "standing") while our turn is actually
+    // visible. Unknown, invalid, stale or negative: no box, no flag.
+    // Evidence of motion switches the test off at once. Logged throughout.
+    // _speedGate runs before the heartbeat, so the renderer hears hud_test
+    // only while the box is allowed; _speedTest draws or removes it after
+    // this tick's layers are settled.
+    // Calls on the HUD: watched only while the setting is on. Switched off,
+    // nothing of a call is kept: Calls030 forgets it, and so does the
+    // panel cache (the card's pixels name the caller).
+    _calls() {
+        const on = !!this.setting('calls');
+        if (on === this.calls.running) return;
+        this.calls.enable(on);
+        if (!on) forgetCall();
+    }
+    _speedGate(p) {
         const on = !!this.setting('hideSpeedTest');
         if (on !== !!this.speedTestOn) this.log.info('speed test: ' + (on ? 'on' : 'off'));
         this.speedTestOn = on;
         let gate = 'off';
         if (on) {
-            const v = this.sources.traffic.speed();
-            const ours = [...this.pictures.values()].some((p) => p.name !== 'cover' && p.shown);
-            if (v != null && v > STANDING) {
+            const t = this.sources.traffic, v = t.speed(), dir = this.sources.direction;
+            if (!this.client.g65Frame || this.skipped.has('cover')) gate = 'renderer without the test';
+            else if ((v != null && Math.abs(v) >= STANDING) || dir === 'moving') {
                 gate = 'moving';
-                this.log.info('speed test: the car moves (' + Math.round(v * 3.6) + ' km/h), switched off');
+                this.log.info('speed test: the car moves (' + (v != null ? Math.round(Math.abs(v) * 3.6) + ' km/h' : 'driving direction') + '), switched off');
                 this.speedTestOn = false;
-                this.client.hudTest = false;
                 setImmediate(() => this.ctx.settings.set('hideSpeedTest', false));
-            } else if (v == null) gate = 'speed unknown';
-            else if (!ours) gate = 'HUD not shown';
+            } else if (!t.standing()) gate = 'no fresh standstill speed';
+            else if (dir !== 'standing') gate = 'standstill not confirmed';
+            else if (p.state !== 'turn' || !this._turnVisible()) gate = 'turn not shown';
             else gate = 'shown';
         }
+        this.coverAllowed = gate === 'shown';
+        this.client.hudTest = this.coverAllowed;
         if (gate !== this.coverGate && (gate === 'shown' || this.coverGate === 'shown' || on))
-            this.log.info('speed test: cover ' + (gate === 'shown' ? 'shown' : 'hidden (' + gate + ')'));
+            this.log.info('speed test: cover ' + (gate === 'shown' ? 'allowed' : 'hidden (' + gate + ')'));
         this.coverGate = gate;
-        if (gate === 'shown') this._picture('cover', Cover.COVER, 'cover', Cover.picture);
-        else this._remove('cover');
+    }
+    // Our turn layer, drawn and at more than its waiting opacity: not held,
+    // not waiting for its grant.
+    _turnVisible() {
+        const t = this.pictures.get('turn');
+        return !!t && t.shown && !t.held && !this.held && t.alpha != null && t.alpha > motion.MIN;
+    }
+    _speedTest() {
+        const show = this.coverAllowed && this._turnVisible();
+        if (!show && this.coverAllowed) {
+            // The turn went in this tick: no box, and the flag goes too.
+            this.coverAllowed = this.client.hudTest = false;
+            this.log.info('speed test: cover hidden (turn not shown)');
+            this.coverGate = 'turn not shown';
+        }
+        if (show) {
+            const had = this.pictures.has('cover');
+            this._picture('cover', Cover.COVER, 'cover', Cover.picture);
+            if (!had) this.log.info('speed test: cover shown');
+        } else this._remove('cover');
     }
     _picture(name, rect, key, render) {
         let pic = this.pictures.get(name);
@@ -667,8 +736,14 @@ class Projection {
         const pixels = render();
         if (!pic) {
             const opts = Object.assign({ target: 'hud', klass: 'content', z: 0, fps: 5 }, rect);
+            // A renderer without the G65 frame (0.11.8) refuses the G65
+            // turn and row rectangles as HUD instructions: plain layers
+            // there, without the over-stock handoff; so too after a refusal.
+            // The companion rectangle is the same on both.
+            if (opts.hud_instruction && ((!this.client.g65Frame && (name === 'turn' || name === 'row')) || this.plain.has(name)))
+                delete opts.hud_instruction;
             opts.opacity = this.setting('motion') && (name === 'turn' || name === 'row') ? motion.MIN : 1;
-            pic = { name, ref: this.client.image(opts), shown: false, alpha: opts.opacity };
+            pic = { name, ref: this.client.image(opts), shown: false, alpha: opts.opacity, instruction: !!opts.hud_instruction };
             this.pictures.set(name, pic);
         }
         this._write(pic, key, pixels);

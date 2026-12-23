@@ -60,51 +60,97 @@ assert.deepStrictEqual(c._over(), {});
 c.hudTest = true; c.overStock = true;
 assert.deepStrictEqual(c._over(), { over_stock: 1, hud_test: 1 });
 
-// The gating.
-const h = harness({ roadView: false, hideSpeedTest: true });
-const lines = [];
-h.hud.log = Object.assign(Object.create(h.hud.log), { info: (l) => lines.push(l) });
-let speed = 0;
-h.hud.sources.traffic.speed = () => speed;
-h.tick();
-assert(!h.hud.pictures.has('cover'), 'not while our HUD shows nothing');
-assert(lines.includes('speed test: on') && lines.includes('speed test: cover hidden (HUD not shown)'), lines.join('|'));
-assert.strictEqual(h.client.hudTest, true, 'flagged while on');
-h.nav.show = { kind: 'turn', dir: 'RIGHT', dist: '300', unit: 'm', road: 'A', routeEpoch: 1, src: 'events', uid: 2 };
-h.tick(); h.tick();
-const cover = h.hud.pictures.get('cover');
-assert(cover, 'shown while standing with our HUD shown');
-const opts = h.images.get(cover.ref);
-assert.deepStrictEqual([opts.x, opts.y, opts.w, opts.h, opts.hud_instruction], [148, 277, 322, 110, 1]);
-assert.strictEqual(opts.opacity, 1, 'opaque at once');
-assert(h.last('cover').equals(px));
-assert(lines.includes('speed test: cover shown'));
-speed = null;
-h.tick();
-assert(!h.hud.pictures.has('cover') && lines.includes('speed test: cover hidden (speed unknown)'));
-speed = 0;
-h.tick();
-assert(h.hud.pictures.has('cover'));
-// Moving: off at once, logged, the setting cleared.
-speed = 2;
-h.tick();
-assert(!h.hud.pictures.has('cover'), 'gone in the same tick');
-assert.strictEqual(h.client.hudTest, false);
-assert(lines.includes('speed test: the car moves (7 km/h), switched off'), lines.join('|'));
-setImmediate(() => {
-    assert.strictEqual(h.ctx.settings.get('hideSpeedTest'), false, 'the setting is off');
-    speed = 0;
+// Fresh, valid, not negative, below 0.3 m/s: standing. Anything else no.
+const { Traffic030 } = require('../package/javascript/traffic030');
+const { direction } = require('../package/javascript/sources030');
+{
+    let now = 1000;
+    const t = new Traffic030(() => now);
+    t.ego = { v: 0, at: now };
+    assert(t.standing());
+    for (const v of [-2, -.01, .3, 2, NaN]) { t.ego = { v, at: now }; assert(!t.standing(), 'not standing at ' + v); }
+    t.ego = { v: 0, at: now - 300 };
+    assert(!t.standing(), 'stale');
+    t.ego = null;
+    assert(!t.standing(), 'unknown');
+    assert.deepStrictEqual([0, 'FAHRZEUG_STEHT', 1, 'FAHRZEUG_FAEHRT_RUECKWAERTS', 3, 14, 15, 'SIGNAL_UNBEFUELLT', undefined].map(direction),
+        ['standing', 'standing', 'moving', 'moving', 'moving', null, null, null, null]);
+}
+const manifest = require('../package/manifest.json');
+assert.deepStrictEqual(manifest.proxies['de.bmw.chassis.SpeedAcceleration'], { instances: '1', attributes: { drivingDirection: 'rs' } });
+
+// The gating, end to end.
+(async () => {
+    const flush = () => new Promise((ok) => setImmediate(ok));
+    const h = harness({ roadView: false, hideSpeedTest: true });
+    const lines = [];
+    h.hud.log = Object.assign(Object.create(h.hud.log), { info: (l) => lines.push(l) });
+    const traffic = h.hud.sources.traffic;
+    let speed = 0, fresh = true;
+    traffic.speed = () => speed;
+    traffic.standing = () => fresh && speed != null && speed >= 0 && speed < .3;
+    const dir = (d) => h.ctx.emit('drivingDirection', { drivingDirectionConfirmed: d }, 'SpeedAcceleration');
+    const cover = () => h.hud.pictures.has('cover');
     h.tick();
-    assert(!h.hud.pictures.has('cover'), 'stays off when the car stops again');
-    // On and off by hand, both logged.
-    lines.length = 0;
+    await flush(); await flush();
+    assert(h.ctx.calls.some((c) => c.iface === 'de.bmw.chassis.SpeedAcceleration' && c.fields.drivingDirection), 'watched while on');
+    assert(!cover() && lines.includes('speed test: on'));
+    assert.strictEqual(h.client.hudTest, false);
+    h.nav.show = { kind: 'turn', dir: 'RIGHT', dist: '300', unit: 'm', road: 'A', routeEpoch: 1, src: 'events', uid: 2 };
+    for (let i = 0; i < 4; ++i) h.tick();
+    assert(!cover() && h.client.hudTest === false, 'no confirmed standstill: no box, no flag');
+    assert(lines.includes('speed test: cover hidden (standstill not confirmed)'), lines.join('|'));
+    dir('FAHRZEUG_STEHT');
+    h.tick(); h.tick();
+    assert(cover() && h.client.hudTest === true, 'both say standing, the turn visible: the box');
+    const opts = h.images.get(h.hud.pictures.get('cover').ref);
+    assert.deepStrictEqual([opts.x, opts.y, opts.w, opts.h, opts.hud_instruction, opts.opacity], [148, 277, 322, 110, 1, 1]);
+    assert(h.last('cover').equals(px) && lines.includes('speed test: cover shown'));
+    // Fail closed: unknown, stale, negative, rolling, an unknown direction.
+    for (const [name, set, reset] of [
+        ['unknown', () => { speed = null; }, () => { speed = 0; }],
+        ['stale', () => { fresh = false; }, () => { fresh = true; }],
+        ['direction unfilled', () => dir(15), () => dir(0)],
+        ['direction error', () => dir(14), () => dir(0)]]) {
+        set(); h.tick();
+        assert(!cover() && h.client.hudTest === false, name + ': no box, no flag');
+        reset(); h.tick(); h.tick();
+        assert(cover(), name + ': back');
+    }
+    // The turn held (a give-way gap): no box although our layers are "shown".
+    h.nav.view = () => ({ show: null, giveWay: true });
+    h.tick();
+    assert(!cover() && h.client.hudTest === false, 'held turn: no box');
+    h.nav.view = () => ({ show: h.nav.show, giveWay: false });
+    h.tick(); h.tick(); h.tick();
+    assert(cover(), 'the turn back: the box');
+    // Moving: negative (reversing) or above 0.3 m/s or a moving direction: off at once.
+    for (const [name, set] of [['reverse', () => { speed = -2; }], ['rolling', () => { speed = .4; }], ['direction', () => dir(1)]]) {
+        lines.length = 0;
+        h.ctx.settings.set('hideSpeedTest', true);
+        speed = 0; h.tick(); await flush(); await flush();
+        dir(0); h.tick(); h.tick();
+        assert(cover(), name + ': on again');
+        set(); h.tick();
+        assert(!cover() && h.client.hudTest === false, name + ': gone in the same tick');
+        assert(lines.some((l) => /^speed test: the car moves/.test(l)), lines.join('|'));
+        await flush();
+        assert.strictEqual(h.ctx.settings.get('hideSpeedTest'), false, name + ': the setting is off');
+        speed = 0; dir(0); h.tick();
+        assert(!cover(), name + ': stays off when the car stops again');
+    }
+    // +0.2 m/s with a fresh sample and a confirmed standstill: standing.
     h.ctx.settings.set('hideSpeedTest', true);
-    h.tick();
-    assert(h.hud.pictures.has('cover'));
+    h.tick(); await flush(); await flush();
+    dir(0); speed = .2; h.tick(); h.tick();
+    assert(cover(), 'creeping below 0.3 m/s with the car confirming standstill');
+    // Off by hand, logged; the watch closes.
+    lines.length = 0;
     h.ctx.settings.set('hideSpeedTest', false);
     h.tick();
-    assert(!h.hud.pictures.has('cover'));
-    assert.deepStrictEqual(lines, ['speed test: on', 'speed test: cover shown', 'speed test: off', 'speed test: cover hidden (off)']);
+    assert(!cover() && lines.includes('speed test: off'));
+    await flush();
+    assert(h.ctx.calls.filter((c) => c.iface === 'de.bmw.chassis.SpeedAcceleration').every((c) => c.closed), 'unwatched when off');
     h.ctx.cleanup();
-    console.log('PASS speed-cover test: off by default, not saved, opaque box with outline and label, gated by standing and our HUD, off on moving, logged');
-});
+    console.log('PASS speed-cover test: off by default, not saved, fails closed (fresh valid standstill AND the car\'s confirmed standstill, a visible turn), off on any motion, logged');
+})().catch((e) => { console.error(e); process.exitCode = 1; });

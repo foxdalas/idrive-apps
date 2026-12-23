@@ -6,6 +6,8 @@
 // sample is bounded to DRY_MS and fades from its first millisecond.
 const { states, assist, longitudinal, relativeSpeed, Axis } = require('./assistance030');
 const FRESH_MS = 300;
+// Below this ego speed (m/s) the car stands.
+const STAND_MS = .3;
 // sHUD Driving's damping window and default UiConfig entrance durations.
 // Never fade a withdrawn detection out on the glass.
 const DELAY = 100, ROAD_IN = 1000, VEHICLE_IN = 500;
@@ -247,8 +249,9 @@ class Traffic030 {
         // The ego speed (m/s, unverified), for the bend profile only: from
         // an accepted, fresh, new sample alone. Every clear drops it.
         const ego = scene.egoVehicle;
-        if (Number.isFinite(ego.absoluteVelocityX) && Math.abs(ego.absoluteVelocityX) <= 100)
-            this.ego = { v: ego.absoluteVelocityX, at: now };
+        // An invalid velocity in an accepted sample drops the last one.
+        this.ego = Number.isFinite(ego.absoluteVelocityX) && Math.abs(ego.absoluteVelocityX) <= 100 ?
+            { v: ego.absoluteVelocityX, at: now } : null;
         const continuous = !!previous;
         // Vehicles and lane edges continue only across contiguous samples.
         const near = continuous && stamp - previous.stamp < FRESH_MS ? previous : null;
@@ -324,6 +327,13 @@ class Traffic030 {
     speed() {
         const now = this.now(), e = this.ego;
         return e && now >= e.at && now - e.at < 1000 ? e.v : null;
+    }
+    /** Positive evidence that the car stands: the latest accepted sample
+     *  is fresh (within FRESH_MS), its velocity valid, not negative and
+     *  below 0.3 m/s. Unknown, invalid, stale or negative: false. */
+    standing() {
+        const now = this.now(), e = this.ego;
+        return !!e && now >= e.at && now - e.at < FRESH_MS && e.v >= 0 && e.v < STAND_MS;
     }
     /** The renderer removed the road layer after a stall. True if the
      *  buffer still holds a picture to resume with. */

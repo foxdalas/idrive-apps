@@ -1310,5 +1310,35 @@
    "get": true,
    "notify": true
   }
+ },
+ "de.bmw.chassis.SpeedAcceleration": {
+  "CharacteristicSpeed": {
+   "get": false,
+   "notify": true
+  },
+  "LateralAccelerationCenterOfGravity": {
+   "get": false,
+   "notify": true
+  },
+  "LongitudinalAccelerationCentreOfGravity": {
+   "get": false,
+   "notify": true
+  },
+  "VehicleDynamicDataLongitudinalAndMassVehicle": {
+   "get": false,
+   "notify": true
+  },
+  "YawSpeedVehicle": {
+   "get": false,
+   "notify": true
+  },
+  "drivingDirection": {
+   "get": true,
+   "notify": true
+  },
+  "vehicleSpeed": {
+   "get": true,
+   "notify": true
+  }
  }
 }

@@ -15,7 +15,7 @@ function harness(settings) {
     const ops = [], images = new Map();
     let next = 1;
     const c = hud.client;
-    Object.assign(c, { ready: true, g65: true,
+    Object.assign(c, { ready: true, g65: true, g65Frame: true,
         image: (opts) => { const r = next++; images.set(r, opts); ops.push(['image', r, opts]); return r; },
         pixels: (r, px) => { ops.push(['pixels', r, px]); return true; }, queued: () => false,
         drop: (r) => ops.push(['drop', r]), opacity: (r, v) => ops.push(['opacity', r, v]),

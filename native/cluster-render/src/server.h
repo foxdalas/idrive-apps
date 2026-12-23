@@ -92,6 +92,7 @@ private:
         int64_t hud_alive_ms = -1;  // bounded lifetime for G65 layers, including static images
         bool hud_moving = false, hud_split = false;
         bool hud_test = false;   /* hud_test=1: its speed-cover test runs (layer.h) */
+        int64_t hud_test_ms = -1;   /* its last hello or hud_alive with hud_test=1 */
         int64_t hud_deadline() const { return hud_alive_ms + (hud_moving ? 500 : 2500); }
         std::string hud_state;
         std::string hud_inputs;
@@ -159,6 +160,10 @@ private:
 
     void accept_client(int64_t now_ms);
     void expire_hud(Client &c, int64_t now_ms);
+    /* The speed-test cover (layer.h kHudTestCover) lives only while its client
+     * keeps saying hud_test=1, at least every kHudTestLeaseMs, and its HUD
+     * heartbeat holds: otherwise it is removed at once. */
+    void expire_cover(Client &c, int64_t now_ms);
     void read_client(Client &c, int64_t now_ms);
     void write_client(Client &c);
     void drop_client(size_t i);

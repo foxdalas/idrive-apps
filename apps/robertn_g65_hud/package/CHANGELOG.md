@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+With the Cluster renderer that is installed now, the HUD keeps drawing
+the turn and lanes in the new layout instead of stopping; standing over
+BMW's own HUD content, the dock band and the speed test need the
+matching renderer.
+
+The call card never shows a caller from an earlier call, never comes
+back after the call ended, and goes if the phone stops reporting the
+call. With Calls on the HUD off, the app reads nothing about calls.
+
 The second manoeuvre's panel now always shows a distance when navigation
 gives one: the distance between the two turns when it can be measured,
 otherwise its own distance. Its text is in the G65's dimmer colour.
@@ -9,7 +18,8 @@ otherwise its own distance. Its text is in the G65's dimmer colour.
 New **Hide BMW speed (test)**, off by default and off again at every
 start: while the car stands, a black box with a TEST label covers the
 cluster's own speed on the HUD, to find out whether the app can draw
-there. It switches itself off when the car moves. Needs the matching
+there. It needs the car to confirm that it stands and the turn to be on
+screen, and switches itself off when the car moves. Needs the matching
 Cluster renderer.
 
 Bend chevrons and the dock band now appear at once, as in the G65,

@@ -57,13 +57,22 @@ Cluster renderer with `over_stock` support; an older renderer ignores it.
 ## Hide BMW speed (test)
 
 A test, not a feature. The setting is off whenever the app starts and is
-never saved. While it is on, the car stands (Road view's ego speed is 0;
-no fresh speed counts as unknown) and our HUD shows something, the app
-draws an opaque black box over the place where KOMBI draws its own speed
+never saved. It fails closed: the box needs positive evidence that the
+car stands, both a fresh Road view ego speed (an accepted sample less
+than 300 ms old, valid, not negative, below 0.3 m/s) and the car's own
+confirmed driving direction "standing" (`chassis.SpeedAcceleration`
+`drivingDirection`, read only while the test is on), and our turn
+actually visible (not held, not waiting for its grant). Unknown, stale,
+invalid or negative speed, or any other direction, means no box. While
+all of that holds, the app draws an opaque black box over the place where KOMBI draws its own speed
 and speed limit sign (x 157-397, y 286-377 of the 800 x 480 HUD slot,
 with a 6 px margin), a 2 px dim white outline just outside it and the
-word TEST to its right. As soon as the car moves the box goes and the
-setting switches itself off. The log has the setting going on and off,
+word TEST to its right. Any evidence of motion (0.3 m/s or more either
+way, or a moving direction) removes the box at once and switches the
+setting off. The app tells the renderer the test runs only while the box
+is allowed, at least every 100 ms; the renderer removes the box at once
+when that stops, or after 500 ms without it, and lets nothing else draw
+in its rectangle. The log has the setting going on and off,
 each time the box is shown or hidden and why (`speed test: ...`).
 
 On the HUD black adds no light, so the box shows nothing by itself. Look
@@ -103,15 +112,25 @@ up. A BMW camera alert keeps its place; the card comes back after it. A
 call card replaces bend chevrons, a passive road label and Road view's
 picture while it shows.
 
-Sources on 030: `ConnectivityAggregator.aggregatedCallState` (always
-watched; DISCONNECTED, INCOMING, ACTIVE, DIALING, HELD) and, only while
-a call is on and 30 s after it, the `VoiceCall` instances `Call1` to
-`Call9` for `state`, `name`, `number` and `duration`. The call time is
-VoiceCall's `duration` (read as seconds), else the time since the call
-became active. While a call is on and the aggregate has been silent for
-a second, its getter is read, once a second at most. A ring that no
-notification confirms for 90 s ends. The log records only state
-changes, never a name or a number.
+Sources on 030: `ConnectivityAggregator.aggregatedCallState` (watched
+while the setting is on; DISCONNECTED, INCOMING, ACTIVE, DIALING, HELD)
+and, only while a call is on and 30 s after it, the `VoiceCall`
+instances `Call1` to `Call9` for `state`, `name`, `number` and
+`duration`, read and subscribed. The call time is VoiceCall's `duration`
+(read as seconds), else the time since the call became active. While a
+call is on and the aggregate has been silent for a second, its getter is
+read, once a second at most.
+
+It fails closed. Each call session (the aggregate leaving or reaching
+DISCONNECTED) forgets every caller and duration and reads the instances
+again; the card names only the instance in exactly the aggregate's state,
+with what was read in this session. A getter reply is dropped if a
+notification or a new session came while it was asked. A ring that no
+notification confirms for 90 s ends, any other state that nothing
+confirms for 10 s ends, and the aggregate going unavailable ends the
+card at once. With the setting off nothing is watched, and switching it
+off forgets the call and the card's cached pixels. The log records only
+state changes, never a name or a number.
 
 Unverified in a car: whether `duration` is seconds, which `CallN`
 instance the car uses, whether the over-stock handoff moves BMW's call
@@ -319,6 +338,9 @@ overlays are drawn from its own artwork, in its own layout: the G65's
 (`G65_FRAME` in `frame030.js`, one origin for every G65 overlay and the
 3D scene), so it ends at y 286, exactly where KOMBI's own speed and limit
 sign begin. Positions below are the G65's; in the slot add 46 to y.
+Only the lane row's layer, (512,243) 288 x 58, ends below the frame, at
+y 301 (exclusive), for the own-lane arrow under the lanes; it lies
+wholly right of x 512, clear of KOMBI's x 157-397.
 The panels and lane row come from `hud/g65hud.bin`, which
 `tools/bake-g65.py` bakes from the donor set (the G65 manoeuvre arrows,
 lane icons and fonts) and the app pins by SHA-256. Unsupported glyphs
@@ -341,7 +363,7 @@ perspective, vehicles, route carpet, ACC) is 3D, and so is ours: see
 | Halo | Soft dark BlurBackground behind panels and chevrons | The G65 panels have their own background; the halo stays only behind our context panels and the chevrons |
 | Dock | 50 px band at the bottom of the 800 x 240 viewport (y 190, slot 236), the G65 mask in surface_dock_defaultone; SHUD setVisible switches with no fade | Same place, mask and colour, 40 rows (all its coverage). Shown at once with the turn, without a fade. The G65 dock also holds the speed, the set speed (LdmDockedBlock, its ±6 nudge in 50 + 300 ms and 0.9 scale in 100 + 250 ms, StandardEasy) and the limit sign; on High3 KOMBI draws those, so they are not drawn here |
 | Visibility | SHUD setVisible jumps to its target; fades only on the panel entrance and exit, lanes and CCP | The same: bend chevrons and the dock appear and go at once. Our own context panels (camera, call card, Road view) keep their entrances |
-| Layers | — | Each layer keeps a clear 1 px border, so in the slot the turn layer is (465,117) 310 x 110, the row (512,243) 288 x 58 and the dock (0,236) 800 x 40; nothing moves. Needs the matching Cluster renderer |
+| Layers | — | Each layer keeps a clear 1 px border, so in the slot the turn layer is (465,117) 310 x 110, the row (512,243) 288 x 58 and the dock (0,236) 800 x 40; nothing moves. The renderer must say `g65_frame` in its hello to take these as handoff parts. With an older one (0.11.8) the turn and row are plain layers, so the HUD still draws but gives way to BMW content instead of standing over it, and there is no dock and no speed test. A rectangle the renderer refuses is drawn again as a plain layer (the dock and the cover are left out); it never stops the HUD |
 | Colours | ID10 SHUD design tokens per theme (23 dark AG themes); manoeuvre description in the navigation's descriptionColor | The same tokens, in `hud/palette.json` (built by `tools/tokens.js`), with gradients (CSS angles). 030 reports neither the theme nor day or night, and only the dark themes exist, so personal01 is used. 030 navigation sends no description colour: descriptions use textcolors_content. Tokens defined only as references to another token are not resolved. Our camera amber has no G65 token |
 | Text | BMW TN UI 22/30 and 24/33, BMW Numerals UI 24/33 and 41/56 (OTF) | The OTFs rasterised once at build time at those sizes, with the fonts' pair kerning, in `hud/g65hud.bin`; positions round to whole pixels. Arabic and Thai (they need shaping) are left out. Our context panels and the call card keep the bitmap glyphs of `hud/shud030.bin` |
 | KOMBI | — | KOMBI's own speed and limit sign stay in the slot right below the G65 frame (x 157-397, y 286-377); nothing of ours reaches y 286 above x 397. Only the own-lane arrow, right of x 512, goes lower. The rows above the frame (y 0-45) stay empty |

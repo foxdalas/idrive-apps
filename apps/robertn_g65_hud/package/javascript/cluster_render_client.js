@@ -86,6 +86,9 @@ class ClusterRender extends EventEmitter {
     _reset() {
         this.ready = this.g65 = this.context030 = this.blocked = false;
         this.caps = {};
+        // The renderer takes the G65 frame's handoff rectangles, the dock and
+        // the speed-test cover (hello g65_frame). Older ones: plain layers.
+        this.g65Frame = false;
         this.layers.clear();
         this.tracked = new Set();
         this.inbuf = Buffer.alloc(0);
@@ -137,6 +140,7 @@ class ClusterRender extends EventEmitter {
                     ev.guarded_hud === 2 && ev.backend === 'id7' && String(ev.targets || '').split(',').indexOf('hud:800x480') >= 0;
                 this.context030 = this.g65;
                 this.caps = ev;
+                this.g65Frame = this.g65 && ev.g65_frame === 1;
                 this.ready = true;
                 this.backoff = 0;
                 this.emit('ready');
@@ -148,7 +152,7 @@ class ClusterRender extends EventEmitter {
             } else if (ev && this.layers.has(ev.ref)) {
                 if (ev.ev === 'layer') this.emit('layer', ev.ref, ev.state, ev.reason);
                 else if (ev.ev === 'error') this.emit('refused', ev.op, ev.ref, ev.reason);
-                else if (ev.ev === 'hud_context_expired') {
+                else if (ev.ev === 'hud_context_expired' || ev.ev === 'hud_test_expired') {
                     this.layers.delete(ev.ref);
                     this.emit('expired', ev.ref);
                 }

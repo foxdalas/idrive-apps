@@ -213,10 +213,16 @@
         "Call9"
       ],
       "attributes": {
-        "state": "s",
-        "name": "s",
-        "number": "s",
-        "duration": "s"
+        "state": "rs",
+        "name": "rs",
+        "number": "rs",
+        "duration": "rs"
+      }
+    },
+    "de.bmw.chassis.SpeedAcceleration": {
+      "instances": "1",
+      "attributes": {
+        "drivingDirection": "rs"
       }
     }
   },

@@ -2,13 +2,14 @@
 
 ## Unreleased
 
-## 0.2.6
 New setting **Show over BMW HUD content**, on by default. G65 turns now
 stand over BMW's own HUD navigation, the camera pop-up and the media
 list instead of waiting for them to go. The car decides: if it keeps
 BMW's content in front, the app gives way until that content goes, and
 the status says "BMW refused, yielding". BMW safety warnings always
 stay. Switch the setting off for the previous behaviour.
+
+## 0.2.6
 
 Keep the turn arrow and lane row through a step that lapses for one
 poll. They become transparent for up to 2 s and return without a new

@@ -2,13 +2,14 @@
 
 ## Unreleased
 
-## 0.11.6
 On High3, the G65 HUD can now show its turn over BMW's own HUD
 navigation, the camera pop-up and the media list, when the app asks for
 it. The turn appears only once the car has moved BMW's content out of
 the way. If the car keeps BMW's content in front, the HUD gives way as
 before until that content goes, with no repeated attempts. BMW warnings
 always stay on top.
+
+## 0.11.6
 
 On High3, offer and keep G65 HUD turns when slot 0x302 still lists
 the unmapped navigation ID after a route restart. Before this, the

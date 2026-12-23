@@ -112,15 +112,25 @@ up. A BMW camera alert keeps its place; the card comes back after it. A
 call card replaces bend chevrons, a passive road label and Road view's
 picture while it shows.
 
-Sources on 030: `ConnectivityAggregator.aggregatedCallState` (always
-watched; DISCONNECTED, INCOMING, ACTIVE, DIALING, HELD) and, only while
-a call is on and 30 s after it, the `VoiceCall` instances `Call1` to
-`Call9` for `state`, `name`, `number` and `duration`. The call time is
-VoiceCall's `duration` (read as seconds), else the time since the call
-became active. While a call is on and the aggregate has been silent for
-a second, its getter is read, once a second at most. A ring that no
-notification confirms for 90 s ends. The log records only state
-changes, never a name or a number.
+Sources on 030: `ConnectivityAggregator.aggregatedCallState` (watched
+while the setting is on; DISCONNECTED, INCOMING, ACTIVE, DIALING, HELD)
+and, only while a call is on and 30 s after it, the `VoiceCall`
+instances `Call1` to `Call9` for `state`, `name`, `number` and
+`duration`, read and subscribed. The call time is VoiceCall's `duration`
+(read as seconds), else the time since the call became active. While a
+call is on and the aggregate has been silent for a second, its getter is
+read, once a second at most.
+
+It fails closed. Each call session (the aggregate leaving or reaching
+DISCONNECTED) forgets every caller and duration and reads the instances
+again; the card names only the instance in exactly the aggregate's state,
+with what was read in this session. A getter reply is dropped if a
+notification or a new session came while it was asked. A ring that no
+notification confirms for 90 s ends, any other state that nothing
+confirms for 10 s ends, and the aggregate going unavailable ends the
+card at once. With the setting off nothing is watched, and switching it
+off forgets the call and the card's cached pixels. The log records only
+state changes, never a name or a number.
 
 Unverified in a car: whether `duration` is seconds, which `CallN`
 instance the car uses, whether the over-stock handoff moves BMW's call

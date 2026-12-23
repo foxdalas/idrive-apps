@@ -480,6 +480,11 @@ function callCard(art, card, w, h) {
 }
 
 let panelCache;
+// Forget the last panel picture if it was a call card: it holds a
+// caller's name or number (the Calls setting going off).
+function forgetCall() {
+    if (panelCache && /"kind":"call"/.test(panelCache.key)) panelCache = null;
+}
 function panelImage(art, plan) {
     const key = JSON.stringify(plan.panel) + '|' + plan.bendAlpha + '|' + plan.entry + '|' + plan.inset;
     if (!panelCache || panelCache.key !== key || panelCache.art !== art) {
@@ -552,4 +557,4 @@ function laneView(lanes, on) {
     if (!on.ccp) delete out.ccp;
     return out;
 }
-module.exports = { TURN, ROW, SOLO, COMPANION, layout, context, callCard, laneStrip, laneView, SQUEEZE_BY, warningTint, bendRaster, smallBend, CCP_TOP, CCP_H };
+module.exports = { TURN, ROW, SOLO, COMPANION, layout, context, callCard, forgetCall, laneStrip, laneView, SQUEEZE_BY, warningTint, bendRaster, smallBend, CCP_TOP, CCP_H };

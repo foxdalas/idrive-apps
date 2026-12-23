@@ -8,7 +8,7 @@ const { Art030 } = require('./art030');
 const { HudClaim } = require('./kit/hud_claim');
 const { navKey } = require('./hud_nav');
 const { Trace } = require('./trace030');
-const { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip, laneView } = require('./context030');
+const { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip, laneView, forgetCall } = require('./context030');
 const motion = require('./motion030');
 const Nav = require('./nav');
 const { CcpMotion } = require('./ccp030');
@@ -222,7 +222,7 @@ class Projection {
             wanted: () => this.client.g65 && this.setting('projection') && this.setting('navDirections') !== 'off'
         });
         this.sources.start();
-        this.calls.start();
+        this._calls();
         this.ctx.settings.onChange(() => { this.nextClaim = 0; this._tick(); });
         this.client.overStock = this.setting('overStock');
         this.client.connect();
@@ -269,6 +269,7 @@ class Projection {
                 this.nextClaim = now + 1000;
             }
             this.client.overStock = this.setting('overStock');
+            this._calls();
             // The speed test needs the car's speed: Road view's ego speed.
             this.sources.roadView(!!this.art.vehicles && (this._contextWanted('roadView') || this._contextWanted('hideSpeedTest')));
             this.sources.standstill(this._contextWanted('hideSpeedTest'));
@@ -634,6 +635,15 @@ class Projection {
     // _speedGate runs before the heartbeat, so the renderer hears hud_test
     // only while the box is allowed; _speedTest draws or removes it after
     // this tick's layers are settled.
+    // Calls on the HUD: watched only while the setting is on. Switched off,
+    // nothing of a call is kept: Calls030 forgets it, and so does the
+    // panel cache (the card's pixels name the caller).
+    _calls() {
+        const on = !!this.setting('calls');
+        if (on === this.calls.running) return;
+        this.calls.enable(on);
+        if (!on) forgetCall();
+    }
     _speedGate(p) {
         const on = !!this.setting('hideSpeedTest');
         if (on !== !!this.speedTestOn) this.log.info('speed test: ' + (on ? 'on' : 'off'));

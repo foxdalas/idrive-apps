@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+The call card never shows a caller from an earlier call, never comes
+back after the call ended, and goes if the phone stops reporting the
+call. With Calls on the HUD off, the app reads nothing about calls.
+
 The second manoeuvre's panel now always shows a distance when navigation
 gives one: the distance between the two turns when it can be measured,
 otherwise its own distance. Its text is in the G65's dimmer colour.

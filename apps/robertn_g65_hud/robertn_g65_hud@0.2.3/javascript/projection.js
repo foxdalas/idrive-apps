@@ -106,15 +106,17 @@ class Projection {
                 }
                 // A suspended animation may have run out behind an OEM
                 // pop-up. On return show the latest instruction directly.
-                if (!pic.shown && pic.name === 'row' && this.revision) {
-                    this.revision = null;
-                    pic.key = this.laneKey;
-                    this.client.pixels(pic.ref, this.row);
-                }
-                if (!pic.shown && pic.name === 'turn' && this.exit) {
-                    this.exit = null;
-                    pic.key = pic.stillKey;
-                    this.client.pixels(pic.ref, pic.still);
+                try {
+                    if (!pic.shown && pic.name === 'row' && this.revision) {
+                        this._write(pic, this.laneKey, this.row);
+                        this.revision = null;
+                    }
+                    if (!pic.shown && pic.name === 'turn' && this.exit) {
+                        this._write(pic, pic.stillKey, pic.still);
+                        this.exit = null;
+                    }
+                } catch (e) {
+                    return this._fail(e.message);
                 }
                 if (!pic.shown && pic.at != null) this._stopMotion(pic);
                 this._motion(pic, Nav.mono());
@@ -361,9 +363,8 @@ class Projection {
         if (this.exit && elapsed < motion.EXIT) {
             // Do not pair a departing direction with a new recommendation.
             if (current && !current.blank) {
+                this._write(current, null, Buffer.alloc(this.row.length));
                 this._stopMotion(current);
-                this.client.pixels(current.ref, Buffer.alloc(this.row.length));
-                current.key = null;
                 current.blank = true;
             }
             return;
@@ -423,9 +424,12 @@ class Projection {
             pic = { name, ref: this.client.image(opts), shown: false };
             this.pictures.set(name, pic);
         }
-        if (!pic.ref || !this.client.pixels(pic.ref, pixels)) throw new Error('Rejected HUD image ' + name);
-        pic.key = key;
+        this._write(pic, key, pixels);
         return pic;
+    }
+    _write(pic, key, pixels) {
+        if (!pic.ref || !this.client.pixels(pic.ref, pixels)) throw new Error('Rejected HUD image ' + pic.name);
+        pic.key = key;
     }
     _remove(name) {
         const pic = this.pictures.get(name);

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.2.3
+
+Keep landmark and junction queries enabled after a temporary BMW
+timeout. Withdraw the HUD and report rejected image updates during
+turn transitions and interruptions.
+
 ## 0.2.2
 
 Update guidance as soon as a navigation event burst arrives. Shorten

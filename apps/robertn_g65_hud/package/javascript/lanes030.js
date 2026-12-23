@@ -17,20 +17,34 @@ class Lanes030 {
         this.projected = false;
         this.clear();
     }
+    // Rows received at or before 'at' belong to an earlier junction.
+    // A row that contradicted the old junction was the next one's.
+    clearBefore(at) {
+        const ahead = this.ahead;
+        this.ahead = null;
+        const keep = (src) => !!this[src] && (this.at[src] > at || this[src] === ahead);
+        if (!keep('phone') && !keep('guidance')) return this.clear();
+        for (const src of ['phone', 'guidance']) if (!keep(src)) this[src] = null;
+        const own = this.projected ? 'phone' : 'guidance';
+        if (!this[own]) this.source = this.projected ? 'withdrawn' : 'none';
+    }
     clear() {
+        this.at = { phone: -Infinity, guidance: -Infinity };
+        this.ahead = null;
         this.phone = this.guidance = null;
         this.source = this.projected ? 'withdrawn' : 'none';
         this.stats = null;
         this.last = null;
         this.mirrored = false;
     }
-    update(src, v, row, phoneRoute) {
+    update(src, v, row, phoneRoute, now) {
         if (src === 'phone') {
             if (!phoneRoute) return;
             if (!this.projected) this.clear();
             this.projected = true;
         } else if (src !== 'guidance') return;
         this[src] = row;
+        this.at[src] = typeof now === 'number' ? now : Infinity;
         if (src === 'guidance' && this.projected) {
             if (JSON.stringify(this.phone) !== JSON.stringify(row)) this.mirrored = true;
             return;
@@ -66,6 +80,7 @@ class Lanes030 {
         const row = this.projected ? this.phone : this.guidance;
         if (opposite(m, row)) {
             this.source = 'conflict';
+            this.ahead = row;
             return null;
         }
         return row;

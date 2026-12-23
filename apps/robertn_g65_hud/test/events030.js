@@ -47,7 +47,7 @@ function cameras() {
     const c = new Cameras030(() => enabled, t.session);
     assert(!c.request(0)); enabled = true; assert(!c.request(0)); c.permission(false); assert(!c.request(0));
     c.permission(true); c.accept(c.request(100), reply(one), 120);
-    assert(c.view(1849)); assert(!c.view(1850)); assert.strictEqual(c.status, 'stale');
+    assert(c.view(2599)); assert(!c.view(2600)); assert.strictEqual(c.status, 'stale');
     let ticket = c.request(1900);
     t.field('guidance', 'guidanceState', 'ACTIVE', 1901);
     c.accept(ticket, reply(one), 1902); assert(!c.view(1903));
@@ -57,11 +57,22 @@ function cameras() {
     c.accept(ticket, reply(one), 2150); assert(!c.view(2150));
     c.accept(c.request(2200), reply(one), 2202); c.permission(false); assert(!c.view(2203));
     c.permission(true); c.accept(c.request(2300), reply(one), 2299); assert(!c.view(2300));
-    c.accept(c.request(2400), reply(one), 4200); assert(!c.view(4200));
-    c.accept(c.request(4400), reply(inside), 4410); assert(c.view(4420));
-    c.accept(c.request(5400), reply(), 5410); assert(!c.view(5411));
-    c.accept(c.request(6400), null, 6430); assert(!c.request(11429)); assert(c.request(11430));
-    console.log('PASS BMW events: separate view, camera, section, inside, units, invalid panels, resets and backoff');
+    c.accept(c.request(2400), reply(one), 4900); assert(!c.view(4900));
+    c.accept(c.request(5400), reply(inside), 5410); assert(c.view(5420));
+    c.accept(c.request(6400), reply(), 6410); assert(!c.view(6411));
+    // Failed queries: retry on the next poll, then after 2 s, then every 5 s.
+    c.accept(c.request(7400), null, 7430); assert.strictEqual(c.status, 'error'); assert(c.request(7430));
+    c.accept(c.request(7500), {}, 7550); assert(!c.request(9549)); assert(c.request(9550));
+    c.accept(c.request(9600), null, 9650); assert(!c.request(14649)); assert(c.request(14650));
+    c.accept(c.request(14700), null, 14750); assert(!c.request(19749));
+    c.accept(c.request(19800), reply(one), 19810); assert(c.view(19810)); assert(c.request(19811));
+    // A timeout keeps the confirmed panel until its own expiry, without restarting it.
+    c.accept(c.request(20800), null, 21150); assert(c.view(21150)); assert.strictEqual(c.status, 'single');
+    assert(c.request(21150)); assert(c.view(22299)); assert(!c.view(22300)); assert.strictEqual(c.status, 'stale');
+    // An explicit empty reply clears the panel at once, even within its TTL.
+    c.accept(c.request(23000), reply(one), 23010); c.accept(c.request(24000), reply(), 24010); assert(!c.view(24010));
+    assert.strictEqual(c.status, 'empty');
+    console.log('PASS BMW events: separate view, camera, section, inside, units, invalid panels, resets, hold through a timeout and retry');
 }
 function roads() {
     const first = scene(0);
@@ -89,7 +100,8 @@ function roads() {
     now = 70; t.push({ scene: scene(70) }); assert(t.view());
     now = 360; t.push(scene(70)); assert(t.view());
     now = 370; assert(!t.view()); assert.strictEqual(t.status, 'stale');
-    now = 380; t.push(scene(380)); assert(!t.view());
+    // A fresh frame continuing the stamps within HOLD_MS resumes at once.
+    now = 380; t.push(scene(380)); assert(t.view());
     now = 450; t.push(scene(450)); assert(t.view());
     now = 460; t.push(scene(30)); assert(!t.view());
     now = 500; t.push(scene(9999)); assert(!t.view());

@@ -11,6 +11,11 @@ const motion = require('./motion030');
 const Nav = require('./nav');
 
 const MARKER = { x: 0, y: 104, w: 800, h: 72 };
+// A step can lapse for one poll on a loaded head unit (STALE_MS, an empty
+// or unreliable reply). Keep the turn and lane layers, transparent, so
+// the same route's step returns without a new layer or an entrance.
+const HOLD_MS = 2000;
+const SOFT = ['no-turn', 'context'];
 const STATES = {
     off: 'Off', connecting: 'Waiting for Cluster renderer', unsupported: 'Needs 030 High3 and Cluster renderer 0.11.2',
     'waiting-hud': 'Waiting for HUD selection', 'hud-off': 'BMW HUD is off', 'hud-mode': 'BMW HUD mode in use',
@@ -249,20 +254,36 @@ class Projection {
                 if (['stale', 'timing', 'geometry', 'down', 'hidden', 'reduced', 'warning', 'invalid'].includes(reason))
                     this._event('road.' + reason);
             }
+            const same = (h) => !!h && p.state === 'turn' && h.epoch === p.turn.routeEpoch &&
+                h.source === p.turn.src && h.phone === p.turn.projected;
+            if (this.held && (now - this.held.at >= HOLD_MS || !(SOFT.includes(p.state) || same(this.held)))) {
+                // Expired, or something other than this route's step.
+                this.held = null;
+                if (p.state === old.state) this._release();
+            }
             if (p.state !== old.state) {
                 if (old.state === 'turn' && ['warning','waiting-alerts'].includes(p.state) &&
                     this.pictures.has('turn') && this.pictures.get('turn').shown)
                     this.resumeRoute = { epoch:old.turn.routeEpoch, source:old.turn.src, phone:old.turn.projected };
                 this._event('mode.' + p.state);
-                this._clear();
+                if (!this.held && old.state === 'turn' && SOFT.includes(p.state) && this.setting('projection') &&
+                    this.pictures.has('turn') && this.pictures.get('turn').shown) {
+                    this.held = { at:now, epoch:old.turn.routeEpoch, source:old.turn.src, phone:old.turn.projected };
+                    this._hide();
+                } else if (this.held) {
+                    // SOLO and COMPANION context rectangles differ.
+                    this._remove('context');
+                } else this._clear();
             }
             // A whole RGBA texture routinely fills Node's write buffer.
             // Check the lease BEFORE a frame write, even on continuous data.
             this._heartbeat(now);
             if (p.state === 'turn') {
                 const r = this.resumeRoute;
-                this._turn(p.turn, now, phase.passed, !!r && r.epoch === p.turn.routeEpoch &&
-                    r.source === p.turn.src && r.phone === p.turn.projected);
+                const back = same(this.held);
+                this.held = null;
+                this._turn(p.turn, now, phase.passed, back || (!!r && r.epoch === p.turn.routeEpoch &&
+                    r.source === p.turn.src && r.phone === p.turn.projected));
             }
             if (!['warning','waiting-alerts'].includes(p.state)) this.resumeRoute = null;
             if (p.road || p.panel) {
@@ -283,7 +304,7 @@ class Projection {
         }
     }
     _heartbeat(now) {
-        if (!this.client.g65 || this.client.blocked) return;
+        if (!this.client.g65) return;
         const p = this.programme, quiet = p.state !== 'off', moving = !!p.road;
         let state = p.state;
         if (state === 'turn' && (moving || p.panel)) state = 'turn-context';
@@ -310,7 +331,7 @@ class Projection {
             fields.curve16 = this.sources.geometry.snapshot();
             this.nextGeometry = now+1000;
         }
-        this.client.heartbeat(quiet, state, moving, traffic.status, this.directions.cameraStatus(), fields);
+        if (this.client.heartbeat(quiet, state, moving, traffic.status, this.directions.cameraStatus(), fields) === false) return;
         this.moving = moving;
         this.sentState = state;
         this.pulsed = now;
@@ -443,7 +464,27 @@ class Projection {
         this.pictures.delete(name);
     }
     _clear() {
+        this.held = null;
         this.pictures.forEach((v, key) => this._remove(key));
+        this.exit = this.revision = null;
+        this.laneKey = this.row = null;
+    }
+    _hide() {
+        // A lapsed step is never shown: transparent, still holding 323.
+        this._remove('context');
+        for (const name of ['turn', 'row']) {
+            const pic = this.pictures.get(name);
+            if (!pic) continue;
+            pic.at = null;
+            pic.pending = false;
+            this.client.stopAnimations(pic.ref);
+            this.client.opacity(pic.ref, motion.MIN);
+        }
+        this.exit = this.revision = null;
+    }
+    _release() {
+        this._remove('turn');
+        this._remove('row');
         this.exit = this.revision = null;
         this.laneKey = this.row = null;
     }

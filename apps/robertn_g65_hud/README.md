@@ -272,7 +272,10 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   `speedLimitWarningsEnabled` flag. This is a conservative filter. It cannot
   establish whether a particular BMW camera service is available. The nearest
   reliable event within 1 km can appear. A section in progress is marked
-  without an estimated remaining distance. Information expires at 1750 ms.
+  without an estimated remaining distance. Information expires at 2500 ms,
+  so one timed-out or skipped poll keeps the panel. A failed query is
+  retried on the next poll, then after 2 s, then every 5 s. An empty
+  reply clears the panel at once.
   The car logs examined so far contain no verified example of this event.
   Until a route provides a first readable turn, independently confirmed
   camera or road content can use the normal context slot. That content

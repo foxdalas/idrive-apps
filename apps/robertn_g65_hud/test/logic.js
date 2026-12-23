@@ -174,6 +174,7 @@ function projectedLanes(provider, phone) {
     send('guidance', row('RIGHT', 30), 11);
     assert(!read().lanes, 'explicit phone withdrawal wins');
     send('phone', row('RIGHT', 80), 12);
+    step(1, 13);    // the 1 Hz poll still names the old junction after that row
     step(2, 14);
     assert(!read().lanes, 'a new step cannot inherit a lane');
     send('phone', row('RIGHT', 255), 15);

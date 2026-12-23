@@ -87,12 +87,15 @@ now = 1700;
 assert(!t.view(true), '199 ms of transport delay consumed 199 ms of the 300 ms lease');
 assert(!send(1450, 1753, obj(5, 23)));
 assert(!send(1500, 1801, obj(5, 22)), 'an expired backlog cannot requalify itself by arriving in a burst');
-assert(!send(1850, 1851, obj(5, 22)));
+// A fresh frame continuing the stamps resumes the held road at once;
+// its vehicle starts a new history and fades in from zero.
+const resumed = send(1850, 1851, obj(5, 22));
+assert(resumed && resumed.cars.length && resumed.cars.every((o) => o.alpha < .01));
 assert(send(1900, 1901, obj(5, 21)));
 now = 2201;
 assert(!t.view(true));
 assert(!send(1900, 2202, obj(5, 20)), 'duplicate is still stale after timeout');
-assert(!send(2250, 2251, obj(5, 23)));
+assert(send(2250, 2251, obj(5, 23)).cars.every((o) => o.alpha < .01));
 assert(send(2300, 2301, obj(5, 22)));
 t.enable(false);
 t.enable(true);
@@ -103,9 +106,9 @@ assert(t.counts.jumps === 1);
 assert(send(100, 1850, obj(5, 27)));
 assert.strictEqual(send(100, 2100, obj(5, 9)).cars[0].x, 27, 'duplicate cannot change or renew a pose');
 assert(!send(100, 2150, obj(5, 8)));
-assert(!send(450, 2200));
+assert(!send(1150, 2200), "past HOLD_MS a new history starts");
 for (let i = 1; i <= 21; i++) {
-    const road = send(450 + 50 * i, 2200 + 50 * i, obj(25, 24));
+    const road = send(1150 + 50 * i, 2200 + 50 * i, obj(25, 24));
     assert.strictEqual(road.alpha, Math.min(1, i / 20));
     if (i > 1) assert.strictEqual(road.cars[0].alpha, Math.min(1, (i - 1) / 10));
 }
@@ -229,11 +232,17 @@ assert(!show(0,0));
 assert(show(80,80));
 now=380;
 assert(!live.view(true,true));
-assert(!show(400,600));
-assert(!show(480,601));
-assert(!show(560,602));
-for (let s=640;s<=1040;s+=80) assert(!show(s,s));
-assert(show(1120,1120));
+// Within HOLD_MS a burst that is still inside its lease resumes the same
+// road; a backlog past its lease never draws, and its vehicles restart.
+const back = show(400,600);
+assert(back && live.view(true,true).cars.every((o) => o.alpha <= .4), "the vehicle restarts its fade");
+assert(show(480,601) && show(560,602));
+for (let s=640;s<=1040;s+=80) assert(show(s,s));
+now=1340; assert(!live.view(true,true), 'lease still applies after a resume');
+// Past HOLD_MS the old clear and the continuity gate apply unchanged.
+assert(!show(2400,2400));
+for (let s=2480;s<=2880;s+=80) assert(!show(s,s));
+assert(show(2960,2960));
 live.push({displayState:2});
 assert(!live.view(false,true));
 const Projection = require('../package/javascript/projection');

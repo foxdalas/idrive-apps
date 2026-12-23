@@ -84,6 +84,7 @@ class Projection {
         client.on('disconnected', () => {
             this._event('renderer.disconnected');
             this.lastTarget = null;
+            this.resumeRoute = null;
             this.sources.roadView(false);
             if (this.directions) this.directions.camera();
             this._clear();
@@ -97,7 +98,12 @@ class Projection {
                 if (pic.ref !== ref) continue;
                 if (state !== pic.lastState) this._event((pic.name === 'row' ? 'lanes' : pic.name) + '.' + state);
                 pic.lastState = state;
+                if (pic.shown && state !== 'shown') pic.interrupted = true;
                 pic.shown = state === 'shown';
+                if (pic.shown && pic.interrupted) {
+                    pic.interrupted = false;
+                    if (pic.name === 'turn' || pic.name === 'row') this._stopMotion(pic);
+                }
                 // A suspended animation may have run out behind an OEM
                 // pop-up. On return show the latest instruction directly.
                 if (!pic.shown && pic.name === 'row' && this.revision) {
@@ -140,9 +146,19 @@ class Projection {
         if (item.type === 'choice') return item.options.some((o) => o[0] === v) ? v : item.default;
         return typeof v === 'boolean' ? v : item.default;
     }
+    _queueNav() {
+        // Coalesce fields from one provider burst. The 50 ms timer still
+        // advances motion and expires a silent provider.
+        if (!this.started || this.navTick) return;
+        this.navTick = setImmediate(() => {
+            this.navTick = null;
+            this._tick();
+        });
+    }
     start() {
         this.started = true;
         this.directions = Nav.start(this.ctx, this.log, {
+            changed: () => this._queueNav(),
             curvesWanted: () => this._contextWanted('roadView') && this.setting('navDirections') !== 'off',
             camerasWanted: () => this._contextWanted('bmwCameras'),
             wanted: () => this.client.g65 && this.setting('projection') && this.setting('navDirections') !== 'off'
@@ -155,6 +171,8 @@ class Projection {
     stop() {
         this.started = false;
         clearInterval(this.tickTimer);
+        if (this.navTick) clearImmediate(this.navTick);
+        this.navTick = null;
         this.sources.stop();
         if (this.directions) this.directions.stop();
         this.client.close();
@@ -226,13 +244,21 @@ class Projection {
                     this._event('road.' + reason);
             }
             if (p.state !== old.state) {
+                if (old.state === 'turn' && ['warning','waiting-alerts'].includes(p.state) &&
+                    this.pictures.has('turn') && this.pictures.get('turn').shown)
+                    this.resumeRoute = { epoch:old.turn.routeEpoch, source:old.turn.src, phone:old.turn.projected };
                 this._event('mode.' + p.state);
                 this._clear();
             }
             // A whole RGBA texture routinely fills Node's write buffer.
             // Check the lease BEFORE a frame write, even on continuous data.
             this._heartbeat(now);
-            if (p.state === 'turn') this._turn(p.turn, now, phase.passed);
+            if (p.state === 'turn') {
+                const r = this.resumeRoute;
+                this._turn(p.turn, now, phase.passed, !!r && r.epoch === p.turn.routeEpoch &&
+                    r.source === p.turn.src && r.phone === p.turn.projected);
+            }
+            if (!['warning','waiting-alerts'].includes(p.state)) this.resumeRoute = null;
             if (p.road || p.panel) {
                 if (!p.road || this.moving) {
                     const plan = layout(p.road, p.panel, this.setting('roadView'), this.cameraPose && this.cameraPose.zoom);
@@ -283,7 +309,7 @@ class Projection {
         this.sentState = state;
         this.pulsed = now;
     }
-    _turn(m, now, passed) {
+    _turn(m, now, passed, resume) {
         const street = this.setting('street');
         const key = navKey(m.lanes ? Object.assign({}, m, { lanes: null }) : m) + '/' + street;
         const step = motion.step(m);
@@ -307,13 +333,15 @@ class Projection {
         pic.stillKey = key;
         if (this.exit) pic.step = step;
         pic.near = near;
+        pic.urgent = metres != null && metres <= 80;
         if (pic.step !== step) {
             pic.replace = pic.shown && pic.step !== undefined;
             pic.step = step;
             pic.queued = now;
             pic.pending = this.setting('motion');
         }
-        this._motion(pic, now);
+        if (resume) this._stopMotion(pic);
+        else this._motion(pic, now);
         const laneKey = this.setting('lanes') && m.lanes ? JSON.stringify(m.lanes) : '';
         const revised = this.laneKey !== laneKey;
         const current = this.pictures.get('row');
@@ -345,10 +373,12 @@ class Projection {
             () => this.revision ? motion.revise(this.revision.before,this.row,age,near) : this.row);
         strip.blank = false;
         strip.near = near;
+        strip.urgent = pic.urgent;
         if (this.revision) return;
         if (first || revised || (this.exit && strip.step !== id)) { strip.replace = !first; strip.pending = this.setting('motion'); strip.queued = now; }
         strip.step = id;
-        this._motion(strip, now);
+        if (resume) this._stopMotion(strip);
+        else this._motion(strip, now);
     }
     _stopMotion(pic) {
         pic.at = null;
@@ -367,18 +397,20 @@ class Projection {
             if (pic.near && now - pic.queued >= motion.ENTER) return this._stopMotion(pic);
             pic.pending = false;
             pic.at = now;
+            pic.duration = motion.duration(primary, pic.near, pic.urgent);
             if (primary) {
                 this.client.stopAnimations(pic.ref);
-                for (const track of motion.tracks(pic.replace)) this.client.animate(pic.ref, track);
+                for (const track of motion.tracks(pic.replace, pic.duration)) this.client.animate(pic.ref, track);
             }
         }
         if (pic.at == null) return;
-        const duration = primary ? motion.ENTER : motion.LANES_IN;
+        if (pic.urgent && pic.duration > motion.duration(primary,true,true)) return this._stopMotion(pic);
+        const duration = pic.duration;
         const alpha = motion.opacity(now-pic.at,duration);
         // Keep a replacement legible on its first frame, particularly
         // close to a turn. Fade the new pixels only.
         const floor = pic.near ? .80 : .55;
-        this.client.opacity(pic.ref, pic.replace ? floor+(1-floor)*alpha : alpha);
+        this.client.opacity(pic.ref, pic.replace || pic.urgent ? floor+(1-floor)*alpha : alpha);
         if (now - pic.at >= duration) pic.at = null;
     }
     _picture(name, rect, key, render) {

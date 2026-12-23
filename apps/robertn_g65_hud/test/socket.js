@@ -132,7 +132,7 @@ async function turns(h, ctx, host, states) {
     await until(() => picture().nextAnim > animation, 'next step motion');
     assert(picture().opts.opacity >= .80 && picture().opts.opacity < 1);
     assert.deepStrictEqual(Array.from(picture().anims.values(), (a) => a.keys), [
-        '0:-12,-7,0 100:-6,-4,0 220:-2,-1,0 340:-0.5,-0.25,0 500:0,0,0','0:0.86,0.86,1 100:0.928,0.928,1 220:0.975,0.975,1 340:0.995,0.995,1 500:1,1,1'
+        '0:-12,-7,0 50:-6,-4,0 110:-2,-1,0 170:-0.5,-0.25,0 250:0,0,0','0:0.86,0.86,1 50:0.928,0.928,1 110:0.975,0.975,1 170:0.995,0.995,1 250:1,1,1'
     ]);
     ctx.settings.set('motion', false);
     assert.strictEqual(picture().opts.opacity, 1);
@@ -145,8 +145,12 @@ async function turns(h, ctx, host, states) {
     assert.ok(h.drawn());
     host.command('alert');
     await until(() => !h.drawn(), 'OEM alert');
+    emit('conclusiveDart', { maneuver: item('RIGHT', '450', 'Third Street') });
+    await until(() => h.programme.turn && h.programme.turn.road === 'Third Street', 'update during popup');
     host.command('clear');
     await until(() => h.drawn(), 'return after OEM alert', 6000);
+    assert.strictEqual(picture().opts.opacity,1);
+    assert.strictEqual(picture().anims.size,0);
     emit('requestWarnBrakeCoordinatorDisplay', { requestDisplaySymbol: 11 });
     assert.strictEqual(h.client.layers.size, 0);
     emit('requestWarnBrakeCoordinatorDisplay', { requestDisplaySymbol: 255 });
@@ -160,6 +164,7 @@ async function turns(h, ctx, host, states) {
     assert.strictEqual(h.programme.state, 'waiting-alerts');
     ctx.clear();
     await until(() => h.pictures.has('turn'), 'turn restored');
+    assert.strictEqual(h.client.layers.get(h.pictures.get('turn').ref).opts.opacity,1);
     emit('statusHUDSelection', Object.assign({}, F.NORMAL, { statusSportDisplayHUD: 2 }));
     assert.strictEqual(h.client.layers.size, 0);
     emit('guidanceState', 'INACTIVE');

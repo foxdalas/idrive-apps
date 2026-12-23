@@ -172,10 +172,39 @@ class Art030 {
         return advance * scale;
     }
 
+    fitStreet(text, width) {
+        const clean = text.normalize('NFC').replace(/[\s\u200b]+/g,' ').trim().slice(0,256);
+        const measure = s => Array.from(s).reduce((n,c) => n + (this.road.has(c) ? this.road.get(c).step : Infinity),0);
+        const limit = width/.84;
+        const full = measure(clean);
+        if (full <= limit || !Number.isFinite(full)) return clean;
+        // Abbreviate only whole street types and a leading title.
+        const short = clean.replace(/^(Avenida|Avinguda|Carretera|Passeig|Calle|Carrer|улица|проспект) /i,
+            word => ({avenida:'Av.',avinguda:'Av.',carretera:'Ctra.',passeig:'Pg.',calle:'C/',carrer:'C/',
+                'улица':'ул.','проспект':'пр-т'})[word.trim().toLowerCase()]+' ')
+            .replace(/^(ул[.]|пр-т) Академика /i,'$1 акад. ')
+            .replace(/ (Street|Avenue|Boulevard|Road|Drive)$/i,
+                word => ' '+({street:'St.',avenue:'Ave.',boulevard:'Blvd.',road:'Rd.',drive:'Dr.'})[word.trim().toLowerCase()]);
+        if (measure(short)<=limit) return short;
+        // Preserve a terminal route number or compass direction if it fits.
+        const tail = / (?:[A-Z]{0,3}-?\d{1,5}[A-Z]?|N|S|E|W|NE|NW|SE|SW)$/.exec(short);
+        const suffix = tail && measure(tail[0]+'…')<limit*.55 ? tail[0] : '';
+        const chars = Array.from(short.slice(0,short.length-suffix.length));
+        let room=limit-measure('…'+suffix), count=0;
+        for (const c of chars) {
+            if (!this.road.has(c) || (room-=this.road.get(c).step)<0) break;
+            ++count;
+        }
+        let prefix=chars.slice(0,count).join('').trim();
+        const split=prefix.lastIndexOf(' ');
+        if (split>=6 && split>=prefix.length*.78 && chars[count]!==' ') prefix=prefix.slice(0,split);
+        return prefix ? prefix+'…'+suffix : clean;
+    }
     streetLabel(cv, text, x, base, width) {
-        const natural = Array.from(text).reduce((n,c) => n + (this.road.has(c) ? this.road.get(c).step : Infinity), 0);
-        if (natural > width && this.compact(cv, text, x, base-1, width, 1, WHITE, true)) return;
-        this.line(cv, text, x, base, width);
+        const label = this.fitStreet(text,width);
+        if (!this.line(cv,label,x,base,width,this.road,WHITE,true) &&
+            !this.compact(cv,label,x,base-1,width,1,WHITE,true))
+            this.line(cv,text,x,base,width);
     }
 
     street(cv, road, shield, x, base, width, second) {

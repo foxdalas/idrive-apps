@@ -81,6 +81,13 @@ distinguish no notification, unavailable, stale, rejected qualifier,
 unknown shape and a numeric sample. The units, timing and association with
 the navigation lane are unverified. These values never steer the picture.
 
+With motion on, the display dampens small reversals bracketed by
+observations at most 100 ms apart on each side. It uses the existing
+100 ms interpolation delay. An object needs a continuous matching
+ID, vehicle class and lane. A gap does not extend the 300 ms lifetime.
+ACC gap marks use the confirmed count immediately and ease brightness
+over 250 ms. They do not estimate the physical distance to a vehicle.
+
 ## Read the HUD log
 
 While parked, open **G65 HUD → HUD log** and choose **Refresh snapshot**.
@@ -98,6 +105,15 @@ If Maps is installed, open its **Logs** page after the test and choose
 in `g65-hud.log` if the app log is present and readable. The snapshot is
 taken when the logging service starts. The archive also includes independent
 renderer logs captured at save time. Check both timestamps.
+
+Run `node tools/hud-stats.js g65-hud.log` on one snapshot at a time.
+The output counts direct transitions from a grant to a wait, short
+grants under 250 ms, stalled road layers and reported state durations.
+The clock comes from log timestamps. A silent interval can include
+unobserved changes. Incomplete intervals at startup, version changes,
+clock reversals and the end of the snapshot are counted separately.
+Layer and slot times overlap and must not be added together. Snapshots
+can overlap too.
 
 The renderer can log eight road counters while Road view is on. They are
 cumulative for this run and capped at 65535. `gaps` counts breaks in
@@ -144,9 +160,9 @@ artwork. Unsupported glyphs can cause a label to be omitted.
 | Element | G65 reference | High3 adaptation |
 | --- | --- | --- |
 | Approach | ManeuverPhase vocabulary | 030 estimates phase from the displayed distance. See below |
-| New turn | 500 ms, fade in, 75 to 100 percent, 21 px right and 43 px down | Same timing and horizontal motion. Vertical travel is 10 px to fit the grid |
+| New turn | 500 ms, fade in, 75 to 100 percent, 21 px right and 43 px down | 500 ms beyond 300 m, 400 ms within 300 m and 250 ms within 80 m. Vertical travel is 10 px |
 | Replacement | Old cue fades, moves 28 px right and 57 px down, scales to 133 percent in 500 ms as the new cue arrives | For confirmed successors beyond 80 m, retire the arrow over 150 ms then enter over 350 ms. Other replacements discard the old cue immediately |
-| Lane arrows | Below the street, 32 px masks, 1000 ms fade in | 24 px masks on the right, same entrance time. Invalid or withdrawn data clears immediately |
+| Lane arrows | Below the street, 32 px masks, 1000 ms fade in | 24 px masks on the right. Entrance takes 1000, 600 or 300 ms at the same thresholds as a new turn. Invalid or withdrawn data clears immediately |
 | Phone label | First step, current road above 3 km, maneuver cue up to 3 km | Uses the displayed distance, which may be rounded. Uses current road when cue text is missing |
 | Road | Default segment entrance of 1000 ms | Same entrance duration. Schematic, up to three lanes |
 | Lead vehicle | G65 sHUD Driving meshes and default 500 ms appearance | Seven pre-rendered rear views with adapted scale and lighting |
@@ -168,6 +184,13 @@ distance, caption and lane recommendations appear with the new arrow.
 A suspension cancels this transition. The divided timing and horizontal
 travel are High3 adaptations. Revised lane strips remove obsolete pixels
 immediately and fade in added coverage over one second.
+
+A burst of navigation updates schedules one immediate refresh. The
+50 ms timer continues to handle animation and expiry. A previously
+displayed turn interrupted by a pop-up or BMW warning resumes with
+current pixels at full opacity on the same route. Long street labels
+can abbreviate common Spanish, Catalan, English and Russian street
+types. A trailing route number or compass direction is kept if it fits.
 
 The entrance starts on a reported grant. A turn at or below 300 metres
 that has already waited at least 500 ms appears at full opacity.

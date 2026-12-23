@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+Update guidance as soon as a navigation event burst arrives. Shorten
+close-range entrances and restore interrupted turns at full brightness.
+Dampen small fluctuations in road and vehicle geometry with motion on.
+Ease the lane-change cue, vehicle entrance and confirmed ACC gap marks.
+Abbreviate long street labels and preserve trailing route numbers when
+space permits.
+
 ## 0.2.1
 
 Animate confirmed maneuver changes and new lane recommendations.

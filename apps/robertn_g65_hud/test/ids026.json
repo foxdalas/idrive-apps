@@ -1,0 +1,158 @@
+{
+    "source": "robertn_g65_hud 0.2.6 (e22ac78), rhmiData/uiDescriptions/ID7",
+    "components": {
+        "STATUS": {
+            "id": 2,
+            "type": "label",
+            "page": 1
+        },
+        "SET_PROJECTION": {
+            "id": 3,
+            "type": "checkBox",
+            "page": 1
+        },
+        "SET_NAVDIRECTIONS": {
+            "id": 4,
+            "type": "dropDownMenu",
+            "page": 1
+        },
+        "SET_STREET": {
+            "id": 5,
+            "type": "checkBox",
+            "page": 1
+        },
+        "SET_LANES": {
+            "id": 6,
+            "type": "checkBox",
+            "page": 1
+        },
+        "SET_BMWCAMERAS": {
+            "id": 7,
+            "type": "checkBox",
+            "page": 1
+        },
+        "SET_ROADVIEW": {
+            "id": 8,
+            "type": "checkBox",
+            "page": 1
+        },
+        "SET_POSITIONMARKER": {
+            "id": 9,
+            "type": "checkBox",
+            "page": 1
+        },
+        "SET_MOTION": {
+            "id": 10,
+            "type": "checkBox",
+            "page": 1
+        },
+        "SET_AUTOSTART": {
+            "id": 11,
+            "type": "checkBox",
+            "page": 1
+        },
+        "SET_RECORDROAD": {
+            "id": 12,
+            "type": "checkBox",
+            "page": 1
+        },
+        "OPEN_LOG": {
+            "id": 13,
+            "type": "button",
+            "page": 1
+        },
+        "MAIN_TITLE": {
+            "id": 85,
+            "type": "title",
+            "page": 1
+        },
+        "LOG_REFRESH": {
+            "id": 17,
+            "type": "button",
+            "page": 16
+        },
+        "LOG_LINE_0": {
+            "id": 18,
+            "type": "label",
+            "page": 16
+        },
+        "LOG_LINE_1": {
+            "id": 19,
+            "type": "label",
+            "page": 16
+        },
+        "LOG_LINE_2": {
+            "id": 20,
+            "type": "label",
+            "page": 16
+        },
+        "LOG_LINE_3": {
+            "id": 21,
+            "type": "label",
+            "page": 16
+        },
+        "LOG_LINE_4": {
+            "id": 22,
+            "type": "label",
+            "page": 16
+        },
+        "LOG_LINE_5": {
+            "id": 23,
+            "type": "label",
+            "page": 16
+        },
+        "LOG_LINE_6": {
+            "id": 24,
+            "type": "label",
+            "page": 16
+        },
+        "LOG_LINE_7": {
+            "id": 25,
+            "type": "label",
+            "page": 16
+        },
+        "HUD_LOG_TITLE": {
+            "id": 26,
+            "type": "title",
+            "page": 16
+        },
+        "LOG_PREVIEW": {
+            "id": 83,
+            "type": "preview",
+            "page": 16
+        }
+    },
+    "xml": {
+        "1": "container:state",
+        "2": "component:label",
+        "3": "component:checkBox",
+        "4": "component:dropDownMenu",
+        "5": "component:checkBox",
+        "6": "component:checkBox",
+        "7": "component:checkBox",
+        "8": "component:checkBox",
+        "9": "component:checkBox",
+        "10": "component:checkBox",
+        "11": "component:checkBox",
+        "12": "component:checkBox",
+        "13": "component:button",
+        "14": "layoutGroup",
+        "15": "layoutGroup",
+        "16": "container:state",
+        "17": "component:button",
+        "18": "component:label",
+        "19": "component:label",
+        "20": "component:label",
+        "21": "component:label",
+        "22": "component:label",
+        "23": "component:label",
+        "24": "component:label",
+        "25": "component:label",
+        "26": "component:title",
+        "27": "layoutGroup",
+        "28": "layoutGroup",
+        "83": "component:preview",
+        "84": "layoutGroup",
+        "85": "component:title"
+    }
+}

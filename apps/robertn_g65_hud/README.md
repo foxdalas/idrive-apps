@@ -213,7 +213,8 @@ The units, timing and association with
 the navigation lane are unverified. These values never steer the picture.
 
 A road probe (`roadprobe030.js`) shares the same line. On a poll with
-no numeric sample, once any source has answered, it sends one due
+no numeric sample, once any of its six sources has arrived or reported
+availability (the version record alone does not count), it sends one due
 record `200000,K,P` (K 1–30, P below 200000; `KINDS` names each K).
 Invalid masks are reported as AND + 257 × OR over the interval (256:
 not an integer), so always-set and sometimes-set bits differ. Kinds 11
@@ -221,7 +222,8 @@ and 12 carry the curvature that the strict check discards because of a
 lane- or boundary-level mask. Kind 17 holds the availability of
 RoadOutputAssistedDrivingView, DAADataServer, LaneBoundaries,
 LaneBoundariesLegacy and LaneBoundariesLegacy2 (two bits each: none,
-up, down, subscription error); kinds 18–23 hold arrivals and the
+up, down, subscription error: a failed proxy or a subscribe call that
+threw, kept for the rest of the run); kinds 18–23 hold arrivals and the
 longest gap per minute for each source, including
 egoVehiclePositionUpdate. Kinds 28 and 29 list SichtAbsicht scene
 extension ids. An unchanged mask is repeated every two minutes at most.

@@ -28,6 +28,9 @@
 #                             unit's libramses 19 and libvsomeip3 and
 #                             cluster-render-idrive8 against a stub of
 #                             iDrive 8's libramses 27, every import checked
+#   make bench               the service's CPU time, wake-ups, allocations and
+#                             renderer calls a second under the G65 HUD's
+#                             load, replayed from a trace of the app
 #   make test-ramses ROOTFS=… every layer kind built by the unit's own libramses,
 #                             and a scene file it saved, loaded and edited
 #   make test-dlt ROOTFS=…    RAMSES's console and DLT under the unit's own
@@ -73,7 +76,7 @@ LAUNCH_SRC = src/main.cpp src/settings.cpp src/head_unit.cpp src/refused.cpp src
 CLIENT_SRC = client/client.cpp client/protocol.cpp client/text.cpp
 
 .PHONY: all test test-cpp test-js test-kit test-kit-bin test-x86 test-x86-in-docker test-kit-x86 test-kit-x86-in-docker image target target-in-docker \
-	test-ramses test-ramses27 test-dlt clean
+	test-ramses test-ramses27 test-dlt bench clean
 
 KIT_TESTS = $(H)/map_upload_test $(H)/yuv_atlas_test $(H)/frame_clock_test $(H)/block_pack_test
 CPP_TESTS = $(H)/log_test $(H)/stage_times_test $(H)/slots_test $(H)/governor_test $(H)/frame_guard_test $(H)/ceiling_test $(H)/compositor_test $(H)/video_composite_test \
@@ -262,6 +265,24 @@ $(H)/idle_memory_test: $(O)/test/idle_memory_test.o $(CORE_OBJ) $(O)/client/clie
 
 $(H)/host_service: $(O)/test/host_service.o $(CORE_OBJ)
 	$(CXX) $(CXXFLAGS) -o $@ $^ -lpthread
+
+# The service's own cost under the G65 HUD's load (test/g65_bench.cpp): a
+# trace of the app's writes, recorded once from the app itself
+# (tools/g65_trace.js: Node, apps/robertn_g65_hud) and kept in $(TRACE),
+# replayed into the service. Compare two builds on the same trace.
+TRACE ?= $(BUILD)/bench/g65.trace
+TRACE_SECONDS ?= 40
+BENCH_RUNS ?= 9
+
+$(H)/g65_bench: $(O)/test/g65_bench.o $(CORE_OBJ)
+	$(CXX) $(CXXFLAGS) -o $@ $^ -lpthread
+
+$(TRACE): | $(H)/host_service
+	@mkdir -p $(@D)
+	$(NODE) tools/g65_trace.js $@ $(TRACE_SECONDS)
+
+bench: $(H)/g65_bench $(TRACE)
+	$(H)/g65_bench $(TRACE) --runs $(BENCH_RUNS)
 
 $(H)/map_upload_test: $(KO)/test/map_upload_test.o $(KO)/kit/map_geometry.o $(KO)/kit/dirty_tiles.o
 	$(CXX) $(CXXFLAGS) -o $@ $^

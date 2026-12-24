@@ -775,7 +775,19 @@ make target                     # build/target/cluster-render, cluster-render-id
                                 # and libcluster_render_client.a, every import checked against the units' libraries
 make test-ramses ROOTFS=…       # every layer kind and a scene file on the unit's own libramses
 make test-ramses27 ROOTFS=…     # the same on an iDrive 8 unit's libramses 27
+make bench                      # the service's own cost under the G65 HUD's load
 ```
+
+`make bench` replays a drive of the G65 HUD app into the whole service on
+a simulated clock, with the fake display backends, and prints what the
+service took a second of it: CPU time, wake-ups of its loop, heap
+allocations, and the flushes and renderer calls behind them
+(`test/g65_bench.cpp`). The drive is recorded once from the app itself
+(`tools/g65_trace.js`, into `build/bench/g65.trace`): the 3D road scene
+with a Traffic030 sample every 100 ms, the heartbeat and lease renewals,
+the turn card and the lane row. Two builds are compared on the same trace
+(`make bench TRACE=…`). The RAMSES client's and the display GPU's cost are
+not in these numbers: only a car shows them.
 
 The host tests need a C++14 compiler and Node; the rest need Docker
 (linux/amd64, the image `cluster-render-build` from `docker/Dockerfile`).

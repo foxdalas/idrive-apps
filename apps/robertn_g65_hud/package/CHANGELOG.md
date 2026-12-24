@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Road view sends less to the Cluster renderer while driving: a car ahead
+moves with one message instead of four, which roughly halves the HUD's
+socket traffic. Nothing on the HUD looks different.
+
 ## 0.4.0
 
 Experimental Road view uses fresh driver assistance signals for lane

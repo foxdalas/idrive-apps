@@ -273,9 +273,13 @@ class Rabbits {
             a.part(l, 2, { vs: MARKER_VS, fs: MARKER_FS, state: mk.state, instances: 2, use: { Position: 'xyz', TextureCoordinate: 'xy' } });
             a.part(l, 3, { vs: paintVs(false), fs: paintFs(false), state: body.state, use: { Position: 'xyz', Normal: 'xyz', Color: 'xyzw' }, counted: true });
             a.part(l, 4, { vs: paintVs(true), fs: paintFs(true), state: wheel.state, use: { Position: 'xyz', Normal: 'xyz', Color: 'xyzw' }, counted: true });
+            // The slot's placement: one shared value its four parts
+            // follow, so a move is one message, not one a part.
+            const place = a.value('vec4', [0, 0, 0, 0]);
             for (let p = 1; p <= 4; ++p) {
                 a.link(l, p, 'u_cam', s.camVal);
                 a.link(l, p, 'u_pose', s.poseVal);
+                a.link(l, p, 'u_place', place);
             }
             for (const p of [3, 4]) {
                 const el = p === 3 ? body : wheel, u = el.uniforms;
@@ -287,7 +291,7 @@ class Rabbits {
             }
             a.uniform(l, 2, 'u_mkColor', 'vec4', mkColors);
             a.uniform(l, 2, 'u_SecondaryShadowColor', 'vec4', [0, 0, 0, 1]);
-            this.slots.push({ layer: l, id: null, sent: {}, shown: false, blink: false });
+            this.slots.push({ layer: l, place, id: null, sent: {}, shown: false, blink: false });
         }
         this.state = [];
     }
@@ -296,6 +300,14 @@ class Rabbits {
         if (slot.sent[k] === key) return;
         slot.sent[k] = key;
         this.s.adapter.uniform(slot.layer, no, name, 'vec4', v);
+    }
+    // The placement value, set when it changes (to the same precision
+    // as the uniforms).
+    _place(slot, v) {
+        const key = v.map((x) => x.toFixed(3)).join(' ');
+        if (slot.sent.place === key) return;
+        slot.sent.place = key;
+        this.s.adapter.set(slot.place, v);
     }
     // Body opacity, brightness and tint: always the renderer's animation
     // (one key, or the 1 s blink looping), so they never fight.
@@ -349,7 +361,7 @@ class Rabbits {
             const placeV = [-p.x, p.y, p.heading, scale];
             const bright = BRIGHT2.has(id) ? 2 : 1;
             const bodyV = [bright, 1, st.body === 'RED' ? 1 : 0, st.body === 'YELLOW' ? 1 : 0];
-            for (const no of slot.parts) this._send(slot, no, 'u_place', placeV);
+            this._place(slot, placeV);
             this._body(slot, bodyV, st.blink);
             // Bracket ends (0 front, 1 rear, 2 both): the app's table, or
             // o.ends as given (the scene's interface default is both).

@@ -78,6 +78,7 @@ const legacy = [
 ];
 class Geometry {
     constructor(owner) {
+        this.owner = owner;
         this.now = owner.now;
         this.values = [];
         this.samples = 0;
@@ -100,6 +101,14 @@ class Geometry {
             return owner.watch(name,'1',{[field]:(v)=>probe.legacy(n,v)},down,true,up);
         }));
     }
+    // Subscribe calls that threw (kit/signals.js res.failed), per interface.
+    _failures() {
+        const subs = Array.isArray(this.owner.subs) ? this.owner.subs : [];
+        feeds.map(([name])=>name).concat(legacy.map(([,name])=>name)).forEach((name,i) => {
+            if (subs.some((s)=>s && s.iface===name && Array.isArray(s.failed) && s.failed.length))
+                this.probe.subscribeFailed(i);
+        });
+    }
     // SichtAbsicht scene, passed in by the Road view subscription.
     scene(v) { this.probe.scene(v); }
     snapshot() {
@@ -119,8 +128,10 @@ class Geometry {
             }
         }
         // Other polls without a numeric sample carry one due probe record,
-        // once any source has answered.
-        if (readings.every(k=>k<0) && readings.some(k=>k!==-5)) {
+        // once any source has answered: a primary feed, a probe-only feed
+        // (egoVehiclePositionUpdate, legacy, scene extensions) or a state.
+        this._failures();
+        if (readings.every(k=>k<0) && (readings.some(k=>k!==-5) || this.probe.evidence())) {
             const record = this.probe.next();
             if (record) return record;
         }

@@ -424,6 +424,10 @@ class SettingsPage extends EventEmitter {
             // A jump this large is a resync (wrap, restart), not a turn.
             if (turn && Math.abs(turn) <= KNOB_MAX_STEP) this._move(turn);
         }
+        // Focus moved away from a held press (a turn, a tilt): the press
+        // no longer belongs to the row in focus; it is cancelled and
+        // nothing arms again until the button is back at 0.
+        this._ccuStray(now);
         this._ccuPress(now, press);
         this._ccuTilt(now, tilt);
     }
@@ -431,7 +435,10 @@ class SettingsPage extends EventEmitter {
         if (press === 0) {
             const armed = now.press === 'armed', p = this.press;
             now.press = 'neutral';
-            if (armed) { this._cancelPress(); if (p && p.controller) this._activate(); }
+            if (armed) {
+                this._cancelPress();
+                if (p && p.controller && p.hit.group === this.focus.group && p.hit.row === this.focus.row) this._activate();
+            }
         } else if (press === 1 || press === 2) {
             if (now.press !== 'neutral') return;
             now.press = 'armed';
@@ -442,6 +449,13 @@ class SettingsPage extends EventEmitter {
             if (now.press === 'armed' && this.press && this.press.controller) this._cancelPress();
             now.press = 'blocked';
         }
+    }
+    _ccuStray(now) {
+        if (now.press !== 'armed') return;
+        const p = this.press;
+        if (p && p.controller && p.hit.group === this.focus.group && p.hit.row === this.focus.row) return;
+        if (p && p.controller) this._cancelPress();
+        now.press = 'blocked';
     }
     _ccuTilt(now, tilt) {
         if (tilt === 0) { now.tilt = 'neutral'; return; }
@@ -457,6 +471,7 @@ class SettingsPage extends EventEmitter {
         if (dir === 'up') this._move(-1);
         else if (dir === 'down') this._move(1);
         else this._tilt(dir === 'left' ? -1 : 1);
+        this._ccuStray(now);
     }
     _move(steps) {
         const g = this.focus.group;

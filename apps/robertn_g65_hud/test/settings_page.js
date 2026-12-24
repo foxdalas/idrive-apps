@@ -191,6 +191,26 @@ async function controller() {
         await ev(knob, 1, 0); await ev(knob, 0, 0);
         assert.strictEqual(h.settings.changes.length, n + 2, 'a plain press after neutral works');
     }
+    // A press held while the focus moves (a turn) is cancelled: the
+    // release does not change the row the focus moved to.
+    {
+        const n = h.settings.changes.length;
+        await ev(knob, 1, 0); await ev(knob += 1, 1, 0); await ev(knob, 0, 0);
+        assert.strictEqual(h.settings.changes.length, n, 'turn while held: no change');
+        await ev(knob, 1, 0); await ev(knob += 1, 15, 0); await ev(knob, 0, 0);
+        assert.strictEqual(h.settings.changes.length, n, 'turn and invalid while held: no change');
+        await ev(knob -= 2, 0, 0);
+    }
+    // A tilt held through ineffective or invalid values acts once.
+    {
+        await ev(knob, 0, 0);
+        const pos = () => [h.page.focus.group, h.page.focus.row];
+        const at = pos();
+        await ev(knob, 0, 7); await ev(knob, 0, 15); await ev(knob, 0, 8); await ev(knob, 0, 0);
+        assert.notDeepStrictEqual(pos(), at, 'down moved');
+        await ev(knob, 0, 1); await ev(knob, 0, 0);
+        assert.deepStrictEqual(pos(), at, 'down 7-15-8-0 moved exactly one step (one up undoes it)');
+    }
     // An invalid deflection blocks tilts until centre.
     {
         const before = h.settings.get('navDirections');

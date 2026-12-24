@@ -195,6 +195,8 @@ class Adapter {
         this.refs = { layer: [], canvas: [], asset: [], value: [] };
         this.noted = this.noted || new Set();
         this.drawn = 0;
+        // A write the client would not queue (its backlog is full).
+        this.lost = false;
     }
     // What protocol 1 must offer for the scene at all.
     missing() {
@@ -207,10 +209,27 @@ class Adapter {
         this.noted.add(key);
         this.log.warn('3D scene: ' + text);
     }
-    _send(o) { return this.client.send(o); }
+    _send(o) {
+        if (this.dry) return this.dry.push(o);
+        const ok = this.client.send(o);
+        if (!ok && this.client.sock) this.lost = true;
+        return ok;
+    }
+    _binary(type, body) {
+        if (this.dry) return true;
+        const ok = this.client.sendBinary(type, body);
+        if (!ok && this.client.sock) this.lost = true;
+        return ok;
+    }
+    // A drop goes even past a full backlog, and its ref is retired.
+    _drop(ref) {
+        if (this.dry) return;
+        this.client.send({ op: 'drop', ref }, true);
+        if (this.client.retire) this.client.retire(ref);
+    }
 
     _ref(kind) {
-        const ref = this.client.sceneRef();
+        const ref = this.dry ? ++this.dryRef : this.client.sceneRef();
         this.refs[kind].push(ref);
         return ref;
     }
@@ -218,16 +237,17 @@ class Adapter {
     // values (each only once nothing uses it).
     dropAll() {
         for (const kind of ['layer', 'canvas', 'asset', 'value'])
-            for (const ref of this.refs[kind].reverse()) this._send({ op: 'drop', ref });
+            for (const ref of this.refs[kind].reverse()) this._drop(ref);
         this.reset();
     }
     asset(o, pixels) {
         const ref = this._ref('asset');
         this._send(Object.assign({ op: 'asset', ref, target: 'hud' }, o));
+        if (this.dry) return ref;
         const m = Buffer.alloc(14 + pixels.length);
         m.writeUInt32LE(ref, 0);
         pixels.copy(m, 14);
-        this.client.sendBinary(0x46, m);
+        this._binary(0x46, m);
         return ref;
     }
     canvas(o) {
@@ -302,7 +322,7 @@ class Adapter {
         if (n === p.count) return;
         p.count = n;
         if (this.caps.liveCount) {
-            if (this.client.partSet) this.client.partSet(layer.ref, no, { count: n });
+            if (this.client.partSet && !this.dry) { if (!this.client.partSet(layer.ref, no, { count: n }) && this.client.sock) this.lost = true; }
             else this._send({ op: 'part_set', ref: layer.ref, part: no, count: n });
         }
         this.uniform(layer, no, 'u_count', null, n);
@@ -328,7 +348,7 @@ class Adapter {
     // idle long enough, each at most once a second.
     pump(layer, no, now) {
         const p = layer.parts.get(no);
-        if (!p || !p.mesh) return;
+        if (!p || !p.mesh || this.dry) return;
         let want = p.active ? 'full' : p.loaded === 'full' && !this.caps.liveCount && now - p.idleSince >= STUB_AFTER_MS ? 'stub' : p.loaded;
         if (!p.loaded && !p.active) want = null;
         if (!want || (want === p.loaded && !(want === 'full' && p.dirty)) || now - p.sentAt < GEOMETRY_MS) return;
@@ -341,7 +361,7 @@ class Adapter {
             return;
         }
         const mesh = want === 'full' ? p.mesh : stub(p.mesh);
-        this.client.sendBinary(0x4d, geometryBody(layer.ref, no, mesh, p.lay));
+        this._binary(0x4d, geometryBody(layer.ref, no, mesh, p.lay));
         this.drawn += cost - old;
         p.loaded = want;
         p.loadedIndices = want === 'full' ? p.indices : 3;
@@ -386,7 +406,7 @@ class Adapter {
     drop(ref) {
         this.layers.delete(ref);
         this.refs.layer = this.refs.layer.filter((r) => r !== ref);
-        this._send({ op: 'drop', ref });
+        this._drop(ref);
     }
 }
 // Three indices at one point: draws nothing, carries every attribute.

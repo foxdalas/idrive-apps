@@ -10,10 +10,20 @@ const preview = require('../tools/preview3d');
 const Projection = require('../package/javascript/projection');
 const { context, host, until } = require('./fixture');
 
-// Roles: the FOLLOWING car in the ego lane is the ACC main target.
-const road = { lane: 7, width: 3.6, offset: 0.1, sign: 1, sides: [], acc: true, assist: 'active',
-    cars: [{ id: 3, kind: 'large', lane: 7, x: 30, lateral: 0, width: 2.4, following: true }],
-    state: { left: 1, right: 1, change: 0, acc: 1, follow: 1, gap: 2 } };
+// Roles: the FOLLOWING car in the ego lane is the ACC main target. The
+// road is Traffic030's view as it is (traffic030.js view()).
+const road = { width: 3.6, offset: 0.1, sign: 1, sides: [{ id: 8, center: 3.6, width: 3.6 }], acc: true, gap: 2,
+    assist: 'active', assistGap: 2, left: 1, right: 1, change: 0, phase: 1, alpha: 1,
+    cars: [{ id: 3, kind: 'large', lane: 7, x: 30, lateral: 0, width: 2.4, following: true, alpha: 1 }] };
+const { keepDistance, lateralOf } = require('../package/javascript/scene3d/drive');
+assert.strictEqual(keepDistance(road), 'ACTIVE');
+assert.strictEqual(keepDistance(Object.assign({}, road, { assist: 'override' })), 'OVERRIDE');
+assert.strictEqual(keepDistance(Object.assign({}, road, { assist: null })), 'OFF');
+assert.deepStrictEqual(lateralOf(Object.assign({}, road, { change: 1 })),
+    { left: 'LANE_CHANGE_ACTIVE', right: 'ACTIVE', nextLeft: 'INACTIVE', nextRight: 'INACTIVE' });
+// A FOLLOWING car in a side lane is not the main target.
+assert.deepStrictEqual(roles(Object.assign({}, road, { cars: [Object.assign({}, road.cars[0], { lane: 8 })] })),
+    [null, null, null, null]);
 assert.deepStrictEqual(roles(road)[0], { x: 30, y: 0, lane: 'EGO', classification: 'TRUCK', state: 'ACTIVE' });
 assert.deepStrictEqual(roles(Object.assign({}, road, { cars: [Object.assign({}, road.cars[0], { following: false })] })),
     [null, null, null, null]);
@@ -31,7 +41,12 @@ const base = { active: true, on: true, road, stamp: 1, turn: null, metres: null,
 d.frame(Object.assign({}, base, { on: false, road: null }), now);
 assert.strictEqual(c.ops.length, 0);
 d.frame(base, now);
-assert(d.built && d.shown && d.type === 'DYNAMIC');
+// Built and wanted, but shown only once the renderer shows the frame layer.
+assert(d.built && d.wanted && !d.shown && d.type === 'DYNAMIC');
+c.emit('scene_layer', d.scene.driveLayer, 'waiting', 'target waiting');
+assert(!d.shown);
+c.emit('scene_layer', d.scene.driveLayer, 'shown', '');
+assert(d.shown);
 const layers = c.ops.filter((e) => e.o && e.o.op === 'layer').length;
 assert(layers > 10, 'scene built: ' + layers + ' layers');
 // The same sample again: the scene sends nothing for it.
@@ -56,6 +71,84 @@ const made = new Set(c.ops.slice(0, before).filter((e) => e.o && ['layer', 'canv
     .map((e) => e.o.ref)).size;
 assert.strictEqual(drops, made, 'all ' + made + ' objects dropped');
 assert(!d.built && !d.shown);
+// Every dropped ref retired from the client's tracked set.
+assert.strictEqual(new Set(c.retired).size, made, 'refs retired');
+
+// Lease expiry on the same sample (Traffic030's lane-only hold): the
+// cars and the ACC cue go at once, without waiting for a new stamp.
+{
+    let t = 0;
+    const rc = preview.recorder(() => t);
+    const dd = new Drive3D(rc, { info() {}, warn() {} });
+    dd.ready();
+    const seen = [];
+    const upd = dd.scene.rabbits.update.bind(dd.scene.rabbits);
+    dd.scene.rabbits.update = (r, ty, at) => { seen.push([at, !!r[0]]); return upd(r, ty, at); };
+    for (let k = 0; k < 24; ++k) {
+        t = k * 100;
+        dd.frame(Object.assign({}, base, { stamp: Math.min(t, 1100),
+            road: k <= 11 ? road : Object.assign({}, road, { cars: [], acc: false, assist: null }) }), t);
+    }
+    assert.deepStrictEqual(seen[seen.length - 1], [1200, false], 'withdrawn on the same stamp');
+    assert(!dd.scene.rabbits.slots[0].shown, 'no stale rabbit');
+    const op = rc.ops.filter((e) => e.o && e.o.op === 'animate' && e.o.name === 'u_GlobalOpacity' &&
+        e.o.ref === dd.scene.carpet.layer.ref).pop().o;
+    assert.strictEqual(op.keys, '0:0', 'the ACC carpet cut at once');
+    // A car Traffic030 has faded to nothing is not a rabbit.
+    assert.deepStrictEqual(roles(Object.assign({}, road, { cars: [Object.assign({}, road.cars[0], { alpha: 0 })] })),
+        [null, null, null, null]);
+}
+// Preflight: a display linking 128 vertex vectors refuses the mask part;
+// nothing is made and only the 3D scene stops.
+{
+    const rc = preview.recorder(() => 0);
+    rc.caps = Object.assign({}, rc.caps, { uniform_vectors: 128 });
+    const warn = [];
+    const dd = new Drive3D(rc, { info() {}, warn: (m) => warn.push(m) });
+    dd.ready();
+    dd.frame(base, 0);
+    assert.strictEqual(rc.ops.length, 0, 'nothing sent: ' + rc.ops.length);
+    assert(!dd.built && !dd.shown && /3D scene off: error: part 1 of layer/.test(warn.join('\n')), warn.join('\n'));
+    dd.frame(base, 100);
+    assert.strictEqual(rc.ops.length, 0, 'stays off until the renderer reconnects');
+}
+// A refusal drops the scene (refs retired) and keeps it off.
+{
+    const rc = preview.recorder(() => 0);
+    const warn = [];
+    const dd = new Drive3D(rc, { info() {}, warn: (m) => warn.push(m) });
+    dd.ready();
+    dd.frame(base, 0);
+    assert(dd.built);
+    rc.emit('scene_refused', 'part', dd.scene.ribbon.layer.ref, 'the part\'s vertex shader\'s uniforms take 300 vectors');
+    assert(!dd.built && /3D scene off: the renderer refused part/.test(warn.join('\n')));
+    assert(rc.ops.some((e) => e.o && e.o.op === 'drop'));
+    const n = rc.ops.length;
+    dd.frame(base, 100);
+    assert.strictEqual(rc.ops.length, n);
+    dd.disconnected();
+    dd.ready();
+    dd.frame(base, 200);
+    assert(dd.built, 'made again on a new connection');
+}
+// A write backlog: the scene is dropped and made again after 5 s.
+{
+    const rc = preview.recorder(() => 0);
+    const dd = new Drive3D(rc, { info() {}, warn() {} });
+    dd.ready();
+    dd.frame(base, 0);
+    rc.sock = {};
+    rc.send = (o, force) => { if (force) rc.ops.push({ o }); return !!force; };
+    dd.frame(Object.assign({}, base, { stamp: 2, turn: { uid: 1 }, metres: 100, routing: true }), 100);
+    assert(dd.scene.adapter.lost);
+    dd.frame(base, 200);
+    assert(!dd.built, 'dropped');
+    rc.send = (o) => { rc.ops.push({ o }); return true; };
+    dd.frame(base, 3000);
+    assert(!dd.built, 'not before 5 s');
+    dd.frame(base, 5300);
+    assert(dd.built && !dd.scene.adapter.lost, 'made again');
+}
 assert(notes.some((n) => /030 gap: rabbits/.test(n)) && notes.some((n) => /030 gap: lsa/.test(n)), 'gaps logged');
 assert.strictEqual(notes.filter((n) => /030 gap: lsa: no next/.test(n)).length, 1, 'each gap once');
 
@@ -83,8 +176,24 @@ function scene(ms) {
         await until(() => ctx.handlers.cyclicSceneUpdate, 'road subscription');
         const start = Date.now();
         feed = setInterval(() => ctx.emit('cyclicSceneUpdate', scene(Date.now() - start)), 50);
-        await until(() => h.drive3d.shown && h.drawn(), '3D road shown', 4000);
+        // Shown means shown: the renderer's own state for both layers on
+        // the HUD (the guarded HUD waits its 1500 ms quiet interval first).
+        const states = new Map();
+        h.client.on('scene_layer', (ref, state) => states.set(ref, state));
+        await until(() => h.drive3d.shown && h.drawn(), '3D road shown', 6000);
+        assert.strictEqual(states.get(h.drive3d.scene.driveLayer), 'shown');
+        assert.strictEqual(states.get(h.drive3d.scene.maskLayer.ref), 'shown');
+        assert.strictEqual(h.lastTarget, 'slot.shown');
         assert(!h.pictures.has('context'), 'no 2D road picture');
+        // The feed stops: the lease runs out on the last sample and the car
+        // goes at once, with motion on and off.
+        for (const motion of [false, true]) {
+            ctx.settings.set('motion', motion);
+            await until(() => h.drive3d.scene.rabbits.slots[0].shown, 'rabbit (motion ' + motion + ')', 3000);
+            clearInterval(feed);
+            await until(() => !h.drive3d.scene.rabbits.slots[0].shown, 'stale rabbit gone (motion ' + motion + ')', 1000);
+            feed = setInterval(() => ctx.emit('cyclicSceneUpdate', scene(Date.now() - start)), 50);
+        }
         await new Promise((r) => setTimeout(r, 300));
         assert.deepStrictEqual(refused, [], 'the renderer takes the scene');
         ctx.emit('requestWarnBrakeCoordinatorDisplay', { requestDisplaySymbol: 2 });

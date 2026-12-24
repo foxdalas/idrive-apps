@@ -17,11 +17,23 @@ const KIND = { car: 'CAR_WITHOUT_TRAILER', van: 'VAN', large: 'TRUCK', bus: 'BUS
 const STRAIGHT = [[0, 0], [150, 0]];
 const EMPTY_LAT = { left: 'INACTIVE', right: 'INACTIVE', nextLeft: 'INACTIVE', nextRight: 'INACTIVE' };
 
-// The rabbit roles (main, aux, alg, lcw) from a Traffic030 sample: the
-// main target is the car SichtAbsicht marks FOLLOWING.
+// The Traffic030 view (traffic030.js view()) carries the lane states as
+// left, right and change codes, and the ACC as assist: 'active',
+// 'override', 'standby' or null (only consistent pairs; a takeover never
+// reaches the road view).
+const ASSIST = { active: 'ACTIVE', override: 'OVERRIDE', standby: 'STANDBY' };
+function keepDistance(r) { return r ? ASSIST[r.assist] || 'OFF' : 'OFF'; }
+function lateralOf(r) {
+    return r ? state030.lateral({ left: r.left, right: r.right, change: r.change }) : EMPTY_LAT;
+}
+// The rabbit roles (main, aux, alg, lcw) from the view: the main target
+// is the car SichtAbsicht marks FOLLOWING in the ego lane (not one of the
+// side lanes); a car Traffic030 has faded to nothing (its lease ran out)
+// is gone.
 function roles(r) {
     if (!r) return [null, null, null, null];
-    const main = (r.cars || []).find((c) => c.following && c.lane === r.lane);
+    const side = (c) => (r.sides || []).some((l) => l.id === c.lane);
+    const main = (r.cars || []).find((c) => c.following && !side(c) && !(c.alpha <= 0));
     const out = [null, null, null, null];
     if (main) out[0] = { x: main.x, y: 0, lane: 'EGO', classification: KIND[main.kind] || 'CAR_WITHOUT_TRAILER',
         state: r.assist === 'override' ? 'OVERRIDE' : 'ACTIVE' };
@@ -35,32 +47,64 @@ function guidance(turn, metres) {
     return { mode: 'MANEUVER_CAM', remaining: metres, uid: turn.uid || 0 };
 }
 
+// After a renderer write backlog the scene is made again no sooner than this.
+const RETRY_MS = 5000;
+
 class Drive3D {
     constructor(client, log) {
         this.log = log;
+        this.client = client;
         this.scene = new Scene3D(client, log);
         this.types = new SceneTypes();
         this.road = new DynamicRoad(this.scene.gaps);
+        this.off = null;
+        this.retryAt = 0;
         this.reset();
+        // What the renderer says about the scene's own objects: the frame's
+        // layer shown, or anything refused (the scene goes; the 2D HUD runs on).
+        if (typeof client.on === 'function') {
+            client.on('scene_layer', (ref, state) => {
+                if (this.built && ref === this.scene.driveLayer) this.accepted = state === 'shown';
+            });
+            client.on('scene_refused', (op, ref, reason) => this.fail('the renderer refused ' + op + ' ' + ref + ': ' + reason));
+        }
     }
+    // Shown: the scene wants the road on screen and the renderer shows
+    // its frame layer.
+    get shown() { return !!(this.built && this.wanted && this.accepted); }
     reset() {
         this.built = false;
-        this.shown = false;
+        this.wanted = false;
+        this.accepted = false;
         this.type = 'EMPTY';
         this.sample = null;
         this.sampleDyn = false;
+        this.cueKey = null;
         this.last = null;
         this.iconKey = this.ribKey = this.camKey = null;
         this.road.reset();
     }
     // The renderer is there (hello carries g65): the scene is built when
     // first wanted.
-    ready() { this.connected = true; }
+    ready() {
+        this.connected = true;
+        this.off = null;
+        this.retryAt = 0;
+    }
     // Renderer gone: its objects went with the connection.
     disconnected() {
         this.connected = false;
         this.scene.built = false;
+        this.scene.adapter.reset();
         this.reset();
+    }
+    // Something in the 3D scene failed: drop it, log why, and leave it off
+    // until the renderer connects again. Only the 3D scene stops.
+    fail(why) {
+        if (this.off) return;
+        this.off = why;
+        this.log.warn('3D scene off: ' + why);
+        try { this._teardown(); } catch (e) { this.scene.built = false; this.reset(); }
     }
     // Nothing of ours may hold the HUD while the projection does not draw
     // (off, another app, a BMW warning): the whole scene is dropped.
@@ -77,16 +121,30 @@ class Drive3D {
     // final (metres to a drive's destination, or null), projected,
     // warning (0..100 or null), speed }. now: monotonic ms.
     frame(i, now) {
-        if (!i.active || !this.connected) return this._teardown();
+        try {
+            this._frame(i, now);
+        } catch (e) {
+            this.fail('error: ' + (e && e.message || e));
+        }
+    }
+    _frame(i, now) {
+        if (!i.active || !this.connected || this.off) return this._teardown();
+        // A write backlog the renderer has not taken: the scene's state on
+        // the renderer is unknown, so it goes and is made again later.
+        if (this.scene.adapter.lost) {
+            this.log.warn('3D scene dropped: the renderer is not taking writes');
+            this._teardown();
+            this.retryAt = now + RETRY_MS;
+            return;
+        }
         if (!this.built) {
-            if (!i.on) return;
+            if (!i.on || now < this.retryAt) return;
             this.reset();
             if (!this.scene.build()) return;
             this.built = true;
         }
         const sc = this.scene, gaps = sc.gaps, r = i.on ? i.road : null;
-        const st = r && r.state;
-        const lat = st ? state030.lateral(st) : EMPTY_LAT;
+        const lat = lateralOf(r);
         const adas = !!r;
         const out = this.types.update({ roadVisible: !!i.on && (adas || !!i.routing), living: false,
             dynamicActive: adas, adas, laneLayer: false, lateralWarning: false, guidance: !!i.routing,
@@ -96,28 +154,36 @@ class Drive3D {
             sc.sceneType(out, now);
             if (out.type !== 'DYNAMIC') this.road.reset();
         }
-        this.shown = this.type !== 'EMPTY';
+        this.wanted = this.type !== 'EMPTY';
         // A new 030 sample (its stamp): the road, lanes, objects, states.
+        // Traffic030 also withdraws cars and ACC cues on the same sample
+        // when their lease runs out (the lane-only hold): that change is
+        // taken at once, with no fade, whatever the stamp.
         const stamp = r ? i.stamp : null;
-        if (stamp !== this.sample || (this.type === 'DYNAMIC') !== this.sampleDyn) {
+        const kd0 = keepDistance(r);
+        const who = roles(r);
+        const cueKey = JSON.stringify([who, !!(r && r.acc), kd0, r ? r.assist : null]);
+        const fresh = stamp !== this.sample || (this.type === 'DYNAMIC') !== this.sampleDyn;
+        if (fresh || cueKey !== this.cueKey) {
+            const cut = !fresh;
             this.sample = stamp;
             this.sampleDyn = this.type === 'DYNAMIC';
-            if (this.type === 'DYNAMIC' || this.type === 'TRANSIENT') sc.dynamic(this.road.update(r));
-            const kd = st ? state030.keepDistance(st) : 'OFF';
-            const main = roles(r)[0];
+            this.cueKey = cueKey;
+            if (fresh && (this.type === 'DYNAMIC' || this.type === 'TRANSIENT')) sc.dynamic(this.road.update(r));
+            const main = who[0];
             const mask = 'NO_MASK';
-            sc.carpet.update({ keepDistance: r && r.acc ? kd : 'OFF', lateral: lat, scene: this.type, mask,
-                target: main ? { x: main.x, egoLane: true } : null, stopLine: null, path: null }, now);
-            sc.rabbits.update(roles(r), this.type, now);
+            sc.carpet.update({ keepDistance: r && r.acc ? kd0 : 'OFF', lateral: lat, scene: this.type, mask,
+                target: main ? { x: main.x, egoLane: true } : null, stopLine: null, path: null, cut }, now);
+            sc.rabbits.update(who, this.type, now);
             sc.lateral.update({ lateral: lat, style: 'NORMAL', lcw: 'NONE', emergency: 'NONE',
-                laneChange: laneChange030(st ? st.change : 0), alg: 'OFF', scene: this.type, mask, path: null }, now);
-            if (st) for (const g of ['lsa.style', 'lcw.source', 'rga.state', 'alc.state', 'lsa.nextLanes']) gaps.hit(g);
+                laneChange: laneChange030(r ? r.change : 0), alg: 'OFF', scene: this.type, mask, path: null }, now);
+            if (r) for (const g of ['lsa.style', 'lcw.source', 'rga.state', 'alc.state', 'lsa.nextLanes']) gaps.hit(g);
         }
         // The icon: tint from the assistance, the bend warning (our formula).
         const w = i.warning === null || i.warning === undefined ? 0 : i.warning;
         if (i.warning !== null && i.warning !== undefined) gaps.hit('icon.warning');
         gaps.hit('icon.yaw');
-        const kd = st ? state030.keepDistance(st) : 'OFF';
+        const kd = kd0;
         const iconKey = [kd, JSON.stringify(lat), w, this.type].join('|');
         if (iconKey !== this.iconKey) {
             this.iconKey = iconKey;
@@ -150,4 +216,4 @@ class Drive3D {
         sc.tick(now);
     }
 }
-module.exports = { Drive3D, roles, guidance, KIND };
+module.exports = { Drive3D, roles, guidance, keepDistance, lateralOf, KIND };

@@ -113,6 +113,13 @@ The 3D scene is drawn with the Cluster renderer's 3D pipeline: smoothed
 edges (four samples a pixel), and only the parts of the scene in use
 cost the display anything.
 
+In the 3D road view the car ACC follows, its ACC carpet and the lane
+lines now show (they never appeared on the car), and a car whose data
+has run out goes at once instead of staying on the road. If the 3D scene
+fails or the Cluster renderer refuses it, only the 3D road goes; the
+rest of the HUD keeps running. The app reports the road view as shown
+only once the HUD really shows it.
+
 ## 0.2.8
 
 The turn's approach phase now follows BMW navigation's guiding step, as

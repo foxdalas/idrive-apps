@@ -93,6 +93,19 @@ class Scene3D {
             a.note('protocol', '3D scene off: the renderer lacks ' + missing.join(', '));
             return false;
         }
+        // Preflight: the whole scene made against the hello's limits with
+        // nothing sent, so a part the display would refuse stops the scene
+        // before any canvas or layer exists.
+        a.dry = [];
+        a.dryRef = 0;
+        try { this._make(); } finally { a.dry = null; a.reset(); }
+        this._make();
+        this.built = true;
+        this._applyRoad(true);
+        return true;
+    }
+    _make() {
+        const a = this.adapter;
         this.sent = new Map();
         this.camVal = a.value('vec4', this.state.camera);
         this.poseVal = a.value('vec4', [this.state.pose[0], this.state.pose[1], this.state.pose[2], 0]);
@@ -105,9 +118,8 @@ class Scene3D {
         this.textures = new Map();
         this._buildComposites();
         for (const e of this.elements) e.build();
-        this.built = true;
-        this._applyRoad(true);
-        return true;
+        // The road's parts come with the road; the preflight makes one of each.
+        if (a.dry) for (const e of road.ELEMENTS) this._roadPart(e, this._roadLayer(e), 0);
     }
     // Everything on the renderer dropped; build() makes it again.
     teardown() {
@@ -248,7 +260,7 @@ class Scene3D {
             u_DashGradient: [road.CONFIG.dashGradient], u_Opacity: [1], u_EnableColorGradient: [cs[1]],
             u_EnableColorGradient2: [cs[2]], u_ColorGradient: SETTINGS.colorMask, u_ColorGradientOffsetY: [0],
             u_MaskPosition: SETTINGS.spotMask.position, u_MaskScale: SETTINGS.spotMask.scale,
-            u_MaskFade: SETTINGS.spotMask.fading, u_Resolution: [800, 240], u_wscale: this.state.wscale };
+            u_MaskFade: SETTINGS.spotMask.fading, u_Resolution: this.adapter.caps.msaa ? [1600, 480] : [800, 240], u_wscale: this.state.wscale };
         case 'highlight': return { u_Opacity: [f.highlightOpacity] };
         case 'cover': {
             const c = f.cover || { position: 3, smoothness: 0.05, width: 100 };

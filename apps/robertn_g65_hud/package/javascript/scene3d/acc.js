@@ -182,15 +182,17 @@ class Carpet {
         const f = x.ms > 0 ? Math.min(1, Math.max(0, (now - x.start) / x.ms)) : 1;
         return x.from + (x.to - x.from) * f;
     }
-    _apply(now, force) {
+    _apply(now, force, cut) {
         if (!this.layer) return;
         const a = this.s.adapter, t = this.target;
         // Opacity 0.5 / 0 over 500 ms; once out, the length starts at 0.
+        // An expired cue (cut) goes at once.
         const op = t.on ? CFG.visibleOpacity : 0;
         if (force || !this.opacity || this.opacity.to !== op) {
             const from = force ? 0 : this._at(this.opacity, now) || 0;
-            this.opacity = { from, to: op, start: now, ms: CFG.fadeMs };
-            a.animateUniform(this.layer, 1, 1, 'u_GlobalOpacity', anim.eased([from], [op], force ? 0 : CFG.fadeMs));
+            const ms = force || (cut && !op) ? 0 : CFG.fadeMs;
+            this.opacity = { from: ms ? from : op, to: op, start: now, ms };
+            a.animateUniform(this.layer, 1, 1, 'u_GlobalOpacity', anim.eased([from], [op], ms));
         }
         // Distance: 14 ms a metre, no restart within 3 m of its end.
         const L = t.on ? t.L : this._at(this.dist, now) || 0;
@@ -220,13 +222,13 @@ class Carpet {
         const on = visible(kd) && len.carpet > 0 && i.scene !== 'EMPTY';
         this.target = { on, L: Math.round(len.carpet * 10) / 10, colour: colour(kd), source: len.source };
         this._geometry(i.path || null);
-        this._apply(now, false);
+        this._apply(now, false, !!i.cut);
         return len;
     }
     tick(now) {
         // Hidden and faded out: Distance back to 0 so it grows out again.
         const o = this.opacity, d = this.dist;
-        if (o && o.to === 0 && now >= o.start + CFG.fadeMs && d && d.to !== 0) {
+        if (o && o.to === 0 && now >= o.start + o.ms && d && d.to !== 0) {
             this.dist = { from: 0, to: 0, start: now, ms: 0 };
             this.s.adapter.animateUniform(this.layer, 1, 2, 'u_Distance', [[0, 0]]);
         }

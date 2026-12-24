@@ -67,6 +67,10 @@ function frame(ref, l) {
     return m;
 }
 
+// The most the 3D scene leaves queued on a socket the renderer is not
+// draining; past it the scene's writes are refused and the scene dropped.
+const SCENE_BACKLOG = 4 * 1024 * 1024;
+
 class ClusterRender extends EventEmitter {
     constructor(app, path) {
         super();
@@ -184,10 +188,15 @@ class ClusterRender extends EventEmitter {
         this.tracked.add(ref);
         return ref;
     }
+    // A scene object dropped: its events are not ours any more.
+    retire(ref) { this.tracked.delete(ref); }
     // A JSON message, or a binary one (type byte and body), in order with
-    // everything else. False when there is no connection to send on.
-    send(obj) {
+    // everything else. False when there is no connection to send on, or
+    // while the socket holds more than SCENE_BACKLOG unwritten (force: a
+    // drop, which always goes).
+    send(obj, force) {
         if (!this.g65 || !this.sock || this.sock.destroyed) return false;
+        if (!force && this.blocked && this.backlog() > SCENE_BACKLOG) return false;
         this._send(obj);
         return true;
     }
@@ -203,6 +212,7 @@ class ClusterRender extends EventEmitter {
     }
     sendBinary(type, body) {
         if (!this.g65 || !this.sock || this.sock.destroyed) return false;
+        if (this.blocked && this.backlog() > SCENE_BACKLOG) return false;
         const m = header(type, body.length);
         body.copy(m, 5);
         if (!this.sock.write(m)) this.blocked = true;

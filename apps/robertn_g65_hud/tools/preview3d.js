@@ -36,12 +36,15 @@ function recorder(clock) {
     const caps = { ev: 'hello', canvas: 1, values: 1, nodes: 1, draw: 1, instances: 1, render_state: 1, samplers: 1, curves: 1,
         attributes: 2, part_set: 1, part_order: 1, canvas_samples: 4, canvas_share: 1, uniform_vectors: 256,
         fragment_uniform_vectors: 224 };
-    const c = {
-        caps, ready: true, g65: true, ops,
+    // An event emitter as the real client is: tests play the renderer's
+    // scene_layer and scene_refused events through it.
+    const c = Object.assign(new (require('events').EventEmitter)(), {
+        caps, ready: true, g65: true, ops, retired: [],
         sceneRef: () => next++,
+        retire: (ref) => c.retired.push(ref),
         send: (o) => { ops.push({ t: clock(), o }); return true; },
         sendBinary: (type, body) => { ops.push({ t: clock(), bin: type, b: body.toString('base64') }); return true; }
-    };
+    });
     return c;
 }
 const EMULATOR = String.raw`
@@ -119,9 +122,9 @@ function apply(e, T) {
   switch (o.op) {
   case 'value': if (!values.has(o.ref)) values.set(o.ref, { v: o.v.split(' ').map(Number), anims: new Map() }); else { const v = values.get(o.ref); v.v = o.v.split(' ').map(Number); v.anims.clear(); } break;
   case 'asset': objs.set(o.ref, Object.assign({ kind: 'asset' }, o)); break;
-  case 'canvas': { const c = Object.assign({ kind: 'canvas', seq: seq++ }, o); c.fb = gl.createFramebuffer(); c.tex = texture(o.w, o.h, 'rgba8', null); sampler(c.tex, 'nearest');
+  case 'canvas': { const c = Object.assign({ kind: 'canvas', seq: seq++ }, o); c.k = +o.samples === 4 ? 2 : 1; c.fb = gl.createFramebuffer(); c.tex = texture(o.w * c.k, o.h * c.k, 'rgba8', null); sampler(c.tex, c.k > 1 ? 'bilinear' : 'nearest');
     gl.bindFramebuffer(gl.FRAMEBUFFER, c.fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, c.tex, 0);
-    if (+o.depth) { const rb = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, rb); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, o.w, o.h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, rb); }
+    if (+o.depth) { const rb = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, rb); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, o.w * c.k, o.h * c.k); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, rb); }
     c.copyFb = gl.createFramebuffer(); c.copy = texture(o.w, o.h, 'rgba8', null); sampler(c.copy, o.sampling, o.wrap, o.wrap);
     gl.bindFramebuffer(gl.FRAMEBUFFER, c.copyFb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, c.copy, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); objs.set(o.ref, c); canvases.push(c); break; }
@@ -196,9 +199,11 @@ function drawLayer(l, fbH, T) {
 function viewport(l, tw, th) { const x = l.x || 0, y = l.y || 0, w = l.w || tw, h = l.h || th; gl.viewport(x, th - y - h, w, h); }
 function frame(T) {
   for (const c of canvases.sort((a, b) => a.seq - b.seq)) {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, c.fb); gl.viewport(0, 0, c.w, c.h);
+    // samples 4: drawn 2x2 a pixel, the copy their box average (the
+    // bilinear tap at the centre of each 2x2 block).
+    gl.bindFramebuffer(gl.FRAMEBUFFER, c.fb); gl.viewport(0, 0, c.w * c.k, c.h * c.k);
     const cc = (c.clear || '0 0 0 0').split(' ').map(Number); gl.clearColor(cc[0], cc[1], cc[2], cc[3]); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    for (const l of ordered(layers.filter((x) => x.canvas === c.ref && objs.has(x.ref)))) { gl.viewport(0, 0, c.w, c.h); drawLayer(l, c.h, T); }
+    for (const l of ordered(layers.filter((x) => x.canvas === c.ref && objs.has(x.ref)))) { gl.viewport(0, 0, c.w * c.k, c.h * c.k); drawLayer(l, c.h, T); }
     gl.bindFramebuffer(gl.FRAMEBUFFER, c.copyFb); gl.viewport(0, 0, c.w, c.h); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
     gl.useProgram(flip); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, c.tex); gl.uniform1i(gl.getUniformLocation(flip, 's'), 0);
     gl.bindVertexArray(quad); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);

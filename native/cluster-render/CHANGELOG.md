@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+The 3D lease is judged after the client's queued messages are read. When
+the service itself was held up for more than the lease, the renewals the
+client had sent in time sat unread in the socket while the lapse was
+declared: the scene was hidden and the G65 HUD answered with a teardown
+and a full rebuild, the heaviest load there is, for a delay that was not
+its own. A lease can now outlive its 500 ms by less than the service's own
+stall and never by more ([3D lease](PROTOCOL.md#3d-lease)).
+
 The frame guard bills a target's canvases only for the time they were
 there. A target that stayed shown for its other layers while it had no
 canvas (the 3D scene dropped, the turn card left) kept the guard's clock

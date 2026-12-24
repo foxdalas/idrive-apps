@@ -5198,6 +5198,47 @@ static void hud_turn_beside_shown_scene()
     }
 }
 
+/* The 3D lease is judged after what the client already sent is read: a
+ * pass that comes late (the service's own stall) finds the renewal queued
+ * and declares no lapse. A client that sent none still lapses, at that
+ * pass and at the deadline of a pass on time. */
+static void lease_after_stall()
+{
+    const char *hello = "{\"op\":\"hello\",\"app\":\"robertn_g65_hud\",\"proto\":1,\"g65_split\":1,\"scene_lease\":1}";
+    const char *mesh = "{\"op\":\"layer\",\"ref\":3,\"target\":\"hud\",\"kind\":\"mesh\",\"y\":46,\"w\":800,\"h\":240}";
+    for (int renewal = 0; renewal < 2; renewal++) {
+        Rig r;
+        g65_rig(r);
+        Raw raw(r.path);
+        raw.send(hello);
+        raw.send(mesh);
+        r.pump(20);
+        raw.send("{\"op\":\"scene_refresh\"}");
+        r.pump(100);
+        if (renewal)
+            raw.send("{\"op\":\"scene_refresh\"}");   /* in time: 100 ms after the last one read */
+        raw.send("{\"op\":\"set\",\"ref\":3,\"opacity\":0.5}");
+        usleep(20000);
+        r.now += 450;   /* the service itself away 450 ms: 550 since the renewal it read */
+        r.pump(10);
+        const LeaseView v = lease_view(r);
+        if (renewal) {
+            ok("lease after a stall: the renewal queued in time is read first, no lapse",
+               raw.events().find("scene_expired") == std::string::npos && v.mesh_on == 1 && v.mesh_off == 0 &&
+                   raw.events().find("\"ev\":\"error\"") == std::string::npos);
+            /* and the lease runs from that pass: 500 ms on, nothing sent, it lapses */
+            r.pump(400);
+            ok("lease after a stall: still held 400 ms on", raw.events().find("scene_expired") == std::string::npos);
+            r.pump(200);
+            ok("lease after a stall: a client then silent lapses 500 ms after the pass",
+               raw.events().find("scene_expired") != std::string::npos && lease_view(r).mesh_off == 1);
+        } else {
+            ok("lease after a stall: no renewal among what was queued, lapsed at that pass",
+               raw.events().find("\"ev\":\"scene_expired\",\"epoch\":1") != std::string::npos && v.mesh_off == 1);
+        }
+    }
+}
+
 /* The guarded HUD's hand-off with the G65 3D scene (PROTOCOL.md "3D
  * composites and the hand-off"): the turn shown alone hands off; the
  * standalone client's mesh, effect and in-canvas layers made before or
@@ -7352,6 +7393,7 @@ int main()
     scene_lease_quiet();
     hud_handoff_with_scene();
     hud_turn_beside_shown_scene();
+    lease_after_stall();
     shared_canvases_owner_gone();
     legacy_geometry_aggregate();
     part_set_replay();

@@ -715,15 +715,25 @@ void Server::handle(const std::vector<pollfd> &fds, size_t first, int64_t now_ms
         Client &c = clients_[i];
         expire_hud(c, now_ms);
         expire_cover(c, now_ms);
-        expire_scene(c, now_ms);
+        const short re = fds[first + 1 + i].revents;
+        const bool readable = re & (POLLIN | POLLHUP | POLLERR);
+        /* The 3D lease is the client's: what it has already sent is read
+         * before a lapse is declared, so a pass that comes late (the
+         * service's own stall) is not charged to a client that renewed in
+         * time. The lease outlives its deadline by less than the time
+         * since the pass before this one, never by more: a pass on time
+         * finds nothing queued and judges at the deadline as ever. */
+        if (!readable)
+            expire_scene(c, now_ms);
         if (c.closing)
             continue;
-        const short re = fds[first + 1 + i].revents;
         if (re & POLLOUT)
             write_client(c);
-        if (re & (POLLIN | POLLHUP | POLLERR)) {
+        if (readable) {
             read_client(c, now_ms);
-            expire_scene(c, now_ms);   /* a composite made past the deadline */
+            /* no renewal among what was read, or a composite made past
+             * the deadline */
+            expire_scene(c, now_ms);
         }
     }
     for (size_t i = clients_.size(); i-- > 0;)

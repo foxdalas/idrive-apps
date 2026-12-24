@@ -244,6 +244,17 @@ bool Layer::animations_started() const
     return false;
 }
 
+int64_t Layer::motion_end_ms() const
+{
+    int64_t end = 0;
+    for (const auto &kv : played_) {
+        if (kv.second.a.loop || kv.second.pending || !kv.second.handle || !g_)
+            return kPlaysOn;
+        end = std::max(end, g_->animation_end_ms(kv.second.handle));
+    }
+    return end;
+}
+
 bool Layer::start_pending()
 {
     bool any = false;

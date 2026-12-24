@@ -327,6 +327,8 @@ public:
             client_.destroy(*copy_fx_);
         if (copy4_fx_)
             client_.destroy(*copy4_fx_);
+        if (copy4_filter_fx_)
+            client_.destroy(*copy4_filter_fx_);
     }
 
     bool build(const TargetSpec &t, std::string *err)
@@ -578,7 +580,9 @@ public:
         auto v = views_.find(quad);
         if (v != views_.end()) {
             v->second.r = r;
-            return frame(v->second);
+            const bool good = frame(v->second);
+            clear_depth(v->second, quad);   /* its rect may have left the surface */
+            return good;
         }
         auto it = quads_.find(quad);
         if (it == quads_.end())
@@ -663,7 +667,9 @@ public:
         auto v = views_.find(quad);
         if (v != views_.end()) {
             v->second.shown = on;
-            return ok(v->second.root->setVisibility(on && !v->second.offscreen));
+            const bool good = ok(v->second.root->setVisibility(on && !v->second.offscreen));
+            clear_depth(v->second, quad);
+            return good;
         }
         auto q = quads_.find(quad);
         return q != quads_.end() && ok(q->second.mesh->setVisibility(on));
@@ -839,7 +845,9 @@ public:
             return false;
         it->second.p = p;
         it->second.camera = camera;
-        return frame(it->second);
+        const bool good = frame(it->second);
+        clear_depth(it->second, view);   /* its rect may have left the surface */
+        return good;
     }
 
     void drop_view(int view) override
@@ -1133,6 +1141,8 @@ public:
     {
         return AnimTable<Anim>::any_due(anims_);
     }
+    int64_t animation_end_ms(int anim) const override { return AnimTable<Anim>::end_ms(anims_, anim); }
+    bool canvases_rest() const override { return true; }
 
     /* A canvas (graph.h): a colour render buffer, a depth-stencil one with
      * depth, their render target, a camera over its pixels and its first 2D
@@ -1618,11 +1628,14 @@ private:
      * pass of the canvas; replacing, not blending. */
     bool make_copy(Surface &sf, const CanvasSpec &c)
     {
-        ramses::Effect *&made = sf.scale == 1 ? copy_fx_ : copy4_fx_;
+        /* 4 samples: four exact reads a pixel, or one filtered
+         * (canvas_resolve; canvas_copy.h) */
+        const bool filter = sf.scale != 1 && gpu_.resolve_filtered();
+        ramses::Effect *&made = sf.scale == 1 ? copy_fx_ : filter ? copy4_filter_fx_ : copy4_fx_;
         if (!made) {
             ramses::EffectDescription d;
-            d.setVertexShader(sf.scale == 1 ? kCopyVs : kCopy4Vs);
-            d.setFragmentShader(sf.scale == 1 ? kCopyFs : kCopy4Fs);
+            d.setVertexShader(sf.scale == 1 ? kCopyVs : filter ? kCopy4FilterVs : kCopy4Vs);
+            d.setFragmentShader(sf.scale == 1 ? kCopyFs : filter ? kCopy4FilterFs : kCopy4Fs);
             d.setUniformSemantic("u_mvp", ramses::EEffectUniformSemantic_ModelViewProjectionMatrix);
             made = client_.createEffect(d, ramses::ResourceCacheFlag_DoNotCache);
         }
@@ -1635,7 +1648,9 @@ private:
             return false;
         sf.shown_rt = scene_->createRenderTarget(desc);
         sf.src = scene_->createTextureSampler(ramses::ETextureAddressMode_Clamp, ramses::ETextureAddressMode_Clamp,
-                                         ramses::ETextureSamplingMethod_Nearest, *sf.color);
+                                         filter ? ramses::ETextureSamplingMethod_Bilinear
+                                                : ramses::ETextureSamplingMethod_Nearest,
+                                         *sf.color);
         sf.copy_cam = scene_->createOrthographicCamera();
         sf.copy_pass = scene_->createRenderPass();
         sf.copy_group = scene_->createRenderGroup();
@@ -1705,14 +1720,21 @@ private:
         const int32_t rank = p.ranked ? p.rank : handle;
         if (want == p.grouped && (!want || rank == p.grouped_rank))
             return true;
-        ramses::RenderGroup &g = *views_[p.view].group;
+        View &v = views_[p.view];
+        ramses::RenderGroup &g = *v.group;
         if (p.grouped && want && !ok(g.removeMeshNode(*p.mesh)))
             return false;
         p.grouped_rank = rank;
-        if (want)
-            return p.grouped = ok(g.addMeshNode(*p.mesh, rank));
-        p.grouped = !ok(g.removeMeshNode(*p.mesh));
-        return !p.grouped;
+        bool good;
+        if (want) {
+            good = p.grouped = ok(g.addMeshNode(*p.mesh, rank));
+        } else {
+            p.grouped = !ok(g.removeMeshNode(*p.mesh));
+            good = !p.grouped;
+        }
+        if (p.depth)
+            clear_depth(v, p.view);   /* the view's first or last part that tests depth, drawn or not */
+        return good;
     }
     /* Its state (AnimTable) and the objects of the one playing. */
     struct Anim : AnimState {
@@ -2084,12 +2106,18 @@ private:
         layout_dirty_ = true;   /* their passes and views at their new bases */
     }
 
-    /* A view clears depth when one of its parts tests it. */
+    /* A view clears depth when one of its parts tests it; in a canvas, only
+     * while such a part is drawn after the clear (view_clears_depth()): in
+     * its render group, the view shown and inside the canvas. */
     void clear_depth(View &v, int view)
     {
-        bool depth = false;
+        bool any = false, drawn = false;
         for (const auto &kv : parts_)
-            depth = depth || (kv.second.view == view && kv.second.depth);
+            if (kv.second.view == view && kv.second.depth) {
+                any = true;
+                drawn = drawn || kv.second.grouped;
+            }
+        const bool depth = view_clears_depth(v.surface != 0, any, drawn && v.shown && !v.offscreen);
         if (depth != v.depth)
             v.pass->setClearFlags(depth ? ramses::EClearFlags_Depth : ramses::EClearFlags_None);
         v.depth = depth;
@@ -2354,7 +2382,7 @@ private:
     static constexpr const char *kCopyFs = "#version 100\nprecision mediump float;\nuniform sampler2D u_src;\n"
                                            "varying vec2 v_p;\nvoid main() {\n"
                                            "    gl_FragColor = texture2D(u_src, vec2(v_p.x, 1.0 - v_p.y));\n}\n";
-    ramses::Effect *copy_fx_ = nullptr, *copy4_fx_ = nullptr;
+    ramses::Effect *copy_fx_ = nullptr, *copy4_fx_ = nullptr, *copy4_filter_fx_ = nullptr;
 
     ramses::RamsesClient &client_;
     Ramses19Gpu &gpu_;

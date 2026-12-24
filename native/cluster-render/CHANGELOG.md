@@ -2,6 +2,45 @@
 
 ## Unreleased
 
+A canvas nothing moves in is no longer drawn every frame. The display drew
+every canvas without `once` 60 times a second while something shown sampled
+it, whether or not its picture changed: the G65 HUD's two 4-sample canvases
+are 115 Mpx a second of the instrument cluster's GPU, standing at a light as
+much as driving. Now such a canvas rests while no animation plays in it (of
+its layers, or of a value they follow) and no canvas it samples moves: the
+display draws it in the flushes that change something in it and not in
+between, and every frame again from the flush that starts the next
+animation, until a second after that one's last key
+(`canvas_rest_ms`, 0 to have it as before). The picture is the same; a
+client changes nothing, and `once` means what it did
+([Canvases](PROTOCOL.md#canvases), "At rest"). A looping animation or
+`time` 1 keeps a canvas drawn every frame. The frame guard counts a resting
+canvas by its draws. On iDrive 8 nothing changes. `make bench` prints what
+the display draws in the HUD's canvases: with the car standing 0 Mpx/s for
+115 before, with the scene moving 115 as before.
+
+A mesh layer in a canvas that draws nothing no longer clears the canvas's
+depth buffer. Each mesh layer with a depth-testing part cleared depth at
+the start of its pass, drawn or not, and in a canvas of 4 samples that is
+four times the canvas's pixels a layer a frame: the G65 HUD keeps an
+element a layer, most of them hidden at any time, and 7 of its 14 clears a
+frame (323 Mpx a second of 645, by `make bench`'s count of the passes) were
+for layers with nothing to draw. Nothing drawn changes: a layer that
+tests depth clears it first, as before (iDrive 7; on a target itself, and
+on iDrive 8, as before).
+
+`canvas_resolve = filter` (cluster-render.conf, iDrive 7) resolves a canvas
+of 4 samples with one bilinear sample a pixel in place of four exact
+reads: a quarter of the copy pass's texture reads. It is off: a GPU's
+filter rounds the average its own way (Mesa's is one step of 255 low on
+more than half of a noise picture's values, and the same wherever a
+pixel's four samples are equal), so the default stays the exact copy until
+the two have been compared on a car.
+
+The service's render pass takes less from the heap with canvases on a
+target: under the G65 HUD's load 1,252 allocations a second for 1,576, and
+187 for 345 with the car standing (`make bench`).
+
 ## 0.11.10
 
 A canvas of 4 samples is at most 1024 a side. It is drawn in buffers of

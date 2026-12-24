@@ -3,15 +3,17 @@
 // Records what the G65 HUD app (apps/robertn_g65_hud) writes to the service
 // during a drive, for test/g65_bench.cpp to replay (make bench):
 //
-//   node tools/g65_trace.js OUT [SECONDS] [APP_DIR]
+//   node tools/g65_trace.js OUT [SECONDS] [APP_DIR] [drive|still]
 //
 // The whole app runs against build/host/host_service (the guarded HUD of
 // 030), on the app's own test bus (its test/fixture.js). The drive: the 3D
 // road view on, a Traffic030 sample every 100 ms with the ego's offset in
 // its lane and the followed car moving, guidance active with the distance
 // to the turn falling once a second, a new turn every 8 s and the lane row
-// changing every 4 s. A proxy socket between the two keeps every write of
-// the app with its time.
+// changing every 4 s. `still` records the car standing instead: the same
+// scene with every sample the same (the ego in the middle of its lane, the
+// followed car 32 m ahead), no guidance. A proxy socket between the two
+// keeps every write of the app with its time.
 //
 // The trace: "CRTRACE1", then for each write u32 ms since the first | u32
 // length | the bytes (little-endian).
@@ -19,8 +21,9 @@ const fs = require('fs'), net = require('net'), path = require('path');
 
 const OUT = process.argv[2], SECONDS = +(process.argv[3] || 40);
 const APP = path.resolve(process.argv[4] || path.join(__dirname, '../../../apps/robertn_g65_hud'));
-if (!OUT || !(SECONDS > 0)) {
-    console.error('usage: node g65_trace.js OUT [SECONDS] [APP_DIR]');
+const STILL = process.argv[5] === 'still';
+if (!OUT || !(SECONDS > 0) || (process.argv[5] && !STILL && process.argv[5] !== 'drive')) {
+    console.error('usage: node g65_trace.js OUT [SECONDS] [APP_DIR] [drive|still]');
     process.exit(2);
 }
 const F = require(path.join(APP, 'test/fixture'));
@@ -39,7 +42,7 @@ function bus(ms) {
 // sample every 100 ms: the playout knows which side is left only after two
 // lane changes, so the bus alone leaves the lane offset out.
 function view(stamp) {
-    const t = stamp / 10;
+    const t = STILL ? 0 : stamp / 10;
     return { width: 3.6, offset: .35 * Math.sin(t * .6), sign: 1,
         sides: [{ id: 8, center: 3.6, width: 3.6 }, { id: 6, center: -3.6, width: 3.6 }], acc: true, gap: 2,
         assist: 'active', assistGap: 2, left: 1, right: 1, change: 0, phase: 1, alpha: 1,
@@ -88,9 +91,9 @@ const OTHER_LANES = { rows: [{ recommendedCarPositionLaneIndex: 1, lanes: [
         const start = Date.now();
         feed = setInterval(() => ctx.emit('cyclicSceneUpdate', bus(Date.now() - start)), 100);
         await until(() => h.drive3d.shown && h.drawn(), 'the 3D road shown', 8000);
-        ctx.emit('guidanceState', 'ACTIVE');
+        if (!STILL) ctx.emit('guidanceState', 'ACTIVE');
         let metres = 900, n = 0;
-        tick = setInterval(() => {
+        if (!STILL) tick = setInterval(() => {
             metres = metres > 50 ? metres - 25 : 900;
             n++;
             const right = n % 16 < 8;

@@ -116,6 +116,16 @@ bool crs::service_config(const cld::Config &cfg, int generation, ServiceConfig *
     sc.frame_guard.gpu_px = (uint64_t)budget_mpx * 1000000;
     sc.frame_guard.cpu_us = (uint64_t)budget_cpu * 1000;
     sc.frame_guard.recover_ms = recover;
+    const long canvas_rest = cfg.num("canvas_rest_ms");
+    if (canvas_rest < 0 || canvas_rest > 60000) {
+        *err = "canvas_rest_ms (0-60000) out of range";
+        return false;
+    }
+    sc.canvas_rest_ms = canvas_rest;
+    if (cfg.str("canvas_resolve") != "fetch" && cfg.str("canvas_resolve") != "filter") {
+        *err = "canvas_resolve is fetch or filter";
+        return false;
+    }
     sc.vertex_uniform_vectors = (uint32_t)vertex_vectors;
     sc.fragment_uniform_vectors = (uint32_t)fragment_vectors;
     const long shader_pace = cfg.num("shader_pace_ms"), shader_burst = cfg.num("shader_burst");

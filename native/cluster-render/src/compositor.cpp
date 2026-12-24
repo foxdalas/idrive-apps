@@ -871,7 +871,7 @@ void Compositor::guard_frames(int ti, Target &t, int64_t now_ms, uint64_t cpu_us
             continue;
         /* drawn once too: its redraws count (drawn_px) and are held */
         any = true;
-        if (!cv.spec().once && !cv.paced() && cv.due())
+        if (cv.every_frame() && cv.due())
             every += cv.draw_pixels();
     }
     /* only the service's own canvases slow down: none, nothing to guard,
@@ -1134,7 +1134,8 @@ void Compositor::arrange_canvases(int ti)
         CanvasEntry &c = ck.second;
         if (c.canvas->target() != ti || !c.canvas->attached())
             continue;
-        std::vector<Entry *> order;
+        std::vector<Entry *> &order = canvas_order_scratch_;
+        order.clear();
         for (auto &kv : c.layers)
             if (kv.second.layer->attached())
                 order.push_back(&kv.second);
@@ -1433,22 +1434,69 @@ void Compositor::enable_canvases(int ti, Target &t)
     /* Sampled by a drawn layer on screen, or by a drawn layer in a canvas
      * that is; a layer in a canvas samples only canvases made before its
      * own (bind()), so the newest first. */
-    std::set<uint32_t> wanted;
+    std::vector<uint32_t> &wanted = canvas_wanted_scratch_;
+    wanted.clear();
     for (const auto &kv : layers_)
         if (kv.second.drawn && kv.second.layer->target() == ti)
             for (const auto &b : kv.second.binds)
-                wanted.insert(b.second);
+                if (canvases_.count(b.second))
+                    wanted.push_back(b.second);
     for (auto ck = canvases_.rbegin(); ck != canvases_.rend(); ++ck) {
         if (ck->second.canvas->target() != ti)
             continue;
-        const bool on = wanted.count(ck->first) != 0;
+        const bool on = std::find(wanted.begin(), wanted.end(), ck->first) != wanted.end();
         if (on)
             for (const auto &kv : ck->second.layers)
                 if (kv.second.drawn)
                     for (const auto &b : kv.second.binds)
-                        wanted.insert(b.second);
+                        if (canvases_.count(b.second))
+                            wanted.push_back(b.second);
         if (ck->second.canvas->enable(on))
             t.dirty = true;
+    }
+}
+
+void Compositor::rest_canvases(int ti, const Target &t, int64_t now_ms)
+{
+    /* A canvas samples only canvases made before it (bind()), which come
+     * first here: whether one moves is known before what samples it. */
+    for (auto &ck : canvases_) {
+        CanvasEntry &c = ck.second;
+        Canvas &cv = *c.canvas;
+        if (cv.target() != ti)
+            continue;
+        c.moving = false;
+        c.rest_at_ms = -1;
+        if (!cv.attached() || cv.spec().once)
+            continue;
+        /* when the last thing that moves by itself in what it draws has
+         * ended: its drawn layers' animations, those of the values they
+         * follow, and the canvases they sample */
+        int64_t end = canvas_rest_ms_ > 0 && t.graph && t.graph->canvases_rest() ? 0 : kPlaysOn;
+        for (const auto &kv : c.layers) {
+            const Entry &e = kv.second;
+            if (!e.drawn || end == kPlaysOn)
+                continue;
+            end = std::max(end, e.layer->motion_end_ms());
+            for (const auto &l : e.links) {
+                auto v = values_.find(l.second);
+                if (v == values_.end())
+                    continue;
+                for (const auto &a : v->second.anims)
+                    end = std::max(end, t.graph && a.second.handle ? t.graph->animation_end_ms(a.second.handle)
+                                                                   : kPlaysOn);
+            }
+            for (const auto &b : e.binds) {
+                auto o = canvases_.find(b.second);
+                if (o != canvases_.end() && o->second.moving)
+                    end = kPlaysOn;
+            }
+        }
+        /* with no animation at all (0) it rests at once */
+        c.moving = end == kPlaysOn || (end > 0 && now_ms - end < canvas_rest_ms_);
+        if (c.moving && end != kPlaysOn)
+            c.rest_at_ms = end + canvas_rest_ms_;
+        cv.rest(!c.moving, now_ms);
     }
 }
 
@@ -2942,6 +2990,15 @@ void Compositor::render(int64_t now_ms)
                     static_cast<VideoLayer *>(kv.second.layer.get())->on_screen_again(now_ms);
         }
         t.flushing = flushing;
+        /* On the display now (the scene was loaded but not shown, or off
+         * for a pop-up): a resting canvas is drawn once more, whatever the
+         * display did with a draw asked while it drew nothing of the scene. */
+        const bool shown = slots_->status((int)ti).state == TargetState::Shown;
+        if (shown && !t.shown && !canvases_.empty())
+            for (auto &ck : canvases_)
+                if (ck.second.canvas->target() == (int)ti)
+                    ck.second.canvas->shown_again();
+        t.shown = shown;
         if ((!t.graph && !t.file) || !flushing) {
             /* not drawn: no canvas of its costs the display anything */
             t.guard.idle(now_ms);
@@ -2982,8 +3039,11 @@ void Compositor::render(int64_t now_ms)
                : t.alert_since < 0 ? t.uncover_since
                                    : std::min(t.uncover_since, t.alert_since);
     };
-    std::stable_sort(render_order_.begin(), render_order_.end(),
-                     [&since](int a, int b) { return since(a) < since(b); });
+    /* a handful of targets, in place and stable (std::stable_sort takes a
+     * buffer from the heap at every pass) */
+    for (size_t i = 1; i < render_order_.size(); i++)
+        for (size_t k = i; k > 0 && since(render_order_[k]) < since(render_order_[k - 1]); k--)
+            std::swap(render_order_[k], render_order_[k - 1]);
     render_order_.insert(render_order_.end(), render_later_.begin(), render_later_.end());
     refill_keys(now_ms);
     for (int ti : render_order_) {
@@ -3088,10 +3148,11 @@ void Compositor::render_target(int ti, Target &t, int64_t now_ms)
     if (!hold && !canvases_.empty()) {
         arrange_canvases(ti);
         enable_canvases(ti, t);
-        std::set<uint32_t> &changed = canvas_changed_scratch_;
+        /* a few ids: a vector kept between passes, searched as it is */
+        std::vector<uint32_t> &changed = canvas_changed_scratch_;
         changed.clear();
         for (const Asset *a : staged_assets)
-            changed.insert(a->id());
+            changed.push_back(a->id());
         for (auto &ck : canvases_) {
             Canvas &cv = *ck.second.canvas;
             if (cv.target() != ti || !cv.attached())
@@ -3101,7 +3162,7 @@ void Compositor::render_target(int ti, Target &t, int64_t now_ms)
                 if (!l->attached())
                     continue;
                 for (const auto &b : kv.second.binds)
-                    if (changed.count(b.second))
+                    if (std::find(changed.begin(), changed.end(), b.second) != changed.end())
                         cv.touch();
                 const Stage s = l->stage(now_ms);
                 if (s == Stage::Idle)
@@ -3113,8 +3174,11 @@ void Compositor::render_target(int ti, Target &t, int64_t now_ms)
             }
             /* what samples it draws again only when it is drawn now */
             if (cv.draws_at(now_ms))
-                changed.insert(ck.first);
+                changed.push_back(ck.first);
         }
+        /* whether each rests, once its layers have staged: an animation one
+         * of them started now ends the rest in this flush, not the next */
+        rest_canvases(ti, t, now_ms);
         for (auto &ck : canvases_) {
             Canvas &cv = *ck.second.canvas;
             if (cv.target() != ti)
@@ -3223,6 +3287,8 @@ bool Compositor::flush(int ti, Target &t, int64_t now_ms)
     const bool keyed = governor_.cap() != 0;
     if (t.graph)
         t.graph->key_allowance(!keyed ? UINT64_MAX : uint64_t(std::max<int64_t>(0, t.key_tokens)));
+    if (t.graph)
+        t.graph->clock(now_ms);   /* the animations this flush makes start now */
     /* A graph over a file flushes the file's scene, edits and all. */
     const StageTimes::Mark m = StageTimes::now();
     const bool ok = t.graph ? t.graph->flush(++t.tag) : t.file->flush(++t.tag);
@@ -3794,8 +3860,11 @@ int64_t Compositor::wake_in_ms(int64_t now_ms) const
             if (slots_->flushing(cv.target()) && !holds(targets_[cv.target()])) {
                 at(cv.wake_in_ms(now_ms));
                 /* drawn every frame: its cost sampled for the frame guard */
-                if (!cv.spec().once && !cv.paced() && cv.due())
+                if (cv.every_frame() && cv.due())
                     at(kGuardSampleMs);
+                /* what moves in it ends: it rests from then (rest_canvases()) */
+                if (ck.second.rest_at_ms >= 0)
+                    at(std::max<int64_t>(1, ck.second.rest_at_ms - now_ms));
             }
         }
     for (size_t ti = 0; ti < targets_.size(); ti++) {

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.10
+
 A canvas of 4 samples is at most 1024 a side. It is drawn in buffers of
 twice each side, and a 2048x64 one passed every check and asked the
 display for 4096-wide colour and depth buffers, past the 2048 that

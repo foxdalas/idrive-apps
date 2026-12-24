@@ -2,22 +2,20 @@
 
 ## Unreleased
 
+## 0.4.0
+
+Experimental Road view uses fresh driver assistance signals for lane
+markings, lane change arrows, the emergency corridor, lane change
+warning bands and the motorway lane layer. A steering takeover or lane
+departure warning temporarily hides the road. The app does not highlight
+cars by assistance object ID because the IDs have not been verified on
+the car. Road view remains off by default.
+
+Optional road recording now logs source availability, sample timing and
+the reasons for discarding lane geometry. It also checks older lane
+marking feeds. Turn recording off after the test.
+
 ## 0.3.0
-Road view now reads the driver assistance's own display state while it
-is on: the lane change arrow follows the active lane guidance and the
-arrows the car asks for, the emergency corridor band, the lane change
-warning band with the car it warns about, the hands-off walls, the
-lane-guiding car ahead, the lane-keeping lines' state, and on motorways
-the lane layer. Each element shows only while its data is fresh and
-goes within a second when the data stops. A takeover or lane departure
-warning from the steering assistant clears the road view so the BMW
-warning stays alone. These sources are not yet verified in a car; the
-log records their raw values for calibration.
-Road recording (Record road, off by default) now also logs why the
-car's lane geometry is rejected: the raw invalid masks of RoadModel and
-LaneBoundaries, the curvature underneath them, whether each road source
-is available, how often it arrives, and the older lane-marking feeds.
-It adds no log lines and changes nothing on screen.
 
 With the Cluster renderer that is installed now, the HUD keeps drawing
 the turn and lanes in the new layout instead of stopping; standing over

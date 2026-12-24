@@ -283,10 +283,10 @@ SAND DriverAssistanceLateral (`g65scene/data-map.md` §2, §4.2):
 
 | 030 source | G65 input | Scene element |
 |---|---|---|
-| AssistedDrivingViewLateralFunctionInput `algFunctionStates` | activeLaneGuidingState: STANDBY / GAPSYNC_REQUEST → UPCOMING, SELECTED / COMPLETED (+ LATERALOFFSET) → SELECTED; `algObjectIDAhead1` | ALC arrow colour, side and size; lane-guiding rabbit (slot 2) |
+| AssistedDrivingViewLateralFunctionInput `algFunctionStates` | activeLaneGuidingState: STANDBY / GAPSYNC_REQUEST → UPCOMING, SELECTED / COMPLETED (+ LATERALOFFSET) → SELECTED; `algObjectIDAhead1` | ALC arrow colour, side and size (the lane-guiding rabbit is off, see below) |
 | same, `lsaFunctionStates.lsaState` 22 / 21 | emergencyLaneState LEFT / RIGHT | RGA band and the 0.25 m offset |
 | same, `swaFunctionStates.swaPhase` | laneChangeState: PREPARATION → SEARCH, LANECHANGE → ACTIVE, CANCELLATION → BLOCKED (used when it reports a change; else SichtAbsicht) | ALC arrow, LSA LANE_CHANGE_ACTIVE |
-| AssistedDrivingViewLateralCollisionAvoidance `statusLaneChangeWarning` | neighborLaneWarning: ACUTE on one side, function active; its first object found | LCW band, LCW rabbit (slot 3) |
+| AssistedDrivingViewLateralCollisionAvoidance `statusLaneChangeWarning` | neighborLaneWarning: ACUTE on one side, function active; its objects | LCW band (the LCW rabbit is off, see below) |
 | DisplayDriverAssistanceLateralCoordinated `displayArrows` | which side the arrow shows (none or both: hidden) | ALC arrow |
 | same, `displayHooSymbol` | keepLaneStyle: ACTIVE → HOO, READY → HOO_AVAILABLE | hands-off walls |
 | same, `displayLaneMarkings` | KeepLaneState: STANDARD → ACTIVE, REDUCED → STANDBY, EMPHASIZED → WARNING | LSA lines |
@@ -301,7 +301,10 @@ the same E2E counter), a source time that goes back or arrives more than
 (which have no source time), 2 s for the street type. A takeover or an
 emphasized lane marking keeps the road withdrawn 2 s after its last
 sample unless a fresh one ends it. Rabbits are found by ID among the
-SichtAbsicht objects; an ID not there draws no rabbit. Nothing runs per
+SichtAbsicht objects, and only on the side their state names; until a
+drive shows that these IDs are SichtAbsicht's, the two rabbits are off
+(`ID_RABBITS` in `scene3d/drive.js`) and the matches are logged as
+`3D scene ids: …` (12 lines a run). Nothing runs per
 frame: the HUD tick samples the newest values. roadSegmentUpdate is large;
 if it arrives more often than every 250 ms it is unsubscribed for the run.
 

@@ -259,14 +259,29 @@ class Projection {
         // While nothing can be drawn and nothing moves, a timer tick only
         // renews the heartbeat and polls the claim; any change of a source,
         // a setting, the renderer or the navigation ticks at once anyway.
-        this.tickTimer = setInterval(() => {
-            if (this.idleUntil && Nav.mono() < this.idleUntil && !this.sources.traffic.road) return;
-            this._tick();
-        }, 50);
+        this._arm(50);
+    }
+    // The tick timer: every 50 ms; while idle, as before, a tick only
+    // once the idle interval is over, and with Road view off (no traffic
+    // sample can arrive to end it early) no wake-up before then either.
+    _arm(ms) {
+        clearTimeout(this.tickTimer);
+        this.timerMs = ms;
+        this.tickTimer = setTimeout(() => {
+            this.tickTimer = null;
+            if (!this.started) return;
+            if (!(this.idleUntil && Nav.mono() < this.idleUntil && !this.sources.traffic.road)) this._tick();
+            if (this.started && !this.tickTimer) this._arm(this._timerMs());
+        }, ms);
+    }
+    _timerMs() {
+        if (!this.idleUntil || this.sources.traffic.active) return 50;
+        return Math.max(50, Math.min(QUIET_MS, this.idleUntil - Nav.mono()));
     }
     stop() {
         this.started = false;
-        clearInterval(this.tickTimer);
+        clearTimeout(this.tickTimer);
+        this.tickTimer = null;
         if (this.navTick) clearImmediate(this.navTick);
         this.navTick = null;
         this.sources.stop();
@@ -413,6 +428,8 @@ class Projection {
             this._speedTest();
             // The speed-test cover's renderer lease is 500 ms: no idle ticks while it is up.
             this.idleUntil = this._quiet(p) && !this.coverAllowed ? now + (this.sources.traffic.trace ? 100 : QUIET_MS) : 0;
+            // No longer idle (or Road view on): back to 50 ms at once.
+            if (this.tickTimer && this.timerMs > 50 && this._timerMs() === 50) this._arm(50);
             this._status();
         } catch (e) {
             this.log.error('HUD tick: ' + (e.stack || e));

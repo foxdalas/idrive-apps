@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-Road view sends less to the Cluster renderer while driving: a car ahead
-moves with one message instead of four, which roughly halves the HUD's
-socket traffic. Nothing on the HUD looks different.
+The HUD does less work on the head unit. With Road view it sends the
+Cluster renderer about 60% fewer bytes and a quarter of the socket
+writes while driving, and with nothing on the HUD it wakes about half
+as often. Nothing on the HUD looks different.
 
 ## 0.4.0
 

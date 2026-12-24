@@ -4576,6 +4576,80 @@ static void frame_guard_pace_refused()
                                                          canvas() && !canvas()->paced);
 }
 
+/* A pace whose passes do not all take it and whose putting back fails
+ * too (Graph::pace_mixed()): the canvas knows its passes are mixed,
+ * redraws them at each stage so none stops drawing, and asks again
+ * kPaceRetryMs apart until a call takes on every pass, also when the
+ * guard has gone back to every frame meanwhile; on both the way to
+ * paced and the way back. */
+static void frame_guard_pace_mixed()
+{
+    CanvasSpec spec;
+    spec.w = 320;
+    spec.h = 160;
+    FakeGraph g;
+    Canvas cv(99, 0, spec);
+    ok("pace mixed: attached", cv.attach(&g));
+    auto fc = [&]() -> const FakeCanvas & { return g.pending.canvases.begin()->second; };
+    /* from every frame: one pass refuses, and putting it back refuses */
+    g.refuse_pass = 100;
+    g.refuse_rollback = 100;
+    cv.pace(20);
+    int64_t t = 100;
+    for (int i = 0; i < 3; i++, t += 100)
+        cv.stage(t);
+    ok("pace mixed: its passes mixed, known so, asked again", cv.pace_mixed() && cv.pace_pending() &&
+                                                                  fc().mixed && fc().pace_calls == 4);
+    ok("pace mixed: redrawn at each stage meanwhile, counted as drawn every frame",
+       fc().redraws == 3 && cv.drew() && cv.paced() == 0);
+    ok("pace mixed: woken a frame apart", cv.wake_in_ms(t) == Canvas::kMixedRedrawMs);
+    /* staged every frame, asked no more often than kPaceRetryMs */
+    const int calls = fc().pace_calls;
+    for (int i = 0; i < 5; i++)
+        cv.stage(t - 90 + 16 * i);
+    ok("pace mixed: redrawn each frame, asked again 100 ms apart at most",
+       fc().redraws == 8 && fc().pace_calls == calls);
+    /* the guard back to every frame: want and the last pace taken agree,
+     * yet the passes are still mixed (the one paced now refusing), so it
+     * is not left there */
+    g.refuse_pass_at = 0;
+    cv.pace(0);
+    t += 100;
+    cv.stage(t);
+    ok("pace mixed: back to every frame refused too, still mixed and asked",
+       cv.pace_mixed() && cv.pace_pending() && fc().pace_calls == calls + 2 && fc().redraws == 9);
+    /* the renderer takes the next call: every pass every frame again */
+    g.refuse_pass = g.refuse_rollback = 0;
+    g.refuse_pass_at = -1;
+    t += 200;
+    cv.stage(t);
+    ok("pace mixed: repaired, every pass drawn every frame", !cv.pace_mixed() && !cv.pace_pending() && !fc().mixed &&
+                                                                 !fc().paced && fc().once == std::vector<bool>(3, false));
+    const int redraws = fc().redraws;
+    cv.stage(t + 100);
+    ok("pace mixed: then no redraw is asked", fc().redraws == redraws && cv.wake_in_ms(t + 100) == -1);
+    /* the way back: paced, then a return to every frame left mixed */
+    cv.pace(20);
+    cv.stage(t += 100);
+    ok("pace mixed: paced", cv.paced() == 20 && !cv.pace_pending() && fc().once == std::vector<bool>(3, true));
+    g.refuse_pass = 2;
+    g.refuse_rollback = 2;
+    cv.pace(0);
+    ok("pace mixed: a return to every frame left mixed, redrawn", cv.pace_mixed() && cv.paced() == 0 && fc().mixed);
+    const int before = fc().redraws;
+    cv.stage(t += 16);
+    ok("pace mixed: redrawn while mixed", fc().redraws == before + 1);
+    cv.stage(t += 100);
+    ok("pace mixed: then every frame, all passes agreeing", !cv.pace_mixed() && !cv.pace_pending() &&
+                                                               fc().once == std::vector<bool>(3, false));
+    /* a refusal put back whole is not mixed: drawn as it was, asked again */
+    g.refuse_pass = 1;
+    cv.pace(20);
+    ok("pace mixed: a refusal put back whole is not mixed", !cv.pace_mixed() && cv.pace_pending() && cv.paced() == 0 &&
+                                                                fc().once == std::vector<bool>(3, false));
+    cv.detach(true);
+}
+
 /* The frame guard holds canvases drawn once too: one redrawn for each
  * change of its layer, changes every 10 ms past a budget of 1 Mpx/s, is
  * redrawn at most 30 times a second once the guard steps (the changes in
@@ -6942,6 +7016,7 @@ int main()
     part_set_replay();
     uniform_count();
     frame_guard_pace_refused();
+    frame_guard_pace_mixed();
     frame_guard_once_canvases();
     frame_guard_over_socket();
     animations_after_a_reconnect();

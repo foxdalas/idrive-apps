@@ -86,6 +86,11 @@ public:
     uint32_t pace_asked() const { return want_; }
     bool pace_pending() const;
     static const int64_t kPaceRetryMs = 100;
+    /* Its passes left mixed by a failed pace and a failed putting back
+     * (Graph::pace_mixed()): redrawn every frame, at most this far apart,
+     * and asked again until every pass agrees. */
+    bool pace_mixed() const { return mixed_; }
+    static const int64_t kMixedRedrawMs = 16;
     /* Whether it is drawn in a flush now: every frame while enabled; paced,
      * enabled and its time come; drawn once, changed and (held to a rate
      * by pace()) its time come. */
@@ -120,6 +125,8 @@ private:
      * the rate it is drawn at by that */
     uint32_t want_ = 0, fps_ = 0;
     bool applied_ = false, pace_logged_ = false, drew_ = false;
+    bool mixed_ = false;            /* Graph::pace_mixed() after its last refusal */
+    int64_t pace_tried_ms_ = -1;    /* its last pace_canvas() while mixed */
     int64_t drawn_ms_ = -1;   /* its last paced redraw */
     void apply_pace();
 };

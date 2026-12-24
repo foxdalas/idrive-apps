@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+A canvas whose pace change failed on one pass, and whose putting back
+failed too, no longer stops drawing. Before, a canvas going from every
+frame to paced was never redrawn while its retries failed. When the guard
+went back to every frame, the request and the last pace taken agreed, so
+the mixed passes were never repaired. Both RAMSES backends now report
+mixed passes. The canvas redraws every frame while its passes are mixed,
+counts as drawn every frame, and asks again every 100 ms until every pass
+agrees.
+
 The uniform count reads a `#define` used as an array size whole. Before,
 `#define LANES 2 + 1` counted 2. Now an expression, a function-like macro,
 an empty value or a continued line sizes no array, so a part that uses one

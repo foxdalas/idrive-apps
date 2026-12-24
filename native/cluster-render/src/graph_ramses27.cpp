@@ -1240,6 +1240,12 @@ public:
         return false;
     }
 
+    bool pace_mixed(int canvas) const override
+    {
+        auto it = canvases_.find(canvas);
+        return it != canvases_.end() && it->second.pace_mixed;
+    }
+
     bool read_canvas(int canvas, CanvasReadback *out) const override
     {
         auto it = canvases_.find(canvas);

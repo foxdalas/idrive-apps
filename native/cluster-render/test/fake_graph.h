@@ -79,8 +79,12 @@ struct FakeCanvas {
     CanvasSpec spec;
     int redraws = 0;   /* redraw() calls */
     bool enabled = true;   /* enable_canvas() */
-    bool paced = false;    /* pace_canvas() */
+    bool paced = false;    /* pace_canvas(), taken by every pass */
     int pace_calls = 0;
+    /* each pass's render-once, as a backend has them (its copy and two
+     * passes); mixed: they disagree, putting them back having failed */
+    std::vector<bool> once = std::vector<bool>(3, false);
+    bool mixed = false;
 };
 
 struct FakePart {
@@ -142,6 +146,10 @@ public:
     bool refuse_textures = false;  /* immutable_texture() refused, as a backend without the format */
     bool refuse_canvases = false;  /* canvas() refused */
     int refuse_pace = 0;           /* pace_canvas() calls refused, from the next */
+    /* pace_canvas() calls in which one pass (refuse_pass_at; -1: the
+     * last) refuses, the others taking it; and calls whose putting back
+     * refuses too (on the first pass), which can leave the passes mixed */
+    int refuse_pass = 0, refuse_rollback = 0, refuse_pass_at = -1;
     bool refuse_glyphs = false;    /* glyph_buffer() refused, as a backend without glyph runs */
     bool refuse_glyph_writes = false;   /* glyphs() refused */
     int glyph_refusals = 0;             /* glyphs() calls refused for it */
@@ -590,13 +598,42 @@ public:
         auto it = pending.canvases.find(c);
         if (it == pending.canvases.end() || it->second.spec.once)
             return false;
-        it->second.pace_calls++;
+        FakeCanvas &cv = it->second;
+        cv.pace_calls++;
         if (refuse_pace > 0) {   /* as a backend whose passes did not all take it, put back */
             refuse_pace--;
             return false;
         }
-        it->second.paced = paced;
-        return true;
+        if (cv.paced == paced && !cv.mixed)
+            return true;
+        /* pass by pass, as the backends do */
+        const bool pass_refused = refuse_pass > 0;
+        if (pass_refused)
+            refuse_pass--;
+        const size_t refused_at = refuse_pass_at < 0 ? cv.once.size() - 1 : (size_t)refuse_pass_at;
+        for (size_t i = 0; i < cv.once.size(); i++)
+            if (!(pass_refused && i == refused_at))
+                cv.once[i] = paced;
+        if (!pass_refused) {
+            cv.paced = paced;
+            cv.mixed = false;
+            return true;
+        }
+        const bool rollback_refused = refuse_rollback > 0;
+        if (rollback_refused)
+            refuse_rollback--;
+        for (size_t i = 0; i < cv.once.size(); i++)
+            if (!(rollback_refused && i == 0))
+                cv.once[i] = cv.paced;
+        cv.mixed = false;
+        for (bool o : cv.once)
+            cv.mixed |= o != cv.once[0];
+        return false;
+    }
+    bool pace_mixed(int c) const override
+    {
+        auto it = pending.canvases.find(c);
+        return it != pending.canvases.end() && it->second.mixed;
     }
     bool enable_canvas(int c, bool on) override
     {

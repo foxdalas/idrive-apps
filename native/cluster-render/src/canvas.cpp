@@ -63,6 +63,7 @@ public:
     }
     bool part_order(int part, int32_t rank) override { return g_->part_order(part, rank); }
     bool pace_canvas(int canvas, bool paced) override { return g_->pace_canvas(canvas, paced); }
+    bool pace_mixed(int canvas) const override { return g_->pace_mixed(canvas); }
     bool geometry(int part, const Geometry &g) override { return g_->geometry(part, g); }
     bool pose(int part, const Pose &p) override { return g_->pose(part, p); }
     void drop_part(int part) override { g_->drop_part(part); }
@@ -121,8 +122,9 @@ bool Canvas::attach(Graph *g)
     adapter_.reset(new Adapter(g, handle_));
     dirty_ = enabled_ = true;
     drawn_ms_ = -1;
-    applied_ = false;   /* a new canvas draws every frame */
+    applied_ = mixed_ = false;   /* a new canvas draws every frame */
     fps_ = 0;
+    pace_tried_ms_ = -1;
     pace_logged_ = false;
     apply_pace();
     return true;
@@ -149,28 +151,37 @@ void Canvas::apply_pace()
     if (!g_)
         return;
     const bool on = want_ != 0;
-    if (on != applied_) {
+    if (on != applied_ || mixed_) {
         if (g_->pace_canvas(handle_, on)) {
             applied_ = on;
             if (pace_logged_)
                 log_info("canvas %u: %s at last", id_, on ? "paced" : "drawn every frame again");
             pace_logged_ = false;
-        } else if (!pace_logged_) {
-            pace_logged_ = true;
-            log_warn("canvas %u: not %s; drawn %s until it is", id_, on ? "paced" : "drawn every frame again",
-                     applied_ ? "paced" : "every frame");
+            mixed_ = false;
+        } else {
+            /* put back as they were, or left mixed: then which mode its
+             * passes are in is not known until a call takes, and it is
+             * redrawn at every stage() so none of them stops drawing */
+            const bool was = mixed_;
+            mixed_ = g_->pace_mixed(handle_);
+            if (!pace_logged_ || mixed_ != was) {
+                pace_logged_ = true;
+                log_warn("canvas %u: not %s; %s until it is", id_, on ? "paced" : "drawn every frame again",
+                         mixed_ ? "its passes mixed, all redrawn every frame"
+                                : applied_ ? "drawn paced" : "drawn every frame");
+            }
         }
     }
     /* the rate it is drawn at as the renderer has it: every frame while
-     * its passes are not paced; paced at the rate asked, or at the last
-     * one while a return to every frame is not taken */
-    if (!applied_)
+     * its passes are not paced or are mixed; paced at the rate asked, or
+     * at the last one while a return to every frame is not taken */
+    if (!applied_ || mixed_)
         fps_ = 0;
     else if (want_)
         fps_ = want_;
 }
 
-bool Canvas::pace_pending() const { return g_ && !spec_.once && (want_ != 0) != applied_; }
+bool Canvas::pace_pending() const { return g_ && !spec_.once && ((want_ != 0) != applied_ || mixed_); }
 
 bool Canvas::draws_at(int64_t now_ms) const
 {
@@ -184,6 +195,8 @@ bool Canvas::draws_at(int64_t now_ms) const
 
 int64_t Canvas::wake_in_ms(int64_t now_ms) const
 {
+    if (mixed_ && g_)
+        return kMixedRedrawMs;
     if (pace_pending())
         return kPaceRetryMs;
     if (!g_ || !fps_ || (spec_.once ? !dirty_ : !enabled_))
@@ -219,9 +232,24 @@ void Canvas::detach(bool drop)
 Stage Canvas::stage(int64_t now_ms)
 {
     staged_ = false;
-    /* a pace the renderer took now goes in this flush */
-    const bool took = pace_pending() && (apply_pace(), !pace_pending());
+    /* a pace the renderer took now goes in this flush; while its passes
+     * are mixed, asked again kPaceRetryMs apart */
+    bool took = false;
+    if (pace_pending() && (!mixed_ || pace_tried_ms_ < 0 || now_ms - pace_tried_ms_ >= kPaceRetryMs)) {
+        pace_tried_ms_ = now_ms;
+        apply_pace();
+        took = !pace_pending();
+    }
     drew_ = false;
+    /* mixed: its render-once passes redrawn each time, the others drawing
+     * every frame anyway, so all of it stays drawn */
+    if (g_ && mixed_) {
+        if (!g_->redraw(handle_))
+            return Stage::Failed;
+        drawn_ms_ = now_ms;
+        drew_ = staged_ = true;
+        return Stage::Wrote;
+    }
     /* paced, or drawn once and changed: drawn when its time has come; a
      * change before then waits, kept, for that draw */
     const bool paced = !spec_.once && fps_;

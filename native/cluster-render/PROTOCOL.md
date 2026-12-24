@@ -1088,8 +1088,11 @@ next draw. A canvas drawn `once` is redrawn for a change at most that
 often, the changes in between drawn together. A canvas sampling another is
 drawn again only when that one is drawn, not at each flush between. A
 canvas the renderer does not let pace goes on drawn every frame, counted
-so, and is asked again. Nothing
-else slows: not the layers drawn on the target itself, not the stock
+so, and is asked again. If some of its passes took the change and putting
+them back failed, the passes are mixed. The service then knows this
+state. It redraws the canvas every frame, counts it as drawn every frame,
+and asks again every 100 ms until every pass agrees, including after the
+guard has gone back to every frame. Nothing else slows: not the layers drawn on the target itself, not the stock
 cluster's content, and the service's priority never changes. Each change
 comes as a `frame_cap` event to every client and a `frames` line of the
 status. The G65 frame (two 800x240 canvases of `samples` 4, 1.92 Mpx a

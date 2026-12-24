@@ -863,6 +863,10 @@ public:
      * drawn once, and again only on redraw(), as one drawn once is; not
      * paced: drawn each frame again. False where the backend cannot. */
     virtual bool pace_canvas(int, bool) { return false; }
+    /* After a pace_canvas() that failed: its passes left mixed, some paced
+     * and some not, putting them back having failed too. Then only
+     * redraw() keeps the paced ones drawn, until a pace_canvas() takes. */
+    virtual bool pace_mixed(int) const { return false; }
     /* What the library holds for the canvas; false where it cannot say. */
     virtual bool read_canvas(int, CanvasReadback *) const { return false; }
     virtual int quad_in(int canvas, int effect, const Rect &r) { return canvas ? 0 : quad(effect, r); }

@@ -9,6 +9,7 @@
  * the level above within 80% of the budget; a step down within a minute
  * of a step up doubles recover_ms; a budget of 0 holds nothing; the reason
  * names the cost. */
+#include <algorithm>
 #include <cstdio>
 #include <string>
 
@@ -122,6 +123,92 @@ int main()
         /* drawn at 30: 57.6 Mpx/s; at 60 it would be 115: over 80% of 80 */
         r.run(120000, 0, kG65, 0);
         ok("no step up where the level above would be over 80% of the budget", r.g.fps() == 30);
+    }
+    {
+        /* The G65 frame is 115 Mpx/s of a budget of 125.8. A sample whose
+         * time reaches back past the window is counted only for the part
+         * inside it: sampled every 33 ms, then once after 1.6 s, then every
+         * 33 ms again, the window never holds more than its 5 s. */
+        Rig r;
+        r.run(6000, kG65, 0, 0);
+        r.now += 1600;
+        r.changes += r.g.sample(r.now, 0, kG65, 0);
+        uint64_t most = r.g.gpu_px_per_s();
+        for (int i = 0; i < 400; i++) {
+            r.run(33, kG65, 0, 0);
+            most = std::max(most, r.g.gpu_px_per_s());
+        }
+        ok("a long sample at the window's edge is counted for its part inside only",
+           r.g.fps() == 0 && !r.changes && most < 118000000);
+    }
+    {
+        /* The target off the display for 1.6 s (the HUD giving way to a
+         * pop-up): that time costs nothing, and the canvases stay drawn
+         * every frame afterwards. */
+        Rig r;
+        r.run(6000, kG65, 0, 0);
+        r.now += 1600;
+        r.g.idle(r.now);
+        r.changes += r.g.sample(r.now, 0, kG65, 0);
+        const uint64_t after = r.g.gpu_px_per_s();
+        ok("time off the display is not counted", after < 80000000 && after > 70000000);
+        uint64_t most = after;
+        for (int i = 0; i < 400; i++) {
+            r.run(33, kG65, 0, 0);
+            most = std::max(most, r.g.gpu_px_per_s());
+        }
+        ok("and back on it the G65 frame stays within the budget", r.g.fps() == 0 && !r.changes && most < 118000000);
+        /* idle() never hides what was over the budget while drawn */
+        FrameGuardConfig c;
+        c.gpu_px = 80000000;
+        Rig o(c);
+        for (int i = 0; i < 8 && o.g.fps() == 0; i++) {
+            o.run(3000, kG65, 0, 0);
+            o.now += 500;
+            o.g.idle(o.now);
+        }
+        ok("drawn over the budget between short absences, it still steps down", o.g.fps() == 30);
+    }
+    {
+        /* A step down for the CPU alone: the G65 frame is within the area
+         * budget every frame (115 of 126 Mpx/s) but not within 80% of it,
+         * and came back to every frame never. */
+        FrameGuardConfig c;
+        Rig r(c);
+        r.run(6000, kG65, 0, 8000);   /* 240 ms/s of render */
+        ok("render time over its budget steps the G65 frame down", r.g.fps() == 30);
+        for (int i = 0; i < 20 && r.g.fps(); i++)
+            r.run(60000, 0, kG65 * r.g.fps() / 30, 500);   /* a sample is 33 ms; calm: 15 ms/s */
+        ok("calm again, it comes back to every frame", r.g.fps() == 0);
+        r.run(20000, kG65, 0, 500);
+        ok("and stays there", r.g.fps() == 0);
+    }
+    {
+        /* A step down for the area keeps the headroom on the way up. */
+        FrameGuardConfig c;
+        c.gpu_px = 110000000;
+        Rig r(c);
+        r.run(6000, kG65, 0, 0);
+        ok("the area over its budget steps down", r.g.fps() == 30);
+        r.run(600000, 0, kG65, 0);   /* 30 a second */
+        ok("and does not come back to a rate over 80% of the budget", r.g.fps() == 30);
+    }
+    {
+        /* Time off the display neither fills the window nor counts as
+         * time within budget: back, a level is left only after a window
+         * of frames. */
+        FrameGuardConfig c;
+        c.gpu_px = 110000000;
+        Rig r(c);
+        r.run(6000, kG65, 0, 0);
+        r.run(3000, 0, kG65, 0);
+        const int changes = r.changes;
+        for (int i = 0; i < 1200; i++) {   /* 2 minutes away */
+            r.now += 100;
+            r.g.idle(r.now);
+        }
+        r.run(2500, 0, 1000, 0);   /* almost nothing drawn, for less than a window */
+        ok("back from 2 minutes off the display, no step on a window not full", r.g.fps() == 30 && r.changes == changes);
     }
     std::printf(failures ? "%d FAILED\n" : "all ok\n", failures);
     return failures ? 1 : 0;

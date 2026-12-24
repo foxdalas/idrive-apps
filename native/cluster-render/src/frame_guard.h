@@ -9,7 +9,9 @@
  * service's own priority never changes.
  *
  * Two costs are summed in a sliding window (kWindowMs) of what a target
- * took:
+ * took. A canvas drawn every frame is counted over the time between two
+ * samples, and only for the part of it inside the window; the time its
+ * target was off the display (idle()) is not counted at all:
  *
  *   gpu  pixels the display's GPU draws in the target's canvases (each
  *        drawing its w x h x samples and its copy's w x h): a canvas
@@ -24,7 +26,10 @@
  * drawn once, and again at that rate). Steps down are kCooldownMs apart
  * and the window starts empty after each. A level is left upwards after
  * recover_ms with the window's cost, scaled to the rate above, under
- * kHeadroom of both budgets; a step down within kProbationMs of a step up
+ * kHeadroom of both budgets (after a step down for the CPU alone, the
+ * canvas area under its whole budget: the area at the rate above is known
+ * exactly and did not cause the step, so a frame within the budget every
+ * frame comes back to every frame); a step down within kProbationMs of a step up
  * doubles recover_ms (to at most kRecoverMaxMs), kSettledMs with no step
  * down sets it back: down is quick and up is slow, as the upload
  * governor's (governor.h). */
@@ -62,6 +67,9 @@ public:
      * pixels of the canvases drawn once or paced that were drawn. True
      * when the level changed. */
     bool sample(int64_t now_ms, uint64_t cpu_us, uint64_t every_frame_px, uint64_t drawn_px);
+    /* The target was not drawn since the last sample (off the display:
+     * released, parked, giving way): the time up to now costs nothing. */
+    void idle(int64_t now_ms);
 
     /* 0: drawn every frame; else drawn at most that many times a second. */
     uint32_t fps() const { return kFps[level_]; }
@@ -76,20 +84,26 @@ public:
 
 private:
     static const uint32_t kFps[kLevels];
+    /* every: the canvases drawn every frame over the dt before ms; gpu:
+     * that and the redraws counted at ms */
     struct Sample {
-        int64_t ms;
-        double gpu, cpu;
+        int64_t ms, dt;
+        double every, gpu, cpu;
     };
     void trim(int64_t now_ms);
     double rate(int level) const { return kFps[level] ? kFps[level] : cfg_.display_fps; }
-    void set(int level, int64_t now_ms, const std::string &why);
+    void set(int level, int64_t now_ms, const std::string &why, bool for_cpu = false);
 
     FrameGuardConfig cfg_;
     std::deque<Sample> window_;
     double gpu_ = 0, cpu_ = 0;
+    /* the part of the oldest sample's every that lies before the window */
+    double before_ = 0;
     int64_t last_ms_ = -1, since_ms_ = -1, step_down_ms_ = -1, step_up_ms_ = -1;
     int64_t recover_ms_ = 0;
     int level_ = 0;
+    /* the level was stepped down to for the CPU, the canvas area within its budget */
+    bool for_cpu_[kLevels] = {};
     std::string reason_ = "within budget";
     uint64_t generation_ = 0;
 };

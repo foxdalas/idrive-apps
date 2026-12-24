@@ -140,10 +140,13 @@ public:
     static const size_t kMaxFloats = 4096;
 
     /* n 1-4 floats: a float, vec2, vec3 or vec4. False for a new name past
-     * kMaxNames. */
-    bool set(const std::string &name, const float *v, int n);
+     * kMaxNames. skip_same: the value it already holds, in the same form
+     * and sent (or dropped) since it was set, is not sent again; the caller
+     * leaves it out where the scene's value may not be the one held (an
+     * animation of the uniform). */
+    bool set(const std::string &name, const float *v, int n, bool skip_same = false);
     /* elements values of type t. False past kMaxNames or kMaxFloats. */
-    bool set(const std::string &name, UniformType t, const float *v, uint32_t elements);
+    bool set(const std::string &name, UniformType t, const float *v, uint32_t elements, bool skip_same = false);
     void dirty_all();
     void dirty(const std::string &name);
     /* name follows a shared value (on) and is not staged, or does not any

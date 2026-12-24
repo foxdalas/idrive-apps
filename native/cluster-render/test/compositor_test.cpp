@@ -4184,6 +4184,154 @@ static void stock_turn_guard()
     ok("030: visible background in alternate slot also blocks", count() == 1);
 }
 
+/* A uniform set again to the value the scene has is not sent again and
+ * flushes nothing; a new value, a new form of it, and the same value after
+ * an animation of the uniform or in a new scene are sent. */
+static void unchanged_uniforms()
+{
+    Rig r;
+    std::string err;
+    const uint32_t id = r.comp->add_effect(1, r.panel, params(Klass::Overlay, R(0, 0, 8, 8)), "", kFill, 0, r.now, &err);
+    EffectLayer *e = static_cast<EffectLayer *>(r.comp->layer(1, id));
+    const float red[4] = {1, 0, 0, 1}, blue[4] = {0, 0, 1, 1};
+    e->set_uniform("u_color", red, 4);
+    r.run(100);
+    r.slots.on_shown(0x01000400, r.now);
+    r.run(100);
+    FakeGraph *g = r.g("panel");
+    const int q = g->visible().at(0);
+    auto sets = [&]() { return g->pending.quads[q].sets["u_color"]; };
+    const int s0 = sets();
+    const uint64_t f0 = g->flushes;
+    e->set_uniform("u_color", red, 4);
+    r.run(50);
+    ok("a uniform set to the value it has is not sent again", s0 == 1 && sets() == s0 && g->flushes == f0);
+    e->set_uniform("u_color", blue, 4);
+    r.run(50);
+    ok("a new value is sent", sets() == s0 + 1 && g->flushes == f0 + 1 && g->shown.quads[q].uniforms["u_color"][2] == 1);
+    e->set_uniform("u_color", blue, 3);
+    r.run(50);
+    ok("the same numbers as another type are sent", sets() == s0 + 2);
+    e->set_uniform("u_color", UniformType::Vec4, blue, 1);
+    r.run(50);
+    const uint64_t f1 = g->flushes;
+    e->set_uniform("u_color", UniformType::Vec4, blue, 1);
+    r.run(50);
+    ok("an array set to the values it has is not sent again", g->flushes == f1);
+    /* set twice before a flush: the last value goes, once */
+    const float level[2] = {0.25f, 0.5f};
+    e->set_uniform("u_level", &level[0], 1);
+    e->set_uniform("u_level", &level[1], 1);
+    e->set_uniform("u_level", &level[1], 1);
+    r.run(50);
+    ok("set twice before the flush, the last value goes once",
+       g->pending.quads[q].sets["u_level"] == 1 && g->shown.quads[q].uniforms["u_level"][0] == 0.5f);
+    /* an animation of the uniform: the scene's value is the animation's,
+     * so the value held is sent again when the client sets it */
+    Animation a = keys(Animated::Uniform, 1, {0, 100}, {0, 1}, "u_level");
+    a.loop = false;
+    ok("an animation of the uniform", e->animate(1, 0, a, &err));
+    r.run(300);
+    const int l0 = g->pending.quads[q].sets["u_level"];
+    e->set_uniform("u_level", &level[1], 1);
+    r.run(50);
+    ok("the value held is sent again after an animation of the uniform", g->pending.quads[q].sets["u_level"] == l0 + 1);
+    /* a new scene has none of them */
+    r.slots.on_lost(0x01000400, "fetch removed", r.now);
+    r.run(6000);
+    r.slots.on_shown(0x01000400, r.now);
+    r.run(200);
+    g = r.g("panel");
+    const std::vector<int> vis = g ? g->visible() : std::vector<int>();
+    ok("a new scene gets every uniform again",
+       vis.size() == 1 && g->shown.quads[vis[0]].uniforms.count("u_color") &&
+           g->shown.quads[vis[0]].uniforms.count("u_level"));
+    /* a mesh part's, the same */
+    MeshParams mp;
+    const uint32_t mesh = r.comp->add_mesh(1, r.panel, params(Klass::Content, R(100, 100, 400, 300)), mp, r.now, &err);
+    MeshLayer *m = static_cast<MeshLayer *>(r.comp->layer(1, mesh));
+    r.comp->add_part(1, mesh, 1, kLitVs, kSample, PartLook(), 0, &err);
+    r.comp->geometry(1, mesh, 1, fan(4, true), r.now, &err);
+    m->set_uniform(1, "u_color", red, 4);
+    r.run(200);
+    g = r.g("panel");
+    const uint64_t f2 = g ? g->flushes : 0;
+    m->set_uniform(1, "u_color", red, 4);
+    r.run(50);
+    ok("a part's uniform set to the value it has flushes nothing", g && g->flushes == f2);
+    m->set_uniform(1, "u_color", blue, 4);
+    r.run(50);
+    bool sent = false;
+    if (g)
+        for (const auto &kv : g->shown.parts)
+            sent = sent || (kv.second.uniforms.count("u_color") && kv.second.uniforms.at("u_color")[2] == 1);
+    ok("a part's new value is sent", g && g->flushes == f2 + 1 && sent);
+}
+
+/* A paced canvas on a target held for a layer's write (holds()) is not
+ * staged, so it asks for no wake: the loop sleeps until the holding layer's
+ * own time, not 1 ms at a time. */
+static void paced_canvas_held()
+{
+    Rig r;
+    std::string err;
+    FrameGuardConfig fc;
+    fc.gpu_px = 1000;
+    r.comp->set_frame_guard(fc);
+    VideoParams vp;
+    const uint32_t vid = r.comp->add_video(1, r.panel, params(Klass::Content, R(416, 120, W, H)), vp, r.now, &err);
+    VideoLayer *vl = static_cast<VideoLayer *>(r.comp->layer(1, vid));
+    const std::vector<uint8_t> a = frame(3), b = frame(9);
+    vl->offer(a.data(), r.now);
+    CanvasSpec cs;
+    cs.w = 256;
+    cs.h = 128;
+    const uint32_t cv = r.comp->add_canvas(2, r.panel, cs, &err);
+    LayerParams in = params(Klass::Content, R(0, 0, 256, 128));
+    in.canvas = cv;
+    r.comp->add_effect(2, r.panel, in, "", kSample, 0, r.now, &err);
+    const uint32_t shown =
+        r.comp->add_effect(2, r.panel, params(Klass::Overlay, R(0, 0, 256, 128)), "", kSample, 0, r.now, &err);
+    r.comp->bind(2, shown, 0, "u_atlas", cv, &err);
+    r.run(200);
+    r.slots.on_shown(0x01000400, r.now);
+    r.run(7000);
+    FakeGraph *g = r.g("panel");
+    const Canvas *c = r.comp->canvas(cv);
+    ok("held: the canvas is paced by the frame guard", c && c->paced() && g);
+    if (!c || !g)
+        return;
+    g->write_budget = 1000;   /* the video's write refused: the target held */
+    vl->offer(b.data(), r.now);
+    r.step(40);
+    g->written = 0;
+    int ones = 0, ticks = 0;
+    const int64_t until = r.now + 2000;
+    while (r.now < until && ticks < 4000) {   /* as the service: sleep wake_in_ms, tick */
+        const int64_t w = r.comp->wake_in_ms(r.now);
+        if (w < 0)
+            break;
+        ones += w == 1;
+        ticks++;
+        g->written = 0;
+        r.step(w);
+    }
+    ok("held: a paced canvas does not wake the loop every millisecond", ticks < 400 && ones < 50);
+    std::printf("     %d ticks in 2 s of hold, %d of them 1 ms wakes\n", ticks, ones);
+    /* the hold over: the canvas is drawn again at its rate */
+    g->write_budget = -1;
+    r.run(300);
+    auto redraws = [&]() {
+        int n = 0;
+        for (const auto &kv : g->pending.canvases)
+            n += kv.second.redraws;
+        return n;
+    };
+    const int d0 = redraws();
+    r.run(1000);
+    ok("held: the hold over, the canvas is drawn at its rate again", redraws() - d0 >= 5 && redraws() - d0 <= 31);
+}
+
 int main()
 {
     ok("030: extended companion belongs only to standalone turns",
@@ -4249,6 +4397,8 @@ int main()
     warm_scene_charged();
     republish_keeps_content();
     effects();
+    unchanged_uniforms();
+    paced_canvas_held();
     cutouts();
     cutouts_republished();
     limits();

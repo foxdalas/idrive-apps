@@ -25,9 +25,12 @@ Turn LayerParams::turn() const
 
 /* ---- uniforms ------------------------------------------------------------- */
 
-bool Uniforms::set(const std::string &name, const float *v, int n)
+bool Uniforms::set(const std::string &name, const float *v, int n, bool skip_same)
 {
     auto it = values_.find(name);
+    if (skip_same && it != values_.end() && !it->second.dirty && it->second.n == n &&
+        it->second.v.size() == (size_t)n && std::memcmp(it->second.v.data(), v, (size_t)n * sizeof(float)) == 0)
+        return true;
     const size_t old = it == values_.end() ? 0 : it->second.v.size();
     if ((it == values_.end() && values_.size() >= kMaxNames) || floats_ - old + (size_t)n > kMaxFloats)
         return false;
@@ -40,10 +43,14 @@ bool Uniforms::set(const std::string &name, const float *v, int n)
     return true;
 }
 
-bool Uniforms::set(const std::string &name, UniformType t, const float *v, uint32_t elements)
+bool Uniforms::set(const std::string &name, UniformType t, const float *v, uint32_t elements, bool skip_same)
 {
     const size_t n = (size_t)elements * uniform_width(t);
     auto it = values_.find(name);
+    if (skip_same && it != values_.end() && !it->second.dirty && it->second.n == 0 && it->second.type == t &&
+        it->second.elements == elements && it->second.v.size() == n &&
+        std::memcmp(it->second.v.data(), v, n * sizeof(float)) == 0)
+        return true;
     const size_t old = it == values_.end() ? 0 : it->second.v.size();
     if ((it == values_.end() && values_.size() >= kMaxNames) || floats_ - old + n > kMaxFloats)
         return false;
@@ -606,14 +613,16 @@ EffectLayer::EffectLayer(uint32_t id, int target, uint64_t seq, crk::UploadPacer
     }
 }
 
+/* The value it holds already is not sent again, unless an animation of the
+ * uniform plays or has played: the scene's value is the animation's then. */
 bool EffectLayer::set_uniform(const std::string &name, const float *v, int n)
 {
-    return uniforms_.set(name, v, n);
+    return uniforms_.set(name, v, n, !animating(0, name));
 }
 
 bool EffectLayer::set_uniform(const std::string &name, UniformType t, const float *v, uint32_t elements)
 {
-    return uniforms_.set(name, t, v, elements);
+    return uniforms_.set(name, t, v, elements, !animating(0, name));
 }
 
 void EffectLayer::cluster_time()

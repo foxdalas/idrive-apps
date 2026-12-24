@@ -267,7 +267,12 @@ head unit's CPU spends rendering a target, are held to budgets
 then 30, 20, 15 and 10 times a second, stepped down after a full 5 s window
 over budget and back up after a minute well within it, as the upload
 governor steps (`src/frame_guard.h`). Canvases drawn once are held too:
-their redraws for changes count, and come at most at that rate. The GPU
+their redraws for changes count, and come at most at that rate. The time
+a target is off the display (released, parked, giving way) costs nothing
+and is no time within budget. After a step down for the CPU alone the
+canvas area has only to fit its whole budget at the rate above, so a frame
+that fits every frame comes back to every frame.
+The GPU
 figure is an area proxy per target (canvas pixels times samples, copies
 included, overdraw and pass and shader cost left out: the cluster sends no
 GPU time back), and the CPU figure is the wall time of the service's render
@@ -775,7 +780,19 @@ make target                     # build/target/cluster-render, cluster-render-id
                                 # and libcluster_render_client.a, every import checked against the units' libraries
 make test-ramses ROOTFS=…       # every layer kind and a scene file on the unit's own libramses
 make test-ramses27 ROOTFS=…     # the same on an iDrive 8 unit's libramses 27
+make bench                      # the service's own cost under the G65 HUD's load
 ```
+
+`make bench` replays a drive of the G65 HUD app into the whole service on
+a simulated clock, with the fake display backends, and prints what the
+service took a second of it: CPU time, wake-ups of its loop, heap
+allocations, and the flushes and renderer calls behind them
+(`test/g65_bench.cpp`). The drive is recorded once from the app itself
+(`tools/g65_trace.js`, into `build/bench/g65.trace`): the 3D road scene
+with a Traffic030 sample every 100 ms, the heartbeat and lease renewals,
+the turn card and the lane row. Two builds are compared on the same trace
+(`make bench TRACE=…`). The RAMSES client's and the display GPU's cost are
+not in these numbers: only a car shows them.
 
 The host tests need a C++14 compiler and Node; the rest need Docker
 (linux/amd64, the image `cluster-render-build` from `docker/Dockerfile`).

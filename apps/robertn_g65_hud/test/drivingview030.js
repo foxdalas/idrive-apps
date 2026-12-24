@@ -77,7 +77,7 @@ v.enable(true);
 let h = v.handlers();
 const ts = (ms, sync) => ({ seconds: Math.floor(ms / 1000), nanoseconds: (ms % 1000) * 1e6, sync_state: sync === undefined ? 0 : sync });
 const lateral = (ms, o) => Object.assign({ stdTimestamp: ts(ms), lsaFunctionStates: { lsaState: 'RGA_LANEBOUNDARY_LEFT' },
-    swaFunctionStates: { swaPhase: 0 }, algFunctionStates: { algState: 'ALG_GAPSYNC_REQUEST_RIGHT', algObjectIDAhead1: 41,
+    swaFunctionStates: { swaState: 'FUNKTION_BEREIT', swaPhase: 0 }, algFunctionStates: { algState: 'ALG_GAPSYNC_REQUEST_RIGHT', algObjectIDAhead1: 41,
         algObjectIDBehind1: 0 } }, o);
 h.lateral(lateral(500));
 assert.deepStrictEqual(v.view(), { emergency: 'LEFT', laneChange: 'OFF', alg: { state: 'UPCOMING_RIGHT', ahead: 41, behind: null } });
@@ -111,12 +111,31 @@ assert.deepStrictEqual(v.view(), {}, 'late: dropped');
 now += 100;
 h.lateral(lateral(9000, { stdTimestamp: ts(9000, 255) }));
 assert.deepStrictEqual(v.view(), {});
-h.lateral(lateral(9100, { lsaFunctionStates: { lsaState: 99 }, swaFunctionStates: { swaPhase: 'SWA_LANECHANGE_LEFT' },
+h.lateral(lateral(9100, { lsaFunctionStates: { lsaState: 99 }, swaFunctionStates: { swaState: 146, swaPhase: 'SWA_LANECHANGE_LEFT' },
     algFunctionStates: { algState: 'NOPE' } }));
 assert.deepStrictEqual(v.view(), { laneChange: 'ACTIVE_LEFT' }, 'only what decodes');
 // The provider goes away: unknown at once.
 v.clear('lateral');
 assert.deepStrictEqual(v.view(), {});
+
+// The SWA phase counts only with a qualifier that confirms it (review
+// 1abdcaa: an error state with LANECHANGE_LEFT gave LANE_CHANGE_ACTIVE).
+assert.strictEqual(DV.swaChange(146, 3), 'ACTIVE_LEFT');
+assert.strictEqual(DV.swaChange(145, 1), 'SEARCH_LEFT');
+assert.strictEqual(DV.swaChange(148, 6), 'BLOCKED_RIGHT');
+assert.strictEqual(DV.swaChange(16, 0), 'OFF');
+for (const [state, phase] of [[96, 3], [224, 3], [255, 3], [-1, 3], [16, 3], [147, 4], [146, 1], [148, 3]])
+    assert.strictEqual(DV.swaChange(state, phase), null, state + '/' + phase);
+{
+    const drive = require('../package/javascript/scene3d/drive');
+    for (const swaState of [96, 'FUNKTION_NICHT_VERFUEGBAR', 'SIGNAL_UNBEFUELLT', 77, undefined]) {
+        now += 100;
+        h.lateral(lateral(Math.round(now) * 10, { swaFunctionStates: { swaState, swaPhase: 3 } }));
+        assert.strictEqual(v.view().laneChange, undefined, 'swaState ' + swaState);
+        assert.strictEqual(drive.lateralOf({ change: 0 }, v.view()).left, 'INACTIVE', 'no LANE_CHANGE_ACTIVE: ' + swaState);
+    }
+    v.clear('lateral');
+}
 
 // LCA.
 const lca = (ms, left, right, o) => Object.assign({ stdTimestamp: ts(ms), statusLaneChangeWarning: {
@@ -205,6 +224,15 @@ h.street(road(50000));
 assert.deepStrictEqual(v.view().street, { current: 17, next: null, distance: null });
 h.street(road(50100, { eventDataQualifier: 'EVENT_DATA_NOT_AVAILABLE' }));
 assert.strictEqual(v.view().street, undefined, 'not available: unknown');
+// Only a confirmed normal road (review 1abdcaa: extended 255 with a
+// motorway opened the lane layer).
+for (const [i, o] of [{ roadExtendedQualifier: 255 }, { roadExtendedQualifier: 'SENSOR_BLOCKED' },
+    { roadExtendedQualifier: undefined }, { eventDataQualifier: 1 }].entries()) {
+    h.street(road(50110 + i, o));
+    assert.strictEqual(v.view().street, undefined, JSON.stringify(o));
+}
+h.street(road(50150, { roadExtendedQualifier: 'NORMAL_OPERATION_MODE', eventDataQualifier: 'EVENT_DATA_AVAILABLE' }));
+assert.strictEqual(v.view().street.current, 17);
 h.street(road(50200));
 now += DV.STREET_MS;
 assert.strictEqual(v.view().street, undefined, 'hard cutoff');

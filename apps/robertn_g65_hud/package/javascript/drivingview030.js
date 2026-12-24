@@ -126,6 +126,10 @@ function stampOf(t) {
     return t.seconds * 1000 + t.nanoseconds / 1e6;
 }
 const qualifierOk = (q) => { const n = QUALIFIER(q); return n === 0 || n === 1; };
+const EXTENDED = decoder({ NORMAL_OPERATION_MODE: 0, POWER_UP_OR_DOWN: 1, SENSOR_NOT_CALIBRATED: 2, SENSOR_BLOCKED: 3,
+    SENSOR_MISALIGNED: 4, BAD_SENSOR_ENVIRONMENTAL_CONDITION: 5, REDUCED_FIELD_OF_VIEW: 6, INPUT_NOT_AVAILABLE: 7,
+    INTERNAL_REASON: 8, EXTERNAL_DESTORTION: 9, BEGINNING_BLOCKAGE: 10, SELFTEST: 11, STANDBY: 12, EXTERNAL_FAILURE: 13,
+    EVENT_DATA_INVALID_OR_TIMEOUT: 255 });
 
 // G65 mappings (data-map §4.2). Ours, by the names.
 // ActiveLaneGuidingState: STANDBY or GAPSYNC_REQUEST → UPCOMING; SELECTED
@@ -139,6 +143,19 @@ function algState(n) { return ALG_G65[n] || null; }
 const SWA_G65 = ['OFF', 'SEARCH_LEFT', 'SEARCH_RIGHT', 'ACTIVE_LEFT', 'ACTIVE_RIGHT', 'BLOCKED_LEFT', 'BLOCKED_RIGHT',
     'OFF', 'OFF'];
 function laneChange(n) { return SWA_G65[n] || null; }
+// The SWA qualifier (QualifierFunctionSWAEnum) and the phases it allows.
+// The phase counts only when the qualifier confirms the function works and
+// agrees with it: unavailable (96, 224), unfilled (255), unknown or a
+// contradicting pair leave the lane change unknown.
+const SWA_STATE = decoder({ FUNKTION_BEREIT: 16, FUNKTION_NICHT_VERFUEGBAR_FEHLER: 96, FUNKTION_AKTIV_NICHT_REGELND: 144,
+    FUNKTION_AKTIV_SPURWECHSEL_INITIIERT: 145, FUNKTION_AKTIV_SPURWECHSEL_DURCHGEFUEHRT: 146,
+    FUNKTION_AKTIV_SPURWECHSEL_BEENDET: 147, FUNKTION_AKTIV_SPURWECHSEL_ABGEBROCHEN: 148, FUNKTION_NICHT_VERFUEGBAR: 224,
+    SIGNAL_UNBEFUELLT: 255 });
+const SWA_PHASES = { 16: [0, 7, 8], 144: [0, 1, 2, 7, 8], 145: [1, 2, 3, 4], 146: [3, 4], 147: [0, 7, 8], 148: [0, 5, 6] };
+function swaChange(state, phase) {
+    const allowed = SWA_PHASES[state];
+    return allowed && allowed.indexOf(phase) >= 0 ? laneChange(phase) : null;
+}
 // emergencyLaneState from lsaState: RGA_LANEBOUNDARY_LEFT 22 → LEFT,
 // RGA_LANEBOUNDARY_RIGHT 21 → RIGHT, any other known state → none.
 function emergency(n) { return n === 22 ? 'LEFT' : n === 21 ? 'RIGHT' : n >= 0 ? 'NONE' : null; }
@@ -375,9 +392,10 @@ class DrivingView030 {
         if (!v || typeof v !== 'object') return null;
         const l = v.lsaFunctionStates || {}, s = v.swaFunctionStates || {}, a = v.algFunctionStates || {};
         const lsa = LSA_STATE(l.lsaState), swa = SWA_PHASE(s.swaPhase), alg = ALG_STATE(a.algState);
-        this._note('lateral', [l.lsaState, s.swaPhase, a.algState, a.algObjectIDAhead1, a.algObjectIDBehind1,
+        this._note('lateral', [l.lsaState, s.swaState, s.swaPhase, a.algState, a.algObjectIDAhead1, a.algObjectIDBehind1,
             v.stdTimestamp && v.stdTimestamp.sync_state]);
-        return { stamp: stampOf(v.stdTimestamp), emergency: emergency(lsa), laneChange: laneChange(swa),
+        return { stamp: stampOf(v.stdTimestamp), emergency: emergency(lsa),
+            laneChange: swaChange(SWA_STATE(s.swaState), swa),
             alg: algState(alg), ahead: objectId(a.algObjectIDAhead1), behind: objectId(a.algObjectIDBehind1), lsa };
     }
     _lca(v) {
@@ -441,8 +459,11 @@ class DrivingView030 {
         // a lateral warning. The hands-on symbol alone is no takeover.
         return { counter: a.counter, warning: warn === 1 || color === 3 };
     }
+    // Only a confirmed normal road, as geometry030.js requires: data
+    // available (not reduced) and the normal operation mode.
     _street(v) {
-        if (!v || typeof v !== 'object' || !qualifierOk(v.eventDataQualifier)) return null;
+        if (!v || typeof v !== 'object' || QUALIFIER(v.eventDataQualifier) !== 0 ||
+            EXTENDED(v.roadExtendedQualifier) !== 0) return null;
         const s = street(v.data);
         this._note('street', s ? [s.current, s.next, s.distance === null ? null : Math.round(s.distance),
             v.roadExtendedQualifier] : ['none', v.roadExtendedQualifier]);
@@ -507,5 +528,5 @@ class DrivingView030 {
     }
 }
 module.exports = { DrivingView030, IFACE, EVENT, FIELD, Clock, stampOf, objectId, street, laneLayerVisible, arrowDisplay,
-    algState, laneChange, emergency, lcwSide, hooStyle, keepLane, decoder, MOTORWAY, RAMP,
+    algState, laneChange, swaChange, emergency, lcwSide, hooStyle, keepLane, decoder, MOTORWAY, RAMP,
     TIMED_MS, LATE_MS, FIELD_MS, STREET_MS, STREET_MIN_MS, WARN_HOLD_MS, LOG_LIMIT, RATE_SAMPLES, SILENT_MS };

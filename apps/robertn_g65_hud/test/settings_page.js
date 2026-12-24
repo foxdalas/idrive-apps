@@ -156,9 +156,29 @@ async function controller() {
     await ev(knob += 1, 0, 0);
     await ev(knob, 0, left); await ev(knob, 0, 0);
     assert.deepStrictEqual([h.page.focus.group, h.page.focus.row], [0, 3], 'back to the remembered row');
+    // A short push turning long (right 4 then 5) acts once. Move the
+    // counter away from 0xffff first (a jump that large is a resync).
+    await ev(knob = 100, 0, 0);
+    assert.deepStrictEqual([h.page.focus.group, h.page.focus.row], [0, 3], 'a resync jump is no turn');
+    await ev(knob += 1, 0, 0);                 // Navigation, Turn guidance ('route')
+    assert.deepStrictEqual([h.page.focus.group, h.page.focus.row], [1, 0]);
+    await ev(knob, 0, 4); await ev(knob, 0, 5); await ev(knob, 0, 0);
+    assert.strictEqual(h.settings.get('navDirections'), 'near', 'short then long push: one step');
+    await ev(knob, 0, 10); await ev(knob, 0, 11); await ev(knob, 0, 0);
+    assert.strictEqual(h.settings.get('navDirections'), 'route');
+    // Several directions at once (15) do nothing and are not logged.
+    await ev(knob, 0, 15); await ev(knob, 0, 0);
+    assert.strictEqual(h.settings.get('navDirections'), 'route');
+    // An invalid knob position (0xffff) and a jump past 64 steps are no turns.
+    await ev(0xffff, 0, 0); await ev(knob, 0, 0);
+    await ev(knob += 500, 0, 0);
+    assert.deepStrictEqual([h.page.focus.group, h.page.focus.row], [1, 0], 'no turn from 0xffff or a resync jump');
+    await ev(knob -= 1, 0, 0);                 // back to Display, Start with the car
+    assert.deepStrictEqual([h.page.focus.group, h.page.focus.row], [0, 3]);
     // An unknown tilt value is logged once and ignored.
-    await ev(knob, 0, 2); await ev(knob, 0, 0); await ev(knob, 0, 2); await ev(knob, 0, 0);
-    assert.strictEqual(h.notes.filter((n) => /tilt 2 ignored/.test(n)).length, 1);
+    await ev(knob, 0, 3); await ev(knob, 0, 0); await ev(knob, 0, 3); await ev(knob, 0, 0);
+    assert.strictEqual(h.notes.filter((n) => /tilt 3 ignored/.test(n)).length, 1);
+    assert(!h.notes.some((n) => /tilt 15 ignored/.test(n)));
     // Covered by the HMI (a popup, its menu): the controller goes back at
     // once and input is ignored until the page is in front again.
     h.server.state(null, { front: 0 });

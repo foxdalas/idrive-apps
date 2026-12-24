@@ -35,7 +35,12 @@ const GRANT_MS = 2000, CONFIRM_MS = 2500;
 // Tilt values of FrontCCU's RotaryEncoderStateFront, taken as the eight
 // directions clockwise from north (1 up .. 8 up-left): unverified, so
 // every other value is logged once and ignored.
-const TILT = { 1: 'up', 3: 'right', 5: 'down', 7: 'left' };
+// RotaryEncoderStateFront tilt codes, short and long push of each
+// direction: up 1/2, right 4/5, down 7/8, left 10/11; 0 centre; 15 is
+// several at once (ignored). Press: 0 idle, 1 short, 2 long. The knob
+// counts up turning right (clockwise); 0xffff means no valid position.
+const TILT = { 1: 'up', 2: 'up', 4: 'right', 5: 'right', 7: 'down', 8: 'down', 10: 'left', 11: 'left' };
+const TILT_SEVERAL = 15, KNOB_INVALID = 0xffff, KNOB_MAX_STEP = 64;
 const TOUCH_SLOP = 28;
 // The wide box's x < 104 stays the HMI's back arrow.
 const BACK_W = 104;
@@ -405,8 +410,13 @@ class SettingsPage extends EventEmitter {
         const prev = this.ccu;
         this.ccu = now;
         if (!prev) return;
-        const turn = ((now.knob - prev.knob + 0x8000) & 0xffff) - 0x8000;
-        if (turn) this._move(turn);
+        if (now.knob === KNOB_INVALID || prev.knob === KNOB_INVALID) {
+            // no position to compare: wait for the next valid one
+        } else {
+            const turn = ((now.knob - prev.knob + 0x8000) & 0xffff) - 0x8000;
+            // A jump this large is a resync (wrap, restart), not a turn.
+            if (turn && Math.abs(turn) <= KNOB_MAX_STEP) this._move(turn);
+        }
         if (now.press && !prev.press) {
             this.press = { hit: { kind: 'row', group: this.focus.group, row: this.focus.row }, x: -1e6, y: -1e6, name: 'press:' + this.groups[this.focus.group].id + this.focus.row, controller: true };
             this.anim.to(this.press.name, 1, MS.press);
@@ -416,12 +426,15 @@ class SettingsPage extends EventEmitter {
             this._cancelPress();
             if (p && p.controller) this._activate();
         }
-        if (now.tilt && now.tilt !== prev.tilt) {
-            const dir = TILT[now.tilt];
-            if (!dir) {
-                if (!this.tiltSeen.has(now.tilt)) { this.tiltSeen.add(now.tilt); this.log.info('settings page: controller tilt ' + now.tilt + ' ignored'); }
-                return;
-            }
+        // A short push that turns long keeps its direction: compare the
+        // directions, not the codes, so it acts once.
+        const dir = TILT[now.tilt], prevDir = TILT[prev.tilt];
+        if (!now.tilt || now.tilt === TILT_SEVERAL) return;
+        if (!dir) {
+            if (!this.tiltSeen.has(now.tilt)) { this.tiltSeen.add(now.tilt); this.log.info('settings page: controller tilt ' + now.tilt + ' ignored'); }
+            return;
+        }
+        if (dir !== prevDir) {
             if (dir === 'up') this._move(-1);
             else if (dir === 'down') this._move(1);
             else this._tilt(dir === 'left' ? -1 : 1);

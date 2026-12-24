@@ -256,9 +256,12 @@ class Sources030 {
             this.subs.push(sub);
             if (sub.error) fail();
         }).catch(fail);
+        // Idempotent: a second call, or one after stop() has shut every
+        // subscription down, shuts nothing down again.
         return () => {
+            if (closed) return;
             closed = true;
-            if (subscription) {
+            if (subscription && this.subs.includes(subscription)) {
                 this.subs = this.subs.filter((s) => s !== subscription);
                 subscription.shutdown();
             }

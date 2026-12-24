@@ -330,10 +330,17 @@ async function context030(h, ctx, host) {
         // The recording's second part goes through the renderer's own check
         // (0.11.11, hello geo16): its version, then what it can say with no
         // provider there.
-        assert.strictEqual(h.client.geo16, true);
-        await until(() => host.log().includes('G65 geo16 8,2'),'geo16 version record');
-        await until(() => /G65 geo16 5,\d+,[02],0,[01],[015],0,0\n/.test(host.log()),'geo16 RoadOutput record');
-        assert(!/G65 geo16 (?![1-9](,(0|-?[1-9]\d{0,5})){1,23}\n)/.test(host.log()),'only numbers');
+        // An older renderer (HUD_TEST_SERVICE 0.11.9/0.11.10) offers no
+        // geo16: then the app sends none and nothing is logged.
+        if (h.client.geo16) {
+            await until(() => host.log().includes('G65 geo16 8,2'),'geo16 version record');
+            await until(() => /G65 geo16 5,\d+,[02],0,[01],[015],0,0\n/.test(host.log()),'geo16 RoadOutput record');
+            assert(!/G65 geo16 (?![1-9](,(0|-?[1-9]\d{0,5})){1,23}\n)/.test(host.log()),'only numbers');
+        } else {
+            assert(process.env.HUD_TEST_SERVICE, 'the repo renderer offers geo16');
+            await new Promise((r) => setTimeout(r, 1500));
+            assert(!host.log().includes('G65 geo16'), 'no geo16 to a renderer without it');
+        }
         settings.set('recordRoad',false);
         await until(() => ctx.handlers.roadSegmentUpdate.length === 3,'street type subscription again');
         assert(ctx.handlers.roadSegmentUpdate[1].closed && roadSubs() === 1);

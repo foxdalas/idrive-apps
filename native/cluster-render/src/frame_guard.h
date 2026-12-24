@@ -26,7 +26,10 @@
  * drawn once, and again at that rate). Steps down are kCooldownMs apart
  * and the window starts empty after each. A level is left upwards after
  * recover_ms with the window's cost, scaled to the rate above, under
- * kHeadroom of both budgets; a step down within kProbationMs of a step up
+ * kHeadroom of both budgets (after a step down for the CPU alone, the
+ * canvas area under its whole budget: the area at the rate above is known
+ * exactly and did not cause the step, so a frame within the budget every
+ * frame comes back to every frame); a step down within kProbationMs of a step up
  * doubles recover_ms (to at most kRecoverMaxMs), kSettledMs with no step
  * down sets it back: down is quick and up is slow, as the upload
  * governor's (governor.h). */
@@ -89,7 +92,7 @@ private:
     };
     void trim(int64_t now_ms);
     double rate(int level) const { return kFps[level] ? kFps[level] : cfg_.display_fps; }
-    void set(int level, int64_t now_ms, const std::string &why);
+    void set(int level, int64_t now_ms, const std::string &why, bool for_cpu = false);
 
     FrameGuardConfig cfg_;
     std::deque<Sample> window_;
@@ -99,6 +102,8 @@ private:
     int64_t last_ms_ = -1, since_ms_ = -1, step_down_ms_ = -1, step_up_ms_ = -1;
     int64_t recover_ms_ = 0;
     int level_ = 0;
+    /* the level was stepped down to for the CPU, the canvas area within its budget */
+    bool for_cpu_[kLevels] = {};
     std::string reason_ = "within budget";
     uint64_t generation_ = 0;
 };

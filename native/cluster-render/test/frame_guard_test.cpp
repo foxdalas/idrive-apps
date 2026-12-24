@@ -169,6 +169,47 @@ int main()
         }
         ok("drawn over the budget between short absences, it still steps down", o.g.fps() == 30);
     }
+    {
+        /* A step down for the CPU alone: the G65 frame is within the area
+         * budget every frame (115 of 126 Mpx/s) but not within 80% of it,
+         * and came back to every frame never. */
+        FrameGuardConfig c;
+        Rig r(c);
+        r.run(6000, kG65, 0, 8000);   /* 240 ms/s of render */
+        ok("render time over its budget steps the G65 frame down", r.g.fps() == 30);
+        for (int i = 0; i < 20 && r.g.fps(); i++)
+            r.run(60000, 0, kG65 * r.g.fps() / 30, 500);   /* a sample is 33 ms; calm: 15 ms/s */
+        ok("calm again, it comes back to every frame", r.g.fps() == 0);
+        r.run(20000, kG65, 0, 500);
+        ok("and stays there", r.g.fps() == 0);
+    }
+    {
+        /* A step down for the area keeps the headroom on the way up. */
+        FrameGuardConfig c;
+        c.gpu_px = 110000000;
+        Rig r(c);
+        r.run(6000, kG65, 0, 0);
+        ok("the area over its budget steps down", r.g.fps() == 30);
+        r.run(600000, 0, kG65, 0);   /* 30 a second */
+        ok("and does not come back to a rate over 80% of the budget", r.g.fps() == 30);
+    }
+    {
+        /* Time off the display neither fills the window nor counts as
+         * time within budget: back, a level is left only after a window
+         * of frames. */
+        FrameGuardConfig c;
+        c.gpu_px = 110000000;
+        Rig r(c);
+        r.run(6000, kG65, 0, 0);
+        r.run(3000, 0, kG65, 0);
+        const int changes = r.changes;
+        for (int i = 0; i < 1200; i++) {   /* 2 minutes away */
+            r.now += 100;
+            r.g.idle(r.now);
+        }
+        r.run(2500, 0, 1000, 0);   /* almost nothing drawn, for less than a window */
+        ok("back from 2 minutes off the display, no step on a window not full", r.g.fps() == 30 && r.changes == changes);
+    }
     std::printf(failures ? "%d FAILED\n" : "all ok\n", failures);
     return failures ? 1 : 0;
 }

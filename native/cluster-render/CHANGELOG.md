@@ -14,6 +14,15 @@ counts only for its part inside the window and the time off the display
 counts nothing (`make bench`: 43 flushes and 48 wake-ups a second down to
 13 and 18).
 
+Frame guard: canvases stepped down for the head unit's CPU come back up.
+The step up asked for the canvas area at the rate above to be within 80% of
+its budget whatever caused the step down, so the G65 HUD (115 of 126 Mpx/s
+every frame) stayed at 30 a second for good after one spike of render
+time; after a step down for the CPU the area now has to fit the budget
+itself. Time off the display no longer counts as time within budget
+either: a target back from a pop-up stepped up on an almost empty window
+and down again 5 s later.
+
 A canvas paced by the frame guard, or drawn once with a rate, no longer
 wakes the service every millisecond while its target is held for a layer's
 write (a video frame the upload budget refused): 61 wake-ups in 2 s of

@@ -268,7 +268,10 @@ then 30, 20, 15 and 10 times a second, stepped down after a full 5 s window
 over budget and back up after a minute well within it, as the upload
 governor steps (`src/frame_guard.h`). Canvases drawn once are held too:
 their redraws for changes count, and come at most at that rate. The time
-a target is off the display (released, parked, giving way) costs nothing.
+a target is off the display (released, parked, giving way) costs nothing
+and is no time within budget. After a step down for the CPU alone the
+canvas area has only to fit its whole budget at the rate above, so a frame
+that fits every frame comes back to every frame.
 The GPU
 figure is an area proxy per target (canvas pixels times samples, copies
 included, overdraw and pass and shader cost left out: the cluster sends no

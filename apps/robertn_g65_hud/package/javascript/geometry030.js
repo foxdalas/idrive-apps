@@ -205,7 +205,11 @@ function jumped(a, hi) {
     const back = (hi.c - a.c + COUNTER_MOD) % COUNTER_MOD;
     return a.t !== hi.t && back > BACK_COUNT && back < COUNTER_MOD / 2;
 }
-const idOf = (k) => (k.c === undefined ? '' : k.c + ':') + k.t;
+// The history remembers measurements by their timestamp alone: a message
+// re-sent under a newer counter (after a gap too) is the same measurement
+// and stays a replay. The counter still decides steps and repeats. A real
+// restart that reuses a remembered timestamp waits for a fresh one.
+const idOf = (k) => String(k.t);
 class Progress {
     constructor() {
         this.hi = null;          // the highest stamp taken in this epoch

@@ -207,6 +207,23 @@ assert.ok(G.inspect(2, bounds([edge(at(1.8)), Object.assign(edge(at(-1.7)), { mo
         const x = new G.Progress();
         const wrap = [[65534, 4950], [65535, 5000], [0, 4800], [1, 4850], [2, 4900]].map(([cc, tt], k) => x.step(C(cc, tt), k * 50));
         assert.deepStrictEqual(wrap.slice(2), ['old', 'old', 'old'], 'across the wrap: ' + wrap);
+        // Replay after a gap: the same timestamps again under newer counters,
+        // each batch after a pause past the 1 s gap. Never new.
+        {
+            const g = new G.Progress();
+            let cc = 97, tm = 0;
+            const out = [];
+            for (let b = 0; b < 6; ++b) {
+                for (const ts of [4850, 4900, 4950, 5000]) { out.push(g.step(C(cc++, ts), tm)); tm += 50; }
+                tm += 1100;
+                if (b === 2) g.gap();
+            }
+            assert.deepStrictEqual(out.slice(4).filter((v) => v === 'new'), [], 'replayed batches after a gap: ' + out.slice(4));
+            // A genuine restart that reuses one remembered timestamp is taken
+            // once fresh timestamps follow.
+            const fresh = [[200, 5000], [201, 9000], [202, 9050], [203, 9100]].map(([c2, t2], k) => g.step(C(c2, t2), tm + 2000 + k * 50));
+            assert.ok(fresh.includes('new'), 'a restart with fresh timestamps is taken: ' + fresh);
+        }
         // A real far restart (counter far back, new timestamps) is still taken.
         const y = new G.Progress();
         y.step(C(5000, 100000), 0); y.step(C(5001, 100050), 50);

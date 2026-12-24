@@ -343,6 +343,24 @@ async function confirmation() {
         assert(h.page.available && h.page.shown && !h.page.grabbed);
         await h.close();
     }
+    // Rapid reopen: the answer to the hide (off screen) comes after the
+    // new SHOW, which itself is never answered. That stale answer must not
+    // count as the new showing's confirmation: the list opens.
+    {
+        const h = await setup({ confirmMs: 150 });
+        const c = h.server.client;
+        h.page.visible(true);
+        await until(() => c.frames > 0, 'frame');
+        h.server.state(null, { front: 1 });
+        await until(() => c.grab && c.grab[0], 'grab');
+        const orig = h.server._message.bind(h.server);
+        h.server._message = (conn, t, b) => { if (t === 3) h.server.opts.silentShow = !!b.readUInt32LE(0); orig(conn, t, b); };
+        h.page.visible(false);
+        h.page.visible(true);
+        await until(() => h.events.fallback.length === 1, 'rapid reopen falls back', 1000);
+        assert(!h.page.confirmed && !h.page.grabbed, 'an off-screen answer confirms nothing');
+        await h.close();
+    }
     console.log('PASS settings page: offered only after X_STATE confirms the wide layout; a showing the renderer never confirms falls back, a covered one does not');
 }
 

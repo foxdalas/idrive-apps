@@ -162,7 +162,14 @@ class SettingsPage extends EventEmitter {
         // Only a state that comes while our page is shown counts: one from
         // before (the list in front, a hidden page) is stale.
         if (!this.shown) return;
-        if (!this.confirmed) { this.confirmed = true; this._clear('confirm'); }
+        // Only an on-screen report confirms a showing: the answer to an
+        // earlier hide (onScreen 0) must not stop the new confirm timer.
+        // On screen but covered (onScreen 1, front 0) is a confirmation.
+        if (!this.confirmed && s.onScreen) {
+            this.confirmed = true;
+            this._clear('confirm');
+            if (this.showAt) this.log.info('settings page: on screen ' + Math.round(this.clock() - this.showAt) + ' ms after SHOW');
+        }
         const front = !!(s.onScreen && s.front);
         if (front !== this.front) {
             this.front = front;
@@ -234,6 +241,7 @@ class SettingsPage extends EventEmitter {
         this.front = this.confirmed = false;
         this.ccu = null;
         c.send(P.encode.show(true));
+        this.showAt = this.clock();
         this._stopTimers();
         // No word from the renderer after SHOW: it does not show us. The
         // list opens, and the tile keeps opening it until the page is

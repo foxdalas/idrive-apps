@@ -4278,6 +4278,7 @@ static void paced_canvas_held()
     FrameGuardConfig fc;
     fc.gpu_px = 1000;
     r.comp->set_frame_guard(fc);
+    r.comp->set_canvas_rest_ms(0);   /* the canvas drawn every frame, as one something moves in */
     VideoParams vp;
     const uint32_t vid = r.comp->add_video(1, r.panel, params(Klass::Content, R(416, 120, W, H)), vp, r.now, &err);
     VideoLayer *vl = static_cast<VideoLayer *>(r.comp->layer(1, vid));
@@ -4330,6 +4331,234 @@ static void paced_canvas_held()
     const int d0 = redraws();
     r.run(1000);
     ok("held: the hold over, the canvas is drawn at its rate again", redraws() - d0 >= 5 && redraws() - d0 <= 31);
+}
+
+/* A canvas not drawn once rests while nothing moves in it by itself
+ * (Canvas::rest()): its passes drawn once, redrawn only by the flushes
+ * that change it, and once more kRestAgainMs after the rest began; every
+ * frame again from the flush that starts an animation of a layer in it or
+ * of a value one follows, until canvas_rest_ms after its last key; never
+ * at rest while one loops or a canvas it samples moves; the frame guard
+ * counts a resting canvas by its draws; with canvas_rest_ms 0 none rests. */
+static void canvas_rest()
+{
+    Rig r;
+    std::string err;
+    CanvasSpec cs;
+    cs.w = 256;
+    cs.h = 128;
+    const uint32_t A = r.comp->add_canvas(1, r.panel, cs, &err);
+    const uint32_t B = r.comp->add_canvas(1, r.panel, cs, &err);
+    LayerParams in = params(Klass::Content, R(0, 0, 256, 128));
+    in.canvas = A;
+    const uint32_t a = r.comp->add_effect(1, r.panel, in, "", kLevelFs, 0, r.now, &err);
+    in.canvas = B;
+    const uint32_t b = r.comp->add_effect(1, r.panel, in, "", kLevelFs, 0, r.now, &err);
+    r.comp->bind(1, b, 0, "u_atlas", A, &err);   /* B samples A */
+    const uint32_t shown =
+        r.comp->add_effect(1, r.panel, params(Klass::Overlay, R(0, 0, 256, 128)), "", kSample, 0, r.now, &err);
+    r.comp->bind(1, shown, 0, "u_atlas", B, &err);
+    const float zero = 0;
+    const uint32_t val = r.comp->add_value(1, r.panel, 1, &zero, &err);
+    r.run(200);
+    r.slots.on_shown(0x01000400, r.now);
+    r.run(300);
+    FakeGraph *g = r.g("panel");
+    const Canvas *ca = r.comp->canvas(A), *cb = r.comp->canvas(B);
+    int ha = 0, hb = 0;
+    if (g)
+        for (const auto &kv : g->shown.canvases)
+            (ha ? hb : ha) = kv.first;
+    if (!g || !ca || !cb || !ha || !hb) {
+        ok("rest: the canvases made", false);
+        return;
+    }
+    auto fa = [&]() -> const FakeCanvas & { return g->shown.canvases[ha]; };
+    auto fb = [&]() -> const FakeCanvas & { return g->shown.canvases[hb]; };
+    ok("rest: nothing moves: both canvases at rest, their passes drawn once, each drawn",
+       ca->resting() && cb->resting() && fa().paced && fb().paced && !ca->every_frame() && fa().redraws >= 1 &&
+           fb().redraws >= 1);
+    r.run(Canvas::kRestAgainMs + 200);
+    int ra = fa().redraws, rb = fb().redraws;
+    const uint64_t flushes = g->flushes;
+    r.run(3000);
+    ok("rest: at rest nothing is drawn or flushed, and the loop is not woken for them",
+       fa().redraws == ra && fb().redraws == rb && g->flushes == flushes && r.comp->wake_in_ms(r.now) < 0);
+    const FrameGuard *fg = r.comp->frame_guard(r.panel);
+    /* the window still holds their two draws each, not a frame more */
+    ok("rest: the frame guard counts their draws, not every frame", fg && fg->fps() == 0 && fg->gpu_px_per_s() < 60000);
+    r.run(FrameGuard::kWindowMs);
+    ok("rest: and nothing once those are past its window", fg && fg->gpu_px_per_s() == 0);
+
+    /* a change in A: A drawn again, and B, which samples it; once */
+    EffectLayer *ea = static_cast<EffectLayer *>(r.comp->layer(1, a));
+    const float half = 0.5f;
+    ea->set_uniform("u_level", &half, 1);
+    r.run(100);
+    ok("rest: a uniform changed in a resting canvas: drawn again once, and the canvas sampling it",
+       fa().redraws == ra + 1 && fb().redraws == rb + 1 && fa().paced);
+    r.run(500);
+    ok("rest: and then not", fa().redraws == ra + 1 && fb().redraws == rb + 1);
+
+    /* an animation in A: both every frame from its flush, to canvas_rest_ms past its last key */
+    Animation fade = keys(Animated::Uniform, 1, {0, 600}, {0, 1}, "u_level");
+    fade.loop = false;
+    /* as the server after a layer's animate or stop: the next flush carries it */
+    auto play = [&](uint32_t n, const Animation &an) {
+        const bool took = ea->animate(n, 0, an, &err);
+        r.comp->touch(ea);
+        return took;
+    };
+    auto stop = [&](uint32_t n) {
+        ea->stop(n);
+        r.comp->touch(ea);
+    };
+    ok("rest: an animation taken", play(1, fade));
+    r.step(10);
+    const int64_t started = r.now;
+    ok("rest: an animation starts: the canvas drawn every frame from that flush, and the one sampling it",
+       !fa().paced && !fb().paced && ca->every_frame() && cb->every_frame() && !g->shown.animations.empty());
+    const int64_t w = r.comp->wake_in_ms(r.now);
+    ok("rest: the loop wakes for the rest to come, not before", w > 0 && w <= 600 + Compositor::kCanvasRestMs);
+    r.run(600 + Compositor::kCanvasRestMs - 60);
+    ok("rest: every frame until canvas_rest_ms after its last key", !fa().paced && !fb().paced);
+    ra = fa().redraws;
+    rb = fb().redraws;
+    r.run(120);
+    ok("rest: then at rest again, what the animation left drawn",
+       fa().paced && fb().paced && fa().redraws == ra + 1 && fb().redraws == rb + 1 &&
+           r.now - started >= 600 + Compositor::kCanvasRestMs);
+    r.run(Canvas::kRestAgainMs);
+    ok("rest: and once more after kRestAgainMs, for a display whose clock ended it later",
+       fa().redraws == ra + 2 && fb().redraws == rb + 2);
+    r.run(3000);
+    ok("rest: no more after that", fa().redraws == ra + 2 && fb().redraws == rb + 2);
+
+    /* replaced while it plays: every frame until the newest one's end */
+    play(1, fade);
+    r.run(300);
+    play(1, fade);
+    r.run(600 + Compositor::kCanvasRestMs - 100);
+    ok("rest: an animation replaced half way: every frame until the replacement's end and the rest after it",
+       !fa().paced);
+    r.run(300);
+    ok("rest: then at rest", fa().paced);
+
+    /* a looping one never ends; stopped, the canvas rests */
+    Animation loop = fade;
+    loop.loop = true;
+    play(2, loop);
+    r.run(5000);
+    ok("rest: a looping animation: never at rest", !fa().paced && !fb().paced);
+    stop(2);
+    r.run(100);
+    ok("rest: stopped: at rest", fa().paced && fb().paced);
+
+    /* a value a layer in B follows: B alone moves */
+    stop(1);
+    r.run(100);
+    ok("rest: a uniform of B's layer follows a value", r.comp->link(1, b, 0, "u_level", val, &err));
+    r.run(Canvas::kRestAgainMs + 200);
+    ra = fa().redraws;
+    rb = fb().redraws;
+    const float one = 1;
+    r.comp->set_value(1, val, &one, &err);
+    r.run(100);
+    ok("rest: the value set: the canvas following it drawn again, the other not", fb().redraws == rb + 1 && fa().redraws == ra);
+    Animation va = keys(Animated::Value, 1, {0, 400}, {0, 1});
+    va.loop = false;
+    ok("rest: the value animated", r.comp->animate_value(1, val, 1, va, &err));
+    r.step(10);
+    ok("rest: the canvas following it drawn every frame, the one it samples still at rest", !fb().paced && fa().paced);
+    r.run(400 + Compositor::kCanvasRestMs + 100);
+    ok("rest: at rest once the value's animation ended", fb().paced && fa().paced);
+
+    /* not sampled by anything shown: disabled, its changes kept for when it is */
+    r.run(Canvas::kRestAgainMs + 200);
+    r.comp->layer(1, shown)->params.visible = false;
+    r.run(100);
+    ra = fa().redraws;
+    rb = fb().redraws;
+    ok("rest: nothing shown samples them: disabled", !fa().enabled && !fb().enabled);
+    const float third = 0.3f;
+    ea->set_uniform("u_level", &third, 1);
+    r.run(300);
+    ok("rest: a change while disabled is not drawn", fa().redraws == ra && fb().redraws == rb);
+    r.comp->layer(1, shown)->params.visible = true;
+    r.run(100);
+    ok("rest: sampled again: enabled and drawn with what changed", fa().enabled && fb().enabled && fa().redraws == ra + 1 &&
+                                                                    fb().redraws == rb + 1);
+
+    /* off the display and on it again: drawn once more, still at rest */
+    r.run(Canvas::kRestAgainMs + 200);
+    ra = fa().redraws;
+    rb = fb().redraws;
+    r.slots.on_parked(0x01000400, r.now);
+    r.run(200);
+    r.slots.on_shown(0x01000400, r.now);
+    r.run(200);
+    ok("rest: shown again after a park: the resting canvases drawn again, at rest",
+       fa().redraws > ra && fb().redraws > rb && fa().redraws <= ra + 2 && fa().paced && fb().paced);
+    r.run(3000);
+    ra = fa().redraws;
+    r.run(3000);
+    ok("rest: and not after that", fa().redraws == ra);
+
+    /* a new scene: made again, at rest again */
+    r.comp->unpublish(r.slots.targets()[r.panel]);
+    std::string perr;
+    r.comp->publish(r.slots.targets()[r.panel], &perr);
+    r.run(200);
+    g = r.g("panel");
+    bool moving = false;
+    for (const auto &kv : g ? g->shown.canvases : std::map<int, FakeCanvas>())
+        moving = moving || !kv.second.paced;
+    ok("rest: published again: the value's animation plays again, the canvas following it drawn every frame", moving);
+    r.run(400 + Compositor::kCanvasRestMs);
+    g = r.g("panel");
+    bool all = g && g->shown.canvases.size() == 2;
+    for (const auto &kv : g ? g->shown.canvases : std::map<int, FakeCanvas>())
+        all = all && kv.second.paced && kv.second.redraws >= 1;
+    ok("rest: published again: the canvases made again, drawn and at rest", all);
+
+    /* canvas_rest_ms 0: as before, every frame, and the guard steps */
+    Rig q;
+    FrameGuardConfig fc;
+    fc.gpu_px = 1000000;   /* a 256x128 canvas and its copy every frame are 3.9 Mpx/s */
+    q.comp->set_frame_guard(fc);
+    q.comp->set_canvas_rest_ms(0);
+    const uint32_t C = q.comp->add_canvas(1, q.panel, cs, &err);
+    in.canvas = C;
+    q.comp->add_effect(1, q.panel, in, "", kLevelFs, 0, q.now, &err);
+    const uint32_t qs =
+        q.comp->add_effect(1, q.panel, params(Klass::Overlay, R(0, 0, 256, 128)), "", kSample, 0, q.now, &err);
+    q.comp->bind(1, qs, 0, "u_atlas", C, &err);
+    q.run(200);
+    q.slots.on_shown(0x01000400, q.now);
+    q.run(2000);
+    FakeGraph *qg = q.g("panel");
+    ok("rest: canvas_rest_ms 0: drawn every frame", qg && qg->shown.canvases.size() == 1 &&
+                                                        !qg->shown.canvases.begin()->second.paced &&
+                                                        q.comp->canvas(C)->every_frame());
+    q.run(6000);
+    ok("rest: and the frame guard steps on it as before", q.comp->frame_guard(q.panel)->fps() == 30);
+
+    /* a backend that does not say when its animations end (RAMSES 27): none rests */
+    Rig n;
+    n.gpu.canvases_rest = false;
+    const uint32_t D = n.comp->add_canvas(1, n.panel, cs, &err);
+    in.canvas = D;
+    n.comp->add_effect(1, n.panel, in, "", kLevelFs, 0, n.now, &err);
+    const uint32_t ns =
+        n.comp->add_effect(1, n.panel, params(Klass::Overlay, R(0, 0, 256, 128)), "", kSample, 0, n.now, &err);
+    n.comp->bind(1, ns, 0, "u_atlas", D, &err);
+    n.run(200);
+    n.slots.on_shown(0x01000400, n.now);
+    n.run(3000);
+    FakeGraph *ng = n.g("panel");
+    ok("rest: a backend that cannot tell an animation's end: drawn every frame, never asked to rest",
+       ng && ng->shown.canvases.size() == 1 && !ng->shown.canvases.begin()->second.paced &&
+           ng->shown.canvases.begin()->second.pace_calls == 0);
 }
 
 /* An effect layer's shaders are counted against the display's uniform
@@ -4390,6 +4619,7 @@ static void frame_guard_gap()
         FrameGuardConfig fc;
         fc.gpu_px = 2000000;   /* a 256x128 canvas and its copy every frame are 3.9 Mpx/s */
         r.comp->set_frame_guard(fc);
+        r.comp->set_canvas_rest_ms(0);   /* drawn every frame, as one something moves in */
         VideoParams vp;
         const uint32_t vid = r.comp->add_video(1, r.panel, params(Klass::Content, R(416, 120, W, H)), vp, r.now, &err);
         VideoLayer *vl = static_cast<VideoLayer *>(r.comp->layer(1, vid));
@@ -4508,6 +4738,7 @@ int main()
     effects();
     unchanged_uniforms();
     paced_canvas_held();
+    canvas_rest();
     effect_uniform_vectors();
     frame_guard_gap();
     cutouts();

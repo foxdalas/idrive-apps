@@ -397,6 +397,10 @@ public:
         return b;
     }
     uint64_t next_seq() { return ++seq_; }
+    /* The service's clock (ms) at the flushes to come: when what they make
+     * starts (Graph::clock()). */
+    void now(int64_t ms) { now_ms_ = ms; }
+    int64_t now() const { return now_ms_; }
     /* make(handle): the bytes it sent (0: nothing). */
     template <typename Make> void run(std::vector<Due> due, Make make)
     {
@@ -423,7 +427,12 @@ private:
     uint64_t made_ = 0;                 /* since take() */
     uint64_t seq_ = 0;
     uint64_t last_ = 0;                 /* the owner whose turn came last */
+    int64_t now_ms_ = 0;
 };
+
+/* An animation that plays on, or whose end is not known (not made yet,
+ * looping, being replaced): Graph::animation_end_ms(). */
+static const int64_t kPlaysOn = INT64_MAX;
 
 /* What every graph keeps of an animation (AnimTable); a backend's adds the
  * objects of the one playing. */
@@ -431,6 +440,7 @@ struct AnimState {
     int node = 0;
     Animation a;            /* what plays, or will once made */
     bool made = false;      /* its objects play */
+    int64_t made_ms = 0;    /* the service's clock when they were made (KeyGate::now()) */
     bool due = false;       /* to make at a flush: new, replaced, or made again */
     uint64_t due_seq = 0;   /* when it fell due (KeyGate::Due::seq) */
     /* A replacement waiting for its flush, the one made playing on until
@@ -500,6 +510,22 @@ public:
             if (kv.second.due)
                 return true;
         return false;
+    }
+
+    /* What Graph::animation_end_ms() says of handle: the service's clock
+     * when its last key has played; kPlaysOn while it loops, waits to be
+     * made or made again, or is being replaced; 0 when there is none. Made
+     * again later than it started (a backend's move to new objects), it
+     * ends no later than this says. */
+    static int64_t end_ms(const std::map<int, A> &m, int handle)
+    {
+        auto it = m.find(handle);
+        if (it == m.end())
+            return 0;
+        const A &an = it->second;
+        if (!an.made || an.due || an.replacing || an.a.loop)
+            return kPlaysOn;
+        return an.made_ms + (an.a.t.empty() ? 0 : (int64_t)an.a.t.back());
     }
 
     /* down(A &): tears down what plays (called made or not). */
@@ -587,6 +613,7 @@ public:
             const Built b = build(an, was, replaced);
             if (b.ok) {
                 an.made = true;
+                an.made_ms = keys_.now();
                 an.due = false;
             } else {
                 m_.erase(it);
@@ -819,6 +846,19 @@ public:
     /* When the animation started, in the renderer's clock; false where the
      * backend cannot say, or it is not made yet (tests). */
     virtual bool read_animation(int, uint64_t *) { return false; }
+    /* The service's clock (ms) before a flush: the animations it makes
+     * start then, as far as animation_end_ms() says. */
+    void clock(int64_t now_ms) { keys_.now(now_ms); }
+    /* When the animation's last key has played and it only holds its last
+     * value, in clock()'s ms (the renderer plays it on its own clock: the
+     * caller allows for the difference); kPlaysOn while it loops, is not
+     * made yet or is being replaced, and where the backend cannot say; 0
+     * when there is no such animation. */
+    virtual int64_t animation_end_ms(int) const { return kPlaysOn; }
+    /* Whether a canvas nothing moves in may rest (Canvas::rest()): the
+     * backend says when its animations end, and its render-once passes
+     * are known to draw again when retriggered. */
+    virtual bool canvases_rest() const { return false; }
 
 protected:
     KeyGate keys_;

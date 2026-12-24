@@ -508,6 +508,12 @@ public:
     {
         return AnimTable<FakeAnimation>::any_due(pending.animations);
     }
+    int64_t animation_end_ms(int anim) const override
+    {
+        return AnimTable<FakeAnimation>::end_ms(pending.animations, anim);
+    }
+    bool rests = true;   /* canvases_rest(): false as a backend that cannot tell (RAMSES 27) */
+    bool canvases_rest() const override { return rests; }
     /* Through the backends' gate and state machine. */
     void make_animations()
     {
@@ -880,6 +886,7 @@ public:
     bool no_cutouts = false;   /* as iDrive 8 */
     bool cutouts() override { return !no_cutouts; }
     std::map<std::string, FakeGraph *> live;   /* published scenes by target name */
+    bool canvases_rest = true;   /* its scenes' FakeGraph::rests */
     int scenes = 0;
     bool refuse_textures = false;         /* each new scene's immutable_texture() refused */
     std::string unknown_sampler;          /* each new scene's texture() refuses it */
@@ -1000,6 +1007,7 @@ public:
         g->effect_attributes = &attrs;
         g->refuse_textures = refuse_textures;
         g->unknown_sampler = unknown_sampler;
+        g->rests = canvases_rest;
         live[t.name] = g;
         scenes++;
         return std::unique_ptr<Graph>(g);

@@ -1133,6 +1133,8 @@ public:
     {
         return AnimTable<Anim>::any_due(anims_);
     }
+    int64_t animation_end_ms(int anim) const override { return AnimTable<Anim>::end_ms(anims_, anim); }
+    bool canvases_rest() const override { return true; }
 
     /* A canvas (graph.h): a colour render buffer, a depth-stencil one with
      * depth, their render target, a camera over its pixels and its first 2D

@@ -8,7 +8,7 @@
  * the fake display backends (fake_graph.h, fake_port.h; the guarded HUD of
  * 030, as host_service has it with CR_TEST_HIGH3).
  *
- *   g65_bench TRACE [--runs N] [--from MS] [--log]
+ *   g65_bench TRACE [--runs N] [--from MS] [--rest MS] [--log]
  *
  * The loop is the unit's (main.cpp): poll, the display's reports, then
  * Service::after_poll(); it sleeps what Service::timeout_ms() says or until
@@ -22,6 +22,13 @@
  *   flushes   scene flushes that went, and the calls into the renderer
  *             behind them: uniforms set, shared values set, animations
  *             made, canvas redraws, bytes written
+ *   canvases  what the display's GPU draws in the HUD's canvases, as an
+ *             area (each draw its w x h x samples and its copy's w x h, the
+ *             frame guard's proxy): counted from the renderer's own state
+ *             (a canvas whose passes are not render-once and enabled, every
+ *             frame at 60; the others, their redraws), and beside it what
+ *             the frame guard counted, a sample a second. --rest sets
+ *             canvas_rest_ms (0: canvases never rest)
  *
  * The fake renderer keeps what it is given in maps, so part of the CPU and
  * of the allocations is its own; its flush here copies nothing (the test
@@ -81,6 +88,7 @@ namespace {
 
 struct Calls {
     uint64_t flushes = 0, uniforms = 0, values = 0, animations = 0, redraws = 0, draws = 0, written = 0;
+    uint64_t redrawn_px = 0;   /* what the redraws drew: each its canvas's area and its copy's */
     Calls operator-(const Calls &o) const
     {
         Calls d;
@@ -91,6 +99,7 @@ struct Calls {
         d.redraws = redraws - o.redraws;
         d.draws = draws - o.draws;
         d.written = written - o.written;
+        d.redrawn_px = redrawn_px - o.redrawn_px;
         return d;
     }
 };
@@ -139,12 +148,28 @@ public:
     bool redraw(int canvas) override
     {
         n_->redraws++;
+        auto c = pending.canvases.find(canvas);
+        if (c != pending.canvases.end())
+            n_->redrawn_px += area(c->second.spec);
         return FakeGraph::redraw(canvas);
     }
     bool part_draw(int part, bool visible, uint32_t instances) override
     {
         n_->draws++;
         return FakeGraph::part_draw(part, visible, instances);
+    }
+
+    /* What a draw of the canvas is to the GPU, as the frame guard counts. */
+    static uint64_t area(const CanvasSpec &c) { return (uint64_t)c.w * c.h * c.samples + (uint64_t)c.w * c.h; }
+    /* What the display draws every frame: its canvases not drawn once
+     * whose passes are enabled and not all render-once. */
+    uint64_t every_frame_px() const
+    {
+        uint64_t px = 0;
+        for (const auto &kv : pending.canvases)   /* this flush copies nothing to shown */
+            if (!kv.second.spec.once && kv.second.enabled && (!kv.second.paced || kv.second.mixed))
+                px += area(kv.second.spec);
+        return px;
     }
 
 private:
@@ -216,6 +241,9 @@ struct Result {
     bool connected = true;
     bool print_status = false;
     std::string frame_guard;   /* the HUD's frame guard at the end */
+    int64_t rest_ms = -1;      /* canvas_rest_ms; -1: the service's default */
+    double drawn_px = 0;       /* the canvases' area drawn, from the renderer's state */
+    double guard_px_s = 0;     /* the mean of the frame guard's count, a second */
 };
 
 /* The whole trace once, into a new service. */
@@ -235,6 +263,8 @@ bool run(const std::vector<Chunk> &trace, int64_t from_ms, const std::string &di
     sc.socket_path = dir + "/render.sock";
     sc.status_path = dir + "/status.txt";
     sc.backend = "id7";
+    if (res->rest_ms >= 0)
+        sc.canvas_rest_ms = res->rest_ms;
     unlink(sc.socket_path.c_str());
     Service svc(&gpu, &port, sc);
     port.m = &svc.slots();
@@ -271,6 +301,8 @@ bool run(const std::vector<Chunk> &trace, int64_t from_ms, const std::string &di
     bool counted = false;
     Calls calls0;
     int errors0 = cld::log_errors;
+    int64_t guard_at = 0;
+    int guard_samples = 0;
     while (now < end && res->connected) {
         if (!counted && now - t0 >= from_ms) {
             counted = true;
@@ -340,9 +372,26 @@ bool run(const std::vector<Chunk> &trace, int64_t from_ms, const std::string &di
         int64_t wake = now + std::max(1, timeout);
         if (next < trace.size())
             wake = std::min(wake, std::max(now + 1, t0 + trace[next].ms));
+        wake = std::min(wake, std::max(now + 1, end));
+        if (counted) {
+            /* until the next pass the display draws what it was last told */
+            auto hud = gpu.live.find("hud");
+            if (hud != gpu.live.end())
+                res->drawn_px += (double)static_cast<BenchGraph *>(hud->second)->every_frame_px() * 60.0 *
+                                 (double)(wake - now) / 1000.0;
+            const FrameGuard *fg = svc.compositor().frame_guard(2);
+            if (fg && now >= guard_at) {
+                guard_at = now + 1000;
+                res->guard_px_s += (double)fg->gpu_px_per_s();
+                guard_samples++;
+            }
+        }
         now = wake;
     }
     res->calls = gpu.calls - calls0;
+    res->drawn_px += (double)res->calls.redrawn_px;
+    if (guard_samples)
+        res->guard_px_s /= guard_samples;
     res->allocs = g_allocs;
     res->alloc_bytes = g_alloc_bytes;
     g_allocs = g_alloc_bytes = 0;
@@ -368,7 +417,7 @@ int main(int argc, char **argv)
 {
     const char *path = nullptr;
     int runs = 5;
-    int64_t from_ms = 10000;
+    int64_t from_ms = 10000, rest_ms = -1;
     bool log = false;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
@@ -376,6 +425,8 @@ int main(int argc, char **argv)
             runs = std::max(1, std::atoi(argv[++i]));
         else if (a == "--from" && i + 1 < argc)
             from_ms = std::atoll(argv[++i]);
+        else if (a == "--rest" && i + 1 < argc)
+            rest_ms = std::atoll(argv[++i]);
         else if (a == "--log")
             log = true;
         else if (!path)
@@ -384,7 +435,7 @@ int main(int argc, char **argv)
             path = "";
     }
     if (!path || !*path) {
-        std::fprintf(stderr, "usage: g65_bench TRACE [--runs N] [--from MS] [--log]\n");
+        std::fprintf(stderr, "usage: g65_bench TRACE [--runs N] [--from MS] [--rest MS] [--log]\n");
         return 2;
     }
     std::vector<Chunk> trace;
@@ -408,6 +459,7 @@ int main(int argc, char **argv)
     for (int i = 0; i < runs; i++) {
         Result r;
         r.print_status = log && i == 0;
+        r.rest_ms = rest_ms;
         if (!run(trace, from_ms, dir, &r) || !r.connected) {
             std::printf("FAIL the service %s\n", r.connected ? "did not start" : "closed the connection");
             rmdir(dir);
@@ -429,6 +481,8 @@ int main(int argc, char **argv)
                 (double)best.calls.flushes / s, (double)best.calls.uniforms / s, (double)best.calls.values / s,
                 (double)best.calls.animations / s, (double)best.calls.redraws / s, (double)best.calls.draws / s,
                 (double)best.calls.written / 1024.0 / s);
+    std::printf("  canvases  %.1f Mpx/s drawn by the display (the frame guard counted %.1f)\n", best.drawn_px / 1e6 / s,
+                best.guard_px_s / 1e6);
     std::printf("  socket    %.1f writes/s in, %.1f events/s out\n", (double)best.messages / s,
                 (double)best.events / s);
     std::printf("  %s\n", best.frame_guard.empty() ? "frame guard: no step (canvases drawn every frame)" : best.frame_guard.c_str());

@@ -86,14 +86,42 @@ public:
     uint32_t pace_asked() const { return want_; }
     bool pace_pending() const;
     static const int64_t kPaceRetryMs = 100;
+    /* A rest's end the renderer did not take (its passes stay drawn once):
+     * redrawn by flushes at this rate until it does. */
+    static const uint32_t kUnrestFps = 60;
+    /* Nothing in it moves by itself (no animation of its layers or of a
+     * value they follow plays, and no canvas they sample is drawn every
+     * frame): a canvas not drawn once rests, drawn as one drawn once is,
+     * only in the flushes after something in it changed (touch()), and
+     * every frame again from the flush that ends the rest. What it shows
+     * is what drawing it every frame would show; the display's GPU draws
+     * it only when it changes. Taken by the renderer at the next stage(),
+     * as a pace is; a canvas drawn once is never asked. */
+    void rest(bool on, int64_t now_ms);
+    /* Its target is on the display again: one not drawn once is drawn
+     * once more if it rests (one drawn once keeps to touch()). */
+    void shown_again()
+    {
+        if (!spec_.once)
+            dirty_ = true;
+    }
+    /* It rests, and the renderer has taken that. */
+    bool resting() const { return rest_ && applied_ && !mixed_ && !spec_.once; }
+    /* The display draws it every frame while enabled: not drawn once, and
+     * its passes not held (paced, or resting), or mixed. */
+    bool every_frame() const { return !spec_.once && (!applied_ || mixed_); }
+    /* A resting canvas is drawn once more this long after its rest began:
+     * the renderer plays animations on its own clock, and one that ended
+     * later there than here still shows its end. */
+    static const int64_t kRestAgainMs = 2000;
     /* Its passes left mixed by a failed pace and a failed putting back
      * (Graph::pace_mixed()): redrawn every frame, at most this far apart,
      * and asked again until every pass agrees. */
     bool pace_mixed() const { return mixed_; }
     static const int64_t kMixedRedrawMs = 16;
     /* Whether it is drawn in a flush now: every frame while enabled; paced,
-     * enabled and its time come; drawn once, changed and (held to a rate
-     * by pace()) its time come. */
+     * enabled and its time come; drawn once or resting, changed and (held
+     * to a rate by pace()) its time come. */
     bool draws_at(int64_t now_ms) const;
     /* The last stage() drew it (a redraw, not only a pace taken). */
     bool drew() const { return drew_; }
@@ -125,6 +153,10 @@ private:
      * the rate it is drawn at by that */
     uint32_t want_ = 0, fps_ = 0;
     bool applied_ = false, pace_logged_ = false, drew_ = false;
+    /* a layer of it called the renderer since the last stage() (Adapter) */
+    bool called_ = false;
+    bool rest_ = false;             /* rest() asked */
+    int64_t rest_again_ms_ = -1;    /* its one more draw while resting; -1: done */
     bool mixed_ = false;            /* Graph::pace_mixed() after its last refusal */
     int64_t pace_tried_ms_ = -1;    /* its last pace_canvas() while mixed */
     int64_t drawn_ms_ = -1;   /* its last paced redraw */

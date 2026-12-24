@@ -287,6 +287,11 @@ public:
     /* Animations the client plays, started or not; started ones. */
     bool animating() const { return !played_.empty(); }
     bool animations_started() const;
+    /* When the last of its animations has played to its end and only
+     * holds its last value, in the service's clock (Graph::clock()):
+     * kPlaysOn while one loops (an effect's renderer-clock u_time too),
+     * waits to start or to be made, or cannot be told; 0 with none. */
+    int64_t motion_end_ms() const;
     /* Starts the animations play() kept waiting (it does while the layer
      * covers a video's tiles: the compositor starts them in the flush that
      * writes what they uncover); whether any. */

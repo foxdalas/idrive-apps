@@ -625,6 +625,15 @@ public:
     const Governor &governor() const { return governor_; }
     /* Each target's frame guard (frame_guard.h), and its configuration. */
     void set_frame_guard(const FrameGuardConfig &c);
+    /* A canvas not drawn once rests (Canvas::rest(): drawn only when it
+     * changes) once nothing has moved in it by itself for this long: the
+     * last key of every animation of its drawn layers, and of the values
+     * they follow, played that long ago by the service's clock, none
+     * looping or waiting, and no canvas its layers sample moving. The
+     * time covers the renderer's clock running behind the head unit's.
+     * 0: canvases never rest. */
+    void set_canvas_rest_ms(int64_t ms) { canvas_rest_ms_ = ms; }
+    static const int64_t kCanvasRestMs = 1000;
     const FrameGuard *frame_guard(int target) const
     {
         return target >= 0 && target < (int)targets_.size() ? &targets_[target].guard : nullptr;
@@ -746,6 +755,11 @@ private:
         std::unique_ptr<Canvas> canvas;
         uint64_t owner = 0;
         std::map<uint32_t, Entry> layers;
+        /* As rest_canvases() last found it: something in it moves by
+         * itself (or ended less than canvas_rest_ms_ ago); and when it
+         * rests if nothing new plays (-1: not known, or resting). */
+        bool moving = false;
+        int64_t rest_at_ms = -1;
     };
     struct SceneEntry {
         uint64_t owner = 0;
@@ -761,6 +775,7 @@ private:
     };
     struct Target {
         FrameGuard guard;        /* its canvases' cost (frame_guard.h) */
+        bool shown = false;      /* on the display (TargetState::Shown) at the last render() */
         uint64_t drawn_px = 0;   /* pixels of its canvases redrawn in the last render_target() */
         /* what its canvases drew every frame as of the guard's last sample:
          * the time up to the next one is billed at that, not at what is
@@ -1027,6 +1042,7 @@ private:
     bool instancing_ = true;
     uint32_t vertex_vectors_ = kVertexUniformVectors, fragment_vectors_ = kFragmentUniformVectors;
     FrameGuardConfig guard_cfg_;
+    int64_t canvas_rest_ms_ = kCanvasRestMs;
     /* What the target's mesh layers but m draw leave of kMaxTargetIndices. */
     uint64_t target_room(const MeshLayer *m) const;
     uint32_t client_parts(uint64_t owner) const;
@@ -1103,6 +1119,9 @@ private:
     /* Each canvas drawn every frame on the target drawn only while a layer
      * visible on screen samples it, directly or through other canvases. */
     void enable_canvases(int ti, Target &t);
+    /* Each canvas of the target not drawn once rests or not
+     * (set_canvas_rest_ms()), by what moves in it now. */
+    void rest_canvases(int ti, const Target &t, int64_t now_ms);
     std::string refused_reason(uint32_t id) const;
     std::map<uint32_t, SceneEntry> scenes_;
     std::map<std::pair<int, uint64_t>, LayerHost> layer_hosts_;   /* by (hosted target, owner) */

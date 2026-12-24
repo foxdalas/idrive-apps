@@ -4223,6 +4223,7 @@ static void frame_guard_over_socket()
 {
     Rig r;
     r.sc.frame_guard.gpu_px = 1000000;
+    r.sc.canvas_rest_ms = 0;   /* drawn every frame, as a canvas something moves in */
     r.start();
     cr::Client c("g65", r.path);
     Events e;
@@ -4299,6 +4300,7 @@ static void frame_guard_off_screen()
     Rig r;
     /* a 320x160 canvas and its copy at 60 a second: 6.1 Mpx/s */
     r.sc.frame_guard.gpu_px = 6500000;
+    r.sc.canvas_rest_ms = 0;   /* drawn every frame, as a canvas something moves in */
     r.start();
     cr::Client c("g65", r.path);
     Events e;
@@ -4612,6 +4614,7 @@ static void frame_guard_pace_refused()
 {
     Rig r;
     r.sc.frame_guard.gpu_px = 1000000;
+    r.sc.canvas_rest_ms = 0;   /* drawn every frame, as a canvas something moves in */
     r.start();
     cr::Client c("g65", r.path);
     Events e;
@@ -4816,6 +4819,7 @@ static void frame_guard_once_canvases()
      * 10 ms from a layer on screen */
     Rig r2;
     r2.sc.frame_guard.gpu_px = 1000000;
+    r2.sc.canvas_rest_ms = 0;   /* drawn every frame, as a canvas something moves in */
     r2.start();
     cr::Client c2("g65", r2.path);
     r2.clients = {&c2};

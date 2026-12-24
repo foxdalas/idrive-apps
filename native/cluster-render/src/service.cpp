@@ -35,6 +35,7 @@ Service::Service(Gpu *gpu, Port *port, const ServiceConfig &cfg) : cfg_(cfg), sl
     comp_->set_instancing(cfg_.instancing);
     comp_->set_uniform_vectors(cfg_.vertex_uniform_vectors, cfg_.fragment_uniform_vectors);
     comp_->set_frame_guard(cfg_.frame_guard);
+    comp_->set_canvas_rest_ms(cfg_.canvas_rest_ms);
     slots_.set_scenes(comp_.get());
     Governor *gov = &comp_->governor();
     slots_.on_evidence = [this, gov](Evidence e, const std::string &detail, int64_t now_ms) {

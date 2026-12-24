@@ -1053,6 +1053,22 @@ it never reads a picture not drawn yet.
   A canvas without `once` is drawn each frame only while a layer drawn on
   screen samples it, directly or through layers drawn in other canvases;
   the rest of the time the display skips it, keeping its last picture.
+- **At rest:** a canvas without `once` shows at every frame what its
+  layers are then, animations included, and the service has the display
+  draw it only when that can differ from the frame before. While nothing
+  in it moves by itself, it rests: drawn in the flushes that change
+  something in it (as `once` lists, and any other change to a layer in it
+  or to a value one follows), and not in between. It is drawn every frame
+  again from the flush that starts an animation of a layer drawn in it or
+  of a value such a layer follows, while a layer drawn in it has `time` 1
+  or a looping animation, while an animation waits for its keys, and
+  while a canvas its layers sample is drawn every frame; it rests again
+  `canvas_rest_ms` (cluster-render.conf, 1000) after the last key of the
+  last of them, by the head unit's clock, and is drawn once more 2 s
+  later (the display plays animations on its own clock). Nothing changes
+  for a client: the picture is the one drawn every frame, and `once`
+  still means that animations and `time` do not move the canvas. With
+  `canvas_rest_ms` 0, and on iDrive 8, no canvas rests.
 - **Premultiplied:** a layer drawn in a canvas at the default `alpha`
   blend over its clear leaves colour already multiplied by alpha, as a
   canvas cleared transparent holds. Sample a canvas with `blend`
@@ -1068,7 +1084,9 @@ it never reads a picture not drawn yet.
   of it (8,192 KB of the usual 16 MB): its canvases alone cannot fill it,
   though its canvases, assets and layers together still can. A canvas
   the display draws every frame costs its GPU while something shown samples
-  it: a still picture takes `once`.
+  it and something moves in it (a looping animation or `time` 1 keeps it
+  drawn every frame): a picture that never follows its animations takes
+  `once`.
 - **Limits:** a client has at most 4 canvases and all clients together 8
   (past either: `too many canvases`), and a target's canvases together at
   most 2048x2048 pixels drawn (a canvas of `samples` 4 four times its
@@ -1169,8 +1187,8 @@ hard cap on the hardware; both are proxies:
 
 - **GPU:** an area count, per target: each draw of a canvas counts its
   `w` x `h` x `samples` and its copy's `w` x `h` (a canvas drawn every
-  frame counted at `frame_display_fps`, 60; one paced or drawn `once` as
-  often as it is drawn). It leaves out overdraw (a pixel drawn by several
+  frame counted at `frame_display_fps`, 60; one paced, at rest or drawn
+  `once` as often as it is drawn). It leaves out overdraw (a pixel drawn by several
   parts counts once), the cost of a pass and of a shader, and the layers
   drawn on the target itself. The cluster gives the head unit no GPU time,
   so 125 Mpx/s (a target's whole canvas area, 2048x2048, 30 times a

@@ -267,7 +267,10 @@ head unit's CPU spends rendering a target, are held to budgets
 then 30, 20, 15 and 10 times a second, stepped down after a full 5 s window
 over budget and back up after a minute well within it, as the upload
 governor steps (`src/frame_guard.h`). Canvases drawn once are held too:
-their redraws for changes count, and come at most at that rate. The time
+their redraws for changes count, and come at most at that rate. A canvas
+nothing moves in (no animation playing in it, PROTOCOL.md "Canvases", "At
+rest") is drawn only when it changes and counted by those draws: the G65
+frame costs the display nothing while the scene stands still. The time
 a target is off the display (released, parked, giving way) costs nothing
 and is no time within budget. After a step down for the CPU alone the
 canvas area has only to fit its whole budget at the rate above, so a frame

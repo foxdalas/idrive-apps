@@ -169,6 +169,12 @@ async function controller() {
         await ev(knob, 0, 10); await ev(knob, 0, 0);
         assert.strictEqual(h.settings.get('navDirections'), was, 'exactly one option step, the release added none');
         assert.notStrictEqual(once, undefined);
+        // Release and tilt in the same event: only the tilt acts.
+        const n = h.settings.changes.length;
+        await ev(knob, 1, 0); await ev(knob, 0, 4); await ev(knob, 0, 0);
+        assert.strictEqual(h.settings.changes.length, n + 1, 'tilt with the release: one write');
+        assert.deepStrictEqual(h.settings.changes[n], ['navDirections', once], 'the write is the tilt step');
+        await ev(knob, 0, 10); await ev(knob, 0, 0);
         knob = saved;
         await ev(knob, 0, 0);                      // resync back
         h.page._focus(0, 3);

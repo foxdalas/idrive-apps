@@ -306,8 +306,10 @@ bool Canvas::draws_at(int64_t now_ms) const
     const bool rate_ok = !fps_ || drawn_ms_ < 0 || now_ms - drawn_ms_ >= 1000 / fps_;
     if (spec_.once)
         return dirty_ && rate_ok;
+    /* at rest: changed, or its one more draw due (what samples it is drawn
+     * again with it, as with any of its draws) */
     if (resting())
-        return enabled_ && (dirty_ || called_) && rate_ok;
+        return enabled_ && (dirty_ || called_ || (rest_again_ms_ >= 0 && now_ms >= rest_again_ms_)) && rate_ok;
     return enabled_ && rate_ok;
 }
 

@@ -4352,6 +4352,13 @@ static void canvas_rest()
     LayerParams in = params(Klass::Content, R(0, 0, 256, 128));
     in.canvas = A;
     const uint32_t a = r.comp->add_effect(1, r.panel, in, "", kLevelFs, 0, r.now, &err);
+    AssetParams ap;
+    ap.format = TexFormat::R8;
+    ap.w = ap.h = 8;
+    const uint32_t atlas = r.comp->add_asset(1, r.panel, ap, &err);
+    std::vector<uint8_t> px(64, 77);
+    r.comp->asset(1, atlas)->update({}, px.data(), px.size(), &err);
+    r.comp->bind(1, a, 0, "u_atlas", atlas, &err);   /* A's layer samples an asset */
     in.canvas = B;
     const uint32_t b = r.comp->add_effect(1, r.panel, in, "", kLevelFs, 0, r.now, &err);
     r.comp->bind(1, b, 0, "u_atlas", A, &err);   /* B samples A */
@@ -4399,6 +4406,13 @@ static void canvas_rest()
        fa().redraws == ra + 1 && fb().redraws == rb + 1 && fa().paced);
     r.run(500);
     ok("rest: and then not", fa().redraws == ra + 1 && fb().redraws == rb + 1);
+    px.assign(64, 200);
+    r.comp->asset(1, atlas)->update({}, px.data(), px.size(), &err);
+    r.run(100);
+    ok("rest: an asset a layer in it samples written: drawn again once, and the canvas sampling it",
+       fa().redraws == ra + 2 && fb().redraws == rb + 2);
+    r.run(500);
+    ok("rest: and then not", fa().redraws == ra + 2 && fb().redraws == rb + 2);
 
     /* an animation in A: both every frame from its flush, to canvas_rest_ms past its last key */
     Animation fade = keys(Animated::Uniform, 1, {0, 600}, {0, 1}, "u_level");

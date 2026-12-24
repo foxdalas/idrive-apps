@@ -27,6 +27,10 @@ more than half of a noise picture's values, and the same wherever a
 pixel's four samples are equal), so the default stays the exact copy until
 the two have been compared on a car.
 
+The service's render pass takes less from the heap with canvases on a
+target: under the G65 HUD's load 1,252 allocations a second for 1,576, and
+187 for 345 with the car standing (`make bench`).
+
 ## 0.11.10
 
 A canvas of 4 samples is at most 1024 a side. It is drawn in buffers of

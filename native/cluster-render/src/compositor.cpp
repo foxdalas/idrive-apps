@@ -1134,7 +1134,8 @@ void Compositor::arrange_canvases(int ti)
         CanvasEntry &c = ck.second;
         if (c.canvas->target() != ti || !c.canvas->attached())
             continue;
-        std::vector<Entry *> order;
+        std::vector<Entry *> &order = canvas_order_scratch_;
+        order.clear();
         for (auto &kv : c.layers)
             if (kv.second.layer->attached())
                 order.push_back(&kv.second);
@@ -1433,20 +1434,23 @@ void Compositor::enable_canvases(int ti, Target &t)
     /* Sampled by a drawn layer on screen, or by a drawn layer in a canvas
      * that is; a layer in a canvas samples only canvases made before its
      * own (bind()), so the newest first. */
-    std::set<uint32_t> wanted;
+    std::vector<uint32_t> &wanted = canvas_wanted_scratch_;
+    wanted.clear();
     for (const auto &kv : layers_)
         if (kv.second.drawn && kv.second.layer->target() == ti)
             for (const auto &b : kv.second.binds)
-                wanted.insert(b.second);
+                if (canvases_.count(b.second))
+                    wanted.push_back(b.second);
     for (auto ck = canvases_.rbegin(); ck != canvases_.rend(); ++ck) {
         if (ck->second.canvas->target() != ti)
             continue;
-        const bool on = wanted.count(ck->first) != 0;
+        const bool on = std::find(wanted.begin(), wanted.end(), ck->first) != wanted.end();
         if (on)
             for (const auto &kv : ck->second.layers)
                 if (kv.second.drawn)
                     for (const auto &b : kv.second.binds)
-                        wanted.insert(b.second);
+                        if (canvases_.count(b.second))
+                            wanted.push_back(b.second);
         if (ck->second.canvas->enable(on))
             t.dirty = true;
     }
@@ -3035,8 +3039,11 @@ void Compositor::render(int64_t now_ms)
                : t.alert_since < 0 ? t.uncover_since
                                    : std::min(t.uncover_since, t.alert_since);
     };
-    std::stable_sort(render_order_.begin(), render_order_.end(),
-                     [&since](int a, int b) { return since(a) < since(b); });
+    /* a handful of targets, in place and stable (std::stable_sort takes a
+     * buffer from the heap at every pass) */
+    for (size_t i = 1; i < render_order_.size(); i++)
+        for (size_t k = i; k > 0 && since(render_order_[k]) < since(render_order_[k - 1]); k--)
+            std::swap(render_order_[k], render_order_[k - 1]);
     render_order_.insert(render_order_.end(), render_later_.begin(), render_later_.end());
     refill_keys(now_ms);
     for (int ti : render_order_) {
@@ -3141,11 +3148,11 @@ void Compositor::render_target(int ti, Target &t, int64_t now_ms)
     if (!hold && !canvases_.empty()) {
         arrange_canvases(ti);
         enable_canvases(ti, t);
-        rest_canvases(ti, t, now_ms);
-        std::set<uint32_t> &changed = canvas_changed_scratch_;
+        /* a few ids: a vector kept between passes, searched as it is */
+        std::vector<uint32_t> &changed = canvas_changed_scratch_;
         changed.clear();
         for (const Asset *a : staged_assets)
-            changed.insert(a->id());
+            changed.push_back(a->id());
         for (auto &ck : canvases_) {
             Canvas &cv = *ck.second.canvas;
             if (cv.target() != ti || !cv.attached())
@@ -3155,7 +3162,7 @@ void Compositor::render_target(int ti, Target &t, int64_t now_ms)
                 if (!l->attached())
                     continue;
                 for (const auto &b : kv.second.binds)
-                    if (changed.count(b.second))
+                    if (std::find(changed.begin(), changed.end(), b.second) != changed.end())
                         cv.touch();
                 const Stage s = l->stage(now_ms);
                 if (s == Stage::Idle)
@@ -3167,8 +3174,11 @@ void Compositor::render_target(int ti, Target &t, int64_t now_ms)
             }
             /* what samples it draws again only when it is drawn now */
             if (cv.draws_at(now_ms))
-                changed.insert(ck.first);
+                changed.push_back(ck.first);
         }
+        /* whether each rests, once its layers have staged: an animation one
+         * of them started now ends the rest in this flush, not the next */
+        rest_canvases(ti, t, now_ms);
         for (auto &ck : canvases_) {
             Canvas &cv = *ck.second.canvas;
             if (cv.target() != ti)

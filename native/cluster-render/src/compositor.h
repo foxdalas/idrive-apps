@@ -1195,7 +1195,8 @@ private:
     std::vector<Asset *> staged_assets_scratch_;
     std::vector<Canvas *> staged_canvases_scratch_;
     std::vector<uint32_t> held_scratch_;
-    std::set<uint32_t> canvas_changed_scratch_;
+    std::vector<uint32_t> canvas_changed_scratch_, canvas_wanted_scratch_;
+    std::vector<Entry *> canvas_order_scratch_;
 };
 
 }  // namespace crs

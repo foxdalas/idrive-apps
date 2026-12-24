@@ -320,12 +320,16 @@ async function context030(h, ctx, host) {
         assert(!h.sources.geometry);
         await until(() => ctx.handlers.roadSegmentUpdate, 'street type subscription');
         assert.strictEqual(ctx.handlers.roadSegmentUpdate.length, 1);
+        // Recording takes the subscription over: still one, shared.
+        const roadSubs = () => ctx.handlers.roadSegmentUpdate.filter((x) => !x.closed).length;
         settings.set('recordRoad',true);
         await until(() => ctx.handlers.roadSegmentUpdate.length === 2,'geometry diagnostics');
+        assert(ctx.handlers.roadSegmentUpdate[0].closed && roadSubs() === 1);
         await until(() => host.log().includes('G65 road16 '),'numeric replay stream');
         await until(() => host.log().includes('G65 curve16 -5,-5,-5'),'optional geometry sources absent');
         settings.set('recordRoad',false);
-        assert(ctx.handlers.roadSegmentUpdate[1].closed && !ctx.handlers.roadSegmentUpdate[0].closed);
+        await until(() => ctx.handlers.roadSegmentUpdate.length === 3,'street type subscription again');
+        assert(ctx.handlers.roadSegmentUpdate[1].closed && roadSubs() === 1);
         assert(!h.sources.traffic.trace);
         clearInterval(interval);
         emit('cyclicSceneUpdate', { scene: Object.assign(scene(stamp), { displayState: 2 }) });

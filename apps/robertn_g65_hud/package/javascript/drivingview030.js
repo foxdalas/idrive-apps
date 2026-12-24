@@ -55,6 +55,14 @@ const RISE = 0.001;
 // A takeover or lane departure warning keeps the road withdrawn this long
 // after its last sample, unless a fresh sample ends it first.
 const WARN_HOLD_MS = 2000;
+// CommonCRCCounter is a UInt16 that counts up and wraps; notifications are
+// unreliable (UDP), so they may come late or out of order. A sample is new
+// only when its counter is 1 to COUNTER_STEP ahead of the newest accepted
+// one; anything else within a lease is old and ignored. The counter is
+// learnt again from the next sample once the lease ran out or the provider
+// went away (a new epoch).
+const COUNTER_MOD = 65536, COUNTER_STEP = 256;
+const ahead = (c, base) => { const d = (c - base + COUNTER_MOD) % COUNTER_MOD; return d >= 1 && d <= COUNTER_STEP; };
 const LOG_LIMIT = 8, SILENT_MS = 10000, RATE_SAMPLES = 20;
 // roadSegmentUpdate is large (50 lane segments of 100 vertices): the
 // binding decodes all of it for the few fields read here. The street type
@@ -126,6 +134,10 @@ function stampOf(t) {
     return t.seconds * 1000 + t.nanoseconds / 1e6;
 }
 const qualifierOk = (q) => { const n = QUALIFIER(q); return n === 0 || n === 1; };
+const EXTENDED = decoder({ NORMAL_OPERATION_MODE: 0, POWER_UP_OR_DOWN: 1, SENSOR_NOT_CALIBRATED: 2, SENSOR_BLOCKED: 3,
+    SENSOR_MISALIGNED: 4, BAD_SENSOR_ENVIRONMENTAL_CONDITION: 5, REDUCED_FIELD_OF_VIEW: 6, INPUT_NOT_AVAILABLE: 7,
+    INTERNAL_REASON: 8, EXTERNAL_DESTORTION: 9, BEGINNING_BLOCKAGE: 10, SELFTEST: 11, STANDBY: 12, EXTERNAL_FAILURE: 13,
+    EVENT_DATA_INVALID_OR_TIMEOUT: 255 });
 
 // G65 mappings (data-map §4.2). Ours, by the names.
 // ActiveLaneGuidingState: STANDBY or GAPSYNC_REQUEST → UPCOMING; SELECTED
@@ -139,6 +151,19 @@ function algState(n) { return ALG_G65[n] || null; }
 const SWA_G65 = ['OFF', 'SEARCH_LEFT', 'SEARCH_RIGHT', 'ACTIVE_LEFT', 'ACTIVE_RIGHT', 'BLOCKED_LEFT', 'BLOCKED_RIGHT',
     'OFF', 'OFF'];
 function laneChange(n) { return SWA_G65[n] || null; }
+// The SWA qualifier (QualifierFunctionSWAEnum) and the phases it allows.
+// The phase counts only when the qualifier confirms the function works and
+// agrees with it: unavailable (96, 224), unfilled (255), unknown or a
+// contradicting pair leave the lane change unknown.
+const SWA_STATE = decoder({ FUNKTION_BEREIT: 16, FUNKTION_NICHT_VERFUEGBAR_FEHLER: 96, FUNKTION_AKTIV_NICHT_REGELND: 144,
+    FUNKTION_AKTIV_SPURWECHSEL_INITIIERT: 145, FUNKTION_AKTIV_SPURWECHSEL_DURCHGEFUEHRT: 146,
+    FUNKTION_AKTIV_SPURWECHSEL_BEENDET: 147, FUNKTION_AKTIV_SPURWECHSEL_ABGEBROCHEN: 148, FUNKTION_NICHT_VERFUEGBAR: 224,
+    SIGNAL_UNBEFUELLT: 255 });
+const SWA_PHASES = { 16: [0, 7, 8], 144: [0, 1, 2, 7, 8], 145: [1, 2, 3, 4], 146: [3, 4], 147: [0, 7, 8], 148: [0, 5, 6] };
+function swaChange(state, phase) {
+    const allowed = SWA_PHASES[state];
+    return allowed && allowed.indexOf(phase) >= 0 ? laneChange(phase) : null;
+}
 // emergencyLaneState from lsaState: RGA_LANEBOUNDARY_LEFT 22 → LEFT,
 // RGA_LANEBOUNDARY_RIGHT 21 → RIGHT, any other known state → none.
 function emergency(n) { return n === 22 ? 'LEFT' : n === 21 ? 'RIGHT' : n >= 0 ? 'NONE' : null; }
@@ -276,6 +301,7 @@ class DrivingView030 {
         this.rate = Object.create(null);
         this.counts = { accepted: 0, dup: 0, rejected: 0, expired: 0 };
         this.streetOff = false;
+        this.sharing = false;
         this.reset();
     }
     reset() {
@@ -283,6 +309,7 @@ class DrivingView030 {
         this.clocks = Object.create(null);
         this.counters = Object.create(null);
         this.warnUntil = Object.create(null);
+        this.warnCounter = Object.create(null);
         for (const k of KINDS) this.clocks[k] = new Clock();
     }
     // On while the 3D scene wants the data. Each switch is a new
@@ -293,6 +320,8 @@ class DrivingView030 {
         this.active = on;
         this.gen++;
         this.reset();
+        // No interval spans the time unsubscribed.
+        for (const k of Object.keys(this.rate)) this.rate[k].at = null;
         this.since = on ? this.now() : null;
     }
     // The subscription handlers of this generation: { kind: fn(v) }.
@@ -301,13 +330,14 @@ class DrivingView030 {
         for (const k of KINDS) out[k] = (v) => { if (gen === this.gen && this.active) this.feed(k, v); };
         return out;
     }
-    // A provider went away: what it gave is unknown.
+    // A provider went away: what it gave is unknown, and its counter is
+    // learnt again. A warning hold runs on: only a confirmed newer clear,
+    // or its expiry, ends it.
     clear(kinds) {
         for (const k of [].concat(kinds)) {
             this.values[k] = null;
             this.clocks[k].reset();
             this.counters[k] = undefined;
-            this.warnUntil[k] = 0;
         }
     }
     _note(kind, raw) {
@@ -323,29 +353,43 @@ class DrivingView030 {
         if (!this.log) return;
         try { this.log.info('drivingview: ' + line); } catch (e) { /* no log */ }
     }
-    // Notification spacing, logged once a run per field after RATE_SAMPLES:
-    // whether a field notifies cyclically or only on change.
+    // Notification spacing. Intervals count only while subscribed (a
+    // switch off and on starts a new one). The first RATE_SAMPLES are
+    // logged once a run per field: whether it notifies cyclically or only
+    // on change. The street guard keeps a rolling window of the last
+    // RATE_SAMPLES intervals and checks it on every arrival.
     _rate(kind, now) {
-        const r = this.rate[kind] || (this.rate[kind] = { n: 0, at: null, min: Infinity, max: 0, sum: 0, done: false });
-        if (r.done) return;
-        if (r.at !== null) {
-            const d = now - r.at;
+        const r = this.rate[kind] || (this.rate[kind] = { n: 0, at: null, min: Infinity, max: 0, sum: 0, done: false,
+            window: [], total: 0 });
+        const d = r.at !== null && now >= r.at ? now - r.at : null;
+        r.at = now;
+        r.seen = true;
+        if (d === null) return;
+        if (!r.done) {
             r.n++;
             r.sum += d;
             r.min = Math.min(r.min, d);
             r.max = Math.max(r.max, d);
-        }
-        r.at = now;
-        if (r.n >= RATE_SAMPLES) {
-            r.done = true;
-            this._info(kind + ' arrives every ' + Math.round(r.sum / r.n) + ' ms (' + Math.round(r.min) + '-' + Math.round(r.max) + ')');
-            if (kind === 'street' && r.sum / r.n < STREET_MIN_MS) {
-                this.streetOff = true;
-                this.clear('street');
-                this._info('street: too frequent to decode for the street type; unsubscribed for this run');
+            if (r.n >= RATE_SAMPLES) {
+                r.done = true;
+                this._info(kind + ' arrives every ' + Math.round(r.sum / r.n) + ' ms (' + Math.round(r.min) + '-' +
+                    Math.round(r.max) + ')');
             }
         }
+        if (kind !== 'street' || this.streetOff) return;
+        r.window.push(d);
+        r.total += d;
+        if (r.window.length > RATE_SAMPLES) r.total -= r.window.shift();
+        if (r.window.length === RATE_SAMPLES && r.total / RATE_SAMPLES < STREET_MIN_MS) {
+            this.streetOff = true;
+            this.clear('street');
+            this._info('street: arrives every ' + Math.round(r.total / RATE_SAMPLES) +
+                ' ms, too often to decode for the street type; not decoded for this run');
+        }
     }
+    // From the geometry recorder's subscription to the same event.
+    shared(v) { if (this.active && this.sharing) this.feed('street', v); }
+    unshared() { if (this.sharing) this.clear('street'); }
     feed(kind, v) {
         if (kind === 'street' && this.streetOff) return;
         const now = this.now();
@@ -357,10 +401,14 @@ class DrivingView030 {
         let take = 'new';
         if (TIMED[kind]) take = this.clocks[kind].take(decoded ? decoded.stamp : null, now);
         else if (decoded) {
-            if (decoded.counter === this.counters[kind]) take = 'dup';
-            else this.counters[kind] = decoded.counter;
+            const last = this.counters[kind];
+            if (last && now >= last.at && now - last.at < FIELD_MS && !ahead(decoded.counter, last.c))
+                take = decoded.counter === last.c ? 'dup' : 'old';
+            else this.counters[kind] = { c: decoded.counter, at: now };
         }
         if (take === 'dup') { this.counts.dup++; return; }
+        // Out of order: older than what is shown, so it changes nothing.
+        if (take === 'old') { this.counts.rejected++; return; }
         if (take === 'bad' || !decoded) {
             this.counts.rejected++;
             this.values[kind] = null;
@@ -369,15 +417,20 @@ class DrivingView030 {
         this.counts.accepted++;
         decoded.at = now;
         this.values[kind] = decoded;
-        if (decoded.warning !== undefined) this.warnUntil[kind] = decoded.warning ? now + WARN_HOLD_MS : 0;
+        if (decoded.warning === true) {
+            this.warnUntil[kind] = now + WARN_HOLD_MS;
+            this.warnCounter[kind] = decoded.counter;
+        } else if (decoded.warning === false && this.warnUntil[kind] &&
+            ahead(decoded.counter, this.warnCounter[kind])) this.warnUntil[kind] = 0;
     }
     _lateral(v) {
         if (!v || typeof v !== 'object') return null;
         const l = v.lsaFunctionStates || {}, s = v.swaFunctionStates || {}, a = v.algFunctionStates || {};
         const lsa = LSA_STATE(l.lsaState), swa = SWA_PHASE(s.swaPhase), alg = ALG_STATE(a.algState);
-        this._note('lateral', [l.lsaState, s.swaPhase, a.algState, a.algObjectIDAhead1, a.algObjectIDBehind1,
+        this._note('lateral', [l.lsaState, s.swaState, s.swaPhase, a.algState, a.algObjectIDAhead1, a.algObjectIDBehind1,
             v.stdTimestamp && v.stdTimestamp.sync_state]);
-        return { stamp: stampOf(v.stdTimestamp), emergency: emergency(lsa), laneChange: laneChange(swa),
+        return { stamp: stampOf(v.stdTimestamp), emergency: emergency(lsa),
+            laneChange: swaChange(SWA_STATE(s.swaState), swa),
             alg: algState(alg), ahead: objectId(a.algObjectIDAhead1), behind: objectId(a.algObjectIDBehind1), lsa };
     }
     _lca(v) {
@@ -394,7 +447,8 @@ class DrivingView030 {
     }
     // The Coordinated fields: a usable qualifier and an E2E counter.
     _field(v) {
-        return !!(v && typeof v === 'object' && qualifierOk(v.eventDataQualifier) && Number.isInteger(v.counter));
+        return !!(v && typeof v === 'object' && qualifierOk(v.eventDataQualifier) && Number.isInteger(v.counter) &&
+            v.counter >= 0 && v.counter < COUNTER_MOD);
     }
     _arrows(v) {
         const a = v || {};
@@ -441,8 +495,11 @@ class DrivingView030 {
         // a lateral warning. The hands-on symbol alone is no takeover.
         return { counter: a.counter, warning: warn === 1 || color === 3 };
     }
+    // Only a confirmed normal road, as geometry030.js requires: data
+    // available (not reduced) and the normal operation mode.
     _street(v) {
-        if (!v || typeof v !== 'object' || !qualifierOk(v.eventDataQualifier)) return null;
+        if (!v || typeof v !== 'object' || QUALIFIER(v.eventDataQualifier) !== 0 ||
+            EXTENDED(v.roadExtendedQualifier) !== 0) return null;
         const s = street(v.data);
         this._note('street', s ? [s.current, s.next, s.distance === null ? null : Math.round(s.distance),
             v.roadExtendedQualifier] : ['none', v.roadExtendedQualifier]);
@@ -500,12 +557,12 @@ class DrivingView030 {
     _silence(now) {
         if (this.since === null || now - this.since < SILENT_MS) return;
         for (const k of KINDS) {
-            if (this.silent[k] || (this.rate[k] && this.rate[k].at !== null)) continue;
+            if (this.silent[k] || (this.rate[k] && this.rate[k].seen)) continue;
             this.silent[k] = true;
             this._info(k + ': nothing received ' + Math.round(SILENT_MS / 1000) + ' s after subscribing');
         }
     }
 }
 module.exports = { DrivingView030, IFACE, EVENT, FIELD, Clock, stampOf, objectId, street, laneLayerVisible, arrowDisplay,
-    algState, laneChange, emergency, lcwSide, hooStyle, keepLane, decoder, MOTORWAY, RAMP,
-    TIMED_MS, LATE_MS, FIELD_MS, STREET_MS, STREET_MIN_MS, WARN_HOLD_MS, LOG_LIMIT, RATE_SAMPLES, SILENT_MS };
+    algState, laneChange, swaChange, emergency, lcwSide, hooStyle, keepLane, decoder, MOTORWAY, RAMP,
+    TIMED_MS, LATE_MS, FIELD_MS, COUNTER_STEP, STREET_MS, STREET_MIN_MS, WARN_HOLD_MS, LOG_LIMIT, RATE_SAMPLES, SILENT_MS };

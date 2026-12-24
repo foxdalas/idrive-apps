@@ -63,33 +63,54 @@ function laneOf(r, c) {
     return y > 0 ? 'LEFT' : y < 0 ? 'RIGHT' : null;
 }
 const rabbit = (r, c, state) => ({ x: c.x, y: 0, lane: laneOf(r, c), classification: KIND[c.kind] || 'CAR_WITHOUT_TRAILER', state });
+// Rabbits for the lane-guiding and lane change warning objects need the
+// 030 object IDs to be SichtAbsicht's objectId. No drive has shown that
+// yet, so they are off: the LCW band and the ALC arrow still show, and
+// the matches are logged for calibration (Drive3D._ids).
+const ID_RABBITS = false;
+// The car ACC follows: FOLLOWING, in the ego lane, not faded out.
+function mainCar(r) {
+    const side = (c) => (r.sides || []).some((l) => l.id === c.lane);
+    return (r.cars || []).find((c) => c.following && !side(c) && !(c.alpha <= 0));
+}
+// The side a lane-guiding state points to.
+const algSide = (s) => /_LEFT$/.test(s) ? 'LEFT' : /_RIGHT$/.test(s) ? 'RIGHT' : null;
+// The cars found for the lane-guiding object ahead and the LCW objects:
+// [{ role, id, car (or null), lane, side, ok }], ok when found, live,
+// not the main target and on the side its state names.
+function idMatches(r, v, main) {
+    const out = [];
+    if (!r || !v) return out;
+    const find = (id) => (r.cars || []).find((c) => c.id === id && !(c.alpha <= 0)) || null;
+    const add = (role, id, side) => {
+        const car = find(id), lane = car ? laneOf(r, car) : null;
+        out.push({ role, id, car, lane, side, ok: !!(car && car !== main && side && lane === side) });
+    };
+    const g = v.alg;
+    if (g && g.state !== 'OFF' && g.ahead !== null && g.ahead !== undefined) add('alg', g.ahead, algSide(g.state));
+    const w = v.lcw;
+    if (w && w.side !== 'NONE') for (const id of w.ids) add('lcw', id, w.side);
+    return out;
+}
 // The rabbit roles (main, aux, alg, lcw) from the view: the main target
 // is the car SichtAbsicht marks FOLLOWING in the ego lane (not one of the
 // side lanes); a car Traffic030 has faded to nothing (its lease ran out)
-// is gone. The lane-guiding object ahead and the lane change warning
-// object are found by ID among the same cars (a car not there is no
-// rabbit): ALG only in the lane model's range (LEFT, EGO, RIGHT), not the
-// main target, and only while the ACC marks targets (MarkedState not
-// OFF); LCW the first of its side's objects found, with no lane check.
-function roles(r, v) {
+// is gone. With ids (ID_RABBITS): the lane-guiding object ahead and the
+// lane change warning object, found by ID among the same cars (a car not
+// there is no rabbit), each only in the lane its state names (ALG: its
+// guiding side; LCW: the warning side), never the main target; ALG only
+// while the ACC marks targets (MarkedState not OFF).
+function roles(r, v, ids) {
     if (!r) return [null, null, null, null];
-    const side = (c) => (r.sides || []).some((l) => l.id === c.lane);
-    const live = (c) => !(c.alpha <= 0);
-    const main = (r.cars || []).find((c) => c.following && !side(c) && live(c));
+    const main = mainCar(r);
     const out = [null, null, null, null];
     if (main) out[0] = { x: main.x, y: 0, lane: 'EGO', classification: KIND[main.kind] || 'CAR_WITHOUT_TRAILER',
         state: r.assist === 'override' ? 'OVERRIDE' : 'ACTIVE' };
-    const byId = (id) => id === null || id === undefined ? null : (r.cars || []).find((c) => c.id === id && live(c)) || null;
-    const g = v && v.alg, kd = keepDistance(r);
-    if (g && g.state !== 'OFF' && kd !== 'OFF') {
-        const c = byId(g.ahead);
-        if (c && c !== main && laneOf(r, c)) out[2] = rabbit(r, c, kd);
-    }
-    const w = v && v.lcw;
-    if (w && w.side !== 'NONE') {
-        const c = w.ids.map(byId).find(Boolean);
-        if (c) out[3] = rabbit(r, c, 'ACTIVE');
-    }
+    if (!(ids === undefined ? ID_RABBITS : ids)) return out;
+    const kd = keepDistance(r), found = idMatches(r, v, main).filter((m) => m.ok);
+    const alg = found.find((m) => m.role === 'alg'), lcw = found.find((m) => m.role === 'lcw');
+    if (alg && kd !== 'OFF') out[2] = rabbit(r, alg.car, kd);
+    if (lcw) out[3] = rabbit(r, lcw.car, 'ACTIVE');
     return out;
 }
 // Our derived guidance camera request (data-map §5: no HighGuiding
@@ -101,7 +122,7 @@ function guidance(turn, metres) {
 }
 
 // After a renderer write backlog the scene is made again no sooner than this.
-const RETRY_MS = 5000;
+const RETRY_MS = 5000, ID_LINES = 12;
 
 class Drive3D {
     constructor(client, log) {
@@ -117,6 +138,8 @@ class Drive3D {
         this.lastOut = this.resumeOut = null;
         // The hand-off anchor's ref while the scene is made again (_park).
         this.anchor = 0;
+        this.idRabbits = ID_RABBITS;
+        this.idLines = 0;
         this.reset();
         // What the renderer says about the scene's own objects: the frame's
         // layer shown, or anything refused (the scene goes; the 2D HUD runs on).
@@ -146,7 +169,7 @@ class Drive3D {
         this.sampleDyn = false;
         this.cueKey = null;
         this.last = null;
-        this.iconKey = this.ribKey = this.camKey = null;
+        this.iconKey = this.ribKey = this.camKey = this.idKey = null;
         this.streetVisible = false;
         this.laneLayer = false;
         this.road.reset();
@@ -262,6 +285,21 @@ class Drive3D {
         const a = this.awaitFresh;
         return !a || !(i.on && i.road && a.stamp !== null && a.stamp !== undefined && i.stamp === a.stamp);
     }
+    // The lane-guiding and LCW object IDs against the SichtAbsicht objects,
+    // logged on change, ID_LINES lines a run: whether the ID spaces agree.
+    _ids(r, v) {
+        const m = idMatches(r, v, mainCar(r));
+        if (!m.length) return;
+        this.scene.gaps.hit('rabbit.ids');
+        const key = JSON.stringify(m.map((x) => [x.role, x.id, x.side, !!x.car, x.lane, x.ok]));
+        if (key === this.idKey) return;
+        this.idKey = key;
+        if (this.idLines >= ID_LINES) return;
+        this.idLines++;
+        this.log.info('3D scene ids: ' + m.map((x) => x.role + ' ' + x.id + ' ' + (x.side || '-') + ': ' +
+            (x.car ? 'found in ' + (x.lane || 'unknown lane') + (x.ok ? '' : ' (no match)') : 'not among ' +
+                (r.cars || []).map((c) => c.id).join(',') || 'no objects')).join('; '));
+    }
     _frame(i, now) {
         if (this.expired !== null && this.expired !== undefined) this._resume();
         if (!i.active || !this.connected) return this._teardown();
@@ -317,7 +355,8 @@ class Drive3D {
         // taken at once, with no fade, whatever the stamp.
         const stamp = r ? i.stamp : null;
         const kd0 = keepDistance(r);
-        const who = roles(r, v);
+        const who = roles(r, v, this.idRabbits);
+        if (r && v) this._ids(r, v);
         const change = laneChangeOf(r, v), alg = v && v.alg ? v.alg.state : 'OFF';
         const mask = this.lastOut ? this.lastOut.mask : 'NO_MASK';
         const latIn = { lateral: lat, style: v && v.style || 'NORMAL', lcw: v && v.lcw ? v.lcw.side : 'NONE',
@@ -336,7 +375,6 @@ class Drive3D {
             sc.rabbits.update(who, this.type, now);
             sc.lateral.update(Object.assign({ scene: this.type, mask, path: null }, latIn), now);
             if (r) for (const g of ['lsa.nextLanes', 'lsa.cp60', 'alc.target']) gaps.hit(g);
-            if (who[2] || who[3]) gaps.hit('rabbit.ids');
             if (v && v.lcw && v.lcw.nonAcute) gaps.hit('lcw.nonAcute');
         }
         // The icon: tint from the assistance, the bend warning (our formula).
@@ -376,4 +414,4 @@ class Drive3D {
         sc.tick(now);
     }
 }
-module.exports = { Drive3D, roles, guidance, keepDistance, lateralOf, laneChangeOf, arrowOf, laneOf, KIND };
+module.exports = { Drive3D, roles, idMatches, ID_RABBITS, guidance, keepDistance, lateralOf, laneChangeOf, arrowOf, laneOf, KIND };

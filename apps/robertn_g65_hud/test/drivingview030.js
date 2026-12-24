@@ -77,7 +77,7 @@ v.enable(true);
 let h = v.handlers();
 const ts = (ms, sync) => ({ seconds: Math.floor(ms / 1000), nanoseconds: (ms % 1000) * 1e6, sync_state: sync === undefined ? 0 : sync });
 const lateral = (ms, o) => Object.assign({ stdTimestamp: ts(ms), lsaFunctionStates: { lsaState: 'RGA_LANEBOUNDARY_LEFT' },
-    swaFunctionStates: { swaPhase: 0 }, algFunctionStates: { algState: 'ALG_GAPSYNC_REQUEST_RIGHT', algObjectIDAhead1: 41,
+    swaFunctionStates: { swaState: 'FUNKTION_BEREIT', swaPhase: 0 }, algFunctionStates: { algState: 'ALG_GAPSYNC_REQUEST_RIGHT', algObjectIDAhead1: 41,
         algObjectIDBehind1: 0 } }, o);
 h.lateral(lateral(500));
 assert.deepStrictEqual(v.view(), { emergency: 'LEFT', laneChange: 'OFF', alg: { state: 'UPCOMING_RIGHT', ahead: 41, behind: null } });
@@ -111,12 +111,31 @@ assert.deepStrictEqual(v.view(), {}, 'late: dropped');
 now += 100;
 h.lateral(lateral(9000, { stdTimestamp: ts(9000, 255) }));
 assert.deepStrictEqual(v.view(), {});
-h.lateral(lateral(9100, { lsaFunctionStates: { lsaState: 99 }, swaFunctionStates: { swaPhase: 'SWA_LANECHANGE_LEFT' },
+h.lateral(lateral(9100, { lsaFunctionStates: { lsaState: 99 }, swaFunctionStates: { swaState: 146, swaPhase: 'SWA_LANECHANGE_LEFT' },
     algFunctionStates: { algState: 'NOPE' } }));
 assert.deepStrictEqual(v.view(), { laneChange: 'ACTIVE_LEFT' }, 'only what decodes');
 // The provider goes away: unknown at once.
 v.clear('lateral');
 assert.deepStrictEqual(v.view(), {});
+
+// The SWA phase counts only with a qualifier that confirms it (review
+// 1abdcaa: an error state with LANECHANGE_LEFT gave LANE_CHANGE_ACTIVE).
+assert.strictEqual(DV.swaChange(146, 3), 'ACTIVE_LEFT');
+assert.strictEqual(DV.swaChange(145, 1), 'SEARCH_LEFT');
+assert.strictEqual(DV.swaChange(148, 6), 'BLOCKED_RIGHT');
+assert.strictEqual(DV.swaChange(16, 0), 'OFF');
+for (const [state, phase] of [[96, 3], [224, 3], [255, 3], [-1, 3], [16, 3], [147, 4], [146, 1], [148, 3]])
+    assert.strictEqual(DV.swaChange(state, phase), null, state + '/' + phase);
+{
+    const drive = require('../package/javascript/scene3d/drive');
+    for (const swaState of [96, 'FUNKTION_NICHT_VERFUEGBAR', 'SIGNAL_UNBEFUELLT', 77, undefined]) {
+        now += 100;
+        h.lateral(lateral(Math.round(now) * 10, { swaFunctionStates: { swaState, swaPhase: 3 } }));
+        assert.strictEqual(v.view().laneChange, undefined, 'swaState ' + swaState);
+        assert.strictEqual(drive.lateralOf({ change: 0 }, v.view()).left, 'INACTIVE', 'no LANE_CHANGE_ACTIVE: ' + swaState);
+    }
+    v.clear('lateral');
+}
 
 // LCA.
 const lca = (ms, left, right, o) => Object.assign({ stdTimestamp: ts(ms), statusLaneChangeWarning: {
@@ -184,8 +203,53 @@ assert.strictEqual(v.warning(), false, 'a fresh sample ends it');
 h.markings(field(11, { laneMarkingDisplayLeft: 1, laneMarkingColorLeft: 'EMPHASIZED', laneMarkingCharakterLeft: 0,
     laneMarkingDisplayRight: 0, laneMarkingColorRight: 0, laneMarkingCharakterRight: 0 }));
 assert.strictEqual(v.warning(), true, 'an emphasized marking');
+// An outage does not end a hold (review 1abdcaa): it runs out.
 v.clear('markings');
-assert.strictEqual(v.warning(), false);
+assert.strictEqual(v.warning(), true, 'held through the outage');
+now += DV.WARN_HOLD_MS;
+assert.strictEqual(v.warning(), false, 'then expires');
+
+// E2E counters (review 1abdcaa): UInt16, forward only, out-of-order
+// notifications change nothing.
+{
+    let t = 0;
+    const w = new DV.DrivingView030(() => t, null);
+    w.enable(true);
+    const hw = w.handlers();
+    const wh = (counter, color) => hw.wheel(field(counter, { displayLateralWarning: 0, steeringWheelDisplay: 1,
+        steeringWheelColor: color, steeringWheelAnimation: 0, handsOnSymbol: 0 }));
+    wh(42, 3);
+    assert.strictEqual(w.warning(), true);
+    t++; wh(41, 1);
+    assert.strictEqual(w.warning(), true, 'an older clear does not end the gate');
+    t++; wh(43, 1);
+    assert.strictEqual(w.warning(), false, 'a newer clear does');
+    t++; wh(42, 3);
+    assert.strictEqual(w.warning(), false, 'an older warning does not reopen it');
+    t++; wh(44, 1); wh(45, 3);
+    w.clear('wheel');
+    assert.strictEqual(w.warning(), true, 'provider gone: the hold stays');
+    t++; wh(3, 1);
+    assert.strictEqual(w.warning(), true, 'a relearnt counter behind the warning does not end it');
+    t++; wh(46, 1);
+    assert.strictEqual(w.warning(), false, 'a confirmed newer clear does');
+    // Wrap-around, range, step bound.
+    const hoo = (counter) => hw.hoo(field(counter, { displayHooSymbolPar: 'ACTIVE' }));
+    t += 2000; hoo(65535);
+    assert.strictEqual(w.view(t).style, 'HOO');
+    t += 600; hoo(0);
+    t += 600;
+    assert.strictEqual(w.view(t).style, 'HOO', '65535 → 0 is forward');
+    t += 100; hoo(0 + DV.COUNTER_STEP + 1);
+    t += 400;
+    assert.strictEqual(w.view(t).style, undefined, 'a jump beyond the step renews nothing');
+    for (const bad of [65536, -1, 1.5]) {
+        t += 2000; hoo(bad);
+        assert.strictEqual(w.view(t).style, undefined, 'counter ' + bad);
+    }
+    t += 2000; hoo(500);
+    assert.strictEqual(w.view(t).style, 'HOO', 'learnt again after the lease');
+}
 
 // A new generation ignores the old subscription's handlers.
 const old = h;
@@ -205,6 +269,15 @@ h.street(road(50000));
 assert.deepStrictEqual(v.view().street, { current: 17, next: null, distance: null });
 h.street(road(50100, { eventDataQualifier: 'EVENT_DATA_NOT_AVAILABLE' }));
 assert.strictEqual(v.view().street, undefined, 'not available: unknown');
+// Only a confirmed normal road (review 1abdcaa: extended 255 with a
+// motorway opened the lane layer).
+for (const [i, o] of [{ roadExtendedQualifier: 255 }, { roadExtendedQualifier: 'SENSOR_BLOCKED' },
+    { roadExtendedQualifier: undefined }, { eventDataQualifier: 1 }].entries()) {
+    h.street(road(50110 + i, o));
+    assert.strictEqual(v.view().street, undefined, JSON.stringify(o));
+}
+h.street(road(50150, { roadExtendedQualifier: 'NORMAL_OPERATION_MODE', eventDataQualifier: 'EVENT_DATA_AVAILABLE' }));
+assert.strictEqual(v.view().street.current, 17);
 h.street(road(50200));
 now += DV.STREET_MS;
 assert.strictEqual(v.view().street, undefined, 'hard cutoff');
@@ -242,6 +315,27 @@ assert(notes.some((n) => /drivingview: hoo arrives every \d+ ms/.test(n)), 'noti
     hs.street(road(70000));
     assert.strictEqual(s.view().street, undefined);
 }
+// A rolling window (review 1abdcaa: the guard stopped for good after its
+// first RATE_SAMPLES intervals).
+{
+    let t = 0;
+    const s = new DV.DrivingView030(() => t, log);
+    s.enable(true);
+    const hs = s.handlers();
+    for (let k = 0; k <= DV.RATE_SAMPLES; ++k) { t += 300; hs.street(road(61000 + k)); }
+    assert(!s.streetOff, 'slow enough');
+    for (let k = 0; k < 500 && !s.streetOff; ++k) { t += 10; s.handlers().street(road(62000 + k)); }
+    assert(s.streetOff, 'a faster rate later trips it');
+    // Time unsubscribed is no interval.
+    const u = new DV.DrivingView030(() => t, log);
+    u.enable(true);
+    for (let k = 0; k < 15; ++k) { t += 100; u.handlers().street(road(63000 + k)); }
+    u.enable(false);
+    t += 60000;
+    u.enable(true);
+    for (let k = 0; k < 10; ++k) { t += 100; u.handlers().street(road(64000 + k)); }
+    assert(u.streetOff, 'the long gap off does not hide the rate');
+}
 
 // The subscriptions: made while wanted, closed when not, events and
 // notifiers only.
@@ -265,6 +359,18 @@ assert(notes.some((n) => /drivingview: hoo arrives every \d+ ms/.test(n)), 'noti
     }
     src.drivingView(true);
     assert.strictEqual(ctx.calls.length, 4, 'no second subscription');
+    // The warning's first sample ticks the HUD at once; others do not.
+    let ticks = 0;
+    src.changed = () => { ticks++; };
+    const wheelOf = (counter, color) => field(counter, { displayLateralWarning: 0, steeringWheelDisplay: 1,
+        steeringWheelColor: color, steeringWheelAnimation: 0, handsOnSymbol: 0 });
+    ctx.emit('displaySteeringWheel', wheelOf(1, 1));
+    assert.strictEqual(ticks, 0);
+    ctx.emit('displaySteeringWheel', wheelOf(2, 3));
+    assert.strictEqual(ticks, 1, 'the warning edge ticks at once');
+    ctx.emit('displaySteeringWheel', wheelOf(3, 3));
+    assert.strictEqual(ticks, 1, 'not every warning sample');
+    t += DV.WARN_HOLD_MS;
     ctx.emit('displayHooSymbol', field(1, { displayHooSymbolPar: 3 }));
     assert.strictEqual(src.view030.view().style, 'HOO');
     // A provider that goes away: unknown.
@@ -286,6 +392,30 @@ assert(notes.some((n) => /drivingview: hoo arrives every \d+ ms/.test(n)), 'noti
     assert(!ctx.calls.slice(8).some((s) => s.iface === DV.IFACE.road), 'not again this run');
     src.stop();
     assert(ctx.calls.every((s) => s.closed));
+    // Recording road geometry and Road view: one roadSegmentUpdate
+    // subscription between them (review 1abdcaa: two, both decoding).
+    {
+        const c2 = context();
+        const s2 = new Sources030(c2, () => {}, () => t);
+        const roads = () => c2.calls.filter((s) => s.iface === DV.IFACE.road && !s.closed);
+        s2.drivingView(true);
+        await new Promise((r) => setTimeout(r, 10));
+        assert.strictEqual(roads().length, 1);
+        s2.recordGeometry(true);
+        await new Promise((r) => setTimeout(r, 10));
+        assert.strictEqual(roads().length, 1, 'shared while recording');
+        t += 100;
+        c2.emit('roadSegmentUpdate', road(90000));
+        assert.strictEqual(s2.view030.view().street.current, 17, 'the recorder feeds the street type');
+        for (let k = 0; k <= DV.RATE_SAMPLES; ++k) { t += 50; c2.emit('roadSegmentUpdate', road(90100 + k)); }
+        assert(s2.view030.streetOff && s2.view030.view().street === undefined, 'guard trips on the shared feed');
+        assert.strictEqual(roads().length, 1, 'the recorder keeps its subscription');
+        s2.recordGeometry(false);
+        await new Promise((r) => setTimeout(r, 10));
+        assert.strictEqual(roads().length, 0, 'tripped: no own subscription again');
+        s2.stop();
+        c2.cleanup();
+    }
     ctx.cleanup();
     console.log('drivingview030 ok');
 })().catch((e) => { console.error(e); process.exit(1); });

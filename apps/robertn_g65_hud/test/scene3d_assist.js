@@ -6,7 +6,11 @@
 // rabbits, the lane states and the lane layer. Each appears with its
 // input and goes with it, and when its data goes stale.
 const assert = require('assert');
-const { Drive3D, roles, arrowOf, laneOf, lateralOf, laneChangeOf } = require('../package/javascript/scene3d/drive');
+const { Drive3D, roles: roles3, arrowOf, laneOf, lateralOf, laneChangeOf, ID_RABBITS } = require('../package/javascript/scene3d/drive');
+// The ID rabbits are off until a drive verifies the ID spaces; their
+// logic is tested with them on.
+const roles = (r, v) => roles3(r, v, true);
+assert.strictEqual(ID_RABBITS, false);
 const DV = require('../package/javascript/drivingview030');
 const preview = require('../tools/preview3d');
 
@@ -32,7 +36,17 @@ assert.strictEqual(roles(Object.assign({}, road, { sign: 0 }), { alg })[2], null
 who = roles(road, { lcw: { side: 'LEFT', ids: [99, 41], nonAcute: false } });
 assert.deepStrictEqual(who[3], { x: 45, y: 0, lane: 'LEFT', classification: 'TRUCK', state: 'ACTIVE' });
 assert.strictEqual(roles(road, { lcw: { side: 'NONE', ids: [41] } })[3], null);
-assert.deepStrictEqual(roles(road, null), roles(road), 'nothing fresh: as before');
+assert.deepStrictEqual(roles(road, null), roles3(road), 'nothing fresh: as before');
+assert.deepStrictEqual(roles3(road, { alg, lcw: { side: 'LEFT', ids: [41] } }), roles3(road), 'off by default');
+// The side must match (review 1abdcaa: a LEFT alert drew a RIGHT rabbit).
+{
+    const r = { sign: 1, sides: [{ id: 2, center: -3.5 }], cars: [{ id: 1, lane: 2, x: 23 }] };
+    assert.strictEqual(roles(r, { lcw: { side: 'LEFT', ids: [1] } })[3], null, 'LEFT alert, RIGHT object');
+    assert.strictEqual(roles(r, { lcw: { side: 'RIGHT', ids: [1] } })[3].lane, 'RIGHT');
+    assert.strictEqual(roles(Object.assign({}, r, { sign: 0 }), { lcw: { side: 'RIGHT', ids: [1] } })[3], null, 'unknown side');
+    assert.strictEqual(roles(road, { lcw: { side: 'LEFT', ids: [3] } })[3], null, 'never the main target');
+    assert.strictEqual(roles(road, { alg: { state: 'UPCOMING_RIGHT', ahead: 41 } })[2], null, 'ALG on the other side');
+}
 // Lane states: the assistant's when fresh, a lane change on its side.
 assert.deepStrictEqual(lateralOf(road, { markings: { left: 'STANDBY', right: 'ACTIVE' } }),
     { left: 'STANDBY', right: 'ACTIVE', nextLeft: 'INACTIVE', nextRight: 'INACTIVE' });
@@ -52,6 +66,7 @@ let now = 0, stamp = 1;
 const c = preview.recorder(() => now);
 const notes = [];
 const d = new Drive3D(c, { info: (m) => notes.push(m), warn: (m) => notes.push(m) });
+d.idRabbits = true;
 d.ready();
 const base = { active: true, on: true, road, turn: null, metres: null, routing: false, projected: false, final: null, warning: null };
 const frame = (assist) => { now += 50; d.frame(Object.assign({}, base, { stamp: ++stamp, assist }), now); };
@@ -150,6 +165,7 @@ assert(!d.laneLayer && d.lastOut.colorize[2] === 0, 'unknown street: none');
     const h = v.handlers();
     const rc = preview.recorder(() => t);
     const dd = new Drive3D(rc, { info() {}, warn() {} });
+    dd.idRabbits = true;
     dd.ready();
     let s = 1;
     const step = () => { dd.frame(Object.assign({}, base, { stamp: ++s, assist: v.view(t) }), t); t += 50; };
@@ -172,5 +188,23 @@ assert(!d.laneLayer && d.lastOut.colorize[2] === 0, 'unknown street: none');
     assert.strictEqual(lat.factor.to, 0, 'stale: no corridor');
     while (t - stop < DV.FIELD_MS + 100) step();
     assert.strictEqual(lat.st.side[0].hooFade.op.to, 0, 'stale: no HOO walls');
+}
+// Default: the LCW band shows, its rabbit does not; the matches are logged.
+{
+    let t = 0;
+    const rc = preview.recorder(() => t);
+    const log = [];
+    const dd = new Drive3D(rc, { info: (m) => log.push(m), warn: (m) => log.push(m) });
+    dd.ready();
+    for (let k = 0; k < 3; ++k) {
+        t += 50;
+        dd.frame(Object.assign({}, base, { stamp: k + 1, assist: { alg, lcw: { side: 'LEFT', ids: [41, 77], nonAcute: false } } }), t);
+    }
+    assert(dd.scene.lateral.st.lcw[0].op.to === 1, 'the LCW band');
+    assert(!dd.scene.rabbits.slots[2].shown && !dd.scene.rabbits.slots[3].shown, 'no ID rabbits');
+    const ids = log.filter((m) => /^3D scene ids: /.test(m));
+    assert.deepStrictEqual(ids, ['3D scene ids: alg 41 LEFT: found in LEFT; lcw 41 LEFT: found in LEFT; lcw 77 LEFT: not among 3,41'],
+        'logged once on change');
+    assert(log.some((m) => /030 gap: rabbits: no lane-guiding or lane change warning rabbit/.test(m)));
 }
 console.log('scene3d_assist ok');

@@ -242,6 +242,20 @@ function scene(ms) {
             await until(() => !h.drive3d.scene.rabbits.slots[0].shown, 'stale rabbit gone (motion ' + motion + ')', 1000);
             feed = setInterval(() => ctx.emit('cyclicSceneUpdate', scene(Date.now() - start)), 50);
         }
+        // The assistance state is subscribed with the scene; a takeover from
+        // the lateral assistant withdraws the road, a fresh sample ends it.
+        await until(() => ctx.handlers.displaySteeringWheel && ctx.handlers.lateralFunctionInputAssistedDrivingView,
+            'assistance subscriptions');
+        const wheel = (counter, color) => ({ counter, eventDataQualifier: 0, displayLateralWarning: 0, steeringWheelDisplay: 1,
+            steeringWheelColor: color, steeringWheelAnimation: 0, handsOnSymbol: 1 });
+        ctx.emit('displaySteeringWheel', wheel(1, 'DISPLAY_WARNING'));
+        await until(() => !h.drive3d.shown, 'takeover withdraws the 3D road', 2000);
+        ctx.emit('displaySteeringWheel', wheel(2, 'DISPLAY_ACTIVE_GUIDING'));
+        await until(() => h.drive3d.shown, '3D road back after the takeover', 6000);
+        ctx.settings.set('roadView', false);
+        await until(() => ctx.handlers.displaySteeringWheel.every((sub) => sub.closed), 'unsubscribed with the road view');
+        ctx.settings.set('roadView', true);
+        await until(() => h.drive3d.shown, '3D road again', 6000);
         await new Promise((r) => setTimeout(r, 300));
         assert.deepStrictEqual(refused, [], 'the renderer takes the scene');
         ctx.emit('requestWarnBrakeCoordinatorDisplay', { requestDisplaySymbol: 2 });

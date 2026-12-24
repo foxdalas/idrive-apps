@@ -1,7 +1,43 @@
 {
- "de.bmw.dass.pad.communication.RoadOutputAssistedDrivingView": {},
- "de.bmw.environmentalmodel.DAADataServer": {},
- "de.bmw.environmentalmodel.LaneBoundaries": {},
+ "de.bmw.dass.pad.communication.RoadOutputAssistedDrivingView": {
+  "egoVehiclePositionUpdate": {
+   "event": true
+  },
+  "roadSegmentUpdate": {
+   "event": true
+  }
+ },
+ "de.bmw.environmentalmodel.DAADataServer": {
+  "FASView": {
+   "event": true
+  },
+  "LaneInformation": {
+   "event": true
+  },
+  "ObjectAssignment": {
+   "event": true
+  },
+  "ObjectInformation1": {
+   "event": true
+  },
+  "ObjectInformation2": {
+   "event": true
+  },
+  "ObjectListMerged": {
+   "event": true
+  },
+  "RoadModel": {
+   "event": true
+  }
+ },
+ "de.bmw.environmentalmodel.LaneBoundaries": {
+  "LaneBoundaries": {
+   "event": true
+  },
+  "LaneChange": {
+   "event": true
+  }
+ },
  "de.bmw.infotainment.KombiIF": {
   "basicConfigKombi": {
    "get": true,
@@ -256,6 +292,27 @@
   "projectedTelephonyActive": {
    "get": true,
    "notify": true
+  },
+  "onScreenChange": {
+   "event": true
+  },
+  "requestDisplayOn": {
+   "event": true
+  },
+  "configureScreen": {
+   "method": true
+  },
+  "displayOnOffStateChanged": {
+   "method": true
+  },
+  "requestNativeScreen": {
+   "method": true
+  },
+  "requestProjectedScreen": {
+   "method": true
+  },
+  "setLimitedUi": {
+   "method": true
   }
  },
  "de.bmw.infotainment.connectivity.telephony.ConnectivityAggregator": {
@@ -312,6 +369,18 @@
   "wideband": {
    "get": true,
    "notify": true
+  },
+  "answer": {
+   "method": true
+  },
+  "hangup": {
+   "method": true
+  },
+  "hold": {
+   "method": true
+  },
+  "resume": {
+   "method": true
   }
  },
  "de.bmw.infotainment.dataprivacy.privacysettings.PrivacySettings": {
@@ -414,6 +483,30 @@
   "weatherOnMap": {
    "get": true,
    "notify": true
+  },
+  "addOrUpdateSetting": {
+   "method": true
+  },
+  "removeSetting": {
+   "method": true
+  },
+  "setAvailable": {
+   "method": true
+  },
+  "setConfirmed": {
+   "method": true
+  },
+  "setDynamicAvailable": {
+   "method": true
+  },
+  "setDynamicConfirmed": {
+   "method": true
+  },
+  "setDynamicEnable": {
+   "method": true
+  },
+  "setEnable": {
+   "method": true
   }
  },
  "de.bmw.infotainment.fasus.FASuS": {
@@ -674,13 +767,41 @@
   "uuid": {
    "get": true,
    "notify": false
+  },
+  "execute": {
+   "event": true
+  },
+  "setGroupActive": {
+   "method": true
+  },
+  "updateConfiguration": {
+   "method": true
   }
  },
- "de.bmw.infotainment.hmi.entrypoint.EntryPointManager": {},
+ "de.bmw.infotainment.hmi.entrypoint.EntryPointManager": {
+  "createEntryPoint": {
+   "method": true
+  },
+  "destroyEntryPoint": {
+   "method": true
+  },
+  "registerEntryPoint": {
+   "method": true
+  },
+  "unregisterEntryPoint": {
+   "method": true
+  }
+ },
  "de.bmw.infotainment.hmi.remote.RemoteHmi": {
   "capabilityMap": {
    "get": true,
    "notify": true
+  },
+  "createRemoteHmiApplication": {
+   "method": true
+  },
+  "destroyRemoteHmiApplication": {
+   "method": true
   }
  },
  "de.bmw.infotainment.hmi.remote.RemoteHmiApplication": {
@@ -699,6 +820,30 @@
   "uuid": {
    "get": true,
    "notify": false
+  },
+  "notify": {
+   "event": true
+  },
+  "closeState": {
+   "method": true
+  },
+  "initialize": {
+   "method": true
+  },
+  "mapEntryState": {
+   "method": true
+  },
+  "openEntryState": {
+   "method": true
+  },
+  "openState": {
+   "method": true
+  },
+  "setActive": {
+   "method": true
+  },
+  "update": {
+   "method": true
   }
  },
  "de.bmw.infotainment.hmi.resourcemanagement.ResourceBundle": {
@@ -717,9 +862,31 @@
   "uuid": {
    "get": true,
    "notify": false
+  },
+  "createResourceHandles": {
+   "method": true
+  },
+  "destroyResourceHandles": {
+   "method": true
   }
  },
- "de.bmw.infotainment.hmi.resourcemanagement.ResourceManager": {},
+ "de.bmw.infotainment.hmi.resourcemanagement.ResourceManager": {
+  "createResourceBundle": {
+   "method": true
+  },
+  "createStringBundle": {
+   "method": true
+  },
+  "destroyResourceBundle": {
+   "method": true
+  },
+  "destroyStringBundle": {
+   "method": true
+  },
+  "getString": {
+   "method": true
+  }
+ },
  "de.bmw.infotainment.hmi.resourcemanagement.StringBundle": {
   "resourceHandles": {
    "get": true,
@@ -728,24 +895,72 @@
   "uuid": {
    "get": true,
    "notify": false
+  },
+  "notify": {
+   "event": true
+  },
+  "update": {
+   "method": true
   }
  },
  "de.bmw.infotainment.hmi.usecasemanagement.UseCaseInstance": {
   "interactionState": {
    "get": true,
    "notify": false
+  },
+  "heartBeat": {
+   "event": true
+  },
+  "notify": {
+   "event": true
+  },
+  "abort": {
+   "method": true
+  },
+  "keepAlive": {
+   "method": true
+  },
+  "proceed": {
+   "method": true
+  },
+  "start": {
+   "method": true
   }
  },
  "de.bmw.infotainment.hmi.usecasemanagement.UseCaseProvider": {
   "useCaseMap": {
    "get": true,
    "notify": true
+  },
+  "instanceDestroyed": {
+   "event": true
+  },
+  "createUseCaseInstance": {
+   "method": true
   }
  },
  "de.bmw.infotainment.hmi.usecasemanagement.UseCaseRegistry": {
   "useCaseIds": {
    "get": true,
    "notify": false
+  },
+  "notify": {
+   "event": true
+  },
+  "registryUpdate": {
+   "event": true
+  },
+  "attachProvider": {
+   "method": true
+  },
+  "detachProvider": {
+   "method": true
+  },
+  "getProvider": {
+   "method": true
+  },
+  "setObservedUseCaseIds": {
+   "method": true
   }
  },
  "de.bmw.infotainment.lifecycle.lifecycle.Lifecycle": {
@@ -776,6 +991,30 @@
   "theatreMode": {
    "get": true,
    "notify": true
+  },
+  "goodbyeAnimationFinished": {
+   "method": true
+  },
+  "requestApplicationPartialNetwork": {
+   "method": true
+  },
+  "requestApplicationPartialNetworkExtended": {
+   "method": true
+  },
+  "requestEntertainmentMode": {
+   "method": true
+  },
+  "requestRSE": {
+   "method": true
+  },
+  "requestRSEEntertainmentMode": {
+   "method": true
+  },
+  "statusInfotainmentFunction": {
+   "method": true
+  },
+  "statusInfotainmentFunctionExtended": {
+   "method": true
   }
  },
  "de.bmw.infotainment.navigation.ADAS": {
@@ -1024,12 +1263,63 @@
   "voiceGuidanceProfile": {
    "get": true,
    "notify": true
+  },
+  "activeRouteChanged": {
+   "event": true
+  },
+  "streamStatusChanged": {
+   "event": true
+  },
+  "playVolumeChangeAnnouncement": {
+   "method": true
+  },
+  "repeatVoiceAnnouncement": {
+   "method": true
+  },
+  "requestStream": {
+   "method": true
+  },
+  "resizeStream": {
+   "method": true
+  },
+  "startGuidance": {
+   "method": true
+  },
+  "stopGuidance": {
+   "method": true
+  },
+  "stopStream": {
+   "method": true
+  },
+  "terminateHighGuiding": {
+   "method": true
   }
  },
  "de.bmw.infotainment.navigation.guiding.GuidanceEventList": {
   "registeredViews": {
    "get": true,
    "notify": true
+  },
+  "viewsChanged": {
+   "event": true
+  },
+  "getViewConfig": {
+   "method": true
+  },
+  "getViewContent": {
+   "method": true
+  },
+  "getViewportConfig": {
+   "method": true
+  },
+  "queryContent": {
+   "method": true
+  },
+  "setViewConfig": {
+   "method": true
+  },
+  "setViewportConfig": {
+   "method": true
   }
  },
  "de.bmw.infotainment.navigation.positioning.Positioning": {
@@ -1064,6 +1354,9 @@
   "rawPositionData": {
    "get": true,
    "notify": true
+  },
+  "setCurrentLocation": {
+   "method": true
   }
  },
  "de.bmw.infotainment.navigation.projectedmodeguiding.ProjectedModeGuiding": {
@@ -1082,6 +1375,27 @@
   "waypoints": {
    "get": true,
    "notify": true
+  },
+  "streamCommandChanged": {
+   "event": true
+  },
+  "addEventsOnRoute": {
+   "method": true
+  },
+  "passEventOnRoute": {
+   "method": true
+  },
+  "setGuidanceState": {
+   "method": true
+  },
+  "setStreamStatus": {
+   "method": true
+  },
+  "setWaypointReached": {
+   "method": true
+  },
+  "updateEventsOnRoute": {
+   "method": true
   }
  },
  "de.bmw.infotainment.navigation.sichtabsicht.SichtAbsicht": {
@@ -1100,12 +1414,24 @@
   "widgetConfiguration": {
    "get": true,
    "notify": true
+  },
+  "cyclicSceneUpdate": {
+   "event": true
   }
  },
  "de.bmw.infotainment.personalization.SessionManager": {
   "currentUserAccountReference": {
    "get": true,
    "notify": false
+  },
+  "currentUserOnChange": {
+   "event": true
+  },
+  "requestUserLogout": {
+   "event": true
+  },
+  "confirmUserLogout": {
+   "method": true
   }
  },
  "de.bmw.infotainment.personalization.UserAccount": {
@@ -1176,6 +1502,27 @@
   "type": {
    "get": true,
    "notify": false
+  },
+  "driverRelevantSettingsSyncFailed": {
+   "event": true
+  },
+  "requestUpdateConnectedDriveCredentials": {
+   "event": true
+  },
+  "configureAccessKeyProtection": {
+   "method": true
+  },
+  "configureKeyFobProtection": {
+   "method": true
+  },
+  "configureNfcProtection": {
+   "method": true
+  },
+  "configurePinProtection": {
+   "method": true
+  },
+  "updateConnectedDriveCredentials": {
+   "method": true
   }
  },
  "de.bmw.infotainment.sdi.aap.androidautoprojectedmanager.AndroidAutoProjectedManager": {
@@ -1206,9 +1553,31 @@
   "showAttentionScreen": {
    "get": true,
    "notify": true
+  },
+  "requestDisplayOn": {
+   "event": true
+  },
+  "videoFocusRequest": {
+   "event": true
+  },
+  "displayOnOffStateChanged": {
+   "method": true
+  },
+  "requestProjectedUi": {
+   "method": true
+  },
+  "updateSpeedlockStatus": {
+   "method": true
+  },
+  "videoFocusNotification": {
+   "method": true
   }
  },
- "de.bmw.infotainment.telematic.oap.AppBookmarks": {},
+ "de.bmw.infotainment.telematic.oap.AppBookmarks": {
+  "registerBookmark": {
+   "method": true
+  }
+ },
  "de.bmw.infotainment.telematic.oap.AppStatus": {
   "appStatus": {
    "get": true,
@@ -1221,16 +1590,128 @@
   "hmiStatus": {
    "get": true,
    "notify": true
+  },
+  "heartbeat": {
+   "event": true
+  },
+  "changeVisibility": {
+   "method": true
+  },
+  "configureStartWidgetApp": {
+   "method": true
   }
  },
- "de.bmw.infotainment.telematic.oap.PrivateEntryPoint": {},
- "de.bmw.infotainment.telematic.oap.TriggersControl": {},
- "de.bmw.infotainment.telematic.oap.WakeUpOnDemand": {},
- "de.bmw.infotainment.telematic.oap.WodControl": {},
+ "de.bmw.infotainment.telematic.oap.PrivateEntryPoint": {
+  "registerEntryPoint": {
+   "method": true
+  },
+  "setAvailability": {
+   "method": true
+  },
+  "setSelected": {
+   "method": true
+  },
+  "unregisterEntryPoint": {
+   "method": true
+  }
+ },
+ "de.bmw.infotainment.telematic.oap.TriggersControl": {
+  "triggersConfigurationChanged": {
+   "event": true
+  },
+  "triggersStatusRequested": {
+   "event": true
+  },
+  "sendTriggersStatus": {
+   "method": true
+  }
+ },
+ "de.bmw.infotainment.telematic.oap.WakeUpOnDemand": {
+  "registerParticipant": {
+   "method": true
+  },
+  "unregisterParticipant": {
+   "method": true
+  }
+ },
+ "de.bmw.infotainment.telematic.oap.WodControl": {
+  "offerService": {
+   "method": true
+  },
+  "stopOfferingService": {
+   "method": true
+  }
+ },
  "de.bmw.infotainment.telematic.oapcontroller.OAPController": {
   "systemState": {
    "get": true,
    "notify": true
+  },
+  "appGetsTerminated": {
+   "event": true
+  },
+  "appTerminated": {
+   "event": true
+  },
+  "cpuWatchdog": {
+   "event": true
+  },
+  "memoryLevelChanged": {
+   "event": true
+  },
+  "getAppDiskSpace": {
+   "method": true
+  },
+  "getAppHandle": {
+   "method": true
+  },
+  "getAppPath": {
+   "method": true
+  },
+  "getCurrentlyUsedCPU": {
+   "method": true
+  },
+  "getCurrentlyUsedMemory": {
+   "method": true
+  },
+  "getHwPU": {
+   "method": true
+  },
+  "getMemoryAndCPUStatus": {
+   "method": true
+  },
+  "getOapControllerInstance": {
+   "method": true
+  },
+  "getSwVersion": {
+   "method": true
+  },
+  "initialized": {
+   "method": true
+  },
+  "pauseApp": {
+   "method": true
+  },
+  "registerApp": {
+   "method": true
+  },
+  "resumeApp": {
+   "method": true
+  },
+  "setAppPriority": {
+   "method": true
+  },
+  "setAppVisibility": {
+   "method": true
+  },
+  "setLatencyClass": {
+   "method": true
+  },
+  "startApp": {
+   "method": true
+  },
+  "stopApp": {
+   "method": true
   }
  },
  "de.bmw.infotainment.telematic.provisioning.Provisioning": {
@@ -1265,6 +1746,30 @@
   "updateStartable": {
    "get": true,
    "notify": true
+  },
+  "provisioningDataJSON": {
+   "event": true
+  },
+  "provisioningDataMap": {
+   "event": true
+  },
+  "provisioningDataXML": {
+   "event": true
+  },
+  "getValue": {
+   "method": true
+  },
+  "getValueJSON": {
+   "method": true
+  },
+  "setFilterForProvisioningData": {
+   "method": true
+  },
+  "setProvisioning": {
+   "method": true
+  },
+  "updateProvisioning": {
+   "method": true
   }
  },
  "de.bmw.infrastructure.VehicleCondition": {
@@ -1309,6 +1814,51 @@
   "WakeUpReason": {
    "get": true,
    "notify": true
+  },
+  "NodeApplicationMode": {
+   "event": true
+  },
+  "NodeState": {
+   "event": true
+  },
+  "SessionStateChanged": {
+   "event": true
+  },
+  "ShutdownEvents": {
+   "event": true
+  },
+  "GetAppHealthCount": {
+   "method": true
+  },
+  "GetApplicationMode": {
+   "method": true
+  },
+  "GetInterfaceVersion": {
+   "method": true
+  },
+  "GetNodeState": {
+   "method": true
+  },
+  "GetSessionState": {
+   "method": true
+  },
+  "LifecycleRequestComplete": {
+   "method": true
+  },
+  "RegisterSession": {
+   "method": true
+  },
+  "RegisterShutdownClient": {
+   "method": true
+  },
+  "SetSessionState": {
+   "method": true
+  },
+  "UnRegisterSession": {
+   "method": true
+  },
+  "UnRegisterShutdownClient": {
+   "method": true
   }
  },
  "de.bmw.chassis.SpeedAcceleration": {
@@ -1339,6 +1889,98 @@
   "vehicleSpeed": {
    "get": true,
    "notify": true
+  }
+ },
+ "de.bmw.dass.pad.communication.AssistedDrivingViewLateralFunctionInput": {
+  "lateralFunctionInputAssistedDrivingView": {
+   "event": true
+  }
+ },
+ "de.bmw.dass.driverassistanceapplications.AssistedDrivingViewLateralCollisionAvoidance": {
+  "assistedDrivingViewLcaInput": {
+   "event": true
+  }
+ },
+ "de.bmw.dass.driverassistanceapplications.DisplayDriverAssistanceLateralCoordinated": {
+  "displayArrows": {
+   "get": false,
+   "notify": true
+  },
+  "displayHooSymbol": {
+   "get": false,
+   "notify": true
+  },
+  "displayLaneMarkings": {
+   "get": false,
+   "notify": true
+  },
+  "displayNHA": {
+   "get": false,
+   "notify": true
+  },
+  "displayNarrowPassageAssistant": {
+   "get": false,
+   "notify": true
+  },
+  "displaySteeringWheel": {
+   "get": false,
+   "notify": true
+  },
+  "displayStoppingFunction": {
+   "get": false,
+   "notify": true
+  }
+ },
+ "de.bmw.environmentalmodel.LaneBoundariesLegacy": {
+  "LaneBoundariesExtensionNextLeftRight": {
+   "event": true
+  },
+  "LaneList": {
+   "event": true
+  },
+  "LaneMarkingEGOLeftHandGeometry": {
+   "event": true
+  },
+  "LaneMarkingEGOLeftHandProperty": {
+   "event": true
+  },
+  "LaneMarkingEGORightHandGeometry": {
+   "event": true
+  },
+  "LaneMarkingEGORightHandProperty": {
+   "event": true
+  },
+  "laneMarkingAdjacentProperty": {
+   "event": true
+  },
+  "laneMarkingNextLeftGeometry": {
+   "event": true
+  },
+  "laneMarkingNextRightGeometry": {
+   "event": true
+  }
+ },
+ "de.bmw.environmentalmodel.LaneBoundariesLegacy2": {
+  "laneMarkingEgoLeftHandGeometry": {
+   "event": true
+  },
+  "laneMarkingEgoLeftHandProperty": {
+   "event": true
+  },
+  "laneMarkingEgoRightHandGeometry": {
+   "event": true
+  },
+  "laneMarkingEgoRightHandProperty": {
+   "event": true
+  },
+  "laneMarkingExtensionLeftRight": {
+   "event": true
+  },
+  "laneMarkingList": {
+   "event": true
+  },
+  "laneMarkingNext": {
+   "event": true
   }
  }
 }

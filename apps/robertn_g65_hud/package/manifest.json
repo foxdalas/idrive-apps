@@ -224,6 +224,27 @@
       "attributes": {
         "drivingDirection": "rs"
       }
+    },
+    "de.bmw.dass.pad.communication.AssistedDrivingViewLateralFunctionInput": {
+      "instances": "1",
+      "broadcasts": [
+        "lateralFunctionInputAssistedDrivingView"
+      ]
+    },
+    "de.bmw.dass.driverassistanceapplications.AssistedDrivingViewLateralCollisionAvoidance": {
+      "instances": "1",
+      "broadcasts": [
+        "assistedDrivingViewLcaInput"
+      ]
+    },
+    "de.bmw.dass.driverassistanceapplications.DisplayDriverAssistanceLateralCoordinated": {
+      "instances": "1",
+      "attributes": {
+        "displayArrows": "s",
+        "displayHooSymbol": "s",
+        "displayLaneMarkings": "s",
+        "displaySteeringWheel": "s"
+      }
     }
   },
   "services": {

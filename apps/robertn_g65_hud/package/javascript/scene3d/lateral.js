@@ -597,7 +597,7 @@ class Lateral {
     // i: { lateral {left, right, nextLeft, nextRight}, style, lcw
     // ('LEFT'/'RIGHT'/'NONE'), emergency ('LEFT'/'RIGHT'/'NONE'),
     // laneChange (G65 LaneChangeState), alg, scene, mask, path, lsa?,
-    // tip?, tail? }.
+    // tip?, tail?, arrow? }.
     update(i, now) {
         if (!this.lsa) return;
         const a = this.s.adapter, pack = this.s.pack;
@@ -685,7 +685,9 @@ class Lateral {
         this._arrow(i, now);
     }
     _arrow(i, now) {
-        const a = this.s.adapter, ar = arrow(i.laneChange, i.alg), st = this.st.alc;
+        // i.arrow: the arrow as given ({ visible, colour, dir, size }),
+        // else the G65 rule from the lane change and lane-guiding states.
+        const a = this.s.adapter, ar = i.arrow || arrow(i.laneChange, i.alg), st = this.st.alc;
         // i.tip / i.tail: a lane-change target as the G65 inputs give it
         // (Arrow.Tip / Arrow.Tail PositionX, PositionZ in scene axes);
         // 030 has none, so the arrow takes its defaults.

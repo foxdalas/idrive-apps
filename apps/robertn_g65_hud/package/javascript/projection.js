@@ -50,6 +50,9 @@ function decision(hud) {
     const nav = hud.directions;
     const mode = hud.setting('navDirections');
     let road = hud.setting('roadView') && hud.sources.traffic.view(hud.setting('motion'), true) || null;
+    // A takeover or lane departure warning from the lateral assistant
+    // withdraws the road view, as SichtAbsicht's does: BMW's warning stays.
+    if (road && hud.sources.view030 && hud.sources.view030.warning()) road = null;
     // SlopeHud drops JoyRoadbook while ACC regulates (keepDistanceState
     // not OFF or STANDBY), whether or not the ACC cues are drawn.
     const acc = !!(road && (road.acc || road.assist === 'active' || road.assist === 'override'));
@@ -140,6 +143,7 @@ class Projection {
             this.over = false;
             this.resumeRoute = null;
             this.sources.roadView(false);
+            this.sources.drivingView(false);
             this.drive3d.disconnected();
             if (this.directions) this.directions.camera();
             this._clear();
@@ -299,6 +303,8 @@ class Projection {
             // The speed test needs the car's speed: Road view's ego speed.
             this.sources.roadView(this._contextWanted('roadView') || this._contextWanted('hideSpeedTest'));
             this.sources.standstill(this._contextWanted('hideSpeedTest'));
+            // The 3D scene's assistance state: only while the scene can draw it.
+            this.sources.drivingView(this._contextWanted('roadView') && !this.drive3d.off);
             const traffic = this.sources.traffic;
             if (!traffic.active || !this.setting('recordRoad')) traffic.trace = null;
             else if (!traffic.trace) traffic.trace = new Trace();
@@ -414,13 +420,15 @@ class Projection {
         }
     }
     // The 3D driving scene from what this tick decided: the newest 030
-    // sample (no 2D interpolation), the turn and the bend warning.
+    // sample (no 2D interpolation), the assistance state, the turn and the
+    // bend warning.
     _scene3d(p, now) {
         const traffic = this.sources.traffic, on = !!p.road;
         const road = on ? traffic.view(false, true) : null;
         const t = p.state === 'turn' ? p.turn : null;
         const metres = t ? Nav.metres(t) : null;
         this.drive3d.frame({ active: !QUIET.has(p.state), on, road, stamp: on ? traffic.stamp : null, turn: t, metres,
+            assist: on ? this.sources.view030.view(now) : null,
             routing: !!t, projected: !!(t && t.projected),
             final: t && t.kind === 'destination' && t.flag !== false ? metres : null,
             warning: this.bendWarning === undefined ? null : this.bendWarning }, now);

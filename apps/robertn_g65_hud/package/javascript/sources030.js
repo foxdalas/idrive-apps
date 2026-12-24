@@ -7,6 +7,7 @@ const { mono } = require('./nav');
 const VehicleState = require('./vehicle_state');
 const { Geometry } = require('./geometry030');
 const { Traffic030 } = require('./traffic030');
+const DV = require('./drivingview030');
 
 function value(frame, name) {
     const raw = frame && frame[name];
@@ -54,6 +55,7 @@ class Sources030 {
         this.now = clock || mono;
         this.changed = changed;
         this.traffic = new Traffic030(this.now);
+        this.view030 = new DV.DrivingView030(this.now, ctx.log);
         this.vehicle = new VehicleState(ctx.log);
         this.mode = 'waiting-hud';
         this.fixed = null;
@@ -119,6 +121,36 @@ class Sources030 {
             this.unwatchRoad = null;
         }
     }
+    // The assistance display state of the 3D scene (drivingview030.js),
+    // subscribed only while the scene wants it. Cyclic like the road: the
+    // HUD tick samples it, nothing here ticks.
+    drivingView(enabled) {
+        const d = this.view030;
+        enabled = !!enabled;
+        if (enabled !== d.active) {
+            d.enable(enabled);
+            if (enabled) {
+                const h = d.handlers();
+                this.unwatchView = [
+                    this.watch(DV.IFACE.lateral, '1', { [DV.EVENT.lateral]: h.lateral }, () => d.clear('lateral'), true),
+                    this.watch(DV.IFACE.lca, '1', { [DV.EVENT.lca]: h.lca }, () => d.clear('lca'), true),
+                    this.watch(DV.IFACE.coordinated, '1', { [DV.FIELD.arrows]: h.arrows, [DV.FIELD.hoo]: h.hoo,
+                        [DV.FIELD.markings]: h.markings, [DV.FIELD.wheel]: h.wheel },
+                    () => d.clear(['arrows', 'hoo', 'markings', 'wheel']), true)
+                ];
+                if (!d.streetOff) this.unwatchStreet = this.watch(DV.IFACE.road, '1', { [DV.EVENT.street]: h.street },
+                    () => d.clear('street'), true);
+            } else {
+                for (const f of (this.unwatchView || []).concat(this.unwatchStreet || [])) f();
+                this.unwatchView = this.unwatchStreet = null;
+            }
+        }
+        // The street source gave up (too frequent to decode): unsubscribed.
+        if (d.streetOff && this.unwatchStreet) {
+            this.unwatchStreet();
+            this.unwatchStreet = null;
+        }
+    }
     // chassis.SpeedAcceleration drivingDirection, watched only while a
     // speed-cover test wants it: the car's own confirmed standstill.
     standstill(enabled) {
@@ -180,6 +212,8 @@ class Sources030 {
         this.vehicle.stop();
         this.unwatchDirection = null;
         this.direction = null;
+        this.unwatchView = this.unwatchStreet = null;
+        this.view030.enable(false);
         this.subs.splice(0).forEach((s) => s.shutdown());
     }
 }

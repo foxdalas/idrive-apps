@@ -117,8 +117,13 @@ function inspect(index, v) {
 // side is the ego lane's, if the two are a lane apart. A boundary of
 // another lane, a lone one, or two that bend differently (a split, an
 // exit, a misdetection) give no shape: their mean would be a road that is
-// not there, and two opposite curves would cancel to a straight one.
-const PAIR = { reach: 20, minWidth: 2, maxWidth: 6, curvature: 0.0015, heading: 0.035 };
+// not there, and two opposite curves would cancel to a straight one: so
+// besides the tolerance, the two may not bend opposite ways once either
+// is above the noise floor (0.0003 1/m, a radius under 3.3 km; below it
+// both are straight within what a camera resolves and the sign is noise).
+// Each must carry a valid heading as well: a boundary without one cannot
+// be checked against the other.
+const PAIR = { reach: 20, minWidth: 2, maxWidth: 6, curvature: 0.0015, noise: 0.0003, heading: 0.035 };
 function egoPair(edges) {
     const side = (sign) => edges.filter((e) => e.y * sign > 0).sort((a, b) => Math.abs(a.y) - Math.abs(b.y))[0];
     const a = side(1), b = side(-1);
@@ -126,27 +131,44 @@ function egoPair(edges) {
     const width = a.y - b.y;
     if (width < PAIR.minWidth || width > PAIR.maxWidth) return { why: 'the nearest boundaries are no lane apart' };
     if (Math.abs(a.s.k - b.s.k) > PAIR.curvature) return { why: 'the ego boundaries disagree in curvature' };
-    const both = a.s.heading !== null && b.s.heading !== null;
-    if (both && Math.abs(a.s.heading - b.s.heading) > PAIR.heading) return { why: 'the ego boundaries disagree in heading' };
-    return { shape: { k: (a.s.k + b.s.k) / 2, c: (a.s.c + b.s.c) / 2, heading: both ? (a.s.heading + b.s.heading) / 2 : null,
+    if (a.s.k * b.s.k < 0 && Math.max(Math.abs(a.s.k), Math.abs(b.s.k)) > PAIR.noise) return { why: 'the ego boundaries bend opposite ways' };
+    if (a.s.heading === null || b.s.heading === null) return { why: 'an ego boundary has no valid heading' };
+    if (Math.abs(a.s.heading - b.s.heading) > PAIR.heading) return { why: 'the ego boundaries disagree in heading' };
+    return { shape: { k: (a.s.k + b.s.k) / 2, c: (a.s.c + b.s.c) / 2, heading: (a.s.heading + b.s.heading) / 2,
         length: Math.min(a.s.length, b.s.length), offset: (a.y + b.y) / 2 } };
 }
 // A source's own progression, so that only a new measurement renews a
 // shape: RoadModel's StdTimestamp (seconds, nanoseconds; not with
 // sync_state INVALID), LaneBoundaries' E2E counter (UInt16, wraps) with
-// its UInt32 timestamp. Events are unreliable (UDP) and a provider or the
-// binding may deliver a cached message again, so, as drivingview030.js
-// does for its counters: a message is new only when it is ahead of the
-// watermark (a timestamp by up to STAMP_STEP_MS; a counter by 1 to
-// COUNTER_STEP with its timestamp ahead too); the same stamp again renews
-// nothing, however often it arrives; an older one is ignored. After the
-// provider went away, or SEQ_GAP_MS without a message, the sequence is
-// learnt again and trusted only from its second forward message (the
-// first may be a late or cached one). A sequence that goes back without
-// an outage (a restart) is taken over after RELEARN forward messages of
-// the new one with none of the old between them. The watermark lives
-// apart from the shape, so it outlasts the shape's expiry.
+// its UInt32 timestamp. Events are unreliable (UDP), and a provider or
+// the binding may deliver cached messages again, singly or in a loop.
+//
+// Within an epoch a message is new only when it is a step ahead of the
+// highest stamp taken (a timestamp by up to STAMP_STEP_MS; a counter by 1
+// to COUNTER_STEP with its timestamp ahead too): never anything at or
+// below that mark. The same stamp again renews nothing, however often it
+// arrives; an older one is ignored. Every stamp seen is remembered (the
+// last HISTORY of them, across epochs and outages): one that comes again
+// is a replay, never a step of anything, and it ends a run of candidates.
+//
+// A new epoch needs evidence of a restart and a run of forward steps of
+// unseen stamps with nothing else between them:
+//  - after an outage (the provider gone, SEQ_GAP_MS without a message, or
+//    the very first message): two messages when the stream goes on ahead
+//    of the old mark, RELEARN when it starts below it;
+//  - without an outage, on a jump well beyond reordering (a timestamp
+//    more than BACK_MS back, a counter more than BACK_COUNT back with its
+//    timestamp back, any stamp ahead by more than a step) or a changed
+//    sync_state: RELEARN messages;
+//  - a little below the mark with no such evidence is reordering or a
+//    replay, never a restart: nothing takes over, and the road stays
+//    straight until the stream passes the mark or one of the above shows.
+// A replay of a cache older than both BACK_MS and the history can still
+// pass as a restart, once per message; nothing in the data tells the two
+// apart. The mark and the history live apart from the shape, so they
+// outlast its expiry.
 const STAMP_STEP_MS = 2000, COUNTER_MOD = 65536, COUNTER_STEP = 256, STAMP_MOD = 4294967296, SEQ_GAP_MS = 1000, RELEARN = 3;
+const BACK_MS = 10000, BACK_COUNT = 1024, HISTORY = 1024;
 const SYNC_INVALID = [255, 'KSTDTIMESTAMPSYNCSTATE_INVALID'];
 const whole = (x, most) => Number.isInteger(x) && x >= 0 && x <= most;
 function stampOf(index, v) {
@@ -155,46 +177,76 @@ function stampOf(index, v) {
         const t = v.timestamp;
         if (!t || typeof t !== 'object' || !whole(t.seconds, STAMP_MOD - 1) || !whole(t.nanoseconds, 999999999) ||
             SYNC_INVALID.includes(t.sync_state)) return null;
-        return { t: t.seconds * 1000 + t.nanoseconds / 1000000 };
+        return { t: t.seconds * 1000 + t.nanoseconds / 1000000, s: t.sync_state };
     }
     if (index === 2) return whole(v.counter, COUNTER_MOD - 1) && whole(v.timestamp, STAMP_MOD - 1) ? { c: v.counter, t: v.timestamp } : null;
     return null;
 }
+// Strictly later by the stamp's own order.
+function newer(a, base) {
+    if (a.c === undefined) return a.t > base.t;
+    const dt = (a.t - base.t + STAMP_MOD) % STAMP_MOD;
+    return dt >= 1 && dt < STAMP_MOD / 2;
+}
+// One step of a running stream after `base`.
 function ahead(a, base) {
-    if (a.c === undefined) return a.t > base.t && a.t - base.t <= STAMP_STEP_MS;
-    const dc = (a.c - base.c + COUNTER_MOD) % COUNTER_MOD, dt = (a.t - base.t + STAMP_MOD) % STAMP_MOD;
-    return dc >= 1 && dc <= COUNTER_STEP && dt >= 1 && dt < STAMP_MOD / 2;
+    if (!newer(a, base)) return false;
+    if (a.c === undefined) return a.t - base.t <= STAMP_STEP_MS;
+    const dc = (a.c - base.c + COUNTER_MOD) % COUNTER_MOD;
+    return dc >= 1 && dc <= COUNTER_STEP;
 }
 const same = (a, b) => a.c === b.c && a.t === b.t;
+// Not a step, and not reordering either: restart evidence without an outage.
+function jumped(a, hi) {
+    if (newer(a, hi)) return true;
+    if (a.c === undefined) return a.s !== hi.s || hi.t - a.t > BACK_MS;
+    return a.t !== hi.t && (hi.c - a.c + COUNTER_MOD) % COUNTER_MOD > BACK_COUNT;
+}
+const idOf = (k) => (k.c === undefined ? '' : k.c + ':') + k.t;
 class Progress {
-    constructor() { this.w = null; }
-    // The provider went away: learn the sequence again.
-    gap() { this.w = null; }
-    // 'new', 'dup', 'old', 'learn' (not yet trusted) or 'none' (no stamp).
+    constructor() {
+        this.hi = null;          // the highest stamp taken in this epoch
+        this.open = true;        // an outage: no epoch is trusted yet
+        this.seen = null;
+        this.cand = null;        // { key, n, need }: a run towards a new epoch
+        this.ids = new Set();
+        this.order = [];
+    }
+    // The provider went away: an outage, whenever the next message comes.
+    gap() { this.open = true; this.cand = null; this.seen = null; }
+    _remember(id) {
+        this.ids.add(id);
+        this.order.push(id);
+        if (this.order.length > HISTORY) this.ids.delete(this.order.shift());
+    }
+    // 'new', 'dup', 'old', 'learn' (no trusted epoch yet) or 'none' (no stamp).
     step(key, now) {
         if (!key) return 'none';
-        const w = this.w;
-        if (!w || now < w.seen || now - w.seen >= SEQ_GAP_MS) {
-            this.w = { key, seen: now, trusted: false, alt: null, altN: 0 };
-            return 'learn';
+        if (this.seen !== null && (now < this.seen || now - this.seen >= SEQ_GAP_MS)) { this.open = true; this.cand = null; }
+        this.seen = now;
+        const hi = this.hi, id = idOf(key), wait = this.open ? 'learn' : 'old';
+        // Seen before: a repeat or a replay. It is no step of anything,
+        // and unless it only repeats the last message it ends a run.
+        if (this.ids.has(id)) {
+            if (this.cand && same(key, this.cand.key)) return 'dup';
+            this.cand = null;
+            return hi && same(key, hi) ? 'dup' : wait;
         }
-        w.seen = now;
-        if (ahead(key, w.key)) {
-            w.key = key;
-            w.alt = null;
-            w.trusted = true;
+        this._remember(id);
+        if (!this.open && ahead(key, hi)) {
+            this.hi = key;
+            this.cand = null;
             return 'new';
         }
-        if (same(key, w.key)) return 'dup';
-        // Untrusted: another stamp replaces the candidate (the first may
-        // have been late or cached, or the provider restarted).
-        if (!w.trusted) { w.key = key; return 'learn'; }
-        if (w.alt && ahead(key, w.alt)) w.altN++;
-        else if (!w.alt || !same(key, w.alt)) w.altN = 1;
-        w.alt = key;
-        if (w.altN < RELEARN) return 'old';
-        w.key = key;
-        w.alt = null;
+        const c = this.cand;
+        if (c && ahead(key, c.key)) { c.n++; c.key = key; }
+        else if (this.open) this.cand = { key, n: 1, need: !hi || newer(key, hi) ? 2 : RELEARN };
+        else if (jumped(key, hi)) this.cand = { key, n: 1, need: RELEARN };
+        else { this.cand = null; return 'old'; }
+        if (this.cand.n < this.cand.need) return wait;
+        this.hi = key;
+        this.open = false;
+        this.cand = null;
         return 'new';
     }
 }
@@ -429,4 +481,4 @@ class RoadShape {
     }
     close() { this.stops.forEach((f) => f && f()); this.stops = []; }
 }
-module.exports = { Geometry, RoadShape, Shapes, RejectLog, Progress, stampOf, egoPair, PAIR, STAMP_STEP_MS, SEQ_GAP_MS, RELEARN, measure, inspect, describe, feeds, reasons, SHAPE_FRESH_MS, FALLBACK_MS, LOG_MS, LOG_REPEAT_MS, LOG_LINES };
+module.exports = { Geometry, RoadShape, Shapes, RejectLog, Progress, stampOf, egoPair, PAIR, STAMP_STEP_MS, SEQ_GAP_MS, RELEARN, HISTORY, BACK_MS, BACK_COUNT, measure, inspect, describe, feeds, reasons, SHAPE_FRESH_MS, FALLBACK_MS, LOG_MS, LOG_REPEAT_MS, LOG_LINES };

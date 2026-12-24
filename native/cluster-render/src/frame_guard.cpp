@@ -26,11 +26,29 @@ void FrameGuard::trim(int64_t now_ms)
         cpu_ -= window_.front().cpu;
         window_.pop_front();
     }
-    if (window_.empty())
+    before_ = 0;
+    if (window_.empty()) {
         gpu_ = cpu_ = 0;
+        return;
+    }
+    /* the oldest sample's time reaches back past the window: what its
+     * canvases drew every frame then is not the window's */
+    const Sample &s = window_.front();
+    const int64_t out = (now_ms - kWindowMs) - (s.ms - s.dt);
+    if (out > 0 && s.dt > 0)
+        before_ = s.every * (double)std::min(out, s.dt) / (double)s.dt;
 }
 
-uint64_t FrameGuard::gpu_px_per_s() const { return (uint64_t)(gpu_ * 1000.0 / kWindowMs); }
+void FrameGuard::idle(int64_t now_ms)
+{
+    if (last_ms_ >= 0 && now_ms > last_ms_)
+        last_ms_ = now_ms;
+}
+
+uint64_t FrameGuard::gpu_px_per_s() const
+{
+    return (uint64_t)(std::max(0.0, gpu_ - before_) * 1000.0 / kWindowMs);
+}
 
 uint64_t FrameGuard::cpu_us_per_s() const { return (uint64_t)(cpu_ * 1000.0 / kWindowMs); }
 
@@ -41,7 +59,7 @@ void FrameGuard::set(int level, int64_t now_ms, const std::string &why)
     reason_ = why;
     generation_++;
     window_.clear();
-    gpu_ = cpu_ = 0;
+    gpu_ = cpu_ = before_ = 0;
     since_ms_ = now_ms;
     if (down) {
         if (step_up_ms_ >= 0 && now_ms - step_up_ms_ < kProbationMs)
@@ -66,7 +84,9 @@ bool FrameGuard::sample(int64_t now_ms, uint64_t cpu_us, uint64_t every_frame_px
     last_ms_ = now_ms;
     Sample s;
     s.ms = now_ms;
-    s.gpu = (double)every_frame_px * cfg_.display_fps * (double)(dt > 0 ? dt : 0) / 1000.0 + (double)drawn_px;
+    s.dt = dt > 0 ? dt : 0;
+    s.every = (double)every_frame_px * cfg_.display_fps * (double)s.dt / 1000.0;
+    s.gpu = s.every + (double)drawn_px;
     s.cpu = (double)cpu_us;
     window_.push_back(s);
     gpu_ += s.gpu;

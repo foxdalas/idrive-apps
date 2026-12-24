@@ -2901,8 +2901,11 @@ void Compositor::render(int64_t now_ms)
                     static_cast<VideoLayer *>(kv.second.layer.get())->on_screen_again(now_ms);
         }
         t.flushing = flushing;
-        if ((!t.graph && !t.file) || !flushing)
+        if ((!t.graph && !t.file) || !flushing) {
+            /* not drawn: no canvas of its costs the display anything */
+            t.guard.idle(now_ms);
             continue;
+        }
         t.uncover = false;
         if (t.file && !t.graph) {
             /* A scene file without layers over it: nothing to uncover. */

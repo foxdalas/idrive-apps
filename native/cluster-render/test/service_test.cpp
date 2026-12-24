@@ -4290,6 +4290,64 @@ static void frame_guard_over_socket()
     ok("frame guard: no error", e.errors.empty());
 }
 
+/* A canvas drawn every frame within the GPU budget stays so when its
+ * target is off the display for a while (the stock HMI's content over its
+ * slot): the time away is not counted as drawn, nor counted whole once the
+ * window has moved past its start. */
+static void frame_guard_off_screen()
+{
+    Rig r;
+    /* a 320x160 canvas and its copy at 60 a second: 6.1 Mpx/s */
+    r.sc.frame_guard.gpu_px = 6500000;
+    r.start();
+    cr::Client c("g65", r.path);
+    Events e;
+    e.wire(c);
+    unsigned cap_fps = 999;
+    c.on_frame_cap = [&](const std::string &, unsigned fps, const std::string &) { cap_fps = fps; };
+    r.clients = {&c};
+    r.pump(50);
+    cr::CanvasOptions co;
+    co.target = "panel";
+    co.w = 320;
+    co.h = 160;
+    const uint32_t cv = c.canvas(co);
+    cr::LayerOptions in;
+    in.w = 320;
+    in.h = 160;
+    c.effect_in(cv, in, cr::EffectOptions{"#version 100\nprecision mediump float;\nvoid main(){gl_FragColor=vec4(1.0);}",
+                                          "", 0});
+    cr::LayerOptions lo;
+    lo.target = "panel";
+    lo.klass = "overlay";
+    lo.w = 320;
+    lo.h = 160;
+    const uint32_t shown = c.effect(lo, cr::EffectOptions{"#version 100\nprecision mediump float;\n"
+                                                          "uniform sampler2D u_a;\nvarying vec2 v_uv;\n"
+                                                          "void main(){gl_FragColor=texture2D(u_a,v_uv);}",
+                                                          "", 0});
+    c.bind(shown, "u_a", cv);
+    r.pump(7000);
+    const FrameGuard *fg = r.svc->compositor().frame_guard(1);
+    ok("frame guard: within the budget, drawn every frame", fg && fg->fps() == 0 && cap_fps == 999);
+    r.port.steal(r.sc.targets[1]);
+    r.pump(1600);
+    ok("frame guard: the target off the display", !r.svc->slots().flushing(1));
+    r.port.free_slot(r.sc.targets[1]);
+    r.pump(300);
+    ok("frame guard: the window has less for the time away",
+       r.svc->slots().flushing(1) && fg->gpu_px_per_s() > 3500000 && fg->gpu_px_per_s() < 5000000);
+    uint64_t most = 0;
+    for (int i = 0; i < 70; i++) {
+        r.pump(100);
+        most = std::max(most, fg->gpu_px_per_s());
+    }
+    ok("frame guard: back on it, the time away never counted as drawn", fg->fps() == 0 && cap_fps == 999 && most <= 6200000);
+    if (most > 6200000)
+        std::printf("     %.2f Mpx/s at the most\n", most / 1e6);
+    ok("frame guard: no error off the display", e.errors.empty());
+}
+
 /* cr::Geometry as an aggregate of its first five members, as written
  * before the extra attributes came, still means positions, normals,
  * texcoords, colors and indices: drawn as such. */
@@ -7174,6 +7232,7 @@ int main()
     frame_guard_pace_mixed();
     frame_guard_once_canvases();
     frame_guard_over_socket();
+    frame_guard_off_screen();
     animations_after_a_reconnect();
     values_over_socket();
     text_helper();

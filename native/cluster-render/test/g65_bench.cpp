@@ -431,7 +431,7 @@ int main(int argc, char **argv)
                 (double)best.calls.written / 1024.0 / s);
     std::printf("  socket    %.1f writes/s in, %.1f events/s out\n", (double)best.messages / s,
                 (double)best.events / s);
-    std::printf("  %s\n", best.frame_guard.empty() ? "frame guard: no line in the status" : best.frame_guard.c_str());
+    std::printf("  %s\n", best.frame_guard.empty() ? "frame guard: no step (canvases drawn every frame)" : best.frame_guard.c_str());
     if (best.errors)
         std::printf("  %d errors logged (--log shows them)\n", best.errors);
     return 0;

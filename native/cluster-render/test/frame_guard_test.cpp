@@ -9,6 +9,7 @@
  * the level above within 80% of the budget; a step down within a minute
  * of a step up doubles recover_ms; a budget of 0 holds nothing; the reason
  * names the cost. */
+#include <algorithm>
 #include <cstdio>
 #include <string>
 
@@ -122,6 +123,51 @@ int main()
         /* drawn at 30: 57.6 Mpx/s; at 60 it would be 115: over 80% of 80 */
         r.run(120000, 0, kG65, 0);
         ok("no step up where the level above would be over 80% of the budget", r.g.fps() == 30);
+    }
+    {
+        /* The G65 frame is 115 Mpx/s of a budget of 125.8. A sample whose
+         * time reaches back past the window is counted only for the part
+         * inside it: sampled every 33 ms, then once after 1.6 s, then every
+         * 33 ms again, the window never holds more than its 5 s. */
+        Rig r;
+        r.run(6000, kG65, 0, 0);
+        r.now += 1600;
+        r.changes += r.g.sample(r.now, 0, kG65, 0);
+        uint64_t most = r.g.gpu_px_per_s();
+        for (int i = 0; i < 400; i++) {
+            r.run(33, kG65, 0, 0);
+            most = std::max(most, r.g.gpu_px_per_s());
+        }
+        ok("a long sample at the window's edge is counted for its part inside only",
+           r.g.fps() == 0 && !r.changes && most < 118000000);
+    }
+    {
+        /* The target off the display for 1.6 s (the HUD giving way to a
+         * pop-up): that time costs nothing, and the canvases stay drawn
+         * every frame afterwards. */
+        Rig r;
+        r.run(6000, kG65, 0, 0);
+        r.now += 1600;
+        r.g.idle(r.now);
+        r.changes += r.g.sample(r.now, 0, kG65, 0);
+        const uint64_t after = r.g.gpu_px_per_s();
+        ok("time off the display is not counted", after < 80000000 && after > 70000000);
+        uint64_t most = after;
+        for (int i = 0; i < 400; i++) {
+            r.run(33, kG65, 0, 0);
+            most = std::max(most, r.g.gpu_px_per_s());
+        }
+        ok("and back on it the G65 frame stays within the budget", r.g.fps() == 0 && !r.changes && most < 118000000);
+        /* idle() never hides what was over the budget while drawn */
+        FrameGuardConfig c;
+        c.gpu_px = 80000000;
+        Rig o(c);
+        for (int i = 0; i < 8 && o.g.fps() == 0; i++) {
+            o.run(3000, kG65, 0, 0);
+            o.now += 500;
+            o.g.idle(o.now);
+        }
+        ok("drawn over the budget between short absences, it still steps down", o.g.fps() == 30);
     }
     std::printf(failures ? "%d FAILED\n" : "all ok\n", failures);
     return failures ? 1 : 0;

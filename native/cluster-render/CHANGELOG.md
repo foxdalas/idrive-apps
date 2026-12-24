@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+The frame guard no longer counts time it should not. Before, a sample that
+reached back past the 5 s window was counted whole, and so was the time a
+target spent off the display (the HUD giving way to a pop-up). The G65
+HUD's two canvases cost 115 Mpx/s of the default 125 Mpx/s budget, so one
+pop-up made the window read up to 128 Mpx/s and paced them at 30 a second
+for the rest of the drive: at that level the step back up needs 80% of the
+budget, which they never meet. Paced canvases are redrawn by a flush each,
+30 flushes a second from the head unit in place of none. Now a sample
+counts only for its part inside the window and the time off the display
+counts nothing (`make bench`: 43 flushes and 48 wake-ups a second down to
+13 and 18).
+
 ## 0.11.9
 
 `scene_refresh` takes `discard: 1` (hello `scene_discard: 1`). It ends a

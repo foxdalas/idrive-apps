@@ -84,6 +84,46 @@ function scene(ms) {
         detectedObjects: [{ objectId: 25, classification: 'CAR_WITHOUT_TRAILER', laneId: 7,
             positionX: 24, positionY: .2, length: 4.5, width: 1.8, height: 1.5, highlighting: 'FOLLOWING' }] } };
 }
+// A large write carries renewals inside it: a scene_refresh after every
+// 32 KB while the lease is held, none while a lapse waits for its answer
+// and none without a lease, so a renderer reading a slow scene build meets
+// one well inside its 500 ms.
+{
+    const { c, out, ev } = fake({ scene_lease: 500 });
+    const ref = c.sceneRef();
+    const big = 'x'.repeat(4000);
+    for (let i = 0; i < 40; i++) c.send({ op: 'set', ref, name: big });
+    const ops = out.map((o) => o.op);
+    const renewals = ops.filter((o) => o === 'scene_refresh').length;
+    assert(renewals >= 4 && renewals <= 6, renewals + ' renewals in 160 KB');
+    let run = 0, longest = 0;
+    for (const o of ops) { run = o === 'scene_refresh' ? 0 : run + 1; longest = Math.max(longest, run); }
+    assert(longest <= 9, 'at most 9 messages (36 KB) between renewals: ' + longest);
+    ev({ ev: 'scene_expired', epoch: 1 });
+    const n = out.length;
+    for (let i = 0; i < 40; i++) c.send({ op: 'set', ref, name: big });
+    assert.strictEqual(out.slice(n).filter((o) => o.op === 'scene_refresh').length, 0, 'none while the lapse waits');
+    c.close();
+    const plain = fake({});
+    for (let i = 0; i < 40; i++) plain.c.send({ op: 'set', ref: 1, name: big });
+    assert.strictEqual(plain.out.filter((o) => o.op === 'scene_refresh').length, 0, 'none without a lease');
+    plain.c.close();
+}
+// A lapse is always answered, even when tearing the old scene down throws,
+// and the exported HUD log names the scene's states.
+{
+    const { Drive3D } = require('../package/javascript/scene3d/drive');
+    const events = [];
+    const refreshes = [];
+    const client = { on() {}, sceneRefresh: (e, d) => { refreshes.push([e, d]); return true; } };
+    const d = new Drive3D(client, { info() {}, warn() {}, event: (e) => events.push(e) });
+    d.built = true;
+    d.scene.teardown = () => { throw new Error('boom'); };
+    d.expired = 3;
+    assert.throws(() => d._resume(), /boom/);
+    assert.deepStrictEqual(refreshes, [[3, true]], 'answered despite the throw');
+    assert.deepStrictEqual(events, ['scene.resumed']);
+}
 const lapses = (log) => (log.match(/3D lease lapsed after (\d+) ms/g) || []).map((l) => +/(\d+) ms/.exec(l)[1]);
 (async () => {
     {

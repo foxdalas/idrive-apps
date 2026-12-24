@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+Road view's 3D road no longer vanishes right after it appears. On the
+head unit the Cluster renderer takes longer to read a new 3D scene than
+the half second it waits for the app's "still alive" signal, so it hid
+the scene while it was still being made (the drive of 24 Dec 2026 on
+0.6.1). The app now repeats that signal inside the scene as it sends it.
+If the renderer hides the scene anyway, the app now always answers and
+makes the scene again, even when removing the old one fails; before, the
+3D road could stay away until the next reconnection. The HUD log (Maps →
+Logs) now also names the 3D scene's states: made, shown, hidden by the
+renderer, made again, and why it stopped. Tested on a computer, not yet
+in a car.
+
 ## 0.6.1
 
 Stopping road recording now closes each map subscription only once,

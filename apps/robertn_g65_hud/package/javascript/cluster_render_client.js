@@ -82,6 +82,12 @@ const ALIVE_BACKLOG = 2 * SCENE_BACKLOG;
 // deadline has passed with no 3D composite to hide, so the lease is kept
 // renewed (README.md "The 3D road scene").
 const REFRESH_MS = 200;
+// A renewal at least this often in the byte stream while the lease is
+// held: a scene build (about 1 MB) takes the renderer 600-700 ms to read
+// on a loaded head unit (the drive of 24 Dec 2026, HUD 0.6.1), longer
+// than the 500 ms lease, and a renewal queued only after the build came
+// too late: the renderer hid the scene it was still making.
+const RENEW_BYTES = 32 * 1024;
 const REFRESH = (() => {
     const b = Buffer.from(JSON.stringify({ op: 'scene_refresh' }));
     const m = header(0x4a, b.length);
@@ -136,6 +142,7 @@ class ClusterRender extends EventEmitter {
         this.lease = 0;
         this.expiredEpoch = null;
         this.renewed = 0;
+        this.unrenewed = 0;
         this._refreshing(false);
         this.inbuf = Buffer.alloc(0);
     }
@@ -236,6 +243,11 @@ class ClusterRender extends EventEmitter {
             });
         }
         if (!sock.write(m)) this.blocked = true;
+        this.unrenewed += m.length;
+        if (this.lease > 0 && this.expiredEpoch === null && this.unrenewed >= RENEW_BYTES) {
+            this.unrenewed = 0;
+            if (!sock.write(REFRESH)) this.blocked = true;
+        }
     }
     _send(obj) {
         if (!this.sock || this.sock.destroyed) return;
@@ -250,6 +262,7 @@ class ClusterRender extends EventEmitter {
         // stopped reading altogether.
         if (!this.g65 || !this.sock || this.backlog() > ALIVE_BACKLOG) return false;
         this.renewed = Date.now();
+        this.unrenewed = 0;
         // Only what the service reads: about half the bytes, 10 times a
         // second while the road moves.
         const m = { op: 'hud_alive' };

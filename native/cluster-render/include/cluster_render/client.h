@@ -462,8 +462,11 @@ public:
     void transform(uint32_t ref, uint32_t part, const Transform &t);
     /* To a service whose hello has part_set: whether the part draws, how
      * many of its instances (0 to its instances; -1: as it was) and, with
-     * hello part_order, its draw order in the layer. Sent again after a
-     * reconnect. */
+     * hello part_order, its draw order in the layer (-1000 to 1000).
+     * Sent again after a reconnect, as far as the service took it: an
+     * update it refuses is taken out of what is sent again. False,
+     * nothing sent or kept, for a count past the part's instances or an
+     * order out of range. */
     bool part_set(uint32_t ref, uint32_t part, const PartSet &ps);
     /* Returns the animation's number (0: refused here); playing it again
      * means stop() and animate(). */
@@ -602,6 +605,12 @@ private:
         std::string transform;   /* its transform message; empty: none */
         std::string draw;        /* its part_set state merged, as a message; empty: none */
         PartSet drawn;           /* that state */
+        unsigned instances = 1;  /* its look's instances (count's bound) */
+        /* part_set updates sent and not yet known taken, by seq: a
+         * refusal (its error has the state the service holds) takes the
+         * refused one out and the later ones over that state */
+        std::deque<std::pair<uint32_t, PartSet>> unconfirmed;
+        uint32_t forgotten = 0;  /* the newest seq let go from unconfirmed */
         uint64_t made = 0;       /* the order parts were made in */
     };
     struct Layer {
@@ -768,6 +777,9 @@ private:
     bool text_ = false;             /* and fonts and text layers */
     bool over_order_ = false;       /* and a scene's over_order (overlay and alert layers above the file) */
     uint64_t parts_made_ = 0;
+    uint32_t part_seq_ = 0;   /* the last part_set's seq */
+    /* A part_set refused (its error event's fields). */
+    void part_set_refused(uint32_t ref, const std::map<std::string, std::string> &j);
 };
 
 }  // namespace cr

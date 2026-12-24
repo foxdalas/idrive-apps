@@ -346,6 +346,15 @@ bool MeshLayer::draw_state(uint32_t part, bool *visible, uint32_t *count) const
     return true;
 }
 
+bool MeshLayer::draw_state(uint32_t part, bool *visible, uint32_t *count, int32_t *order) const
+{
+    auto it = parts_.find(part);
+    if (!draw_state(part, visible, count))
+        return false;
+    *order = it->second.order;
+    return true;
+}
+
 size_t MeshLayer::part_bytes(uint32_t part) const
 {
     auto it = parts_.find(part);

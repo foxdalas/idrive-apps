@@ -692,6 +692,34 @@ async function main() {
         needs.every((f) => copy[1].indexOf(f) >= 0));
     }
 
+    /* part_set: checked against the part's instances and the order range
+     * before anything is sent or kept; an update the service refuses is
+     * taken out of what a reconnect sends, the later ones kept. */
+    {
+        const crowd = ovl.mesh({ target: 'panel', x: 0, y: 0, w: 100, h: 100 });
+        const pvs = '#version 300 es\nin vec3 a_position;uniform mat4 u_mvp;' +
+            'void main(){gl_Position=u_mvp*vec4(a_position,1.0);}';
+        const pfs = '#version 300 es\nprecision mediump float;out vec4 o;void main(){o=vec4(1.0);}';
+        ovl.part(crowd, 1, { vs: pvs, fs: pfs, instances: 8 });
+        const before = eo.refused.length;
+        ok('part_set: a count past the 8 instances, or an order past 1000, refused here',
+            !ovl.partSet(crowd, 1, { count: 9, order: 7 }) && !ovl.partSet(crowd, 1, { order: 1001 }) &&
+            ovl.layers.get(crowd).parts.get(1).draw === undefined);
+        ovl.partSet(crowd, 1, { count: 1, order: 5 });
+        const big = { positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [] };
+        for (let i = 0; i < 196605; i++) big.indices.push(i % 3);
+        ovl.geometry(crowd, 1, big);
+        ovl.partSet(crowd, 1, { visible: false });
+        ovl.partSet(crowd, 1, { visible: true, count: 2, order: -7 });   /* past the part's bound: the service refuses */
+        ovl.partSet(crowd, 1, { visible: false });
+        ok('part_set: the service refused the 2 instances',
+            await until(() => eo.refused.slice(before).some((r) => r.indexOf('a part draws at most 196605') >= 0), 1000));
+        const kept = ovl.layers.get(crowd).parts.get(1).draw;
+        ok('part_set: what a reconnect sends is what the service took, hidden, once, at 5',
+            kept.visible === 0 && kept.count === 1 && kept.order === 5);
+        ovl.drop(crowd);
+    }
+
     /* Rolled back to a service without canvases: none of a canvas sent to
      * it (it would draw a layer drawn in one on screen), made before its
      * hello or after; all of it to a service that takes them. */

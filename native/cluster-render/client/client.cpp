@@ -118,12 +118,14 @@ void Client::replay(bool canvases)
             std::sort(parts.begin(), parts.end(), [](const Part *a, const Part *b) { return a->made < b->made; });
             for (const Part *p : parts) {
                 queue(p->json);
+                /* its count before its geometry, which is bounded by
+                 * its indices times the instances drawn */
+                if (!p->draw.empty())
+                    queue(p->draw);
                 if (!p->geometry.empty())
                     queue_message(p->geometry);
                 if (!p->transform.empty())
                     queue(p->transform);
-                if (!p->draw.empty())
-                    queue(p->draw);
             }
             for (const auto &u : l.uniforms)
                 queue(u.second);
@@ -346,6 +348,8 @@ void Client::read_events()
                 if (lh != layer_hosts_.end() && lh->second.first == j["into"])
                     layer_hosts_.erase(lh);
             }
+            if (j["op"] == "part_set")
+                part_set_refused(ref, j);
             if (on_error)
                 on_error(j["op"], ref, j["reason"]);
         } else if (ev == "budget" && on_budget) {
@@ -1250,7 +1254,10 @@ bool Client::part(uint32_t ref, uint32_t part, const PartOptions &po, const Rend
     if (look.blend.empty())
         kv.push_back({"blend", json_quote(po.blend)});
     look_fields(&kv, look);
-    return add_part(ref, part, parent, kv);
+    if (!add_part(ref, part, parent, kv))
+        return false;
+    layers_[ref].parts[part].instances = look.instances ? look.instances : 1;
+    return true;
 }
 
 bool Client::add_part(uint32_t ref, uint32_t part, uint32_t parent,
@@ -1298,38 +1305,104 @@ bool Client::geometry(uint32_t ref, uint32_t part, const Geometry &g)
     return true;
 }
 
+namespace {
+
+/* What the service holds after an update, over what it held. */
+void merge_part_set(PartSet *into, const PartSet &ps)
+{
+    into->visible = ps.visible;
+    if (ps.count >= 0)
+        into->count = ps.count;
+    if (ps.order != INT32_MIN)
+        into->order = ps.order;
+}
+
+std::string part_set_state(uint32_t ref, uint32_t part, const PartSet &s)
+{
+    std::vector<std::pair<std::string, std::string>> all = {
+        {"op", json_quote("part_set")}, {"ref", num(ref)}, {"part", num(part)}, {"visible", flag(s.visible)}};
+    if (s.count >= 0)
+        all.push_back({"count", num((uint32_t)s.count)});
+    if (s.order != INT32_MIN)
+        all.push_back({"order", num(s.order)});
+    return json_object(all);
+}
+
+}  // namespace
+
 bool Client::part_set(uint32_t ref, uint32_t part, const PartSet &ps)
 {
     auto it = layers_.find(ref);
-    if (it == layers_.end() || !it->second.parts.count(part) || ps.count < -1 || ps.count > 256)
+    if (it == layers_.end() || !it->second.parts.count(part))
+        return false;
+    Part &p = it->second.parts[part];
+    /* checked whole before anything is sent or kept */
+    if (ps.count < -1 || (ps.count >= 0 && (unsigned)ps.count > p.instances) ||
+        (ps.order != INT32_MIN && (ps.order < -1000 || ps.order > 1000)))
         return false;
     /* sent as given; kept merged, what was set before and not now kept, so
      * a reconnect makes the part's whole state again */
-    Part &p = it->second.parts[part];
     std::vector<std::pair<std::string, std::string>> kv = {
         {"op", json_quote("part_set")}, {"ref", num(ref)}, {"part", num(part)}, {"visible", flag(ps.visible)}};
     if (ps.count >= 0)
         kv.push_back({"count", num((uint32_t)ps.count)});
     if (ps.order != INT32_MIN)
         kv.push_back({"order", num(ps.order)});
-    p.drawn.visible = ps.visible;
-    if (ps.count >= 0)
-        p.drawn.count = ps.count;
-    if (ps.order != INT32_MIN)
-        p.drawn.order = ps.order;
-    std::vector<std::pair<std::string, std::string>> all = {{"op", json_quote("part_set")},
-                                                            {"ref", num(ref)},
-                                                            {"part", num(part)},
-                                                            {"visible", flag(p.drawn.visible)}};
-    if (p.drawn.count >= 0)
-        all.push_back({"count", num((uint32_t)p.drawn.count)});
-    if (p.drawn.order != INT32_MIN)
-        all.push_back({"order", num(p.drawn.order)});
-    p.draw = json_object(all);
-    const std::string m = json_object(kv);
-    queue_for(ref, m);
+    if (!++part_seq_)
+        part_seq_ = 1;
+    kv.push_back({"seq", num(part_seq_)});
+    p.unconfirmed.push_back({part_seq_, ps});
+    if (p.unconfirmed.size() > 256) {
+        p.forgotten = p.unconfirmed.front().first;
+        p.unconfirmed.pop_front();
+    }
+    merge_part_set(&p.drawn, ps);
+    p.draw = part_set_state(ref, part, p.drawn);
+    queue_for(ref, json_object(kv));
     send_now();
     return true;
+}
+
+void Client::part_set_refused(uint32_t ref, const std::map<std::string, std::string> &j)
+{
+    auto l = layers_.find(ref);
+    auto f = j.find("part"), sq = j.find("seq"), vis = j.find("visible");
+    if (l == layers_.end() || f == j.end() || sq == j.end())
+        return;
+    auto pt = l->second.parts.find((uint32_t)std::strtoul(f->second.c_str(), nullptr, 10));
+    if (pt == l->second.parts.end())
+        return;
+    Part &p = pt->second;
+    const uint32_t seq = (uint32_t)std::strtoul(sq->second.c_str(), nullptr, 10);
+    bool known = false;
+    for (const auto &u : p.unconfirmed)
+        known |= u.first == seq;
+    /* not one of these (sent before a reconnect, or let go): what is kept
+     * stays; the next update or reconnect sends it whole */
+    if (!known || seq <= p.forgotten)
+        return;
+    if (vis == j.end()) {
+        /* no drawn state there (a pivot): none to send again */
+        p.unconfirmed.clear();
+        p.drawn = PartSet();
+        p.draw.clear();
+        return;
+    }
+    /* the service's state when it refused it, then what came after */
+    PartSet held;
+    held.visible = vis->second == "1";
+    auto cn = j.find("count"), od = j.find("order");
+    if (cn != j.end())
+        held.count = (int)std::strtol(cn->second.c_str(), nullptr, 10);
+    if (od != j.end())
+        held.order = (int32_t)std::strtol(od->second.c_str(), nullptr, 10);
+    while (!p.unconfirmed.empty() && p.unconfirmed.front().first != seq)
+        p.unconfirmed.pop_front();
+    p.unconfirmed.pop_front();
+    for (const auto &u : p.unconfirmed)
+        merge_part_set(&held, u.second);
+    p.drawn = held;
+    p.draw = part_set_state(ref, (uint32_t)std::strtoul(f->second.c_str(), nullptr, 10), held);
 }
 
 void Client::transform(uint32_t ref, uint32_t part, const Transform &t)

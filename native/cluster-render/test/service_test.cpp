@@ -4353,22 +4353,74 @@ static void part_set_replay()
     hide.visible = false;
     c.part_set(m, 2, hide);
     r.pump(300);
-    auto part2 = [&]() -> const FakePart * {
+    /* the drawing parts as shown, in the order they were made */
+    auto shown = [&](size_t k) -> const FakePart * {
         FakeGraph *g = r.gpu.graph("panel");
-        const FakePart *last = nullptr;
+        size_t at = 0;
         if (g)
             for (const auto &kv : g->shown.parts)
-                last = &kv.second;   /* made second: the higher handle */
-        return last;
+                if (!kv.second.pivot && at++ == k)
+                    return &kv.second;
+        return nullptr;
     };
+    auto part2 = [&] { return shown(1); };
     const FakePart *p = part2();
     ok("part_set replay: hidden, at 5, first in the order", p && !p->visible && p->count == 5 && p->rank == 0);
+    /* refused by the client: nothing sent or kept */
+    cr::PartSet bad;
+    bad.count = 9;
+    bad.order = 7;
+    cr::PartSet far;
+    far.order = 1001;
+    cr::PartSet below;
+    below.count = -2;
+    ok("part_set replay: a count past the part's 8 instances, an order past 1000 or a count below -1 refused",
+       !c.part_set(m, 2, bad) && !c.part_set(m, 2, far) && !c.part_set(m, 2, below));
+    /* refused by the service: part 3 draws its 196605 indices once at
+     * most; 2 instances go past the part's bound */
+    c.part(m, 3, po, look);
+    cr::PartSet one;
+    one.count = 1;
+    one.order = 5;
+    c.part_set(m, 3, one);
+    cr::Geometry big;
+    big.positions = {0, 0, 0, 1, 0, 0, 0, 1, 0};
+    big.indices.assign(crs::kMaxPartIndices, 0);
+    for (size_t i = 0; i < big.indices.size(); i++)
+        big.indices[i] = (uint16_t)(i % 3);
+    c.geometry(m, 3, big);
+    c.part_set(m, 3, hide);
+    cr::PartSet twice;
+    twice.count = 2;
+    twice.order = -7;
+    c.part_set(m, 3, twice);
+    /* then one the service takes, after the refused one */
+    cr::PartSet still;
+    still.visible = false;
+    c.part_set(m, 3, still);
+    /* and a pivot, which draws nothing: refused, nothing kept for it */
+    c.pivot(m, 4, 0);
+    cr::PartSet pivot_set;
+    pivot_set.visible = false;
+    c.part_set(m, 4, pivot_set);
+    r.pump(300);
+    p = part2();
+    const FakePart *p3 = shown(2);
+    ok("part_set replay: the bad updates changed nothing", p && !p->visible && p->count == 5 && p->rank == 0);
+    ok("part_set replay: the service refused part 3's 2 instances and the pivot's update",
+       e.errors.size() == 2 && e.errors[0].find("a part draws at most 196605 indices") != std::string::npos &&
+           e.errors[1].find("a pivot draws nothing") != std::string::npos);
+    ok("part_set replay: part 3 hidden, once, last in the order", p3 && !p3->visible && p3->count == 1 && p3->rank == 2);
     r.svc.reset();
     r.start();
     r.pump(3000);
     p = part2();
+    p3 = shown(2);
     ok("part_set replay: after a restart the count and order come back with the visibility",
        p && !p->visible && p->count == 5 && p->rank == 0);
+    ok("part_set replay: after a restart part 3 is as the service took it, the refused update left out",
+       p3 && !p3->visible && p3->count == 1 && p3->rank == 2 && p3->indices == crs::kMaxPartIndices);
+    ok("part_set replay: nothing refused again after the restart", e.errors.size() == 2);
     Raw raw(r.path);
     raw.send("{\"op\":\"hello\",\"app\":\"raw\",\"proto\":1}");
     raw.send("{\"op\":\"layer\",\"ref\":1,\"target\":\"panel\",\"kind\":\"mesh\"}");
@@ -5091,16 +5143,15 @@ static void instance_arrays()
                                    std::string::npos);
     cr::PartSet five;
     five.count = 5;
-    ok("instances: the client refuses nothing it can't tell, the service a count past the part's instances",
-       c.part_set(wide, 1, five));
+    ok("instances: the client refuses a count past the part's instances, nothing sent",
+       !c.part_set(wide, 1, five));
     r.pump(100);
-    ok("instances: count 5 of 4 refused",
-       e.errors.size() == 2 && e.errors[1].find("count is 0 to the part's instances (4)") != std::string::npos);
+    ok("instances: count 5 of 4 never reaches the service", e.errors.size() == 1);
     cr::PartSet three;
     three.count = 3;
     c.part_set(wide, 1, three);
     r.pump(300);
-    ok("instances: two parts of 196605 indices drawn fill the layer's bound and are taken", e.errors.size() == 2);
+    ok("instances: two parts of 196605 indices drawn fill the layer's bound and are taken", e.errors.size() == 1);
     g = r.gpu.graph("panel");
     int drawn3 = 0;
     if (g)

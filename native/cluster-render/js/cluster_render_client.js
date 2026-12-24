@@ -298,9 +298,11 @@ class ClusterRender extends EventEmitter {
                 l.hosts.forEach((m) => this._send(m));
                 l.parts.forEach((p) => {
                     this._send(p.msg);
+                    /* its count before its geometry, which is bounded by
+                     * its indices times the instances drawn */
+                    if (p.draw) this._send(p.draw);
                     if (p.geometry) this._write(p.geometry);
                     if (p.transform) this._send(p.transform);
-                    if (p.draw) this._send(p.draw);
                 });
             Object.keys(l.uniforms).forEach((k) => this._send(l.uniforms[k]));
             if ((l.kind === 'image' || l.kind === 'asset') && l.have) { l.whole = true; l.dirty = []; l.dirtyBytes = 0; }
@@ -387,6 +389,7 @@ class ClusterRender extends EventEmitter {
              * when it is the one refused (one sent since, into another target, still holds) */
             const lh = ev.op === 'host' && 'into' in ev ? this.layerHosts.get(ev.target) : null;
             if (lh && lh.into === ev.into) this.layerHosts.delete(ev.target);
+            if (ev.op === 'part_set') this._partSetRefused(ev);
             this.emit('refused', ev.op, ev.ref, ev.reason, ev.line);
         } else if (ev.ev === 'status') {
             this.emit('status', ev.text);
@@ -964,7 +967,8 @@ class ClusterRender extends EventEmitter {
         LOOK_KEYS.concat(PART_LOOK_KEYS).forEach((k) => {
             if (opts[k] !== undefined && m[k] === undefined) m[k] = opts[k];
         });
-        l.parts.set(part, { msg: m, geometry: null, transform: null });
+        l.parts.set(part, { msg: m, geometry: null, transform: null,
+            instances: opts.node ? 0 : (opts.instances || 1), drawn: null, unconfirmed: [], forgotten: 0 });
         this._send(m);
         return true;
     }
@@ -994,19 +998,51 @@ class ClusterRender extends EventEmitter {
     /* To a service whose hello has part_set: s.visible (true/false),
      * s.count (instances drawn, 0 to the part's instances) and, with hello
      * part_order, s.order (-1000 to 1000, its draw order in the layer).
-     * Each call merges into what was set; sent again after a reconnect. */
+     * Each call merges into what was set; sent again after a reconnect,
+     * as far as the service took it: an update it refuses is taken out of
+     * what is sent again. False, nothing sent or kept, for a count past
+     * the part's instances or an order out of range. */
     partSet(ref, part, s) {
         const l = this.layers.get(ref);
         const p = l && l.parts.get(part);
         if (!p) return false;
-        if (s.count !== undefined && !(Number.isInteger(s.count) && s.count >= 0 && s.count <= 256)) return false;
+        if (s.count !== undefined && !(Number.isInteger(s.count) && s.count >= 0 && s.count <= p.instances)) return false;
         if (s.order !== undefined && !(Number.isInteger(s.order) && s.order >= -1000 && s.order <= 1000)) return false;
-        p.draw = p.draw || { op: 'part_set', ref: ref, part: part };
-        if (s.visible !== undefined) p.draw.visible = flag(s.visible);
-        if (s.count !== undefined) p.draw.count = s.count;
-        if (s.order !== undefined) p.draw.order = s.order;
-        this._send(p.draw);
+        const m = { op: 'part_set', ref: ref, part: part };
+        ['visible', 'count', 'order'].forEach((k) => {
+            if (s[k] !== undefined) m[k] = k === 'visible' ? flag(s[k]) : s[k];
+        });
+        this.partSeq = (this.partSeq || 0) % 4294967295 + 1;
+        p.unconfirmed.push({ seq: this.partSeq, m });
+        if (p.unconfirmed.length > 256) p.forgotten = p.unconfirmed.shift().seq;
+        p.drawn = Object.assign(p.drawn || {}, m);
+        p.draw = Object.assign({}, p.drawn);
+        this._send(Object.assign({}, m, { seq: this.partSeq }));
         return true;
+    }
+
+    /* A part_set the service refused: its error carries the part, the
+     * update's seq and the part's drawn state as the service holds it; the
+     * replay keeps that state and the updates sent after the refused one. */
+    _partSetRefused(ev) {
+        const l = this.layers.get(ev.ref);
+        const p = l && l.parts && l.parts.get(ev.part);
+        if (!p || !(ev.seq > p.forgotten)) return;
+        const at = p.unconfirmed.findIndex((u) => u.seq === ev.seq);
+        if (at < 0) return;
+        const later = p.unconfirmed.slice(at + 1);
+        p.unconfirmed = later;
+        if (ev.visible === undefined) {   /* no drawn state there (a pivot): none to send again */
+            p.unconfirmed = [];
+            p.drawn = p.draw = null;
+            return;
+        }
+        const held = { op: 'part_set', ref: ev.ref, part: ev.part, visible: ev.visible };
+        if (ev.count !== undefined) held.count = ev.count;
+        if (ev.order !== undefined) held.order = ev.order;
+        later.forEach((u) => Object.assign(held, u.m));
+        p.drawn = held;
+        p.draw = Object.assign({}, held);
     }
 
     /* t: tx, ty, tz, rx, ry, rz (degrees, right-handed), sx, sy, sz.

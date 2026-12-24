@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+A part_set update that the service refuses no longer changes what the C++
+and Node clients send again after a reconnect. Each update carries a `seq`.
+The error carries that seq and the part's state as the service holds it.
+The client then rebuilds its copy from that state and the updates sent
+after it. The clients also refuse a count past the part's instances or an
+order outside -1000 to 1000 before they send or keep anything. A reconnect
+sends a part's state before its geometry.
+
 A G65 HUD client whose hello has `scene_lease: 1` holds a 500 ms lease on
 its 3D composites: its mesh layers and the layers it draws in or from a
 canvas. The lease is renewed by `scene_refresh` or `hud_alive`. If the

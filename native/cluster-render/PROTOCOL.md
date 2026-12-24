@@ -52,7 +52,7 @@ lacks.
 | `link` | `ref` (an effect or mesh layer), `part` (a mesh layer's), `name` (the shader's uniform), `value` (a value's ref on the same target; 0: unlinked) ([below](#shared-values)) |
 | `part` | `ref` (a mesh layer), `part` (1 or more), `vs`, `fs`, `depth` (1 default: tested less-or-equal and written; 0), `cull` (`back` default, `front`, `none`), `blend` (`alpha` default, `add`, `none`), and the rest of its render state ([below](#render-state)); or `node` 1 and no shaders: a pivot ([below](#part-hierarchies)); `parent` (a part made before it, [below](#part-hierarchies)); `draw` and `instances` ([below](#draw-modes-and-instances)); `count` and `visible` ([below](#instance-data)) |
 | `transform` | `ref`, `part`, any of `tx`, `ty`, `tz`, `rx`, `ry`, `rz` (degrees, right-handed), `sx`, `sy`, `sz` |
-| `part_set` | `ref`, `part`, any of `visible` (0/1), `count` (instances drawn, 0 to the part's `instances`) ([below](#instance-data)), `order` (-1000 to 1000, [Canvas passes](#canvas-passes)); to a service whose hello has `part_set` 1 |
+| `part_set` | `ref`, `part`, any of `visible` (0/1), `count` (instances drawn, 0 to the part's `instances`) ([below](#instance-data)), `order` (-1000 to 1000, [Canvas passes](#canvas-passes)), optional `seq` (1 to 4294967295, echoed in its error); to a service whose hello has `part_set` 1 |
 | `animate` | `ref`, `part`, `anim`, `property`, `name`, `keys`, `loop`, `interp` ([below](#animations)); `ref` a value's: `property` `value` or none, no `part` or `name` |
 | `stop` | `ref`, `anim` |
 | `scene` | `ref`, `target`, `file`, `res`, `sha256`, `contend`, `layers`, `layers_order`, `over_order` ([below](#scene-files)); sent again with its ref, another file in place |
@@ -559,6 +559,17 @@ still draws. The [index bounds](#draw-modes-and-instances) count what is
 drawn, a part's indices times its `count` while visible: geometry may be
 sent at `count` 0, and a `part_set` that would draw past a bound is refused
 with the bound's reason, nothing changed.
+
+The error for a refused `part_set` also carries `part`, the update's `seq`
+when it had one, and the part's state as the service still holds it:
+`visible`, `count` and `order`. These state fields are absent for a pivot.
+A client that keeps a part's state to send again after a reconnect can
+rebuild it from that state and the updates it sent after `seq`. Then a
+refused update is not sent again. The C++ and Node clients do this. They
+also refuse a `count` past the part's `instances` or an `order` outside
+-1000 to 1000 before sending anything. After a reconnect they send a
+part's state before its geometry, so a part at `count` 1 with many indices
+is not checked at its full `instances`.
 
 Per-instance data is uniform arrays indexed by `gl_InstanceID` in a GLSL ES
 3.00 vertex shader (there are no per-instance attributes): `uniform` with

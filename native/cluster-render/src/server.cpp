@@ -1882,8 +1882,18 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
         error(c, op, ref, "no such layer");
         return;
     }
-    if (op != "drop" && (op == "bind" || composite_3d(c, it->second)) && scene_stale(c, op, ref))
+    if (op != "drop" && (op == "bind" || composite_3d(c, it->second)) && c.scene_held) {
+        const std::string why =
+            "the 3D lease lapsed: refused until scene_refresh with epoch " + std::to_string(c.scene_epoch);
+        double part_d = 0;
+        std::string ignored;
+        num(j, "part", 0, 4294967295.0, &part_d, &ignored);
+        if (op == "part_set")
+            part_set_error(c, ref, l, (uint32_t)part_d, j, why);
+        else
+            error(c, op, ref, why);
         return;
+    }
     if (op == "drop") {
         c.scene_visible.erase(ref);
         comp_->remove(c.id, it->second);
@@ -2607,7 +2617,7 @@ void Server::op_on_layer(Client &c, const std::string &op, uint32_t ref, Layer *
         else
             part_set(c, l, part, j, &err);
         if (!err.empty())
-            error(c, op, ref, err);
+            part_set_error(c, ref, l, part, j, err);
     } else if (op == "transform") {
         MeshLayer *m = mesh ? static_cast<MeshLayer *>(l) : nullptr;
         if (!m || !m->has_part(part)) {
@@ -2645,6 +2655,30 @@ void Server::op_on_layer(Client &c, const std::string &op, uint32_t ref, Layer *
         else
             comp_->touch(l);
     }
+}
+
+void Server::part_set_error(Client &c, uint32_t ref, Layer *l, uint32_t part, const cr::Json &j,
+                            const std::string &why)
+{
+    std::vector<std::pair<std::string, std::string>> kv = {{"ev", cr::json_quote("error")},
+                                                           {"op", cr::json_quote("part_set")},
+                                                           {"ref", std::to_string(ref)},
+                                                           {"reason", cr::json_quote(why)},
+                                                           {"part", std::to_string(part)}};
+    double seq = 0;
+    std::string ignored;
+    if (j.count("seq") && num(j, "seq", 1, 4294967295.0, &seq, &ignored) && seq == (double)(uint32_t)seq)
+        kv.push_back({"seq", std::to_string((uint32_t)seq)});
+    bool visible = true;
+    uint32_t count = 0;
+    int32_t order = 0;
+    const MeshLayer *m = l && l->layer_kind() == LayerKind::Mesh ? static_cast<const MeshLayer *>(l) : nullptr;
+    if (m && m->rank(part) >= 0 && m->draw_state(part, &visible, &count, &order)) {
+        kv.push_back({"visible", visible ? "1" : "0"});
+        kv.push_back({"count", std::to_string(count)});
+        kv.push_back({"order", std::to_string(order)});
+    }
+    send(c, cr::json_object(kv));
 }
 
 bool Server::part_set(Client &c, Layer *l, uint32_t part, const cr::Json &j, std::string *err)

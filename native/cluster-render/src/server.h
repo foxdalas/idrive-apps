@@ -185,6 +185,10 @@ private:
     void op_scene_refresh(Client &c, const cr::Json &j, int64_t now_ms);
     /* Refused while the lease is held; true, with the error sent, when so. */
     bool scene_stale(Client &c, const std::string &op, uint32_t ref);
+    /* A part_set refused: the error carries the part, the update's seq
+     * and the part's drawn state as held, so the client keeps for a
+     * reconnect only what was taken (PROTOCOL.md "Instance data"). */
+    void part_set_error(Client &c, uint32_t ref, Layer *l, uint32_t part, const cr::Json &j, const std::string &why);
     void read_client(Client &c, int64_t now_ms);
     void write_client(Client &c);
     void drop_client(size_t i);

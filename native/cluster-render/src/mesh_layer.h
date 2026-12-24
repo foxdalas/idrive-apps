@@ -104,6 +104,8 @@ public:
     int32_t rank(uint32_t part) const;
     /* The part's drawn state as the client set it; false: no such part. */
     bool draw_state(uint32_t part, bool *visible, uint32_t *count) const;
+    /* With its order (set_order()) too. */
+    bool draw_state(uint32_t part, bool *visible, uint32_t *count, int32_t *order) const;
     bool set_pose(uint32_t part, const Pose &p);
     /* The part's pose as the client set it. */
     Pose pose(uint32_t part) const;

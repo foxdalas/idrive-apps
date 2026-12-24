@@ -98,12 +98,27 @@ class RoadProbe {
     }
     _arrive(i) {
         const t = this.timing[i], now = this.now();
+        this.seen = true;
         if (t.last !== null) t.gap = Math.max(t.gap, now - t.last);
         else t.gap = Math.max(t.gap, now - t.since);
         t.last = now;
         t.count++;
     }
-    state(iface, code) { this.states[iface] = code; this.values[17] = this.states.reduce((n, s, i) => n | (s << (2 * i)), 0); }
+    // A failed subscribe call: availability alone does not mean subscribed.
+    subscribeFailed(iface) {
+        this.failed = this.failed || new Set();
+        if (this.failed.has(iface)) return;
+        this.failed.add(iface);
+        this.state(iface, 3);
+    }
+    // Anything seen beyond the version: a state, an arrival or extensions.
+    evidence() { return !!this.seen; }
+    state(iface, code) {
+        if (this.failed && this.failed.has(iface)) code = 3;
+        this.states[iface] = code;
+        if (code) this.seen = true;
+        this.values[17] = this.states.reduce((n, s, i) => n | (s << (2 * i)), 0);
+    }
     roadSegment(v) {
         this._arrive(0);
         if (v && typeof v === 'object') this.values[16] = pair(enumv(v.eventDataQualifier), enumv(v.roadExtendedQualifier));
@@ -161,6 +176,7 @@ class RoadProbe {
         const s = v && v.scene !== undefined ? v.scene : v;
         const list = s && Array.isArray(s.extensions) ? s.extensions : null;
         if (!list) return;
+        this.seen = true;
         this.extensions = Math.max(this.extensions || 0, Math.min(list.length, 199999));
         for (const e of list) {
             const id = e && e.key && e.key.id;

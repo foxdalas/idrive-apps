@@ -98,3 +98,38 @@ assert.strictEqual(r.curve[1].sample, undefined);
 assert.strictEqual(r.curve[1].shape, 1);
 probe.close();
 console.log('PASS road probe: raw masks, nested flags, hidden curvature, availability, timing and extension ids');
+
+// Regression (review of 1abdcaa): providers up, only probe-only feeds
+// arriving (egoVehiclePositionUpdate, legacy, scene extensions). The
+// primary readings are all -5, yet the due records must still go out;
+// a subscribe call that threw shows as state 3 although the provider is up.
+{
+    let t = 0;
+    const w = [], subs = [];
+    const g = new Geometry({ now: () => t, subs, watch: (name, inst, h, reset, periodic, up) => {
+        w.push({ name, h, up });
+        return () => {};
+    } });
+    assert.strictEqual(g.snapshot(), '-5,-5,-5', 'nothing answered yet');
+    w.forEach((x) => x.up());
+    w[0].h.egoVehiclePositionUpdate({});
+    w[3].h.LaneMarkingEGOLeftHandGeometry({ curvatureLaneMarkingEGOLeftHand: 25 });
+    g.scene({ scene: { extensions: [{ key: { id: 123 } }] } });
+    subs.push({ iface: 'de.bmw.environmentalmodel.LaneBoundariesLegacy2', failed: ['laneMarkingEgoLeftHandGeometry'] });
+    const out = Array.from({ length: 50 }, () => { t += 200; return g.snapshot(); });
+    assert.strictEqual(out[0], '200000,30,1', 'version first on an empty poll');
+    const rec = (k) => out.find((s) => s.startsWith('200000,' + k + ','));
+    assert.ok(rec(24) && rec(24).endsWith(',25'), 'legacy curvature');
+    assert.ok(rec(28) && rec(28).endsWith(',123'), 'extension id');
+    const states = +rec(17).split(',')[2];
+    assert.strictEqual(states & 3, 1, 'RoadOutput up');
+    assert.strictEqual((states >> 8) & 3, 3, 'Legacy2 up but subscribe failed: 3');
+    assert.ok(out.includes('-5,-5,-5'), 'plain reading once nothing is due');
+    // Numeric samples still come first, also with timing records due.
+    t += 60000;
+    w[1].h.RoadModel({ eventDataQualifier: 0, extendedQualifier: 0, egoLane: { invalidFlags: 0,
+        centerLine: { numSegments: 1, segments: [{ invalid_flags: 0, valid_length: 20, curvature: 0.001 }] } } });
+    assert.strictEqual(g.snapshot(), '-5,100100,-5', 'sample before due probe records');
+    g.close();
+    console.log('PASS road probe on empty polls and failed subscribe calls');
+}

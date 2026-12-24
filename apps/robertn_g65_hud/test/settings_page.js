@@ -175,16 +175,29 @@ async function controller() {
     assert.deepStrictEqual([h.page.focus.group, h.page.focus.row], [1, 0], 'no turn from 0xffff or a resync jump');
     await ev(knob -= 1, 0, 0);                 // back to Display, Start with the car
     assert.deepStrictEqual([h.page.focus.group, h.page.focus.row], [0, 3]);
-    // Press 3 (ineffective) and 15 (invalid) are neither a press nor a
-    // release: a press held through them still acts once on release.
+    // Press codes act only from a clean neutral: 3 (ineffective) and 15
+    // (invalid) are no press, cancel one under way, and block until 0.
     {
         const n = h.settings.changes.length;
-        await ev(knob, 3, 0); await ev(knob, 15, 0); await ev(knob, 0, 0);
-        assert.strictEqual(h.settings.changes.length, n, 'press 3 or 15 is no press');
-        await ev(knob, 1, 0); await ev(knob, 15, 0); await ev(knob, 2, 0); await ev(knob, 3, 0);
-        assert.strictEqual(h.settings.changes.length, n, 'no release while held');
-        await ev(knob, 0, 0);
-        assert.strictEqual(h.settings.changes.length, n + 1, 'one change on the real release');
+        await ev(knob, 3, 0); await ev(knob, 0, 0);
+        await ev(knob, 15, 15); await ev(knob, 0, 0);
+        assert.strictEqual(h.settings.changes.length, n, '0-3-0 and 0-15-0 change nothing');
+        await ev(knob, 1, 0); await ev(knob, 15, 0); await ev(knob, 0, 0);
+        assert.strictEqual(h.settings.changes.length, n, '0-1-15-0: the invalid value cancels the press');
+        await ev(knob, 15, 0); await ev(knob, 1, 0); await ev(knob, 0, 0);
+        assert.strictEqual(h.settings.changes.length, n, 'invalid-1-0: no press without a neutral first');
+        await ev(knob, 1, 0); await ev(knob, 2, 0); await ev(knob, 0, 0);
+        assert.strictEqual(h.settings.changes.length, n + 1, '0-1-2-0: short turning long is one press');
+        await ev(knob, 1, 0); await ev(knob, 0, 0);
+        assert.strictEqual(h.settings.changes.length, n + 2, 'a plain press after neutral works');
+    }
+    // An invalid deflection blocks tilts until centre.
+    {
+        const before = h.settings.get('navDirections');
+        const at = [h.page.focus.group, h.page.focus.row];
+        await ev(knob, 0, 15); await ev(knob, 0, 4); await ev(knob, 0, 0);
+        assert.deepStrictEqual([h.page.focus.group, h.page.focus.row], at, '15 then right: no tilt without centre');
+        assert.strictEqual(h.settings.get('navDirections'), before);
     }
     // Ineffective deflections (3, 6, 9, 12) do nothing and are not logged.
     await ev(knob, 0, 6); await ev(knob, 0, 9); await ev(knob, 0, 12); await ev(knob, 0, 0);

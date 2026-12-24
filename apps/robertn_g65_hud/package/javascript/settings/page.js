@@ -32,18 +32,18 @@ const KEEPALIVE_MS = 1000, PREVIEW_POLL_MS = 500, PREVIEW_MIN_MS = 250, TICK_TIM
 // X_MODE, and a shown page (any X_STATE) within CONFIRM_MS of SHOW;
 // silence either time means the classic list.
 const GRANT_MS = 2000, CONFIRM_MS = 2500;
-// Tilt values of FrontCCU's RotaryEncoderStateFront, taken as the eight
-// directions clockwise from north (1 up .. 8 up-left): unverified, so
-// every other value is logged once and ignored.
-// RotaryEncoderStateFront (030 catalogue enums). Deflection: 0 centre,
-// up 1/2, right 4/5, down 7/8, left 10/11 (short, long); 3/6/9/12
-// ineffective and 15 invalid, both ignored. Press: 0 idle, 1 short,
-// 2 long; 3 ineffective and 15 invalid are neither a press nor a release.
-// The knob (operation, U16) counts up turning right; 0xffff (its default)
-// means no valid position.
+// FrontCCU RotaryEncoderStateFront, from the 030 catalogue's enums.
+// Deflection (tilt): 0 centre, up 1/2, right 4/5, down 7/8, left 10/11
+// (short, long push); 3/6/9/12 ineffective, 15 invalid (signal invalid).
+// Press: 0 idle, 1 short, 2 long; 3 ineffective, 15 invalid.
+// The knob (operation, U16) counts up turning right; 0xffff, its
+// default, means no valid position.
+// Press and tilt act only from a clean neutral: a press arms on 0 -> 1/2
+// and acts on 1/2 -> 0; any other value cancels it, and nothing arms
+// again until 0 has been seen. A tilt acts once when it leaves centre;
+// an ineffective or invalid value blocks tilts until centre again.
 const TILT = { 1: 'up', 2: 'up', 4: 'right', 5: 'right', 7: 'down', 8: 'down', 10: 'left', 11: 'left' };
 const TILT_IGNORED = { 3: 1, 6: 1, 9: 1, 12: 1, 15: 1 }, KNOB_INVALID = 0xffff, KNOB_MAX_STEP = 64;
-const PRESS = { 0: 'idle', 1: 'down', 2: 'down' };
 const TOUCH_SLOP = 28;
 // The wide box's x < 104 stays the HMI's back arrow.
 const BACK_W = 104;
@@ -410,41 +410,53 @@ class SettingsPage extends EventEmitter {
     _ccu(b) {
         if (!this.shown || !this.confirmed || !this.front || !this.grabbed || b.length < 5) return;
         const prev = this.ccu;
-        // A press value that is no state (3, 15) changes nothing: the
-        // last valid one stands.
-        const press = PRESS[b[3]] ? b[3] : (prev ? prev.press : 0);
-        const now = { knob: b.readUInt16BE(1), press, tilt: b[4] };
+        const knob = b.readUInt16BE(1), press = b[3], tilt = b[4];
+        if (!prev) {
+            // The first event is the reference; a press or tilt already
+            // under way when the page took the controller does not count.
+            this.ccu = { knob, press: press === 0 ? 'neutral' : 'blocked', tilt: tilt === 0 ? 'neutral' : 'blocked' };
+            return;
+        }
+        const now = { knob, press: prev.press, tilt: prev.tilt };
         this.ccu = now;
-        if (!prev) return;
-        if (now.knob === KNOB_INVALID || prev.knob === KNOB_INVALID) {
-            // no position to compare: wait for the next valid one
-        } else {
-            const turn = ((now.knob - prev.knob + 0x8000) & 0xffff) - 0x8000;
+        if (knob !== KNOB_INVALID && prev.knob !== KNOB_INVALID) {
+            const turn = ((knob - prev.knob + 0x8000) & 0xffff) - 0x8000;
             // A jump this large is a resync (wrap, restart), not a turn.
             if (turn && Math.abs(turn) <= KNOB_MAX_STEP) this._move(turn);
         }
-        if (now.press && !prev.press) {
+        this._ccuPress(now, press);
+        this._ccuTilt(now, tilt);
+    }
+    _ccuPress(now, press) {
+        if (press === 0) {
+            const armed = now.press === 'armed', p = this.press;
+            now.press = 'neutral';
+            if (armed) { this._cancelPress(); if (p && p.controller) this._activate(); }
+        } else if (press === 1 || press === 2) {
+            if (now.press !== 'neutral') return;
+            now.press = 'armed';
             this.press = { hit: { kind: 'row', group: this.focus.group, row: this.focus.row }, x: -1e6, y: -1e6, name: 'press:' + this.groups[this.focus.group].id + this.focus.row, controller: true };
             this.anim.to(this.press.name, 1, MS.press);
             this._invalidate();
-        } else if (!now.press && prev.press) {
-            const p = this.press;
-            this._cancelPress();
-            if (p && p.controller) this._activate();
+        } else {
+            if (now.press === 'armed' && this.press && this.press.controller) this._cancelPress();
+            now.press = 'blocked';
         }
-        // A short push that turns long keeps its direction: compare the
-        // directions, not the codes, so it acts once.
-        const dir = TILT[now.tilt], prevDir = TILT[prev.tilt];
-        if (!now.tilt || TILT_IGNORED[now.tilt]) return;
+    }
+    _ccuTilt(now, tilt) {
+        if (tilt === 0) { now.tilt = 'neutral'; return; }
+        const dir = TILT[tilt];
         if (!dir) {
-            if (!this.tiltSeen.has(now.tilt)) { this.tiltSeen.add(now.tilt); this.log.info('settings page: controller tilt ' + now.tilt + ' ignored'); }
+            if (!TILT_IGNORED[tilt] && !this.tiltSeen.has(tilt)) { this.tiltSeen.add(tilt); this.log.info('settings page: controller tilt ' + tilt + ' ignored'); }
+            now.tilt = 'blocked';
             return;
         }
-        if (dir !== prevDir) {
-            if (dir === 'up') this._move(-1);
-            else if (dir === 'down') this._move(1);
-            else this._tilt(dir === 'left' ? -1 : 1);
-        }
+        // Short turning long keeps the direction: one action per push.
+        if (now.tilt !== 'neutral') return;
+        now.tilt = dir;
+        if (dir === 'up') this._move(-1);
+        else if (dir === 'down') this._move(1);
+        else this._tilt(dir === 'left' ? -1 : 1);
     }
     _move(steps) {
         const g = this.focus.group;

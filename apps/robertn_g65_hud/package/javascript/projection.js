@@ -270,9 +270,20 @@ class Projection {
         this.tickTimer = setTimeout(() => {
             this.tickTimer = null;
             if (!this.started) return;
-            if (!(this.idleUntil && Nav.mono() < this.idleUntil && !this.sources.traffic.road)) this._tick();
-            if (this.started && !this.tickTimer) this._arm(this._timerMs());
+            const start = Nav.mono();
+            if (!(this.idleUntil && start < this.idleUntil && !this.sources.traffic.road)) this._tick();
+            if (this.started && !this.tickTimer) this._arm(this._nextMs(start));
         }, ms);
+    }
+    // Active ticks keep a 50 ms beat measured from the start of the last
+    // tick, not from its end, so the tick's own work does not stretch the
+    // period. A tick that overran skips the beats it missed (no burst).
+    // Idle waits stay absolute: _timerMs() counts to idleUntil.
+    _nextMs(start) {
+        const ms = this._timerMs();
+        if (ms !== 50) return ms;
+        const spent = Nav.mono() - start;
+        return spent < 50 ? 50 - spent : 50 - (spent % 50);
     }
     _timerMs() {
         if (!this.idleUntil || this.sources.traffic.active) return 50;

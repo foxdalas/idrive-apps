@@ -563,7 +563,9 @@ void Server::expire_hud(Client &c, int64_t now_ms, bool release)
     if (c.hud_alive_ms < 0 || c.parked || c.closing || now_ms < c.hud_deadline())
         return;
     const int64_t elapsed = now_ms - c.hud_alive_ms;
-    if (!c.hud_split || !c.hud_moving || elapsed >= 2500) {
+    /* Before the read (release false) moving vehicles go however long
+     * it has been: a queued hud_alive must not revive their old pixels. */
+    if (!c.hud_split || !c.hud_moving || (release && elapsed >= 2500)) {
         if (!release)
             return;
         log_warn("G65 HUD heartbeat expired after %lld ms, releasing client %llu",

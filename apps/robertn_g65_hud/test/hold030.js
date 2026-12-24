@@ -168,6 +168,15 @@ for (const animate of [true, false]) {
     assert.strictEqual(writes.length, 2);
     c.sock.writableLength = 8 * 1024 * 1024 + 1;
     assert.strictEqual(c.heartbeat(true, 'context', true, 'vehicles', 'empty', {}), false, 'a reader that stopped is not flooded');
+    // Node 8 (the car's): no writableLength, the backlog is bufferSize.
+    c.sock = { destroyed: false, bufferSize: 4 * 1024 * 1024, write: (m) => { writes.push(m); return false; } };
+    assert.strictEqual(c.backlog(), 4 * 1024 * 1024);
+    assert.strictEqual(c.heartbeat(true, 'context', true, 'vehicles', 'empty', {}), true, 'Node 8: behind a scene build');
+    c.sock.bufferSize = 8 * 1024 * 1024 + 1;
+    assert.strictEqual(c.heartbeat(true, 'context', true, 'vehicles', 'empty', {}), false, 'Node 8: a stopped reader');
+    assert.strictEqual(c.send({ op: 'set', ref: 1 }), false, 'Node 8: the scene gate holds too');
+    c.sock = { destroyed: false, write: () => true };
+    assert.strictEqual(c.backlog(), 0, 'neither a number: 0');
     c.sock = null;
 }
 // What one turn of the event loop writes leaves in one socket write, in order.

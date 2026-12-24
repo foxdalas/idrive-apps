@@ -33,15 +33,15 @@ wrong way. With it off the road stays straight as before. Either way the
 app's log now names the field and the value the car sent when a shape is
 rejected, and the bend it would draw.
 
-The HUD no longer drops out and comes back over and over on a busy head
-unit. When the 3D road scene was sent (about a megabyte), the app stopped
-telling the Cluster renderer it was alive until the renderer had taken
-most of it; on a loaded head unit that took over 2.5 seconds, the
-renderer let the HUD go, and the app sent the scene again on
-reconnecting. On one drive this happened 11 times in a row within seven
-minutes. The app now keeps telling the renderer it is alive behind the
-scene and stops only if the renderer has stopped reading altogether. Tested
-on a computer against the renderer's own tests, not yet in a car.
+On the head unit the app now measures how much it still has to send to
+the Cluster renderer. The head unit's Node.js does not report it the way
+newer versions do, so the limits on it never applied in the car: a
+3D road scene could pile up without bound, and the app's "still alive"
+messages had no limit either. Now both work in the car: the scene stops
+queueing past 4 MB and the "still alive" messages keep going behind it,
+stopping only when the renderer has stopped reading. Tested on a
+computer with the head unit's Node.js 8 and with Node.js 18, not yet in a
+car.
 
 ## 0.4.0
 

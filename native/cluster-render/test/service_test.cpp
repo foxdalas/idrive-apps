@@ -5239,6 +5239,28 @@ static void heartbeat_after_stall()
                made == 1 && r.svc->compositor().layers().empty());
         }
     }
+    /* Moving vehicles past their 500 ms go before the queued writes are
+     * read, whatever the gap: a hud_alive queued behind them does not
+     * keep their old pixels (a first pass at 600 ms and at 2600 ms). */
+    for (int stall : {600, 2600}) {
+        Rig r;
+        g65_rig(r);
+        Raw raw(r.path);
+        raw.send(hello);
+        raw.send("{\"op\":\"hud_alive\",\"traffic\":1}");
+        raw.send("{\"op\":\"layer\",\"target\":\"hud\",\"kind\":\"image\",\"x\":124,\"y\":100,\"w\":224,"
+                 "\"h\":80,\"ref\":1,\"hud_instruction\":1}");
+        r.pump(100);
+        const size_t before = r.svc->compositor().layers().size();
+        raw.send("{\"op\":\"hud_alive\"}");
+        usleep(20000);
+        r.now += stall;
+        r.pump(10);
+        ok((std::string("heartbeat after a stall: the old moving vehicle goes at ") + std::to_string(stall) +
+            " ms, the queued hud_alive keeps the client").c_str(),
+           before == 1 && r.svc->compositor().layers().empty() &&
+               raw.events().find("hud_context_expired") != std::string::npos);
+    }
 }
 
 /* The 3D lease is judged after what the client already sent is read: a

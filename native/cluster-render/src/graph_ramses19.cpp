@@ -327,6 +327,8 @@ public:
             client_.destroy(*copy_fx_);
         if (copy4_fx_)
             client_.destroy(*copy4_fx_);
+        if (copy4_filter_fx_)
+            client_.destroy(*copy4_filter_fx_);
     }
 
     bool build(const TargetSpec &t, std::string *err)
@@ -1620,11 +1622,14 @@ private:
      * pass of the canvas; replacing, not blending. */
     bool make_copy(Surface &sf, const CanvasSpec &c)
     {
-        ramses::Effect *&made = sf.scale == 1 ? copy_fx_ : copy4_fx_;
+        /* 4 samples: four exact reads a pixel, or one filtered
+         * (canvas_resolve; canvas_copy.h) */
+        const bool filter = sf.scale != 1 && gpu_.resolve_filtered();
+        ramses::Effect *&made = sf.scale == 1 ? copy_fx_ : filter ? copy4_filter_fx_ : copy4_fx_;
         if (!made) {
             ramses::EffectDescription d;
-            d.setVertexShader(sf.scale == 1 ? kCopyVs : kCopy4Vs);
-            d.setFragmentShader(sf.scale == 1 ? kCopyFs : kCopy4Fs);
+            d.setVertexShader(sf.scale == 1 ? kCopyVs : filter ? kCopy4FilterVs : kCopy4Vs);
+            d.setFragmentShader(sf.scale == 1 ? kCopyFs : filter ? kCopy4FilterFs : kCopy4Fs);
             d.setUniformSemantic("u_mvp", ramses::EEffectUniformSemantic_ModelViewProjectionMatrix);
             made = client_.createEffect(d, ramses::ResourceCacheFlag_DoNotCache);
         }
@@ -1637,7 +1642,9 @@ private:
             return false;
         sf.shown_rt = scene_->createRenderTarget(desc);
         sf.src = scene_->createTextureSampler(ramses::ETextureAddressMode_Clamp, ramses::ETextureAddressMode_Clamp,
-                                         ramses::ETextureSamplingMethod_Nearest, *sf.color);
+                                         filter ? ramses::ETextureSamplingMethod_Bilinear
+                                                : ramses::ETextureSamplingMethod_Nearest,
+                                         *sf.color);
         sf.copy_cam = scene_->createOrthographicCamera();
         sf.copy_pass = scene_->createRenderPass();
         sf.copy_group = scene_->createRenderGroup();
@@ -2356,7 +2363,7 @@ private:
     static constexpr const char *kCopyFs = "#version 100\nprecision mediump float;\nuniform sampler2D u_src;\n"
                                            "varying vec2 v_p;\nvoid main() {\n"
                                            "    gl_FragColor = texture2D(u_src, vec2(v_p.x, 1.0 - v_p.y));\n}\n";
-    ramses::Effect *copy_fx_ = nullptr, *copy4_fx_ = nullptr;
+    ramses::Effect *copy_fx_ = nullptr, *copy4_fx_ = nullptr, *copy4_filter_fx_ = nullptr;
 
     ramses::RamsesClient &client_;
     Ramses19Gpu &gpu_;

@@ -19,6 +19,14 @@ canvas by its draws. On iDrive 8 nothing changes. `make bench` prints what
 the display draws in the HUD's canvases: with the car standing 0 Mpx/s for
 115 before, with the scene moving 115 as before.
 
+`canvas_resolve = filter` (cluster-render.conf, iDrive 7) resolves a canvas
+of 4 samples with one bilinear sample a pixel in place of four exact
+reads: a quarter of the copy pass's texture reads. It is off: a GPU's
+filter rounds the average its own way (Mesa's is one step of 255 low on
+more than half of a noise picture's values, and the same wherever a
+pixel's four samples are equal), so the default stays the exact copy until
+the two have been compared on a car.
+
 ## 0.11.10
 
 A canvas of 4 samples is at most 1024 a side. It is drawn in buffers of

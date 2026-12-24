@@ -267,6 +267,7 @@ void define_keys(cld::Config *cfg)
     cfg->define("frame_budget_cpu_ms_per_s", "150");
     cfg->define("frame_recover_ms", "60000");
     cfg->define("canvas_rest_ms", "1000");
+    cfg->define("canvas_resolve", "fetch");
     cfg->define("scene_realtime_offset_ms", "0");
     cfg->define("upload_kb_per_s", "5500");
     cfg->define("upload_floor_kb_per_s", "2000");

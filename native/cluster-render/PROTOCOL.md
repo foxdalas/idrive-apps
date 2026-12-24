@@ -1149,8 +1149,11 @@ Send `samples` 4 only to a service whose hello has `canvas_samples` 4. Such
 a canvas's passes draw in buffers of twice its `w` and `h` (2x2 samples a
 pixel, on an ordered grid), its layers' rects, views and quads in its own
 pixels as any canvas's, and its copy makes each pixel layers sample the
-plain average of its four samples, read exactly: the box resolve of a GPU's
-4x multisampling, with each sample shaded (supersampling; a shader's
+plain average of its four samples, read exactly (with `canvas_resolve =
+filter` in cluster-render.conf, iDrive 7, one bilinear sample at the corner
+the four share instead: a cheaper copy for the display, within one step of
+255 of the average where the four differ, by the GPU's filter): the box
+resolve of a GPU's 4x multisampling, with each sample shaded (supersampling; a shader's
 `gl_FragCoord` is in the larger buffer's pixels, and lines and points are
 as many of those pixels wide). The display's GPU draws four times the
 pixels into it. Such a canvas is at most 1024 a side, so its buffers stay

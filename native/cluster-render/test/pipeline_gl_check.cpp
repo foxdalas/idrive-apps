@@ -129,7 +129,7 @@ unsigned program(const std::string &vs_src, const std::string &fs_src)
 const unsigned GL_DEPTH_BUFFER_BIT = 0x0100, GL_STENCIL_BUFFER_BIT = 0x0400, GL_DEPTH_TEST = 0x0B71,
                GL_LESS = 0x0201, GL_RENDERBUFFER = 0x8D41, GL_DEPTH24_STENCIL8 = 0x88F0,
                GL_DEPTH_STENCIL_ATTACHMENT = 0x821A, GL_SRC_ALPHA = 0x0302, GL_FUNC_ADD = 0x8006,
-               GL_TEXTURE0 = 0x84C0, GL_NEAREST = 0x2600, GL_TRIANGLE_STRIP = 0x0005, GL_RGBA8 = 0x8058;
+               GL_TEXTURE0 = 0x84C0, GL_NEAREST = 0x2600, GL_LINEAR = 0x2601, GL_TRIANGLE_STRIP = 0x0005, GL_RGBA8 = 0x8058;
 
 /* Logical sides; the canvases draw at twice them (4 samples). */
 const int W = 40, H = 12;
@@ -358,6 +358,94 @@ int main()
     enable(GL_BLEND, false);
 
     const std::vector<uint8_t> r = read(road), d = read(drive), s = read(screen);
+
+    /* The filtered copy (kCopy4Filter*, canvas_resolve = filter) against the
+     * four reads: the same buffers resolved both ways. First what the passes
+     * above drew (the driving canvas's edge), then noise, every pixel's block
+     * four unrelated values in each channel. The four reads are the average
+     * to the nearest step; the filter's is within a whole step of it (a
+     * GPU's filter weighs in fixed point and rounds its own way: Mesa's is
+     * a step low on more than half of the noise), so the two are at most a
+     * step of 255 apart, and the same where a block's four are equal. That
+     * is why the four reads stay the default. */
+    const unsigned fcopy = program(crs::kCopy4FilterVs, crs::kCopy4FilterFs);
+    ok("pipeline GL: the filtered 4-sample copy links", fcopy != 0);
+    if (fcopy) {
+        auto filter = [&](unsigned f) {
+            gl<void (*)(unsigned, unsigned)>("glBindTexture")(GL_TEXTURE_2D, drawn.tex);
+            auto param = gl<void (*)(unsigned, unsigned, int)>("glTexParameteri");
+            param(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (int)f);
+            param(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (int)f);
+        };
+        const Target alt = target(W, H, 0);
+        auto resolve = [&](unsigned prog, const Target &to) {
+            enable(GL_BLEND, false);
+            bind(to, none_clear, false);
+            sample(prog, "u_src", 0, drawn.tex);
+            unit_mvp(prog);
+            draw(prog, kUnit, 4, 1);
+            return read(to);
+        };
+        filter(GL_LINEAR);
+        const std::vector<uint8_t> df = resolve(fcopy, alt);
+        int scene_diff = 0;
+        for (size_t k = 0; k < d.size(); k++)
+            scene_diff = std::max(scene_diff, std::abs((int)d[k] - (int)df[k]));
+        ok("pipeline GL: filtered copy: the driving canvas resolved the same, within a step", scene_diff <= 1);
+        std::printf("     the driving canvas: the two copies differ by at most %d of 255\n", scene_diff);
+        ok("pipeline GL: filtered copy: the edge at x 30.5 half covering, as the four reads have it",
+           near(df, W, H, 30, 2, 128, 128, 128, 128) && near(df, W, H, 31, 2, 255, 255, 255, 255));
+        /* noise */
+        std::vector<uint8_t> noise((size_t)2 * W * 2 * H * 4);
+        uint32_t seed = 12345;
+        for (uint8_t &b : noise) {
+            seed = seed * 1664525u + 1013904223u;
+            b = (uint8_t)(seed >> 24);
+        }
+        gl<void (*)(unsigned, unsigned)>("glBindTexture")(GL_TEXTURE_2D, drawn.tex);
+        gl<void (*)(unsigned, int)>("glPixelStorei")(0x0CF5 /* GL_UNPACK_ALIGNMENT */, 1);
+        gl<void (*)(unsigned, int, int, int, int, int, unsigned, unsigned, const void *)>("glTexSubImage2D")(
+            GL_TEXTURE_2D, 0, 0, 0, 2 * W, 2 * H, GL_RGBA, GL_UNSIGNED_BYTE, noise.data());
+        const std::vector<uint8_t> nf = resolve(fcopy, alt);
+        filter(GL_NEAREST);
+        const std::vector<uint8_t> ne = resolve(copy, alt);
+        /* read row y from the bottom is drawn rows 2(H-1-y) and 2(H-1-y)+1 */
+        int worst_f = 0, worst_e = 0, apart = 0, differ = 0, differ_off_half = 0, halves = 0;   /* in quarter steps */
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++)
+                for (int c = 0; c < 4; c++) {
+                    const int sy = 2 * (H - 1 - y);
+                    auto at = [&](int dx, int dy) { return (int)noise[((size_t)(sy + dy) * 2 * W + 2 * x + dx) * 4 + c]; };
+                    const int sum = at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1);
+                    const int f = nf[((size_t)y * W + x) * 4 + c], e = ne[((size_t)y * W + x) * 4 + c];
+                    worst_f = std::max(worst_f, std::abs(4 * f - sum));
+                    worst_e = std::max(worst_e, std::abs(4 * e - sum));
+                    apart = std::max(apart, std::abs(f - e));
+                    differ += f != e;
+                    halves += sum % 4 == 2;
+                    differ_off_half += f != e && sum % 4 != 2;
+                }
+        ok("pipeline GL: the four reads: every pixel the average of its block, to the nearest step", worst_e <= 2);
+        ok("pipeline GL: filtered copy: every pixel within a step of the average of its block", worst_f <= 4);
+        ok("pipeline GL: filtered copy: at most one step from the four reads", apart <= 1);
+        std::printf("     noise, %d values: the filtered copy at most %d/4 of a step from the average (the four reads "
+                    "%d/4); %d differ between the two, by at most %d (%d of them where the average is no half; %d "
+                    "averages are a half)\n",
+                    W * H * 4, worst_f, worst_e, differ, apart, differ_off_half, halves);
+        /* flat blocks: the same either way */
+        std::vector<uint8_t> flat((size_t)2 * W * 2 * H * 4);
+        for (int y = 0; y < 2 * H; y++)
+            for (int x = 0; x < 2 * W; x++)
+                for (int c = 0; c < 4; c++)
+                    flat[((size_t)y * 2 * W + x) * 4 + c] = (uint8_t)((x / 2) * 7 + (y / 2) * 13 + c * 50);
+        gl<void (*)(unsigned, unsigned)>("glBindTexture")(GL_TEXTURE_2D, drawn.tex);
+        gl<void (*)(unsigned, int, int, int, int, int, unsigned, unsigned, const void *)>("glTexSubImage2D")(
+            GL_TEXTURE_2D, 0, 0, 0, 2 * W, 2 * H, GL_RGBA, GL_UNSIGNED_BYTE, flat.data());
+        const std::vector<uint8_t> fe = resolve(copy, alt);
+        filter(GL_LINEAR);
+        const std::vector<uint8_t> ff = resolve(fcopy, alt);
+        ok("pipeline GL: filtered copy: a block of four equal samples is that value, as the four reads have it", fe == ff);
+    }
     ok("pipeline GL: road canvas: box A red over the road's clear", near(r, W, H, 5, 7, 255, 0, 0, 255));
     ok("pipeline GL: road canvas: A's edge at x 10.5 half A, half B behind it: the average of 4 samples",
        near(r, W, H, 10, 5, 128, 128, 0, 255));

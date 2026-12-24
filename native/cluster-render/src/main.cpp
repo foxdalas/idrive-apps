@@ -122,6 +122,10 @@ bool crs::service_config(const cld::Config &cfg, int generation, ServiceConfig *
         return false;
     }
     sc.canvas_rest_ms = canvas_rest;
+    if (cfg.str("canvas_resolve") != "fetch" && cfg.str("canvas_resolve") != "filter") {
+        *err = "canvas_resolve is fetch or filter";
+        return false;
+    }
     sc.vertex_uniform_vectors = (uint32_t)vertex_vectors;
     sc.fragment_uniform_vectors = (uint32_t)fragment_vectors;
     const long shader_pace = cfg.num("shader_pace_ms"), shader_burst = cfg.num("shader_burst");

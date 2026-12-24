@@ -69,6 +69,11 @@ public:
      * system starts (scene_realtime_offset_ms): for a renderer whose clock
      * is not this one's. */
     void set_realtime_offset_ms(int64_t ms) { realtime_offset_ms_ = ms; }
+    /* A canvas of 4 samples resolved by one filtered sample a pixel, for
+     * four exact reads (canvas_resolve = filter; canvas_copy.h): canvases
+     * made from now on. */
+    void set_resolve_filtered(bool on) { resolve_filtered_ = on; }
+    bool resolve_filtered() const { return resolve_filtered_; }
     /* What the first load learned (for tests). */
     const Ramses19Types &types() const { return types_; }
     /* For tests: scenes made from now on as if learn() had failed. */
@@ -88,6 +93,7 @@ private:
     bool typed_ = false;
     bool untyped_ = false;
     int64_t realtime_offset_ms_ = 0;
+    bool resolve_filtered_ = false;
 };
 
 }  // namespace crs

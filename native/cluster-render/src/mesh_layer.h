@@ -43,10 +43,17 @@ struct MeshData {
  * (GLSL's packing at its plainest: float, int, bool and their vectors one a
  * vector, a matN N, an array its elements times that; samplers none),
  * comments skipped and every declaration counted, so every #if branch
- * counts: never less than what the GPU links. An array's size is a whole
- * number or a name #defined as one (the largest where it is defined more
- * than once). False with *why for what it cannot size: a struct or a block,
- * an array of arrays, a size of anything else; such a shader is refused.
+ * counts (#if 0 as any other): never less than what the GPU links. An
+ * array's size is a whole number, a name #defined as one (alone or in
+ * parentheses) or a const int of one, the largest where a name has
+ * several; type[size] name is counted as name[size]. False with *why for
+ * what it cannot size (a struct or a block, an array of arrays, a size of
+ * anything else) and for what the preprocessor could make a declaration
+ * of unseen: a function-like #define, a #define of or holding a word
+ * declarations are made of (uniform, a type, a qualifier) or of a
+ * uniform's name, #undef, a backslash (a continued line), a uniform in
+ * parentheses; such a shader is refused. Lines end as GLSL ends them (\n,
+ * \r), and a directive after a comment is a directive.
  * The GLSL ES 3.00 minimums the display is held to by default are
  * kVertexUniformVectors and kFragmentUniformVectors (GL_MAX_VERTEX_ and
  * GL_MAX_FRAGMENT_UNIFORM_VECTORS of every GLES 3.0 GPU). */

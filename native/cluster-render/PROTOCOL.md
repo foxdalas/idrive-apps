@@ -293,11 +293,26 @@ is held, the service refuses each update to a 3D composite that it reads,
 including `set`, `uniform`, `part`, `part_set`, `transform`, `bind`,
 `animate`, `stop`, `link`, `text`, a mesh message, a new mesh layer or a
 layer in a canvas, a `canvas`, a `value`, and a value's `animate` or
-`stop`. Each refusal is an error that names the epoch. Updates that the
+`stop`, and the pixels of an asset that one of the composites samples
+(a frame for it; an asset no composite samples takes its frames). Each
+refusal is an error that names the epoch. Updates that the
 client queued before it saw the event are therefore rejected rather than
 shown late. `drop` is still taken. `hud_alive` keeps the client's claim
 but does not end the hold. A `scene_refresh` without that epoch, or with
 an older one, is refused as stale.
+
+The lease is judged after what the client has already sent is read. A
+pass of the service that comes late, because the service itself was held
+up, finds the client's `hud_alive` or `scene_refresh` waiting in the
+socket and reads it before it declares a lapse, so a client that renewed
+in time is not hidden and made to rebuild for the service's own delay.
+The lease can outlive its 500 ms this way by less than the time between
+that pass and the one before it (the service's stall), never by more: a
+pass on time finds nothing waiting and judges at the deadline, and a
+renewal read late renews from the moment it is read, as any other. Only
+what one pass reads counts (a few megabytes at most); a renewal behind
+more than that is read a pass later, after the lapse. The 2500 ms
+heartbeat and the speed-test cover are judged before the read, as before.
 
 If the lease lapses while the client has no 3D composite, nothing is
 hidden and no event is sent. The service checks once and sets no timer
@@ -337,6 +352,26 @@ parts, so it does not depend on the order in which layers were made. A
 scene made, dropped or made again beside a turn that is shown does not
 change the hand-off owner. It therefore starts no settle and no
 "yielded to a pop-up" release.
+
+The settle is the quiet `yield_ms` the target spends off the display
+before it is asked for again. It belongs to the stock roadbook: a hand-off
+is offered only from a target that is not requested, after the display has
+been clear that long, and a target that loses its owner while it stands
+where the roadbook was must be out before the roadbook is back. A change
+of the hand-off owner therefore settles whenever stock content is in play:
+a roadbook known (shown or parked), an offer made, confirmed, declined or
+being rechecked, an occupant the client stands or stood over, a pop-up
+block running, or the target not shown. It does not settle when a turn
+comes or ends beside the client's own content already shown on a clear
+HUD (the 3D scene first, the turn later): the target was shown by the
+plain rules, with every slot it gives way to clear and no roadbook, and
+those rules are the same with an owner and without one, so nothing is
+handed over and nothing has to be waited for. The turn appears in the
+scene that is shown, and when it ends the scene stays, under the ordinary
+wait-for-clear policy again. Stock content that shows after that takes the
+HUD at once as ever, and a KOMBI warning always does. A change from one
+client's turn to another's, and a change of the same owner between the
+standalone and the plain layout, settle as before.
 
 The composites are on the same target, so they follow its state. They
 are shown with the turn while it hands off, over stock content too when
@@ -391,7 +426,9 @@ then is its layer at exactly (148,277) 322 x 110 accepted with
 an opaque box over KOMBI's speed and limit sign, its outline and its
 label. On a guarded HUD that rectangle is reserved: any other layer
 there (another client, a plain image, a video or text, this client
-without the flag, or a second cover) is refused. The reservation is that
+without the flag, or a second cover) is refused. A cover its client
+drops, or whose ref the client makes again as another layer, is no cover
+any more: the next one is taken under any ref. The reservation is that
 exact rectangle, not the area around it: layers that only overlap it,
 such as the G65 3D scene's composite at (0,46) 800 x 240 and its canvas
 layers, are taken while the cover is up. The lease must be live
@@ -606,7 +643,9 @@ it costs the GPU nothing and what follows it ([below](#part-hierarchies))
 still draws. The [index bounds](#draw-modes-and-instances) count what is
 drawn, a part's indices times its `count` while visible: geometry may be
 sent at `count` 0, and a `part_set` that would draw past a bound is refused
-with the bound's reason, nothing changed.
+with the bound's reason, nothing changed. A `part` whose `count`,
+`visible` or `order` is refused makes no part: the fields are checked
+before it is made, so the op sent again without the fault is taken.
 
 The error for a refused `part_set` also carries `part`, the update's `seq`
 when it had one, and the part's state as the service still holds it:
@@ -628,18 +667,28 @@ shipped: GLSL ES 3.00's least) and `fragment_uniform_vectors` (224).
 A part's shaders are counted from their declarations when the part comes,
 a `float`, `int`, `bool` or vector one vector, a `matN` N, an array its
 elements times that, samplers none, comments left out and every
-declaration counted so every `#if` branch counts. An array's size is a
-whole number of at most 32 bits, or a name `#define`d as one (the largest
-where it is defined more than once). Such a `#define` has a single literal
-after its name, with comments allowed. A name `#define`d anywhere as
-anything else, such as an expression (`2 + 1`), a function-like macro,
-an empty value or a continued line, sizes no array. A uniform the count cannot size, a struct or block type,
+declaration counted so every `#if` branch counts (`#if 0` too). An array's
+size is a whole number of at most 32 bits, a name `#define`d as one, alone
+or in parentheses (`#define N 4`, `#define N (4)`), or a `const int` or
+`const uint` of one (`const int N = 4;`, the only place the name is given a
+value, in a shader whose every `#define` is of a number); the largest
+where a name has several. `vec4[4] u_a` is counted as `vec4 u_a[4]`. A
+name `#define`d as anything else, such as an expression (`2 + 1`) or
+nothing, sizes no array. The preprocessor may declare nothing the count
+does not see, so a shader is refused for a function-like macro
+(`#define f(x)`), a `#define` of a word of the language or of a uniform's
+name, a `#define` whose text holds `uniform`, a type or another word
+declarations are made of (`struct`, `const`, `layout`, a precision, `in`,
+`out`), `#undef`, a backslash anywhere (a continued line) and a `uniform`
+inside parentheses. A uniform the count cannot size, a struct or block type,
 an array of arrays or a size of anything else, refuses the part (`a
 uniform of type S (a struct or a block) is not counted: declare its
 members as plain uniforms`), so the count never falls short. Past either
 budget, the part is refused (`the part's vertex shader's uniforms take
 257 vectors; the display takes 256`) and nothing reaches the display, whose
 renderer would otherwise fail on the shader and hold up the target's scene.
+An effect layer's shaders are counted the same way when the layer comes
+(`the effect's fragment shader's uniforms take ...`).
 `cluster-render.conf` raises both once the cluster's GPU limits are known.
 
 A mesh layer has at most 256 parts, a client's mesh layers 1,024 together
@@ -1086,7 +1135,10 @@ plain average of its four samples, read exactly: the box resolve of a GPU's
 4x multisampling, with each sample shaded (supersampling; a shader's
 `gl_FragCoord` is in the larger buffer's pixels, and lines and points are
 as many of those pixels wide). The display's GPU draws four times the
-pixels into it.
+pixels into it. Such a canvas is at most 1024 a side, so its buffers stay
+within the 2048 every GLES 3.0 GPU makes: a larger one is refused (`a
+canvas of 4 samples is at most 1024x1024 (it is drawn at twice each
+side)`) and nothing is made; with `samples` 1 a canvas goes to 2048.
 
 The renderer supersamples instead of multisampling: what the cluster's
 RAMSES 19 renderer takes for a multisampled render buffer cannot be read

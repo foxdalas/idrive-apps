@@ -63,173 +63,270 @@ bool literal(const std::string &t, uint64_t *v)
     return true;
 }
 
-/* A #define line: its name and, when what follows the name (comments
- * aside) is a single literal, its value. False: not a #define. *valid
- * false: a #define of anything else (an expression, a function-like
- * macro, a continued line, nothing), which no size may use. */
-bool define_line(const std::string &line, std::string *name, uint64_t *v, bool *valid)
+/* A word of an identifier's shape. */
+bool word(const std::string &t)
 {
-    size_t i = 0;
-    auto spaces = [&]() {
-        while (i < line.size() && (line[i] == ' ' || line[i] == '\t'))
-            i++;
-    };
-    if (i >= line.size() || line[i] != '#')
-        return false;
-    i++;
-    spaces();
-    if (line.compare(i, 6, "define") != 0 || i + 6 >= line.size() || (line[i + 6] != ' ' && line[i + 6] != '\t'))
-        return false;
-    i += 6;
-    spaces();
-    const size_t start = i;
-    while (i < line.size() && (std::isalnum((unsigned char)line[i]) || line[i] == '_'))
-        i++;
-    *name = line.substr(start, i - start);
-    *valid = false;
-    if (name->empty() || std::isdigit((unsigned char)(*name)[0]) || (i < line.size() && line[i] == '('))
-        return !name->empty();
-    /* the rest, its comments taken out */
-    std::string rest;
-    for (; i < line.size(); i++) {
-        if (line.compare(i, 2, "//") == 0)
-            break;
-        if (line.compare(i, 2, "/*") == 0) {
-            const size_t end = line.find("*/", i + 2);
-            if (end == std::string::npos)
-                return true;   /* a comment going on past the line */
-            rest += ' ';
-            i = end + 1;
+    return !t.empty() && (std::isalpha((unsigned char)t[0]) || t[0] == '_');
+}
+
+/* The vectors one of a type takes; 0 a sampler; -1 not a type counted. */
+int type_vectors(const std::string &t)
+{
+    static const struct { const char *name; int vectors; } types[] = {
+        {"float", 1}, {"int", 1},   {"uint", 1},  {"bool", 1},  {"vec2", 1},  {"vec3", 1},  {"vec4", 1},
+        {"ivec2", 1}, {"ivec3", 1}, {"ivec4", 1}, {"uvec2", 1}, {"uvec3", 1}, {"uvec4", 1}, {"bvec2", 1},
+        {"bvec3", 1}, {"bvec4", 1}, {"mat2", 2},  {"mat3", 3},  {"mat4", 4},  {"mat2x2", 2}, {"mat3x3", 3},
+        {"mat4x4", 4}, {"mat2x3", 2}, {"mat2x4", 2}, {"mat3x2", 3}, {"mat3x4", 3}, {"mat4x2", 4}, {"mat4x3", 4}};
+    for (const auto &x : types)
+        if (t == x.name)
+            return x.vectors;
+    if (t.compare(0, 7, "sampler") == 0 || t.compare(0, 8, "isampler") == 0 || t.compare(0, 8, "usampler") == 0)
+        return 0;
+    return -1;
+}
+
+/* A word a declaration is made of: a macro of that name, or one that
+ * becomes it, could declare what is not written. */
+bool declares(const std::string &t)
+{
+    static const char *const words[] = {"uniform", "struct", "const", "layout", "highp", "mediump", "lowp",
+                                        "precision", "in", "out", "inout", "attribute", "varying", "void"};
+    for (const char *x : words)
+        if (t == x)
+            return true;
+    return type_vectors(t) >= 0;
+}
+
+/* Text into words, punctuation as words of its own. */
+void words_of(const std::string &text, std::vector<std::string> *w)
+{
+    std::string cur;
+    for (const char c : text) {
+        if (std::isalnum((unsigned char)c) || c == '_') {
+            cur += c;
             continue;
         }
-        rest += line[i];
+        if (!cur.empty())
+            w->push_back(cur);
+        cur.clear();
+        if (!std::isspace((unsigned char)c))
+            w->push_back(std::string(1, c));
     }
-    const size_t a = rest.find_first_not_of(" \t\r");
-    if (a == std::string::npos)
-        return true;
-    const size_t b = rest.find_last_not_of(" \t\r");
-    const std::string value = rest.substr(a, b - a + 1);
-    if (value.find_first_of(" \t\\") != std::string::npos)
-        return true;
-    *valid = literal(value, v);
-    return true;
+    if (!cur.empty())
+        w->push_back(cur);
 }
 
 }  // namespace
 
-bool uniform_vectors(const std::string &src, uint32_t *out, std::string *why)
+bool uniform_vectors(const std::string &source, uint32_t *out, std::string *why)
 {
-    /* words, with punctuation as words of their own; comments gone; the
-     * whole-number #defines kept (the largest where one is defined twice,
-     * so every #if branch counts at its most) */
+    /* Lines as GLSL ends them (\n, \r, \r\n), so no comment hides one. A
+     * backslash is a line continuation or nothing GLSL has. */
+    std::string src;
+    for (size_t i = 0; i < source.size(); i++) {
+        if (source[i] == '\\') {
+            *why = "a backslash (a continued line) is not counted";
+            return false;
+        }
+        if (source[i] == '\r') {
+            src += '\n';
+            if (i + 1 < source.size() && source[i + 1] == '\n')
+                i++;
+        } else {
+            src += source[i];
+        }
+    }
+    /* Comments out first, each a space as the compiler reads them, so a
+     * directive after one is still a directive. */
+    std::string text;
+    for (size_t i = 0; i < src.size(); i++) {
+        if (src.compare(i, 2, "//") == 0) {
+            const size_t nl = src.find('\n', i);
+            if (nl == std::string::npos)
+                break;
+            i = nl - 1;
+        } else if (src.compare(i, 2, "/*") == 0) {
+            const size_t end = src.find("*/", i + 2);
+            text += ' ';
+            if (end == std::string::npos)
+                break;
+            i = end + 1;
+        } else {
+            text += src[i];
+        }
+    }
+    /* The directives: a #define of one whole number (in parentheses or
+     * not) sizes arrays, the largest where a name has several, so every
+     * #if branch counts at its most. Any other #define only has to stay
+     * out of the declarations: none is function-like, none is of or
+     * becomes a word a declaration is made of, and #undef is refused, so
+     * what is counted below is what the compiler reads. */
     std::vector<std::string> w;
     std::map<std::string, uint64_t> defines;
     std::set<std::string> unsized;   /* #defined as anything but a literal */
-    std::string cur;
-    auto flush = [&]() {
-        if (!cur.empty())
-            w.push_back(cur);
-        cur.clear();
-    };
-    for (size_t i = 0; i < src.size(); i++) {
-        const char c = src[i];
-        if (src.compare(i, 2, "//") == 0) {
-            flush();
-            const size_t nl = src.find('\n', i);
-            i = nl == std::string::npos ? src.size() : nl;
-        } else if (src.compare(i, 2, "/*") == 0) {
-            flush();
-            const size_t end = src.find("*/", i + 2);
-            i = end == std::string::npos ? src.size() : end + 1;
-        } else if (c == '#' && (i == 0 || src[i - 1] == '\n' || src[i - 1] == ' ' || src[i - 1] == '\t')) {
-            flush();
-            size_t nl = src.find('\n', i);
-            if (nl == std::string::npos)
-                nl = src.size();
-            std::string name;
-            uint64_t v = 0;
-            bool valid = false;
-            if (define_line(src.substr(i, nl - i), &name, &v, &valid)) {
-                if (!valid)
-                    unsized.insert(name);
-                else if (!defines.count(name) || defines[name] < v)
-                    defines[name] = v;
+    bool plain = true;               /* every #define a literal's */
+    for (size_t at = 0; at <= text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string::npos)
+            nl = text.size();
+        const std::string line = text.substr(at, nl - at);
+        at = nl + 1;
+        const size_t first = line.find_first_not_of(" \t\f\v");
+        if (first == std::string::npos)
+            continue;
+        if (line[first] != '#') {
+            words_of(line, &w);
+            continue;
+        }
+        std::vector<std::string> d;
+        words_of(line.substr(first + 1), &d);
+        if (d.empty())
+            continue;
+        if (d[0] == "undef") {
+            *why = "#undef is not counted";
+            return false;
+        }
+        if (d[0] != "define")
+            continue;
+        if (d.size() < 2 || !word(d[1])) {
+            *why = "a #define without a name is not counted";
+            return false;
+        }
+        const std::string &name = d[1];
+        if (declares(name)) {
+            *why = "#define " + name + " redefines a word of the language, not counted";
+            return false;
+        }
+        /* function-like: the ( right after the name, no space between */
+        const size_t name_at = line.find(name, line.find("define", first) + 6);
+        if (name_at + name.size() < line.size() && line[name_at + name.size()] == '(') {
+            *why = "#define " + name + "(...) is a function-like macro, not counted";
+            return false;
+        }
+        for (size_t k = 2; k < d.size(); k++)
+            if (declares(d[k])) {
+                *why = "#define " + name + " holds " + d[k] + ", a word declarations are made of: not counted";
+                return false;
             }
-            i = nl;
-        } else if (std::isalnum((unsigned char)c) || c == '_') {
-            cur += c;
-        } else {
-            flush();
-            if (!std::isspace((unsigned char)c))
-                w.push_back(std::string(1, c));
+        uint64_t v = 0;
+        const bool bare = d.size() == 3 && literal(d[2], &v);
+        const bool wrapped = d.size() == 5 && d[2] == "(" && d[4] == ")" && literal(d[3], &v);
+        if (!bare && !wrapped) {
+            unsized.insert(name);
+            plain = false;
+        } else if (!defines.count(name) || defines[name] < v) {
+            defines[name] = v;
         }
     }
-    flush();
-    auto width = [](const std::string &t) -> int {
-        static const struct { const char *name; int vectors; } types[] = {
-            {"float", 1}, {"int", 1},   {"uint", 1},  {"bool", 1},  {"vec2", 1},  {"vec3", 1},  {"vec4", 1},
-            {"ivec2", 1}, {"ivec3", 1}, {"ivec4", 1}, {"uvec2", 1}, {"uvec3", 1}, {"uvec4", 1}, {"bvec2", 1},
-            {"bvec3", 1}, {"bvec4", 1}, {"mat2", 2},  {"mat3", 3},  {"mat4", 4},  {"mat2x2", 2}, {"mat3x3", 3},
-            {"mat4x4", 4}, {"mat2x3", 2}, {"mat2x4", 2}, {"mat3x2", 3}, {"mat3x4", 3}, {"mat4x2", 4}, {"mat4x3", 4}};
-        for (const auto &x : types)
-            if (t == x.name)
-                return x.vectors;
-        if (t.compare(0, 7, "sampler") == 0 || t.compare(0, 8, "isampler") == 0 || t.compare(0, 8, "usampler") == 0)
-            return 0;
-        return -1;
+    /* A const int's or uint's number sizes arrays as well, where every
+     * #define is a literal's (so the words are the compiler's) and the
+     * name is given a value nowhere else. */
+    auto constant = [&](const std::string &name, uint64_t *v) {
+        bool found = false;
+        uint64_t most = 0;
+        for (size_t i = 0; i + 1 < w.size(); i++) {
+            if (w[i] != name || w[i + 1] != "=" || (i + 2 < w.size() && w[i + 2] == "="))
+                continue;
+            if (i > 0 && (w[i - 1] == "=" || w[i - 1] == "!" || w[i - 1] == "<" || w[i - 1] == ">"))
+                continue;
+            uint64_t n = 0;
+            if (!plain || i < 2 || w[i - 2] != "const" || (w[i - 1] != "int" && w[i - 1] != "uint") ||
+                i + 3 >= w.size() || !literal(w[i + 2], &n) || w[i + 3] != ";")
+                return false;
+            found = true;
+            most = std::max(most, n);
+        }
+        *v = most;
+        return found;
+    };
+    /* [size]: a number, a #define of one or a const of one (the largest of
+     * all the name has). k at the [; past the ] after. */
+    auto sized = [&](const std::string &name, size_t *k, uint64_t *elements) {
+        const std::string size = *k + 1 < w.size() ? w[*k + 1] : "";
+        if (unsized.count(size)) {
+            *why = "uniform " + name + "'s array size " + size + " is #defined as other than a whole number, not counted";
+            return false;
+        }
+        uint64_t v = 0, c = 0;
+        const auto d = defines.find(size);
+        const bool number = literal(size, &v), is_const = word(size) && constant(size, &c);
+        if (*k + 2 >= w.size() || w[*k + 2] != "]" || !(number || d != defines.end() || is_const)) {
+            *why = "uniform " + name + "'s array size is not a number, a #define of one or a const int of one";
+            return false;
+        }
+        *elements = number ? v : std::max(d != defines.end() ? d->second : 0, is_const ? c : 0);
+        *k += 3;
+        if (*k < w.size() && w[*k] == "[") {
+            *why = "uniform " + name + " is an array of arrays, not counted";
+            return false;
+        }
+        return true;
     };
     uint64_t n = 0;
+    int depth = 0;
     for (size_t i = 0; i < w.size(); i++) {
+        if (w[i] == "(")
+            depth++;
+        else if (w[i] == ")" && depth > 0)
+            depth--;
         if (w[i] != "uniform")
             continue;
+        if (depth) {
+            *why = "a uniform declared inside parentheses is not counted";
+            return false;
+        }
         size_t k = i + 1;
         while (k < w.size() && (w[k] == "highp" || w[k] == "mediump" || w[k] == "lowp"))
             k++;
-        if (k >= w.size())
-            break;
-        const int each = width(w[k]);
+        if (k >= w.size()) {
+            *why = "a uniform declaration not counted at the shader's end";
+            return false;
+        }
+        const int each = type_vectors(w[k]);
         if (each < 0) {
             *why = "a uniform of type " + w[k] +
                    " (a struct or a block) is not counted: declare its members as plain uniforms";
             return false;
         }
+        k++;
+        /* type[size] name: every name an array of it */
+        uint64_t of_type = 0;
+        const bool typed = k < w.size() && w[k] == "[";
+        if (typed && !sized(w[k - 1], &k, &of_type))
+            return false;
         /* name [size] , name [size] ... ; */
-        for (k++; k < w.size() && w[k] != ";";) {
+        bool closed = false;
+        while (k < w.size()) {
             const std::string name = w[k++];
-            if (width(name) >= 0 || !(std::isalpha((unsigned char)name[0]) || name[0] == '_')) {
+            if (!word(name) || declares(name) || defines.count(name) || unsized.count(name)) {
                 *why = "a uniform declaration not counted near " + name;
                 return false;
             }
-            uint64_t elements = 1;
+            uint64_t elements = typed ? of_type : 1;
             if (k < w.size() && w[k] == "[") {
-                const std::string size = k + 1 < w.size() ? w[k + 1] : "";
-                uint64_t v = 0;
-                auto d = defines.find(size);
-                if (unsized.count(size)) {
-                    *why = "uniform " + name + "'s array size " + size +
-                           " is #defined as other than a whole number, not counted";
-                    return false;
-                }
-                if (k + 2 >= w.size() || w[k + 2] != "]" || !(literal(size, &v) || d != defines.end())) {
-                    *why = "uniform " + name + "'s array size is not a number or a #define of one";
-                    return false;
-                }
-                elements = d != defines.end() ? d->second : v;
-                k += 3;
-                if (k < w.size() && w[k] == "[") {
+                if (typed) {
                     *why = "uniform " + name + " is an array of arrays, not counted";
                     return false;
                 }
+                if (!sized(name, &k, &elements))
+                    return false;
             }
             /* elements fit 32 bits and each is at most 4: no overflow here,
              * and the sum saturates */
             n = std::min<uint64_t>(n + elements * (uint64_t)each, (uint64_t)UINT32_MAX + 1);
-            if (k < w.size() && w[k] == ",")
-                k++;
-            else if (k < w.size() && w[k] != ";") {
+            if (k < w.size() && w[k] == ";") {
+                closed = true;
+                break;
+            }
+            if (k >= w.size() || w[k] != ",") {
                 *why = "a uniform declaration not counted near " + name;
                 return false;
             }
+            k++;
+        }
+        if (!closed) {
+            *why = "a uniform declaration not counted at the shader's end";
+            return false;
         }
         i = k;
     }

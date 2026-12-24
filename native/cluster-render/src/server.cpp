@@ -632,9 +632,13 @@ bool Server::scene_stale(Client &c, const std::string &op, uint32_t ref)
 {
     if (!c.scene_held)
         return false;
-    error(c, op, ref,
-          "the 3D lease lapsed: refused until scene_refresh with epoch " + std::to_string(c.scene_epoch));
+    error(c, op, ref, scene_stale_text(c));
     return true;
+}
+
+std::string Server::scene_stale_text(const Client &c) const
+{
+    return "the 3D lease lapsed: refused until scene_refresh with epoch " + std::to_string(c.scene_epoch);
 }
 
 void Server::op_scene_refresh(Client &c, const cr::Json &j, int64_t now_ms)
@@ -715,15 +719,25 @@ void Server::handle(const std::vector<pollfd> &fds, size_t first, int64_t now_ms
         Client &c = clients_[i];
         expire_hud(c, now_ms);
         expire_cover(c, now_ms);
-        expire_scene(c, now_ms);
+        const short re = fds[first + 1 + i].revents;
+        const bool readable = re & (POLLIN | POLLHUP | POLLERR);
+        /* The 3D lease is the client's: what it has already sent is read
+         * before a lapse is declared, so a pass that comes late (the
+         * service's own stall) is not charged to a client that renewed in
+         * time. The lease outlives its deadline by less than the time
+         * since the pass before this one, never by more: a pass on time
+         * finds nothing queued and judges at the deadline as ever. */
+        if (!readable)
+            expire_scene(c, now_ms);
         if (c.closing)
             continue;
-        const short re = fds[first + 1 + i].revents;
         if (re & POLLOUT)
             write_client(c);
-        if (re & (POLLIN | POLLHUP | POLLERR)) {
+        if (readable) {
             read_client(c, now_ms);
-            expire_scene(c, now_ms);   /* a composite made past the deadline */
+            /* no renewal among what was read, or a composite made past
+             * the deadline */
+            expire_scene(c, now_ms);
         }
     }
     for (size_t i = clients_.size(); i-- > 0;)
@@ -1508,6 +1522,8 @@ void Server::op_layer(Client &c, const cr::Json &j, int64_t now_ms)
     c.refs[ref] = id;
     if (spec.guarded_hud() && lp.hud_instruction && lp.rect == kHudTestCover)
         c.hud_test_ref = ref;
+    else if (ref == c.hud_test_ref)
+        c.hud_test_ref = 0;   /* the ref made again as another layer: no cover */
     log_info("client %llu (%s): %s layer %u on %s (%s, z %d)", (unsigned long long)c.id, c.app.c_str(), kind.c_str(),
              id, spec.name.c_str(), klass_name(lp.klass), lp.z);
 }
@@ -1924,6 +1940,8 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
     }
     if (op == "drop") {
         c.scene_visible.erase(ref);
+        if (ref == c.hud_test_ref)
+            c.hud_test_ref = 0;   /* the cover dropped by its client: the ref is any layer's again */
         comp_->remove(c.id, it->second);
         c.refs.erase(it);
         c.layer_sent.erase(ref);
@@ -2632,7 +2650,8 @@ void Server::op_on_layer(Client &c, const std::string &op, uint32_t ref, Layer *
         else if (num(j, "parent", 1, 4294967295.0, &parent, &err) && !pivot &&
                  (str(j, "vs").empty() || str(j, "fs").empty()))
             err = "a part needs vs and fs";
-        else if (err.empty() && (pivot || look_fields(j, false, &look, &err, stencil_ok(l->params))) &&
+        else if (err.empty() && (pivot || (look_fields(j, false, &look, &err, stencil_ok(l->params)) &&
+                                           draw_fields(j, look.instances, &err))) &&
                  comp_->add_part(c.id, l->id(), part, pivot ? "" : str(j, "vs"), pivot ? "" : str(j, "fs"), look,
                                  (uint32_t)parent, &err) &&
                  !pivot && (j.count("count") || j.count("visible") || j.count("order")))
@@ -2707,6 +2726,23 @@ void Server::part_set_error(Client &c, uint32_t ref, Layer *l, uint32_t part, co
         kv.push_back({"order", std::to_string(order)});
     }
     send(c, cr::json_object(kv));
+}
+
+bool Server::draw_fields(const cr::Json &j, uint32_t instances, std::string *err)
+{
+    double vis = 1, n = instances, order = 0;
+    if (!num(j, "visible", 0, 1, &vis, err) || !num(j, "count", 0, kMaxInstances, &n, err) ||
+        !num(j, "order", -1000, 1000, &order, err))
+        return false;
+    if (n != (double)(uint32_t)n || order != (double)(int32_t)order) {
+        *err = "count and order are whole numbers";
+        return false;
+    }
+    if (n > instances) {
+        *err = "count is 0 to the part's instances (" + std::to_string(instances) + ")";
+        return false;
+    }
+    return true;
 }
 
 bool Server::part_set(Client &c, Layer *l, uint32_t part, const cr::Json &j, std::string *err)
@@ -2812,7 +2848,12 @@ void Server::on_frame(Client &c, const char *body, size_t n, int64_t now_ms)
     if (guard_.on() && l && !l->ready(now_ms))
         note(c, l->target(), now_ms);   /* its first content */
     std::string err;
-    if (asset) {
+    /* the lease held: an asset a 3D composite samples is as stale as the
+     * composite's other updates (the composites themselves, effect and mesh
+     * layers, take no frames) */
+    if (c.scene_held && asset && comp_->composite_asset(c.id, ai->second)) {
+        err = scene_stale_text(c);
+    } else if (asset) {
         std::vector<crk::PixelRect> rects;
         for (const cr::FrameRect &r : h.rects)
             rects.push_back(crk::PixelRect{r.x, r.y, r.w, r.h});

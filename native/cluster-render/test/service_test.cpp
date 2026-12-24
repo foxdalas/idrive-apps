@@ -4509,9 +4509,12 @@ static void part_set_replay()
 }
 
 /* uniform_vectors() never counts less than a shader declares: arrays by a
- * number or a #define (its largest), matrices by columns, every #if branch;
- * what it cannot size (a struct, a block, an array of arrays, a size of
- * anything else) is refused, and so is a part with such a shader. */
+ * number, a #define or a const int (the largest), matrices by columns,
+ * every #if branch; what it cannot size (a struct, a block, an array of
+ * arrays, a size of anything else) and what the preprocessor could turn
+ * into a declaration (a function-like #define, one of or holding a word
+ * declarations are made of, #undef, a continued line) is refused, and so
+ * is a part with such a shader. */
 static void uniform_count()
 {
     auto count = [](const std::string &src, uint32_t *n) {
@@ -4551,6 +4554,44 @@ static void uniform_count()
     ok("uniforms: the largest 32-bit sizes saturate, never wrap",
        count("uniform mat4 u_a[4294967295];uniform mat4 u_b[4294967295];", &n) && n == UINT32_MAX);
     ok("uniforms: a #define unused elsewhere does not matter", count("#define K 2 + 1\nuniform vec4 u_a[3];", &n) && n == 3);
+    /* the preprocessor declares nothing that is not counted */
+    ok("uniforms: a #define that holds uniform refused", !count("#define U uniform\nU vec4 u_a[1000];", &n));
+    ok("uniforms: a function-like #define refused",
+       !count("#define D(n) uniform vec4 n[1000];\nD(u_a)", &n) &&
+           !count("#define X(a,b) a[1000] b\nX(uniform vec4 u_a, ;)", &n) &&
+           !count("#define sq(x) ((x)*(x))\nuniform vec4 u_a;", &n));
+    ok("uniforms: a #define of a uniform's name refused", !count("#define u_a u_a[1000]\nuniform vec4 u_a;", &n));
+    ok("uniforms: a #define of a type, or holding one, refused",
+       !count("#define vec4 mat4\nuniform vec4 u_a[200];", &n) && !count("#define V mat4\nuniform vec4 u_a;", &n) &&
+           !count("#define highp\nuniform highp vec4 u_a;", &n));
+    ok("uniforms: #undef refused", !count("#define N 1\n#undef N\nconst int N = 1000;\nuniform vec4 u_a[N];", &n));
+    ok("uniforms: #if 0 is a branch as any other, counted",
+       count("#if 0\n#define N 1\n#endif\nconst int N = 1000;\nuniform vec4 u_a[N];", &n) && n == 1000 &&
+           count("#if 0\nuniform vec4 u_a[100];\n#endif\nuniform vec4 u_b;", &n) && n == 101);
+    ok("uniforms: a backslash refused, wherever it is",
+       !count("uni\\\nform vec4 u_a[1000];", &n) && !count("uniform vec4 u_a; // a \\ b\n", &n));
+    ok("uniforms: a directive after a comment is a directive",
+       count("#define N 1\n/**/#define N 1000\nuniform vec4 u_a[N];", &n) && n == 1000 &&
+           !count("#define N 1\n/* */ # undef N\nuniform vec4 u_a[N];", &n));
+    ok("uniforms: a carriage return ends a line comment",
+       count("// hidden\runiform vec4 u_a[1000];\r\nuniform vec4 u_b;", &n) && n == 1001);
+    ok("uniforms: a declaration cut short, or in parentheses, refused",
+       !count("uniform vec4 u_a[1000]", &n) && !count("uniform", &n) && !count("f(uniform vec4 u_a[9];)", &n));
+    /* the legal forms it sizes exactly */
+    ok("uniforms: type[size] name", count("uniform vec4[4] u_a, u_b;uniform mat3[2] u_m;", &n) && n == 14);
+    ok("uniforms: type[size] name[size] is an array of arrays", !count("uniform vec4[4] u_a[2];", &n));
+    ok("uniforms: a #define in parentheses", count("#define N (4)\nuniform vec4 u_a[N];", &n) && n == 4);
+    ok("uniforms: a const int as a size",
+       count("const int N = 4;\nuniform vec4 u_a[N];\nvoid main(){for(int i=0;i<N;i++){if(i==N)break;}}", &n) && n == 4 &&
+           count("const uint N = 6u;\nuniform vec4 u_a[N];", &n) && n == 6);
+    ok("uniforms: the largest of a const and a #define of one name",
+       count("#ifdef A\n#define N 1000\n#else\nconst int N = 4;\n#endif\nuniform vec4 u_a[N];", &n) && n == 1000);
+    ok("uniforms: a const not a literal's, or given a value twice in other words, refused",
+       !count("const int N = 2 * 2;\nuniform vec4 u_a[N];", &n) &&
+           !count("const int M = 1, N = 1000;\nuniform vec4 u_a[N];", &n) &&
+           !count("#if A\nconst int N = 4;\n#else\nconst highp int N = 1000;\n#endif\nuniform vec4 u_a[N];", &n));
+    ok("uniforms: a const beside a #define that is no literal refused",
+       !count("#define EQ =\nconst int N = 4;\nuniform vec4 u_a[N];", &n));
     Rig r;
     Raw raw(r.path);
     raw.send("{\"op\":\"hello\",\"app\":\"raw\",\"proto\":1}");
@@ -5069,6 +5110,286 @@ static void scene_lease_quiet()
     r.pump(10);
     const int again = r.svc->timeout_ms(r.now);
     ok("lease quiet: renewed, shown and the lease's timer back", lease_view(r).mesh_on == 1 && again > 400 && again <= 500);
+}
+
+/* A turn that comes, ends and comes again beside the client's own 3D
+ * scene already shown on a clear HUD: the hand-off owner changes, the
+ * target stays shown throughout, never released. A stock pop-up still
+ * takes the HUD at once, and an owner change while the target is out
+ * still settles (out for yield_ms more). */
+static void hud_turn_beside_shown_scene()
+{
+    {
+        Rig r;
+        g65_rig(r);
+        std::vector<SlotInfo> rows;
+        for (uint64_t slot : {0x300, 0x301, 0x302, 0x321, 0x322, 0x323}) {
+            SlotInfo si;
+            si.slot = slot;
+            si.status = 1;
+            rows.push_back(si);
+        }
+        r.port.has_table = true;
+        r.svc->slots().on_slots(rows, r.now);
+        const int hud = r.svc->slots().index("hud");
+        Raw raw(r.path);
+        raw.send("{\"op\":\"hello\",\"app\":\"robertn_g65_hud\",\"proto\":1,\"g65_split\":1}");
+        bool always = true;   /* shown at every 100 ms */
+        auto alive = [&](int ms) {
+            for (int t = 0; t < ms; t += 100) {
+                raw.send("{\"op\":\"hud_alive\"}");
+                r.pump(100);
+                always = always && r.svc->slots().status(hud).state == TargetState::Shown;
+            }
+        };
+        auto turn = [&]() {
+            raw.send("{\"op\":\"layer\",\"ref\":1,\"target\":\"hud\",\"kind\":\"image\",\"hud_instruction\":1,"
+                     "\"guide_hold\":0,\"x\":465,\"y\":117,\"w\":310,\"h\":110}");
+            const std::string px(310 * 110 * 4, '\x7f');
+            const std::string m = cr::frame_head(1, 1, {cr::FrameRect{0, 0, 310, 110}}, px.size()) + px;
+            fcntl(raw.fd, F_SETFL, fcntl(raw.fd, F_GETFL) | O_NONBLOCK);
+            for (size_t at = 0; at < m.size();) {
+                const ssize_t n = write(raw.fd, m.data() + at, m.size() - at);
+                if (n > 0)
+                    at += (size_t)n;
+                r.pump(5);
+            }
+            fcntl(raw.fd, F_SETFL, fcntl(raw.fd, F_GETFL) & ~O_NONBLOCK);
+        };
+        raw.send("{\"op\":\"layer\",\"ref\":12,\"target\":\"hud\",\"kind\":\"effect\",\"y\":46,\"w\":800,\"h\":240,"
+                 "\"fs\":\"#version 100\\nprecision mediump float;void main(){gl_FragColor=vec4(1.0);}\"}");
+        alive(4000);
+        const std::string tag = "turn beside scene: ";
+        ok((tag + "the scene alone is shown, no owner").c_str(),
+           r.svc->slots().status(hud).state == TargetState::Shown && !r.svc->slots().hud_instruction_owner(hud));
+        const int releases = r.port.releases;
+        always = true;
+        turn();
+        alive(2500);
+        ok((tag + "the turn appears: owner set, shown throughout, no release").c_str(),
+           r.svc->slots().hud_instruction_owner(hud) != 0 && always && r.port.releases == releases);
+        raw.send("{\"op\":\"drop\",\"ref\":1}");
+        alive(2500);
+        ok((tag + "the turn ends: no owner, shown throughout, no release").c_str(),
+           !r.svc->slots().hud_instruction_owner(hud) && always && r.port.releases == releases);
+        turn();
+        alive(2500);
+        ok((tag + "the turn comes again: owner set, shown throughout, no release").c_str(),
+           r.svc->slots().hud_instruction_owner(hud) != 0 && always && r.port.releases == releases);
+        /* a pop-up still takes the HUD at once, with the owner or without */
+        rows[3].content = 0x01000600;
+        rows[3].status = 2;
+        rows[3].map_status = 1;
+        r.svc->slots().on_slots(rows, r.now);
+        alive(300);
+        ok((tag + "a stock pop-up still takes the HUD").c_str(),
+           r.svc->slots().status(hud).state != TargetState::Shown && r.port.releases == releases + 1);
+        rows[3].content = 0;
+        rows[3].status = 1;
+        rows[3].map_status = 0;
+        r.svc->slots().on_slots(rows, r.now);
+        raw.send("{\"op\":\"drop\",\"ref\":1}");
+        alive(300);
+        ok((tag + "the turn ending while yielded keeps the target out for the settle").c_str(),
+           r.svc->slots().status(hud).state != TargetState::Shown);
+        alive(4000);
+        ok((tag + "and the scene is back after it").c_str(), r.svc->slots().status(hud).state == TargetState::Shown);
+        ok((tag + "no error").c_str(), raw.events().find("\"ev\":\"error\"") == std::string::npos);
+    }
+}
+
+/* The 3D lease is judged after what the client already sent is read: a
+ * pass that comes late (the service's own stall) finds the renewal queued
+ * and declares no lapse. A client that sent none still lapses, at that
+ * pass and at the deadline of a pass on time. */
+static void lease_after_stall()
+{
+    const char *hello = "{\"op\":\"hello\",\"app\":\"robertn_g65_hud\",\"proto\":1,\"g65_split\":1,\"scene_lease\":1}";
+    const char *mesh = "{\"op\":\"layer\",\"ref\":3,\"target\":\"hud\",\"kind\":\"mesh\",\"y\":46,\"w\":800,\"h\":240}";
+    for (int renewal = 0; renewal < 2; renewal++) {
+        Rig r;
+        g65_rig(r);
+        Raw raw(r.path);
+        raw.send(hello);
+        raw.send(mesh);
+        r.pump(20);
+        raw.send("{\"op\":\"scene_refresh\"}");
+        r.pump(100);
+        if (renewal)
+            raw.send("{\"op\":\"scene_refresh\"}");   /* in time: 100 ms after the last one read */
+        raw.send("{\"op\":\"set\",\"ref\":3,\"opacity\":0.5}");
+        usleep(20000);
+        r.now += 450;   /* the service itself away 450 ms: 550 since the renewal it read */
+        r.pump(10);
+        const LeaseView v = lease_view(r);
+        if (renewal) {
+            ok("lease after a stall: the renewal queued in time is read first, no lapse",
+               raw.events().find("scene_expired") == std::string::npos && v.mesh_on == 1 && v.mesh_off == 0 &&
+                   raw.events().find("\"ev\":\"error\"") == std::string::npos);
+            /* and the lease runs from that pass: 500 ms on, nothing sent, it lapses */
+            r.pump(400);
+            ok("lease after a stall: still held 400 ms on", raw.events().find("scene_expired") == std::string::npos);
+            r.pump(200);
+            ok("lease after a stall: a client then silent lapses 500 ms after the pass",
+               raw.events().find("scene_expired") != std::string::npos && lease_view(r).mesh_off == 1);
+        } else {
+            ok("lease after a stall: no renewal among what was queued, lapsed at that pass",
+               raw.events().find("\"ev\":\"scene_expired\",\"epoch\":1") != std::string::npos && v.mesh_off == 1);
+        }
+    }
+}
+
+/* While the 3D lease is held, pixels a composite would show are refused
+ * as its other updates are: a frame for an asset a composite samples (the
+ * composites themselves take no frames). An asset no composite samples
+ * keeps taking its own. One error a ref, as frames'. */
+static void lease_hold_refuses_pixels()
+{
+    Rig r;
+    g65_rig(r);
+    Raw raw(r.path);
+    raw.send("{\"op\":\"hello\",\"app\":\"robertn_g65_hud\",\"proto\":1,\"g65_split\":1,\"scene_lease\":1}");
+    raw.send("{\"op\":\"asset\",\"ref\":2,\"target\":\"hud\",\"w\":4,\"h\":4}");
+    raw.send("{\"op\":\"asset\",\"ref\":7,\"target\":\"hud\",\"w\":4,\"h\":4}");
+    raw.send("{\"op\":\"canvas\",\"ref\":5,\"target\":\"hud\",\"w\":64,\"h\":64}");
+    raw.send("{\"op\":\"layer\",\"ref\":6,\"target\":\"hud\",\"kind\":\"effect\",\"canvas\":5,\"w\":64,\"h\":64,\"fs\":\"#version 100\\n"
+             "precision mediump float;uniform sampler2D u_a;varying vec2 v_uv;void main(){gl_FragColor=texture2D(u_a,v_uv);}\"}");
+    raw.send("{\"op\":\"bind\",\"ref\":6,\"sampler\":\"u_a\",\"asset\":2}");
+    const std::string px(4 * 4 * 4, '\x7f');
+    auto frame = [&](uint32_t ref) {
+        raw.send_message(cr::frame_head(ref, 1, {cr::FrameRect{0, 0, 4, 4}}, px.size()) + px);
+    };
+    r.pump(50);
+    frame(2);
+    frame(7);
+    r.pump(50);
+    ok("lease hold: before the lapse the frames are taken", raw.events().find("\"ev\":\"error\"") == std::string::npos);
+    for (int k = 0; k < 7; k++) {   /* the heartbeat kept, the lease not: hud_alive renews both, so none */
+        r.pump(100);
+    }
+    ok("lease hold: lapsed", raw.events().find("scene_expired") != std::string::npos);
+    raw.in.clear();
+    frame(2);
+    frame(2);
+    r.pump(20);
+    const std::string a = raw.events();
+    const std::string stale = "the 3D lease lapsed: refused until scene_refresh with epoch 1";
+    ok("lease hold: a frame for an asset a composite samples is refused, once",
+       a.find("\"op\":\"frame\",\"ref\":2") != std::string::npos && a.find(stale) != std::string::npos &&
+           a.find(stale) == a.rfind(stale));
+    raw.in.clear();
+    frame(7);
+    r.pump(20);
+    ok("lease hold: an asset no composite samples takes its frame",
+       raw.events().find("\"ev\":\"error\"") == std::string::npos);
+    raw.send("{\"op\":\"scene_refresh\",\"epoch\":1}");
+    frame(2);
+    r.pump(20);
+    ok("lease hold: after scene_refresh the frames are taken again",
+       raw.events().find("\"ev\":\"error\"") == std::string::npos);
+}
+
+/* A part op refused for its count, visible or order leaves no part: the
+ * same op without the fault is taken, not answered with "exists". */
+static void refused_part_leaves_nothing()
+{
+    Rig r;
+    Raw raw(r.path);
+    raw.send("{\"op\":\"hello\",\"app\":\"raw\",\"proto\":1}");
+    raw.send("{\"op\":\"layer\",\"ref\":1,\"target\":\"panel\",\"kind\":\"mesh\"}");
+    const std::string part = "{\"op\":\"part\",\"ref\":1,\"part\":1,\"vs\":\"#version 300 es\\nin vec3 a_position;\\n"
+                             "void main(){gl_Position=vec4(a_position,1.0);}\",\"fs\":\"#version 300 es\\n"
+                             "precision mediump float;out vec4 o;void main(){o=vec4(1.0);}\"";
+    raw.send(part + ",\"count\":5}");
+    r.pump(50);
+    ok("part: a count past its instances refused",
+       raw.events().find("count is 0 to the part's instances (1)") != std::string::npos);
+    raw.send(part + ",\"instances\":4,\"count\":2.5}");
+    raw.send(part + ",\"order\":5000}");
+    raw.send(part + ",\"visible\":7}");
+    r.pump(50);
+    ok("part: a count not whole, an order and a visible out of range refused",
+       raw.events().find("count and order are whole numbers") != std::string::npos &&
+           raw.events().find("order must be a number") != std::string::npos &&
+           raw.events().find("visible must be a number") != std::string::npos);
+    raw.in.clear();
+    raw.send(part + ",\"instances\":4,\"count\":2,\"order\":3,\"visible\":0}");
+    r.pump(50);
+    bool made = false;
+    for (const crs::Layer *l : r.svc->compositor().layers())
+        if (std::string(l->kind()) == "mesh")
+            made = static_cast<const crs::MeshLayer *>(l)->has_part(1);
+    ok("part: the refused ops left no part: made now, no error",
+       made && raw.events().find("\"ev\":\"error\"") == std::string::npos);
+}
+
+/* The speed-test cover's ref is the cover's only while it is: dropped by
+ * its client, or made again as another layer, it reserves nothing, and a
+ * new cover under another ref is taken. */
+static void cover_ref_reused()
+{
+    Rig r;
+    g65_rig(r);
+    Raw raw(r.path);
+    raw.send("{\"op\":\"hello\",\"app\":\"robertn_g65_hud\",\"proto\":1,\"g65_split\":1}");
+    auto alive = [&](int ms) {
+        for (int t = 0; t < ms; t += 100) {
+            raw.send("{\"op\":\"hud_alive\",\"hud_test\":1}");
+            r.pump(100);
+        }
+    };
+    auto cover = [&](int ref) {
+        raw.send("{\"op\":\"layer\",\"ref\":" + std::to_string(ref) +
+                 ",\"target\":\"hud\",\"kind\":\"image\",\"hud_instruction\":1,\"guide_hold\":0,"
+                 "\"x\":148,\"y\":277,\"w\":322,\"h\":110}");
+    };
+    alive(200);
+    cover(4);
+    alive(100);
+    ok("cover: made while the test runs", raw.events().find("\"ev\":\"error\"") == std::string::npos);
+    cover(5);
+    alive(100);
+    ok("cover: a second one beside it refused", raw.events().find("reserved HUD test rectangle") != std::string::npos);
+    raw.in.clear();
+    raw.send("{\"op\":\"drop\",\"ref\":4}");
+    /* the ref another layer's now */
+    raw.send("{\"op\":\"layer\",\"ref\":4,\"target\":\"hud\",\"kind\":\"image\",\"hud_instruction\":1,"
+             "\"guide_hold\":0,\"x\":465,\"y\":117,\"w\":310,\"h\":110}");
+    alive(100);
+    cover(5);
+    alive(100);
+    ok("cover: its ref dropped and reused, a new cover is taken", raw.events().find("\"ev\":\"error\"") == std::string::npos);
+    /* and it is the new one that the lapse removes */
+    for (int t = 0; t < 4000; t += 100) {
+        raw.send("{\"op\":\"hud_alive\"}");
+        r.pump(100);
+    }
+    ok("cover: the lapse removes the new cover, not the layer that took the old ref",
+       raw.events().find("\"ev\":\"hud_test_expired\",\"ref\":5") != std::string::npos &&
+           raw.events().find("\"ev\":\"hud_test_expired\",\"ref\":4") == std::string::npos);
+}
+
+/* A canvas of 4 samples is drawn at twice each side: past 1024 a side its
+ * buffers would pass the 2048 every GLES 3.0 GPU makes, so it is refused;
+ * with 1 sample it goes to 2048. */
+static void canvas_samples_side()
+{
+    Rig r;
+    Raw raw(r.path);
+    raw.send("{\"op\":\"hello\",\"app\":\"raw\",\"proto\":1}");
+    raw.send("{\"op\":\"canvas\",\"ref\":1,\"target\":\"panel\",\"w\":1025,\"h\":64,\"samples\":4}");
+    raw.send("{\"op\":\"canvas\",\"ref\":2,\"target\":\"panel\",\"w\":64,\"h\":2048,\"samples\":4}");
+    r.pump(50);
+    const std::string e = raw.events();
+    const std::string why = "a canvas of 4 samples is at most 1024x1024";
+    ok("canvas: 4 samples past 1024 a side refused, either side",
+       e.find("\"op\":\"canvas\",\"ref\":1") != std::string::npos && e.find("\"op\":\"canvas\",\"ref\":2") != std::string::npos &&
+           e.find(why) != e.rfind(why));
+    raw.in.clear();
+    raw.send("{\"op\":\"canvas\",\"ref\":3,\"target\":\"panel\",\"w\":1024,\"h\":256,\"samples\":4}");
+    raw.send("{\"op\":\"canvas\",\"ref\":4,\"target\":\"panel\",\"w\":2048,\"h\":64}");
+    r.pump(50);
+    ok("canvas: 1024 with 4 samples and 2048 with 1 taken", raw.events().find("\"ev\":\"error\"") == std::string::npos);
 }
 
 /* The guarded HUD's hand-off with the G65 3D scene (PROTOCOL.md "3D
@@ -7224,6 +7545,12 @@ int main()
     scene_lease();
     scene_lease_quiet();
     hud_handoff_with_scene();
+    hud_turn_beside_shown_scene();
+    lease_after_stall();
+    lease_hold_refuses_pixels();
+    refused_part_leaves_nothing();
+    cover_ref_reused();
+    canvas_samples_side();
     shared_canvases_owner_gone();
     legacy_geometry_aggregate();
     part_set_replay();

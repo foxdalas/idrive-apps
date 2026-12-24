@@ -289,6 +289,12 @@ public:
     /* Compiles the built-in effects (video atlas, packed blocks, image). */
     bool init(std::string *err);
 
+    /* A part's or an effect layer's shaders within the uniform vectors
+     * every GPU links (uniform_vectors(), set_uniform_vectors()): a stage
+     * past them would fail on the display, holding up the target's scene;
+     * one that cannot be counted is refused, never let through uncounted.
+     * what: "part" or "effect", for *err. */
+    bool vectors_fit(const char *what, const std::string &vs, const std::string &fs, std::string *err) const;
     /* New layers, owned by a client; 0 with *err when refused. */
     uint32_t add_video(uint64_t owner, int target, const LayerParams &lp, const VideoParams &vp, int64_t now_ms,
                        std::string *err);
@@ -756,6 +762,10 @@ private:
     struct Target {
         FrameGuard guard;        /* its canvases' cost (frame_guard.h) */
         uint64_t drawn_px = 0;   /* pixels of its canvases redrawn in the last render_target() */
+        /* what its canvases drew every frame as of the guard's last sample:
+         * the time up to the next one is billed at that, not at what is
+         * drawn from then on; 0 while nothing of it is drawn */
+        uint64_t guard_every = 0;
         bool flushing = false;   /* slots_->flushing() at the last render() */
         int64_t key_tokens = 0;  /* its key bucket's bytes (refill_keys()) */
         std::unique_ptr<Graph> graph;
@@ -1075,6 +1085,8 @@ public:
     /* A 3D composite of the owner's: a mesh layer, a layer drawn in a
      * canvas, or a layer that samples a canvas (PROTOCOL.md "3D lease"). */
     bool composite_3d(uint64_t owner, uint32_t id) const;
+    /* The owner's asset is sampled by one of its 3D composites. */
+    bool composite_asset(uint64_t owner, uint32_t asset) const;
 
 private:
     /* The client's canvas on target for a layer made in it; null with *err. */

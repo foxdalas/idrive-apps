@@ -403,9 +403,25 @@ void SlotManager::hud_instruction(int i, uint64_t owner, bool standalone, bool o
 {
     Target &t = t_[i];
     if (owner != t.hud_owner || (owner && standalone != t.hud_standalone)) {
+        /* The settle (a quiet yield_ms off the display before the target
+         * is asked for again, popup_blocks()) is for the stock roadbook:
+         * a hand-off is offered only from a target not requested, after
+         * the display has been clear that long, and one that loses its
+         * owner must be out before the roadbook is back. A turn that
+         * comes or goes beside our own content, the target shown by the
+         * plain rules with no stock content in play, hands nothing over:
+         * the rules it is shown by are the same with and without an
+         * owner, so it stays, and whatever stock shows next blocks it as
+         * ever. */
+        bool plain = t.requested && t.status.state == TargetState::Shown && t.popup_ms < 0 && !t.hud_settle &&
+                     !t.hud_offer && !t.hud_declined && !t.hud_unconfirmed && t.hud_recheck_ms < 0 &&
+                     hud_roadbooks_.empty() && hud_parked_.empty() && (!owner || !t.hud_owner);
+        for (const auto &ep : t.hud_ep)
+            plain = plain && !ep.content && ep.state == Target::HudEpisode::State::Free;
         t.hud_owner = owner;
         t.hud_standalone = owner && standalone;
-        t.hud_settle = true;
+        if (!plain)
+            t.hud_settle = true;
     }
     t.hud_over = owner && standalone && over;
 }

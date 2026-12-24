@@ -2,6 +2,68 @@
 
 ## Unreleased
 
+A canvas of 4 samples is at most 1024 a side. It is drawn in buffers of
+twice each side, and a 2048x64 one passed every check and asked the
+display for 4096-wide colour and depth buffers, past the 2048 that
+GLES 3.0 guarantees. It is refused now rather than made with fewer
+samples than asked: a client reads the error and chooses
+([Canvas samples](PROTOCOL.md#canvas-samples)). The G65 HUD's canvases
+are 800x240.
+
+Three small holes closed. A `part` refused for its `count`, `visible` or
+`order` left the part made, so the corrected op was answered `part 1
+exists`: those fields are checked before the part is made now. While the
+3D lease is held, a frame for an asset a composite samples was still
+written, so a resumed scene showed held geometry with newer textures: it
+is refused as the composites' other updates are. And the speed-test
+cover's ref stayed reserved after its client dropped the cover and used
+the ref for another layer, refusing the next cover (`reserved HUD test
+rectangle`): the ref is released on the drop and on reuse.
+
+The 3D lease is judged after the client's queued messages are read. When
+the service itself was held up for more than the lease, the renewals the
+client had sent in time sat unread in the socket while the lapse was
+declared: the scene was hidden and the G65 HUD answered with a teardown
+and a full rebuild, the heaviest load there is, for a delay that was not
+its own. A lease can now outlive its 500 ms by less than the service's own
+stall and never by more ([3D lease](PROTOCOL.md#3d-lease)).
+
+The frame guard bills a target's canvases only for the time they were
+there. A target that stayed shown for its other layers while it had no
+canvas (the 3D scene dropped, the turn card left) kept the guard's clock
+standing, so the first sample after a canvas came back counted the whole
+gap as drawn and as a full window: a step to 30 a second 10 ms after the
+scene returned. A canvas made after the loop had slept was billed for the
+sleep the same way. Time with no canvas now counts as time off the
+display, a scene file alone the same, and the time between two samples is
+billed at what was drawn at the first of them.
+
+The guarded HUD no longer blanks for 1.5 s when the G65 HUD's turn appears
+or ends beside its own 3D scene already shown. The turn's coming and going
+changes the hand-off owner, and every change of owner started the settle
+that protects the stock roadbook's hand-over: the target was released as
+"yielded to a pop-up" and asked for again `yield_ms` later, though no stock
+content was anywhere. The settle is now kept for the cases with stock
+content in play, or with the target not shown
+([3D composites and the hand-off](PROTOCOL.md#3d-composites-and-the-hand-off)).
+
+An effect layer's shaders are counted against the display's uniform
+vectors as a mesh part's are, on a target and in a canvas. An effect with
+`uniform vec4 u_big[5000]` was taken and left to fail on the display,
+holding up the target's scene; it is refused now (`the effect's fragment
+shader's uniforms take 5000 vectors; the display takes 224`), and so is one
+the count cannot size.
+
+The count of a part's uniform vectors can no longer be slipped past by the
+preprocessor. `#define U uniform` and `U vec4 u_big[5000];` was counted as
+nothing, and so were a function-like macro that declares, a `#define` of a
+type or of a uniform's name, `#undef`, a continued line, a `#define` after
+a comment and a declaration behind a line comment ended by a carriage
+return. Such shaders are refused now, with the reason
+([Instance data](PROTOCOL.md#instance-data)). Three legal forms that were
+refused are counted: `uniform vec4[4] u_a;`, `#define N (4)` and
+`const int N = 4;` as an array's size.
+
 The frame guard no longer counts time it should not. Before, a sample that
 reached back past the 5 s window was counted whole, and so was the time a
 target spent off the display (the HUD giving way to a pop-up). The G65

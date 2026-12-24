@@ -605,6 +605,25 @@ uint32_t Compositor::add_image(uint64_t owner, int target, const LayerParams &lp
     return id;
 }
 
+bool Compositor::vectors_fit(const char *what, const std::string &vs, const std::string &fs, std::string *err) const
+{
+    uint32_t v = 0, f = 0;
+    std::string why;
+    if (!uniform_vectors(vs, &v, &why) || !uniform_vectors(fs, &f, &why)) {
+        *err = why;
+        return false;
+    }
+    if (v > vertex_vectors_ || f > fragment_vectors_) {
+        const bool vert = v > vertex_vectors_;
+        *err = std::string("the ") + what + "'s " + (vert ? "vertex" : "fragment") + " shader's uniforms take " +
+               std::to_string(vert ? v : f) + " vectors; the display takes " +
+               std::to_string(vert ? vertex_vectors_ : fragment_vectors_) +
+               " (hello uniform_vectors, fragment_uniform_vectors)";
+        return false;
+    }
+    return true;
+}
+
 uint32_t Compositor::add_effect(uint64_t owner, int target, const LayerParams &lp, const std::string &vs,
                                 const std::string &fs, uint32_t time_fps, int64_t now_ms, std::string *err)
 {
@@ -623,6 +642,11 @@ uint32_t Compositor::add_effect(uint64_t owner, int target, const LayerParams &l
     const int fx = compile(vs.empty() ? kQuadVertexShader : vs, fs, err);
     if (!fx)
         return 0;
+    /* as a part's shaders (add_part): an effect takes uniform arrays too */
+    if (!vectors_fit("effect", vs.empty() ? kQuadVertexShader : vs, fs, err)) {
+        drop_effect(fx);
+        return 0;
+    }
     const uint32_t id = admit(owner, target, 0, err);
     if (!id) {
         drop_effect(fx);
@@ -773,20 +797,8 @@ bool Compositor::add_part(uint64_t owner, uint32_t layer, uint32_t part, const s
         /* Within what every GPU links (uniform_vectors()): a stage past it
          * would fail on the display, holding up the target's scene; one it
          * cannot count is refused, never let through uncounted. */
-        uint32_t v = 0, f = 0;
-        std::string why;
-        if (!uniform_vectors(vs, &v, &why) || !uniform_vectors(fs, &f, &why)) {
+        if (!vectors_fit("part", vs, fs, err)) {
             drop_effect(fx);
-            *err = why;
-            return false;
-        }
-        if (v > vertex_vectors_ || f > fragment_vectors_) {
-            drop_effect(fx);
-            const bool vert = v > vertex_vectors_;
-            *err = std::string("the part's ") + (vert ? "vertex" : "fragment") + " shader's uniforms take " +
-                   std::to_string(vert ? v : f) + " vectors; the display takes " +
-                   std::to_string(vert ? vertex_vectors_ : fragment_vectors_) +
-                   " (hello uniform_vectors, fragment_uniform_vectors)";
             return false;
         }
         attrs = gpu_->attributes(fx);
@@ -862,10 +874,19 @@ void Compositor::guard_frames(int ti, Target &t, int64_t now_ms, uint64_t cpu_us
         if (!cv.spec().once && !cv.paced() && cv.due())
             every += cv.draw_pixels();
     }
-    /* only the service's own canvases slow down: none, nothing to guard */
-    if (!any)
+    /* only the service's own canvases slow down: none, nothing to guard,
+     * and the time without one is no canvas's cost (the target may stay
+     * shown for its other layers) */
+    if (!any) {
+        t.guard.idle(now_ms);
+        t.guard_every = 0;
         return;
-    if (!t.guard.sample(now_ms, cpu_us, every, t.drawn_px))
+    }
+    /* the time since the last sample at what was drawn then: a canvas made
+     * now did not cost the display the sleep before it */
+    const uint64_t was = t.guard_every;
+    t.guard_every = every;
+    if (!t.guard.sample(now_ms, cpu_us, was, t.drawn_px))
         return;
     status_gen_++;
     for (auto &ck : canvases_)
@@ -884,6 +905,26 @@ bool Compositor::composite_3d(uint64_t owner, uint32_t id) const
         return true;
     for (const auto &b : e->binds)
         if (canvases_.count(b.second))
+            return true;
+    return false;
+}
+
+bool Compositor::composite_asset(uint64_t owner, uint32_t asset) const
+{
+    auto samples = [&](const std::map<uint32_t, Entry> &in, bool canvas) {
+        for (const auto &kv : in) {
+            if (kv.second.owner != owner)
+                continue;
+            for (const auto &b : kv.second.binds)
+                if (b.second == asset && (canvas || composite_3d(owner, kv.first)))
+                    return true;
+        }
+        return false;
+    };
+    if (samples(layers_, false))
+        return true;
+    for (const auto &ck : canvases_)
+        if (samples(ck.second.layers, true))
             return true;
     return false;
 }
@@ -2904,6 +2945,7 @@ void Compositor::render(int64_t now_ms)
         if ((!t.graph && !t.file) || !flushing) {
             /* not drawn: no canvas of its costs the display anything */
             t.guard.idle(now_ms);
+            t.guard_every = 0;
             continue;
         }
         t.uncover = false;
@@ -2947,6 +2989,9 @@ void Compositor::render(int64_t now_ms)
     for (int ti : render_order_) {
         if (targets_[ti].file && !targets_[ti].graph) {
             render_file(ti, targets_[ti], now_ms);
+            /* a scene file alone: none of the service's canvases in it */
+            targets_[ti].guard.idle(now_ms);
+            targets_[ti].guard_every = 0;
             continue;
         }
         const int64_t t0 = clock_us_();

@@ -100,6 +100,10 @@ const char *Canvas::spec_error(const CanvasSpec &s)
         return "anisotropy is 1 to 16";
     if (s.samples != 1 && s.samples != 4)
         return "a canvas's samples are 1 or 4";
+    /* drawn at twice each side: its buffers within what every GLES 3.0
+     * GPU makes (2048 a side), none asked for that the display may refuse */
+    if (s.samples == 4 && (s.w > kMaxSide / 2 || s.h > kMaxSide / 2))
+        return "a canvas of 4 samples is at most 1024x1024 (it is drawn at twice each side)";
     for (float c : s.clear)
         if (!(c >= 0.0f && c <= 1.0f))
             return "clear is four numbers from 0 to 1";

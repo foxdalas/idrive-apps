@@ -161,13 +161,15 @@ class Scene3D {
         this._uniforms(l, 1, { u_Scale: inv(u.u_Scale.value), u_Offset: u.u_Offset.value, u_IsMirrored: [u.u_IsMirrored.value ? 1 : 0] });
         a.bind(l.ref, 1, 'u_VignetteTexture', this.texture('T_Vignette_sHUD_Mask01'));
         a.geometry(l, 1, compose.VIGNETTE_QUAD);
-        a.animateUniform(l, 1, 1, 'u_Opacity', [[0, this.state.vignette]]);
+        // Opacity is only ever set, never animated: a plain uniform, no
+        // animation for the renderer to keep.
+        a.uniform(l, 1, 'u_Opacity', null, this.state.vignette);
         a.animateUniform(l, 1, 2, 'u_SceneMask', [[0, this.state.maskAll || 0]]);
     }
     // Vignette opacity (Interface_Vignette Opacity), at once.
     vignette(v) {
         this.state.vignette = v;
-        if (this.built) this.adapter.animateUniform(this.vignetteLayer, 1, 1, 'u_Opacity', [[0, v]]);
+        if (this.built) this.adapter.uniform(this.vignetteLayer, 1, 'u_Opacity', null, v);
     }
     // The screen mask at the top of the frame (RoadMasking.ScreenMask.Visibility).
     screenMask(on) {

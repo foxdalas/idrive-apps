@@ -114,7 +114,7 @@ class Sources030 {
         t.enable(enabled);
         if (enabled) {
             this.unwatchRoad = this.watch('navigation.sichtabsicht.SichtAbsicht', 'Main_Instance', {
-                cyclicSceneUpdate: (v) => t.push(v)
+                cyclicSceneUpdate: (v) => { t.push(v); if (this.geometry) this.geometry.scene(v); }
             }, () => t.clear('down'), true);
         } else if (this.unwatchRoad) {
             this.unwatchRoad();
@@ -165,7 +165,9 @@ class Sources030 {
             this.unwatchDirection = null;
         }
     }
-    watch(name, instance, handlers, reset, periodic) {
+    // up: optional, called when the provider becomes available. reset gets
+    // 'error' for a failed subscription, 'down' when the provider goes.
+    watch(name, instance, handlers, reset, periodic, up) {
         let closed = false, subscription;
         const changed = (fn) => (v) => {
             if (closed || this.stopped) return;
@@ -189,9 +191,9 @@ class Sources030 {
         const hooks = {};
         Object.keys(handlers).forEach((key) => { hooks[key] = changed(handlers[key]); });
         const down = changed(reset);
-        const opts = { availability: (up) => { if (!up) down(); } };
+        const opts = { availability: (a) => { if (!a) down('down'); else if (up) changed(up)(); } };
         const { signals, log } = this.ctx;
-        const fail = () => { if (!closed && !this.stopped) { down(); log.warn('HUD signal unavailable: ' + name); } };
+        const fail = () => { if (!closed && !this.stopped) { down('error'); log.warn('HUD signal unavailable: ' + name); } };
         Promise.resolve().then(() => signals.watch(name.startsWith('de.bmw.') ? name : 'de.bmw.infotainment.' + name, instance, hooks, log, opts)).then((sub) => {
             if (closed || this.stopped) return sub.shutdown();
             subscription = sub;

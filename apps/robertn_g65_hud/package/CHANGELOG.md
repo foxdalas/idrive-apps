@@ -13,6 +13,11 @@ goes within a second when the data stops. A takeover or lane departure
 warning from the steering assistant clears the road view so the BMW
 warning stays alone. These sources are not yet verified in a car; the
 log records their raw values for calibration.
+Road recording (Record road, off by default) now also logs why the
+car's lane geometry is rejected: the raw invalid masks of RoadModel and
+LaneBoundaries, the curvature underneath them, whether each road source
+is available, how often it arrives, and the older lane-marking feeds.
+It adds no log lines and changes nothing on screen.
 
 With the Cluster renderer that is installed now, the HUD keeps drawing
 the turn and lanes in the new layout instead of stopping; standing over

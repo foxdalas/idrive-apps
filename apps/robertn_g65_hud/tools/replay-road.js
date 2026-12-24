@@ -11,6 +11,7 @@ const { layout, context, SOLO } = require('../package/javascript/context030');
 const { Canvas } = require('../package/javascript/kit/canvas');
 const { reasons } = require('../package/javascript/trace030');
 const {reasons:fields}=require('../package/javascript/geometry030');
+const {decodeProbe}=require('../package/javascript/roadprobe030');
 function decode(line) {
     if (!/^-?\d{1,7}(,-?\d{1,7}){3,51}$/.test(line)) return null;
     const f=line.split(',').map(Number);
@@ -38,7 +39,7 @@ function decode(line) {
 }
 function replay(text, paint, options) {
     let now=0, last=null, gaps=0, packets=0, malformed=0;
-    const t=new Traffic030(()=>now, options), curve=[{}, {}, {}];
+    const t=new Traffic030(()=>now, options), curve=[{}, {}, {}], probes={};
     t.enable(true);
     for (const line of text.split(/\r?\n/)) {
         const probe=/G65 curve16 (-?\d+),(-?\d+),(-?\d+)$/.exec(line);
@@ -47,6 +48,13 @@ function replay(text, paint, options) {
                 const code=((+probe[3]-160000)>>(5*i))&31;
                 if (code && fields[code]) v[fields[code]]=(v[fields[code]]||0)+1;
             });
+            continue;
+        }
+        // Road probe record (roadprobe030.js): name -> value -> count.
+        const raw=probe && decodeProbe(+probe[1],+probe[2],+probe[3]);
+        if (raw) {
+            const p=probes[raw.kind+' '+raw.name]||(probes[raw.kind+' '+raw.name]={});
+            p[raw.value]=(p[raw.value]||0)+1;
             continue;
         }
         if (probe) curve.forEach((v,i)=>{
@@ -68,7 +76,7 @@ function replay(text, paint, options) {
                 vehicles:road ? road.cars.length : 0,change:road ? road.change : 0,acc:!!(road && road.acc)},road);
         }
     }
-    return {packets,gaps,malformed,curve};
+    return {packets,gaps,malformed,curve,probes};
 }
 if (require.main===module) {
     const [, ,file,dir,reference]=process.argv;

@@ -127,6 +127,10 @@ lines and lane change arrow, the brighter ACC car, and the icon's shadow
 under it. A test compares the scene with reference pictures of the G65
 scene.
 
+With a Cluster renderer that leases the 3D road, the road is hidden
+within half a second if the app stops responding, instead of standing
+frozen on the HUD, and comes back by itself once the app runs again.
+
 ## 0.2.8
 
 The turn's approach phase now follows BMW navigation's guiding step, as

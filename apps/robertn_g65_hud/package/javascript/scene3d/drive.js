@@ -59,6 +59,8 @@ class Drive3D {
         this.road = new DynamicRoad(this.scene.gaps);
         this.off = null;
         this.retryAt = 0;
+        this.expired = null;
+        this.lastOut = this.resumeOut = null;
         this.reset();
         // What the renderer says about the scene's own objects: the frame's
         // layer shown, or anything refused (the scene goes; the 2D HUD runs on).
@@ -67,6 +69,13 @@ class Drive3D {
                 if (this.built && ref === this.scene.driveLayer) this.accepted = state === 'shown';
             });
             client.on('scene_refused', (op, ref, reason) => this.fail('the renderer refused ' + op + ' ' + ref + ': ' + reason));
+            // The 3D lease lapsed (the app stalled): the renderer hides the
+            // scene and refuses updates until answered. Not shown now; the
+            // next frame answers it.
+            client.on('scene_expired', (epoch) => {
+                this.accepted = false;
+                this.expired = epoch;
+            });
         }
     }
     // Shown: the scene wants the road on screen and the renderer shows
@@ -94,6 +103,7 @@ class Drive3D {
     // Renderer gone: its objects went with the connection.
     disconnected() {
         this.connected = false;
+        this.expired = null;
         this.scene.built = false;
         this.scene.adapter.reset();
         this.reset();
@@ -109,9 +119,15 @@ class Drive3D {
     // Nothing of ours may hold the HUD while the projection does not draw
     // (off, another app, a BMW warning): the whole scene is dropped.
     _teardown() {
+        // A resume not made: its scene type goes with it.
+        if (this.resumeOut) {
+            this.resumeOut = null;
+            this.types = new SceneTypes();
+        }
         if (!this.built) return;
         this.scene.teardown();
         this.types = new SceneTypes();
+        this.lastOut = null;
         this.reset();
     }
     // i: { active (the projection draws), road (Traffic030 view without
@@ -127,7 +143,23 @@ class Drive3D {
             this.fail('error: ' + (e && e.message || e));
         }
     }
+    // A lapsed lease, answered once the app runs again: what the renderer
+    // holds may miss updates it refused, so the scene is dropped (drops
+    // are still taken), the lapse answered, and the scene made again from
+    // the current state in this frame, at the scene type it had (no fade).
+    _resume() {
+        const epoch = this.expired, out = this.built ? this.lastOut : null;
+        this.expired = null;
+        this.log.warn('3D scene: the renderer hid it (lease lapsed, epoch ' + epoch + '); making it again');
+        if (this.built) {
+            this.scene.teardown();
+            this.reset();
+        }
+        this.client.sceneRefresh(epoch);
+        this.resumeOut = out;
+    }
     _frame(i, now) {
+        if (this.expired !== null && this.expired !== undefined) this._resume();
         if (!i.active || !this.connected || this.off) return this._teardown();
         // A write backlog the renderer has not taken: the scene's state on
         // the renderer is unknown, so it goes and is made again later.
@@ -142,6 +174,13 @@ class Drive3D {
             this.reset();
             if (!this.scene.build()) return;
             this.built = true;
+            const back = this.resumeOut;
+            this.resumeOut = null;
+            if (back) {
+                this.type = back.type;
+                this.lastOut = back;
+                this.scene.sceneType(Object.assign({}, back, { ms: 0 }), now);
+            }
         }
         const sc = this.scene, gaps = sc.gaps, r = i.on ? i.road : null;
         const lat = lateralOf(r);
@@ -150,6 +189,7 @@ class Drive3D {
             dynamicActive: adas, adas, laneLayer: false, lateralWarning: false, guidance: !!i.routing,
             mppOnRoute: adas }, now) || this.types.tick(now);
         if (out) {
+            this.lastOut = out;
             this.type = out.type;
             sc.sceneType(out, now);
             if (out.type !== 'DYNAMIC') this.road.reset();

@@ -115,7 +115,8 @@ if (preview.chrome()) {
     assert.deepStrictEqual(r.errors, []);
     const px = (x, y) => Array.from(r.rgba.slice((y * 800 + x) * 4, (y * 800 + x) * 4 + 3));
     // Lane surface at the bottom centre, a marking near x 320, dark sky.
-    assert.ok(px(400, 270).some((v) => v > 20), 'no road at the bottom centre: ' + px(400, 270));
+    // (the scene's TarmacDark, 5 7 16, above the rows the vignette darkens)
+    assert.ok(px(400, 240)[2] > 12, 'no road at the bottom centre: ' + px(400, 240));
     assert.ok(px(400, 50).every((v) => v < 8), 'the screen mask leaves the top dark');
     assert.ok(px(100, 270).every((v) => v < 8), 'nothing beside the road');
 } else console.log('scene3d_static_road: no headless Chromium, render check skipped');

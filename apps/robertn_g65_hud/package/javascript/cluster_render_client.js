@@ -70,6 +70,18 @@ function frame(ref, l) {
 // The most the 3D scene leaves queued on a socket the renderer is not
 // draining; past it the scene's writes are refused and the scene dropped.
 const SCENE_BACKLOG = 4 * 1024 * 1024;
+// The 3D lease (PROTOCOL.md "3D lease"): while the scene has objects, a
+// scene_refresh this often, well inside the service's lease.
+const REFRESH_MS = 200;
+const REFRESH = (() => {
+    const b = Buffer.from(JSON.stringify({ op: 'scene_refresh' }));
+    const m = header(0x4a, b.length);
+    b.copy(m, 5);
+    return m;
+})();
+// The reason the service gives for an update it refuses while the lease
+// has lapsed.
+const LAPSED = /^the 3D lease lapsed/;
 
 class ClusterRender extends EventEmitter {
     constructor(app, path) {
@@ -96,7 +108,16 @@ class ClusterRender extends EventEmitter {
         // sets it again only once its gate allows the cover.
         this.hudTest = false;
         this.layers.clear();
-        this.tracked = new Set();
+        // The scene's refs, each with its parts' instances and drawn
+        // state as the service holds it (part_set).
+        this.tracked = new Map();
+        this.partSeq = 0;
+        // The 3D lease in ms (0: the service has none), and the epoch of a
+        // lapse not yet answered.
+        this.lease = 0;
+        this.expiredEpoch = null;
+        this.renewed = 0;
+        this._refreshing(false);
         this.inbuf = Buffer.alloc(0);
     }
     connect() {
@@ -105,6 +126,7 @@ class ClusterRender extends EventEmitter {
     }
     close() {
         this.closed = true;
+        this._refreshing(false);
         clearTimeout(this.timer);
         if (this.sock) this.sock.destroy();
         this.sock = null;
@@ -114,7 +136,7 @@ class ClusterRender extends EventEmitter {
         if (this.closed || this.sock) return;
         const sock = this.sock = net.connect(this.path);
         sock.on('connect', () => {
-            if (this.sock === sock) this._send(Object.assign({ op: 'hello', app: this.app, proto: 1, g65_split: 1 }, this._over()));
+            if (this.sock === sock) this._send(Object.assign({ op: 'hello', app: this.app, proto: 1, g65_split: 1, scene_lease: 1 }, this._over()));
         });
         sock.on('data', (d) => { if (this.sock === sock) this._data(d); });
         sock.on('drain', () => { if (this.sock === sock) { this.blocked = false; this._pump(); } });
@@ -147,14 +169,26 @@ class ClusterRender extends EventEmitter {
                 this.context030 = this.g65;
                 this.caps = ev;
                 this.g65Frame = this.g65 && ev.g65_frame === 1;
+                // Older services leave scene_lease out: no lease, as before.
+                this.lease = this.g65 && ev.scene_lease > 0 ? ev.scene_lease : 0;
                 this.ready = true;
                 this.backoff = 0;
                 this.emit('ready');
             } else if (ev && ev.ev === 'target') {
                 this.emit('target', ev.target, ev.state, ev.hud_wait, ev.hud_over === 1);
+            } else if (ev && ev.ev === 'scene_expired') {
+                // Our 3D objects are hidden until scene_refresh with this
+                // epoch; until then every update to them is refused.
+                this.expiredEpoch = ev.epoch;
+                this.emit('scene_expired', ev.epoch);
             } else if (ev && this.tracked.has(ev.ref)) {
                 if (ev.ev === 'layer') this.emit('scene_layer', ev.ref, ev.state, ev.reason);
-                else if (ev.ev === 'error') this.emit('scene_refused', ev.op, ev.ref, ev.reason);
+                else if (ev.ev === 'error') {
+                    if (ev.op === 'part_set') this._partSetRefused(ev);
+                    // Refused only because the lease lapsed: the scene is
+                    // made again once it is answered, not a failure.
+                    if (!LAPSED.test(ev.reason || '')) this.emit('scene_refused', ev.op, ev.ref, ev.reason);
+                }
             } else if (ev && this.layers.has(ev.ref)) {
                 if (ev.ev === 'layer') this.emit('layer', ev.ref, ev.state, ev.reason);
                 else if (ev.ev === 'error') this.emit('refused', ev.op, ev.ref, ev.reason);
@@ -177,6 +211,7 @@ class ClusterRender extends EventEmitter {
         // hundred bytes queued in order. Stop only if the renderer has
         // stopped reading altogether.
         if (!this.g65 || !this.sock || this.sock.writableLength > 1024 * 1024) return false;
+        this.renewed = Date.now();
         this._send(Object.assign({ op: 'hud_alive', quiet: quiet ? 1 : 0, state, traffic: traffic ? 1 : 0, road, camera },
             this._over(), lanes));
         return true;
@@ -185,11 +220,42 @@ class ClusterRender extends EventEmitter {
     // events come back as scene_layer and scene_refused.
     sceneRef() {
         const ref = this.nextRef++;
-        this.tracked.add(ref);
+        this.tracked.set(ref, new Map());
+        this._refreshing(true);
         return ref;
     }
     // A scene object dropped: its events are not ours any more.
-    retire(ref) { this.tracked.delete(ref); }
+    retire(ref) {
+        this.tracked.delete(ref);
+        if (!this.tracked.size) this._refreshing(false);
+    }
+    // The lease renewal: a timer, not per frame, running while the scene
+    // has objects on a service with a lease. It stops while a lapse waits
+    // for its answer (a plain refresh would be refused as stale); if the
+    // app stalls, so does the timer, and the service hides the scene.
+    _refreshing(on) {
+        if (on && this.lease > 0 && !this.refreshTimer) {
+            this.refreshTimer = setInterval(() => {
+                // A heartbeat renews the lease too: none needed after one.
+                if (this.expiredEpoch !== null || !this.sock || this.sock.writableLength > 1024 * 1024 ||
+                    Date.now() - this.renewed < REFRESH_MS / 2) return;
+                if (!this.sock.write(REFRESH)) this.blocked = true;
+            }, Math.min(REFRESH_MS, Math.floor(this.lease * 0.4)));
+            if (this.refreshTimer.unref) this.refreshTimer.unref();
+        } else if (!on && this.refreshTimer) {
+            clearInterval(this.refreshTimer);
+            this.refreshTimer = null;
+        }
+    }
+    // Answers a lapse: the scene's objects show again and take updates.
+    // Send it after dropping what the lapse left stale, before the
+    // scene's current state.
+    sceneRefresh(epoch) {
+        if (!this.lease || !this.sock) return false;
+        this._send({ op: 'scene_refresh', epoch });
+        if (this.expiredEpoch === epoch) this.expiredEpoch = null;
+        return true;
+    }
     // A JSON message, or a binary one (type byte and body), in order with
     // everything else. False when there is no connection to send on, or
     // while the socket holds more than SCENE_BACKLOG unwritten (force: a
@@ -197,18 +263,60 @@ class ClusterRender extends EventEmitter {
     send(obj, force) {
         if (!this.g65 || !this.sock || this.sock.destroyed) return false;
         if (!force && this.blocked && this.backlog() > SCENE_BACKLOG) return false;
+        // A scene part: its instances bound what part_set may draw.
+        const parts = obj.op === 'part' && this.tracked.get(obj.ref);
+        if (parts) {
+            parts.set(obj.part, { instances: obj.node ? 0 : (obj.instances || 1), drawn: null, unconfirmed: [], forgotten: 0 });
+        }
         this._send(obj);
         return true;
     }
     // A part's visible (0/1), count (instances drawn) and order, to a
-    // service whose hello has part_set (PROTOCOL.md "Instance data").
+    // service whose hello has part_set (PROTOCOL.md "Instance data"). As
+    // the renderer's own client: false, nothing sent, for a part it does
+    // not know, a count past the part's instances or an order outside
+    // -1000..1000; each update carries a seq the service echoes in its
+    // error.
     partSet(ref, part, s) {
         if (!this.caps || this.caps.part_set !== 1) return false;
+        const parts = this.tracked.get(ref), p = parts && parts.get(part);
+        if (!p) return false;
+        if (s.count !== undefined && !(Number.isInteger(s.count) && s.count >= 0 && s.count <= p.instances)) return false;
+        if (s.order !== undefined && !(Number.isInteger(s.order) && s.order >= -1000 && s.order <= 1000)) return false;
         const m = { op: 'part_set', ref, part };
         if (s.visible !== undefined) m.visible = s.visible ? 1 : 0;
         if (s.count !== undefined) m.count = s.count;
         if (s.order !== undefined) m.order = s.order;
-        return this.send(m);
+        if (!this.g65 || !this.sock || this.sock.destroyed) return false;
+        if (this.blocked && this.backlog() > SCENE_BACKLOG) return false;
+        this.partSeq = this.partSeq % 4294967295 + 1;
+        p.unconfirmed.push({ seq: this.partSeq, m });
+        if (p.unconfirmed.length > 64) p.forgotten = p.unconfirmed.shift().seq;
+        p.drawn = Object.assign(p.drawn || {}, m);
+        this._send(Object.assign({}, m, { seq: this.partSeq }));
+        return true;
+    }
+    // A part's drawn state as the service holds it (null: unknown).
+    drawn(ref, part) {
+        const parts = this.tracked.get(ref), p = parts && parts.get(part);
+        return p && p.drawn ? Object.assign({}, p.drawn) : null;
+    }
+    // A refused part_set: its error carries the part, the update's seq and
+    // the state the service holds; what we hold becomes that state with
+    // the updates sent after the refused one.
+    _partSetRefused(ev) {
+        const parts = this.tracked.get(ev.ref), p = parts && parts.get(ev.part);
+        if (!p || !(ev.seq > p.forgotten)) return;
+        const at = p.unconfirmed.findIndex((u) => u.seq === ev.seq);
+        if (at < 0) return;
+        const later = p.unconfirmed.slice(at + 1);
+        p.unconfirmed = later;
+        if (ev.visible === undefined) { p.drawn = null; p.unconfirmed = []; return; }
+        const held = { op: 'part_set', ref: ev.ref, part: ev.part, visible: ev.visible };
+        if (ev.count !== undefined) held.count = ev.count;
+        if (ev.order !== undefined) held.order = ev.order;
+        later.forEach((u) => Object.assign(held, u.m));
+        p.drawn = held;
     }
     sendBinary(type, body) {
         if (!this.g65 || !this.sock || this.sock.destroyed) return false;

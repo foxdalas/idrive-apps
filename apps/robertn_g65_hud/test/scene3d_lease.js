@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+'use strict';
+// The 3D lease (native/cluster-render PROTOCOL.md "3D lease") and part_set
+// as the app's client sends them: first against a fake socket, then the
+// whole app against the real host_service (stall, hidden, resumed by the
+// epoch; no lapse while it runs).
+const assert = require('assert');
+const { ClusterRender } = require('../package/javascript/cluster_render_client');
+const Projection = require('../package/javascript/projection');
+const { context, host, until } = require('./fixture');
+
+// A client on a socket that keeps what is written.
+function fake(hello) {
+    const c = new ClusterRender('robertn_g65_hud', '/nonexistent');
+    const out = [];
+    c.sock = { destroyed: false, writableLength: 0, write(b) { out.push(JSON.parse(b.toString('utf8', 5))); return true; }, destroy() {} };
+    const ev = (o) => {
+        const b = Buffer.from(JSON.stringify(o)), m = Buffer.alloc(5 + b.length);
+        m.writeUInt32LE(b.length + 1, 0);
+        m[4] = 0x4a;
+        b.copy(m, 5);
+        c._data(m);
+    };
+    ev(Object.assign({ ev: 'hello', g65_hud: 1, g65_context: 1, g65_split: 1, guarded_hud: 2, backend: 'id7',
+        targets: 'hud:800x480', part_set: 1 }, hello));
+    return { c, out, ev };
+}
+{
+    // No lease on an older service: no timer, scene_refresh never sent.
+    const { c } = fake({});
+    assert.strictEqual(c.lease, 0);
+    c.sceneRef();
+    assert(!c.refreshTimer);
+    assert.strictEqual(c.sceneRefresh(1), false);
+    c.close();
+}
+{
+    const { c, out, ev } = fake({ scene_lease: 500 });
+    assert.strictEqual(c.lease, 500);
+    const ref = c.sceneRef();
+    assert(c.refreshTimer, 'refreshes while the scene has objects');
+    // part_set: bounded by the part's instances and the order range.
+    c.send({ op: 'part', ref, part: 1, instances: 4 });
+    assert.strictEqual(c.partSet(ref, 1, { count: 5 }), false);
+    assert.strictEqual(c.partSet(ref, 1, { order: 1001 }), false);
+    assert.strictEqual(c.partSet(ref, 2, { count: 1 }), false, 'no such part');
+    assert.strictEqual(c.partSet(ref, 1, { count: 3 }), true);
+    const first = out[out.length - 1];
+    assert.deepStrictEqual([first.op, first.count, first.seq > 0], ['part_set', 3, true]);
+    assert.strictEqual(c.partSet(ref, 1, { order: 7 }), true);
+    // The service refuses the first: what we hold is its state plus the
+    // later update, and a refusal for the lease is no scene failure.
+    const refused = [];
+    c.on('scene_refused', (op) => refused.push(op));
+    ev({ ev: 'error', op: 'part_set', ref, part: 1, seq: first.seq, visible: 1, count: 0,
+        reason: 'the 3D lease lapsed: refused until scene_refresh with epoch 1' });
+    assert.deepStrictEqual(c.drawn(ref, 1), { op: 'part_set', ref, part: 1, visible: 1, count: 0, order: 7 });
+    assert.deepStrictEqual(refused, []);
+    ev({ ev: 'error', op: 'uniform', ref, reason: 'no such uniform' });
+    assert.deepStrictEqual(refused, ['uniform']);
+    // A lapse: no plain refresh until answered with its epoch.
+    let expired = null;
+    c.on('scene_expired', (e) => { expired = e; });
+    ev({ ev: 'scene_expired', epoch: 3 });
+    assert.strictEqual(expired, 3);
+    assert.strictEqual(c.expiredEpoch, 3);
+    assert(c.sceneRefresh(3));
+    assert.deepStrictEqual(out[out.length - 1], { op: 'scene_refresh', epoch: 3 });
+    assert.strictEqual(c.expiredEpoch, null);
+    c.retire(ref);
+    assert(!c.refreshTimer, 'no objects, no refresh');
+    c.close();
+}
+
+function scene(ms) {
+    return { scene: { sourceTimeStamp: { seconds: 17 + Math.floor(ms / 1000), nanoSeconds: (ms % 1000) * 1e6 }, displayState: 1,
+        egoVehicle: { laneId: 7, positionY: .1, lsaState: { laneMarkingDisplayLeft: 1, laneMarkingDisplayRight: 1, lsaManeuver: 0 } },
+        lanes: [{ laneId: 7, available: true, centerY: .2, width: 3.6 }],
+        detectedObjects: [{ objectId: 25, classification: 'CAR_WITHOUT_TRAILER', laneId: 7,
+            positionX: 24, positionY: .2, length: 4.5, width: 1.8, height: 1.5, highlighting: 'FOLLOWING' }] } };
+}
+const lapses = (log) => (log.match(/3D lease lapsed after (\d+) ms/g) || []).map((l) => +/(\d+) ms/.exec(l)[1]);
+(async () => {
+    {
+        // The timer: a refresh about every 200 ms, none while a lapse waits.
+        const { c, out, ev } = fake({ scene_lease: 500 });
+        c.sceneRef();
+        await new Promise((r) => setTimeout(r, 450));
+        const n = out.filter((o) => o.op === 'scene_refresh').length;
+        assert(n === 2, n + ' refreshes in 450 ms');
+        ev({ ev: 'scene_expired', epoch: 1 });
+        await new Promise((r) => setTimeout(r, 450));
+        assert.strictEqual(out.filter((o) => o.op === 'scene_refresh').length, n);
+        c.close();
+    }
+    const ctx = context(), service = await host(ctx, true);
+    const h = new Projection(ctx);
+    const refused = [], expired = [], states = new Map();
+    h.client.on('scene_refused', (op, ref, reason) => refused.push(op + ' ' + ref + ' ' + reason));
+    h.client.on('scene_expired', (e) => expired.push(e));
+    h.client.on('scene_layer', (ref, state) => states.set(ref, state));
+    let feed = null;
+    try {
+        h.start();
+        await until(() => h.client.ready && ctx.handlers.rawPositionData, 'ready');
+        assert.strictEqual(h.client.lease, 500, 'the service leases 3D composites');
+        ctx.clear();
+        ctx.emit('VehicleCondition', { statusConditionVehicle: 10 });
+        await until(() => h.programme.state === 'no-marker', 'idle');
+        ctx.settings.set('roadView', true);
+        await until(() => ctx.handlers.cyclicSceneUpdate, 'road subscription');
+        const start = Date.now();
+        feed = setInterval(() => ctx.emit('cyclicSceneUpdate', scene(Date.now() - start)), 50);
+        await until(() => h.drive3d.shown && h.drawn(), '3D road shown', 6000);
+        // Running: 200 ms refreshes hold the lease, no flapping.
+        await new Promise((r) => setTimeout(r, 2500));
+        assert.deepStrictEqual(expired, [], 'no lapse while the app runs');
+        assert.deepStrictEqual(lapses(service.log()), []);
+        assert(h.drive3d.shown);
+        // The app stalls for 900 ms: the service hides the scene 500 ms
+        // after the last renewal and says so with an epoch.
+        const t = Date.now();
+        while (Date.now() - t < 900) { /* stall */ }
+        await until(() => expired.length === 1, 'scene_expired', 1000);
+        const lapse = lapses(service.log());
+        assert.strictEqual(lapse.length, 1);
+        assert(lapse[0] >= 500 && lapse[0] < 700, 'hidden ' + lapse[0] + ' ms after the last renewal');
+        // Resumed by the epoch: made again and shown, nothing refused as a
+        // failure.
+        await until(() => /3D lease renewed at epoch 1/.test(service.log()), 'refresh with the epoch', 2000);
+        await until(() => h.drive3d.shown && states.get(h.drive3d.scene.driveLayer) === 'shown', 'shown again', 6000);
+        await new Promise((r) => setTimeout(r, 1500));
+        assert.deepStrictEqual(expired, [1], 'one lapse');
+        assert.strictEqual(lapses(service.log()).length, 1);
+        assert.deepStrictEqual(refused, [], 'the renderer takes the scene');
+        assert(h.drive3d.shown && !h.drive3d.off);
+        console.log('scene3d_lease ok');
+    } finally {
+        clearInterval(feed);
+        h.stop();
+        await service.close();
+        ctx.cleanup();
+    }
+})().catch((e) => { console.error(e); process.exit(1); });

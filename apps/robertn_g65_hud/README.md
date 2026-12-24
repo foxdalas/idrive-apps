@@ -268,6 +268,15 @@ display's uniform vectors (large instance sets are split across parts).
 A Cluster renderer without one of these features gets the older form,
 and the log says so once.
 
+A Cluster renderer that leases 3D composites (hello `scene_lease`) hides
+the scene when 500 ms pass without a renewal. While the scene has objects
+the client renews it every 200 ms (`scene_refresh`, skipped right after a
+heartbeat, which renews it too). After a lapse (`scene_expired`) the
+renderer refuses every update but drop, so the next frame drops the
+scene, answers with the lapse's epoch and makes the scene again from the
+current state, at the scene type it had. Refusals for the lapse are not
+counted as failures.
+
 Where the scene file and the G65 app's run-time settings disagree
 (colour tokens, dash pattern, the sizes of the route ribbon, lane-keeping
 lines, lane change arrow and ACC bracket, the icon's tilt),

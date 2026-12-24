@@ -19,15 +19,18 @@ const { Linked } = require('./camstate');
 const { trim } = require('./ribbon');
 
 const LANE = 3.5, CAP = 50, GEOMETRY = 200;
-const LSA = { maxOpacity: 1, hover: 0.075, thickness: 0.025, glowIntensity: 0.35, brightness: 1, edgeWidth: 0.01,
-    width: 0.25, glowFade: 5, fadeMax: 0.5, fadeMin: 0, hooOpacity: 1, hooEmerge: 2, hooOffsetZ: 0.1,
+// Shape values marked P are the profile's (profile.js).
+const P = require('./profile');
+const PL = P.value('lsa'), PA = P.value('alc');
+const LSA = { maxOpacity: 1, hover: 0.075, thickness: PL.thickness, glowIntensity: 0.35, brightness: 1, edgeWidth: PL.edgeWidth,
+    width: 0.25, glowFade: PL.glowFade, fadeMax: PL.fadeMax, fadeMin: 0, hooOpacity: 1, hooEmerge: 2, hooOffsetZ: 0.1,
     hooOffsetZTop: 0.75, emerge: 1, fadeMs: 500, growMsPerM: 14, tolerance: 3, emergencyOffset: 0.25 };
 // camera.lsaLine width factors (AppSettingsModel).
 const LSA_WIDTH = { DEFAULT: [1], MANEUVER: [2.1], PREVIEW: [1.8], HIGHWAY: [1.8] };
 const LCW = { offsetX: 0.05, scaleX: 1, width: 3, length: 30, fadeMs: 200 };
 const RGA = { hatchScale: 0.8, hatchAngle: 28, width: 2, lateral: 0.4857, fadeMs: 500, defaultLength: 200 };
-const ALC = { tipLength: 4, tipWidth: 4, tailWidth: 0.5, opacity: 1, tailX: -2, hover: 0.2, thickness: 0.075,
-    glowFade: 0.1, glowIntensity: 0.15, small: { curvature: 0.65, angle: 12.5, x: -9, z: 0.55 },
+const ALC = { tipLength: PA.tipLength, tipWidth: PA.tipWidth, tailWidth: PA.tailWidth, opacity: 1, tailX: -2,
+    hover: PA.hover, thickness: PA.thickness, glowFade: PA.glowFade, glowIntensity: PA.glowIntensity, small: { curvature: 0.65, angle: 12.5, x: -9, z: 0.55 },
     big: { x: -20 }, maxAngle: 20, ms: 500 };
 
 // Local smoothstep that also takes a falling edge (e0 > e1).
@@ -593,7 +596,8 @@ class Lateral {
     }
     // i: { lateral {left, right, nextLeft, nextRight}, style, lcw
     // ('LEFT'/'RIGHT'/'NONE'), emergency ('LEFT'/'RIGHT'/'NONE'),
-    // laneChange (G65 LaneChangeState), alg, scene, mask, path }.
+    // laneChange (G65 LaneChangeState), alg, scene, mask, path, lsa?,
+    // tip?, tail? }.
     update(i, now) {
         if (!this.lsa) return;
         const a = this.s.adapter, pack = this.s.pack;
@@ -605,10 +609,13 @@ class Lateral {
         sides.forEach(([own, next, dir, name], k) => {
             const no = k + 1, rec = this.st.side[k];
             const colour = lsaColour(i.lateral[own], i.lateral[next], i.style, i.emergency === name);
-            const L = colour === 'OFF' || i.scene === 'EMPTY' ? 0 : (k ? len.right : len.left);
+            // i.lsa (optional) gives the lines as the scene's interface
+            // does: { length, offset (|Position.z|, metres) }.
+            const L = colour === 'OFF' || i.scene === 'EMPTY' ? 0 : i.lsa ? i.lsa.length : (k ? len.right : len.left);
             const show = L > 0;
             if (show) {
-                const g = strip(i.path, dir * LANE / 2 - (k ? -base : base), L);
+                const half = i.lsa ? i.lsa.offset : LANE / 2;
+                const g = strip(i.path, dir * half - (k ? -base : base), L);
                 if (this._geometry(this.lsa, no, rec, g)) a.uniform(this.lsa, no, 'u_TotalCount', null, g.count);
                 const hr = rec.hoo || (rec.hoo = {});
                 if (this._geometry(this.hoo, no, hr, g)) a.uniform(this.hoo, no, 'u_TotalCount', null, g.count);
@@ -679,7 +686,10 @@ class Lateral {
     }
     _arrow(i, now) {
         const a = this.s.adapter, ar = arrow(i.laneChange, i.alg), st = this.st.alc;
-        const key = ar.visible ? ar.colour + ar.dir + ar.size : 'off';
+        // i.tip / i.tail: a lane-change target as the G65 inputs give it
+        // (Arrow.Tip / Arrow.Tail PositionX, PositionZ in scene axes);
+        // 030 has none, so the arrow takes its defaults.
+        const key = ar.visible ? ar.colour + ar.dir + ar.size + JSON.stringify([i.tip, i.tail]) : 'off';
         if (st.key === key) return;
         const was = st.key;
         st.key = key;
@@ -701,8 +711,13 @@ class Lateral {
         const sFrom = st.anim ? anim.sample(st.anim.shape, now - st.anim.start) : st.shape;
         // No lane-change target or progression on 030: the big tip sits
         // 20 m ahead on the next lane centre, heading along the lane.
-        const tip = ar.size === 'SMALL' ? [ALC.small.x, ALC.small.z * ar.dir, -ALC.small.angle * ar.dir, ALC.small.curvature]
-            : [ALC.big.x, LANE * ar.dir, 0, 1];
+        const tip = i.tip ? [i.tip[0], i.tip[1], 0, 1] : ar.size === 'SMALL' ?
+            [ALC.small.x, ALC.small.z * ar.dir, -ALC.small.angle * ar.dir, ALC.small.curvature] : [ALC.big.x, LANE * ar.dir, 0, 1];
+        const tail = i.tail || [ALC.tailX, 0];
+        if (JSON.stringify(tail) !== JSON.stringify(st.tail)) {
+            st.tail = tail;
+            a.uniform(this.alc, 1, 'u_start', 'vec2', tail);
+        }
         const shape = [ALC.tipLength, ALC.tipWidth, ALC.tailWidth, 1];
         st.anim = { tip: anim.eased(from, tip, ALC.ms), shape: anim.eased(sFrom, shape, ALC.ms), start: now };
         a.animateUniform(this.alc, 1, 1, 'u_tip', st.anim.tip);

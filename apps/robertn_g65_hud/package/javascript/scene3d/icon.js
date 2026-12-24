@@ -12,9 +12,10 @@
 const glsl = require('./glsl');
 const anim = require('./anim');
 const tokens = require('./tokens');
+const profile = require('./profile');
 
 const CFG = { yawScale: 0.2, steerScale: 0.1, turnLimit: 15, rollOnYaw: 0.2, exponent: 3, offset: 1,
-    tilt: -2, tiltMin: -20, tiltMax: 60, enableTurnAngleMovement: true, maxWarning: 70, upscale: 0.30,
+    tilt: profile.value('iconTilt'), tiltMin: -20, tiltMax: 60, enableTurnAngleMovement: true, maxWarning: 70, upscale: 0.30,
     shadowOpacity: 0.5, colorMs: 500 };
 // Width (ScaleZ), height (ScaleX), shadow offset X, shadow scale.
 const CAMERA = { DEFAULT: [0.55, 0.70, -1.0, 1], MANEUVER: [0.85, 0.67, 0.5, 1], PREVIEW: [0.80, 1.00, -0.3, 1],
@@ -123,7 +124,9 @@ out vec2 v_uv;
 vec3 rotY(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z); }
 vec3 rotZ(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(c * p.x - s * p.y, s * p.x + c * p.y, p.z); }
 void main() {
-    // Shadow node: scale (4, 0, 9), turned 90° about Y, at (−1.3, 0.25, 0).
+    // Shadow node: scale (4, 0, 9), turned 90° about Y, at (−1.3, 0.25, 0),
+    // under SCALE_Shadow (Shadow.Scale times the icon's scale) and
+    // OFFSET_Shadow (Shadow.Offset), both under PITCH and YAW.
     vec3 p = rotY(A_POS * vec3(4.0, 0.0, 9.0), radians(90.0)) + vec3(-1.3, 0.25, 0.0);
     p *= vec3(u_icon2.x * u_icon1.y, 1.0, u_icon2.y * u_icon1.x);
     p += vec3(u_icon1.z, 0.0, u_icon1.w);
@@ -141,8 +144,10 @@ uniform sampler2D u_AlphaMap;
 in vec2 v_uv;
 out vec4 o_color;
 void main() {
+    // UV.x on [-1, 1] for the map too: its mirrored wrap makes the
+    // shadow symmetric about the icon's axis.
     float x = 2.0 * v_uv.x - 1.0;
-    float a = texture(u_AlphaMap, v_uv).r * (1.0 - smoothstep(0.2, 1.0, abs(0.5 * x + clamp(u_icon0.x / 40.0, -0.5, 0.5))));
+    float a = texture(u_AlphaMap, vec2(x, v_uv.y)).r * (1.0 - smoothstep(0.2, 1.0, abs(0.5 * x + clamp(u_icon0.x / 40.0, -0.5, 0.5))));
     o_color = vec4(u_BaseColor, a * u_icon2.z * u_icon2.w);
 }
 `;
@@ -180,7 +185,7 @@ class Icon {
         const r = this.camRange || { from: CAMERA[st.camera], to: CAMERA[st.camera] };
         const cam = r.from.map((f, j) => f + (r.to[j] - f) * (st.camX === undefined ? 1 : st.camX));
         return {
-            u_icon0: [st.turn, CFG.rollOnYaw * st.turn, clamp(CFG.tilt, CFG.tiltMin, CFG.tiltMax), 0],
+            u_icon0: [st.turn, CFG.rollOnYaw * st.turn, clamp(st.pitch === undefined ? CFG.tilt : st.pitch, CFG.tiltMin, CFG.tiltMax), 0],
             u_icon1: [cam[0] * up, cam[1] * up, cam[2], 0],
             u_icon2: [cam[3], cam[3], st.opacity, CFG.shadowOpacity]
         };
@@ -231,6 +236,9 @@ class Icon {
         st.w = i.warningLevel || 0;
         st.colorize = colorize(i.keepDistance, i.lateral, st.w);
         st.opacity = i.takeover ? 0 : 1;
+        // i.pitch: the icon's PitchAngle as given (degrees); else the
+        // app's tilt.
+        st.pitch = i.pitch;
         this._apply(0, now);
     }
     // A camera step (camstate.js result): the per-camera scales follow

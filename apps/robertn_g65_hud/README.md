@@ -232,9 +232,8 @@ invalid frame or Road view off).
 ## The 3D road scene
 
 The scene is our implementation of the G65 sHUD driving scene
-(`package/javascript/scene3d/`): the elements, their colours (the G65
-tokens in `hud/palette.json` first), sizes, lengths, fades and timings are
-the G65's; the shaders are our own GLSL ES 3.00 written from the G65
+(`package/javascript/scene3d/`): the elements, their colours, sizes,
+lengths, fades and timings are the G65's; the shaders are our own GLSL ES 3.00 written from the G65
 maths. The CPU only sends what changed: lengths grow, opacities fade, the
 camera moves and the road follows the car by renderer animations. The
 whole scene is dropped while the HUD shows nothing of ours (off, another
@@ -269,9 +268,23 @@ display's uniform vectors (large instance sets are split across parts).
 A Cluster renderer without one of these features gets the older form,
 and the log says so once.
 
+Where the scene file and the G65 app's run-time settings disagree
+(colour tokens, dash pattern, the sizes of the route ribbon, lane-keeping
+lines, lane change arrow and ACC bracket, the icon's tilt),
+`scene3d/profile.js` picks one source for all of them. It picks the
+scene file's values: reference pictures of the G65 scene show those, and
+nothing shows the app's.
+
 `node tools/preview3d.js <dir>` renders approximate previews of the scene
 with a headless Chromium (WebGL2): useful for review, not a reference for
-the car's colours or anti-aliasing.
+the car's anti-aliasing.
+
+`node tools/parity3d.js <reference dir> [out dir]` renders our scene from
+the inputs of reference captures of the G65 scene (800 x 240, each state
+a JSON of interface inputs and road rows) and prints how far each state
+is from the reference picture. `test/scene3d_parity.js` holds the scene to
+numbers taken from those pictures (`test/parity3d/`), and compares every
+pixel when `G65_PARITY_DIR` names them.
 
 ## Read the HUD log
 

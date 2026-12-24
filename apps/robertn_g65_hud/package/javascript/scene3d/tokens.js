@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
-// Scene colour tokens the G65 app patches into Interface_ColorTokens at
-// run time. The app's G65 palette (tokens030.js, hud/palette.json, the
-// theme every G65 overlay uses) comes first; tokens it does not export
-// come from the table below (scene-spec Part E A.4, A.5); the scene
-// file's own defaults are only the last fallback. Which theme the
-// driver has picked is not on the 030 bus.
+// Scene colour tokens (Interface_ColorTokens). With the 'scene' profile
+// (profile.js) the scene file's own values come first, as the reference
+// captures of the G65 scene show them; with 'app', the app's G65 palette
+// (tokens030.js) first. The table below (scene-spec Part E A.4, A.5)
+// fills what neither has. Which theme the driver has picked is not on
+// the 030 bus.
 const tokens030 = require('../tokens030');
+const profile = require('./profile');
 const THEME = tokens030.DEFAULT;
 const argb = (h) => [((h >>> 16) & 255) / 255, ((h >>> 8) & 255) / 255, (h & 255) / 255, ((h >>> 24) & 255) / 255];
 // ColorTokens paths (as the scene names them) and their token values.
@@ -42,14 +43,16 @@ function iconSets() {
     for (const set of ['Blue', 'Green', 'Yellow', 'Red']) for (const h of ICON[set]) out.push.apply(out, argb(0xFF000000 | h).slice(0, 3));
     return out;
 }
-// The token for a ColorTokens path, else the scene file's default.
+// The token for a ColorTokens path, in the profile's order.
 function token(pack, path) {
-    const app = tokens030.token(path.toLowerCase().replace(/\./g, '_'));
-    if (Array.isArray(app)) return app.map((v) => v / 255);
-    if (SCENE[path] !== undefined) return argb(SCENE[path]);
     let o = pack.data().interfaces['sHUD_Driving.Interface_ColorTokens'];
     for (const k of path.split('.')) o = o && o[k];
-    if (!Array.isArray(o)) throw new Error('no colour token ' + path);
-    return o.length === 3 ? o.concat([1]) : o;
+    const scene = Array.isArray(o) ? (o.length === 3 ? o.concat([1]) : o) : null;
+    const a = tokens030.token(path.toLowerCase().replace(/\./g, '_'));
+    const app = Array.isArray(a) ? a.map((v) => v / 255) : null;
+    const v = profile.value('sceneTokensFirst') ? scene || app : app || scene;
+    if (v) return v;
+    if (SCENE[path] !== undefined) return argb(SCENE[path]);
+    throw new Error('no colour token ' + path);
 }
 module.exports = { THEME, SCENE, ICON, iconSets, token, argb };

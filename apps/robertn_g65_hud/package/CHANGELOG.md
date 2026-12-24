@@ -120,6 +120,13 @@ fails or the Cluster renderer refuses it, only the 3D road goes; the
 rest of the HUD keeps running. The app reports the road view as shown
 only once the HUD really shows it.
 
+The 3D road view now looks as the G65 scene draws it: the dark blue
+road, lane lines with the G65's dash pattern, the edges fading into the
+screen's border, the narrower route ribbon, the slimmer lane-keeping
+lines and lane change arrow, the brighter ACC car, and the icon's shadow
+under it. A test compares the scene with reference pictures of the G65
+scene.
+
 ## 0.2.8
 
 The turn's approach phase now follows BMW navigation's guiding step, as

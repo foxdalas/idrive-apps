@@ -45,15 +45,19 @@ assert.strictEqual(body.length, 17 + 4 * 5 * 4 + 6 * 2);
 assert.deepStrictEqual([body.readUInt32LE(0), body.readUInt32LE(4), body.readUInt32LE(8), body.readUInt32LE(12), body[16]], [7, 2, 4, 6, 2]);
 
 // The generic road: one 3.5 m lane from 200 m behind to 150 m ahead,
-// SOLID ShudHigh markings 0.275 m wide, 0.10 m ridge, phase −26.04 m.
+// SOLID markings 0.275 m wide, 0.10 m ridge, phase −(gap / 2)·(T / 18)
+// for the profile's dash period T (scene: 9 m, 0.333 painted).
+const D = road.CONFIG.dashLength, G = road.CONFIG.dashSpacing, TD = D + G, PH = -(G / 2) * (TD / 18);
 const m = road.build(road.staticModel(150));
 assert.deepStrictEqual([m.lanes.length, m.background.length, m.markings.length, m.highlight.length], [2, 4, 4, 1]);
 const mk = m.markings[0];
 assert.deepStrictEqual(mk.slice(0, 2), [200, 1.75]);
-near(mk[8], 0.1); assert.strictEqual(mk[9], road.MARK.Solid + 100);   // outer near(mk[10], 200); near(mk[11], 0.275); near(mk[12], -26.0417);
-near(m.markings[1][12], -26.0417 + 200);
-assert.strictEqual(road.dashScale('DASHED', 100), 112.5 / 100);
-assert.strictEqual(road.dashScale('DASHED', 120), 112.5 / 120);
+near(mk[8], 0.1); assert.strictEqual(mk[9], road.MARK.Solid + 100);   // outer near(mk[10], 200); near(mk[11], 0.275); near(mk[12], PH);
+near(m.markings[1][12], PH + 200);
+// Whole periods, rounded to the nearer one.
+const whole = (L) => (L - L % TD + (L % TD > TD / 2 ? TD : 0)) / L;
+near(road.dashScale('DASHED', 100), whole(100));
+near(road.dashScale('DASHED', 120), whole(120));
 
 // Scene types (Part C §6.1): EMPTY → STATIC over 1 s; STATIC → DYNAMIC
 // through 700 ms of TRANSIENT; BASIC in 200 ms.

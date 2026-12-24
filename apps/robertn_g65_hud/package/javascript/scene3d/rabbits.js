@@ -29,8 +29,11 @@ function vehicleId(classification) {
     const name = typeof classification === 'number' ? ORDINAL[classification] : classification;
     return CLASS030[name] || 1;
 }
-const CFG = { laneWidth: 3.5, minDistance: 11.75, maxDistance: 95, markerLength: 9, markerWidth: 2, thickness: 0.1,
-    hover: 0.075, scaleRange: [0.25, 1], glowFade: 3, glowIntensity: 0.35, blinkMs: 500 };
+// The ACC target bracket's size and glow are the profile's (profile.js).
+const MK = require('./profile').value('accTarget');
+const CFG = { laneWidth: 3.5, minDistance: 11.75, maxDistance: 95, markerLength: MK.length, markerWidth: MK.width,
+    thickness: MK.thickness, hover: MK.hover, scaleRange: [0.25, 1], glowFade: MK.glowFade, glowIntensity: MK.glowIntensity,
+    blinkMs: 500 };
 // MarkedState → marker colour, body colour, blinking (§1.5).
 function marker(state) {
     switch (state) {
@@ -76,9 +79,9 @@ void main() {
     vec3 n = normalize(rotY(A_NRM, h + radians(u_pose.z)));
     vec4 eye = g65Eye();
     vec3 nv = g65ViewDir(n, eye.w);
-    // The view axis reflected about the normal, back in the scene, then
-    // in the reflection map's axes (−x, z, −y).
-    vec3 r = reflect(vec3(0.0, 0.0, -1.0), nv);
+    // The view axis (0, 0, 1) reflected about the normal, back in the
+    // scene, then in the reflection map's axes (−x, z, −y).
+    vec3 r = reflect(vec3(0.0, 0.0, 1.0), nv);
     float cb = cos(eye.w), sb = sin(eye.w);
     vec3 rw = vec3(r.y * -sb + r.z * cb, r.y * cb + r.z * sb, -r.x);
     v_cn = normalize(vec3(-rw.x, rw.z, -rw.y));
@@ -348,7 +351,9 @@ class Rabbits {
             const bodyV = [bright, 1, st.body === 'RED' ? 1 : 0, st.body === 'YELLOW' ? 1 : 0];
             for (const no of slot.parts) this._send(slot, no, 'u_place', placeV);
             this._body(slot, bodyV, st.blink);
-            const ends = ROLE[i] === 'main' ? 1 : 2;
+            // Bracket ends (0 front, 1 rear, 2 both): the app's table, or
+            // o.ends as given (the scene's interface default is both).
+            const ends = o.ends !== undefined ? o.ends : ROLE[i] === 'main' ? 1 : 2;
             const markerOn = st.marker !== 'NONE';
             this._send(slot, 2, 'u_mk', [CFG.markerLength * scale, CFG.markerWidth * scale, CFG.thickness, CFG.hover]);
             this._send(slot, 2, 'u_mk2', [ends, CFG.scaleRange[0], CFG.scaleRange[1], 0]);

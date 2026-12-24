@@ -22,7 +22,7 @@ assert.strictEqual(L.lsaColour('INACTIVE', 'WARNING', 'NORMAL', false), 'WARNING
 assert.strictEqual(L.lsaColour('INACTIVE', 'INACTIVE', 'NORMAL', false), 'OFF');
 // The mixer gives the ADAS tokens.
 const green = L.lsaMix(pack, 'ACTIVE', 'edge'), yellow = L.lsaMix(pack, 'WARNING', 'surface');
-assert.ok(green[1] > 0.9 && green[0] < 0.5, 'active edge green: ' + green);
+assert.ok(green[1] > 0.9 && green[1] > green[0] + 0.2 && green[2] < 0.1, 'active edge green: ' + green);
 assert.ok(yellow[0] > 0.9 && yellow[2] < 0.1, 'warning surface yellow: ' + yellow);
 // Arrow (§6.2) and the 030 lane-change mapping.
 assert.deepStrictEqual(L.arrow('ACTIVE_LEFT', 'OFF'), { visible: true, colour: 'GREEN', dir: 1, size: 'BIG' });
@@ -89,7 +89,11 @@ if (preview.chrome()) {
     const r = scenes.run(scenes.SCENES.find((x) => x.name === 'lsa-alc'));
     assert.deepStrictEqual(r.errors, []);
     const px = (x, y) => Array.from(r.rgba.slice((y * 800 + x) * 4, (y * 800 + x) * 4 + 3));
-    const right = px(442, 180), arrowPx = px(300, 165);
+    // The right line's brightest pixel across it (its edges are the
+    // bright part, its surface translucent).
+    let right = [0, 0, 0];
+    for (let x = 430; x <= 452; ++x) if (px(x, 180)[0] > right[0]) right = px(x, 180);
+    const arrowPx = px(300, 165);
     assert.ok(right[0] > 150 && right[1] > 120 && right[2] < 90, 'yellow right line: ' + right);
     assert.ok(arrowPx[1] > 150 && arrowPx[1] > arrowPx[0] + 40, 'green arrow: ' + arrowPx);
 } else console.log('scene3d_lateral: no headless Chromium, render check skipped');

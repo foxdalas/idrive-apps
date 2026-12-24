@@ -47,7 +47,7 @@ class Scene3D {
         this.pack = pack.open(file);
         this.adapter = new Adapter(client, this.log);
         this.state = { wscale: WSCALE.DEFAULT.concat([0]), camState: 'DEFAULT', camera: camera.params(camera.STATES.DEFAULT), pose: [0, 0, 0], brightness: 0, scene: 'EMPTY',
-            colorize: [0, 0, 0], mask: 'NO_MASK', road: null, roadFading: 'dynamic' };
+            colorize: [0, 0, 0], mask: 'NO_MASK', road: null, roadFading: 'dynamic', vignette: 1, maskAll: 0, screenMask: SETTINGS.screenMask.visible };
         this.built = false;
         this.gaps = new (require('./gaps').Gaps)(this.log);
         const { Icon } = require('./icon');
@@ -118,6 +118,7 @@ class Scene3D {
         this.textures = new Map();
         this._buildComposites();
         for (const e of this.elements) e.build();
+        this._buildVignette();
         // The road's parts come with the road; the preflight makes one of each.
         if (a.dry) for (const e of road.ELEMENTS) this._roadPart(e, this._roadLayer(e), 0);
     }
@@ -135,7 +136,7 @@ class Scene3D {
         a.link(this.maskLayer, 1, 'u_pose', this.poseVal);
         a.bind(this.maskLayer.ref, 1, 'u_road', this.canvasR);
         const s = SETTINGS.screenMask;
-        this._uniforms(this.maskLayer, 1, { u_IsSceneMask: [s.visible], u_GradientLength: [s.gradientLength],
+        this._uniforms(this.maskLayer, 1, { u_IsSceneMask: [this.state.screenMask], u_GradientLength: [s.gradientLength],
             u_MaskPositionY: [s.positionY], u_SceneMaskOpacity: [s.opacity] });
         a.geometry(this.maskLayer, 1, this.pack.mesh(el.mesh));
         this.maskWidth = null;
@@ -147,6 +148,31 @@ class Scene3D {
             blend_src_alpha: st.blend_src_alpha, blend_dst_alpha: st.blend_dst_alpha, blend_op: st.blend_op,
             blend_op_alpha: st.blend_op_alpha });
         a.bind(this.driveLayer, 0, 'u_drive', this.canvasD);
+    }
+    // The vignette (compose.js R352) in the driving canvas at its G65
+    // order 420: Interface_Vignette Opacity vignetteOpacityShud 1, Scale
+    // (1, 1) inverted by its logic, Offset (0, 0), mirrored; MaskAll
+    // follows the scene type (sceneType()).
+    _buildVignette() {
+        const a = this.adapter, el = this.pack.element('Vignette_sHUD/TRANSFORM_Vignette01/Vignette'), u = el.uniforms;
+        const l = this.vignetteLayer = a.mesh({ canvas: this.canvasD, class: 'content', z: 420 });
+        a.part(l, 1, { vs: compose.VIGNETTE_VS, fs: compose.VIGNETTE_FS, state: el.state, use: { Position: 'xyz' } });
+        const inv = (v) => v.map((x) => (x ? 1 / x : 0));
+        this._uniforms(l, 1, { u_Scale: inv(u.u_Scale.value), u_Offset: u.u_Offset.value, u_IsMirrored: [u.u_IsMirrored.value ? 1 : 0] });
+        a.bind(l.ref, 1, 'u_VignetteTexture', this.texture('T_Vignette_sHUD_Mask01'));
+        a.geometry(l, 1, compose.VIGNETTE_QUAD);
+        a.animateUniform(l, 1, 1, 'u_Opacity', [[0, this.state.vignette]]);
+        a.animateUniform(l, 1, 2, 'u_SceneMask', [[0, this.state.maskAll || 0]]);
+    }
+    // Vignette opacity (Interface_Vignette Opacity), at once.
+    vignette(v) {
+        this.state.vignette = v;
+        if (this.built) this.adapter.animateUniform(this.vignetteLayer, 1, 1, 'u_Opacity', [[0, v]]);
+    }
+    // The screen mask at the top of the frame (RoadMasking.ScreenMask.Visibility).
+    screenMask(on) {
+        this.state.screenMask = on ? 1 : 0;
+        if (this.built) this._uniforms(this.maskLayer, 1, { u_IsSceneMask: [this.state.screenMask] });
     }
     _uniforms(layer, no, dict) {
         for (const n of Object.keys(dict)) {
@@ -209,6 +235,10 @@ class Scene3D {
         this.state.brightness = to;
         this.brightAnim = { keys: anim.eased([at], [to], ms), start: now };
         if (this.built) this.adapter.animate(this.brightVal, 1, this.brightAnim.keys);
+    }
+    _maskAllAt(now) {
+        const m = this.maskAllAnim;
+        return m ? anim.sample(m.keys, now - m.start)[0] : this.state.maskAll || 0;
     }
     _brightAt(now) {
         const b = this.brightAnim;
@@ -331,7 +361,12 @@ class Scene3D {
     // cleared once an EMPTY fade is over.
     sceneType(s, now) {
         this.state.scene = s.type;
-        this.state.maskAll = s.maskAll;
+        // MaskAll towards the scene's value over its duration, from where
+        // it is (restart from current).
+        const from = this._maskAllAt(now), to = s.maskAll || 0;
+        this.maskAllAnim = { keys: anim.eased([from], [to], s.ms || 0), start: now };
+        this.state.maskAll = to;
+        if (this.built) this.adapter.animateUniform(this.vignetteLayer, 1, 2, 'u_SceneMask', this.maskAllAnim.keys);
         this.clearAt = null;
         if (s.type === 'STATIC' || s.type === 'BASIC') {
             this.pose([0, 0, 0], 0);

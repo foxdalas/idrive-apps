@@ -10,8 +10,10 @@ const glsl = require('./glsl');
 const anim = require('./anim');
 const spline = require('./spline');
 const tokens = require('./tokens');
+const RIB = require('./profile').value('guiding');
 
-const CFG = { width: 0.8, thickness: 0.2, hover: 0.1, brightness: 1, highlightLength: 0.15, growSpeed: 150,
+// Width and thickness are the profile's (profile.js).
+const CFG = { width: RIB.width, thickness: RIB.thickness, hover: 0.1, brightness: 1, highlightLength: 0.15, growSpeed: 150,
     tolerance: 1, fade: 2, laneChangeMs: 2500, laneChangeLength: 100, shortLength: 9, finalOffset: 1,
     pointRadius: 0.28, pointScaleX: 5, maxPieces: 200 };
 // G65's 200 pieces in slices: three vec4 arrays of 67 fit the display's
@@ -216,24 +218,34 @@ class Ribbon {
     update(i, now) {
         if (!this.layer) return;
         const a = this.s.adapter;
-        const want = !!(i.visible && i.path && i.path.length > 1);
+        // i.pieces: the route as cubic pieces (SAND control points, with
+        // i.lengths their lengths), as the G65's Guiding rows carry it;
+        // else the polyline i.path, cut to the ribbon length and splined.
+        const want = !!(i.visible && ((i.pieces && i.pieces.length) || (i.path && i.path.length > 1)));
         let shown = null;
         if (want) {
-            const chainLen = i.path.reduce((s, p, k) => k ? s + Math.hypot(p[0] - i.path[k - 1][0], p[1] - i.path[k - 1][1]) : 0, 0);
-            const L = ribbonLength(chainLen, i.route || {});
-            const pts = trim(i.path, L);
+            let pts, given = null;
+            if (i.pieces && i.pieces.length) {
+                given = i.pieces.slice(0, CFG.maxPieces);
+                pts = [];
+                for (const p of given) for (let k = pts.length ? 1 : 0; k <= 16; ++k) pts.push(spline.at(p, k / 16));
+            } else {
+                const chainLen = i.path.reduce((s, p, k) => k ? s + Math.hypot(p[0] - i.path[k - 1][0], p[1] - i.path[k - 1][1]) : 0, 0);
+                pts = trim(i.path, ribbonLength(chainLen, i.route || {}));
+            }
             shown = pts;
             const key = JSON.stringify(pts.map((p) => p.map((v) => Math.round(v * 100) / 100)));
             if (key !== this.key) {
                 this.key = key;
-                const pieces = (pts.length === 2 ? [spline.straight(pts[0], pts[1])] : spline.chain(pts)).slice(0, CFG.maxPieces);
+                const pieces = given || (pts.length === 2 ? [spline.straight(pts[0], pts[1])] : spline.chain(pts)).slice(0, CFG.maxPieces);
                 const i0 = [], i1 = [], i2 = [];
                 let acc = 0;
-                for (const p of pieces) {
+                for (let n = 0; n < pieces.length; ++n) {
+                    const p = pieces[n];
                     const q = p.map((v) => [-v[0], v[1]]);
                     i0.push(q[0][0], q[0][1], q[1][0], q[1][1]);
                     i1.push(q[2][0], q[2][1], q[3][0], q[3][1]);
-                    const l = spline.chord(p);
+                    const l = given && i.lengths ? i.lengths[n] : spline.chord(p);
                     i2.push(l, acc, 0, 0);
                     acc += l;
                 }

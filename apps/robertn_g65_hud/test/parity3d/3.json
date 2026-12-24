@@ -1,0 +1,448 @@
+{
+  "inputs": {
+    "RoadSegments.Common_Settings.Enabled": true,
+    "RoadSegments.Common_Settings.Visibility": true,
+    "RoadSegments.Common_Settings.BoundaryBG.Width": 1,
+    "RoadSegments.Common_Settings.BoundaryBG.WidthExtension": -1,
+    "RoadSegments.Common_Settings.BoundaryBG.Gradient": 1,
+    "RoadSegments.TotalCount.LaneSegments": 3,
+    "RoadSegments.TotalCount.BoundaryMarkings": 4,
+    "RoadSegments.TotalCount.BoundaryBG": 4,
+    "RoadMasking.TotalCount": 0,
+    "RoadMasking.EnablePathMasking": false,
+    "IconicElement.ManualDrive.ScaleX": 0.7,
+    "IconicElement.ManualDrive.ScaleZ": 0.55,
+    "IconicElement.ManualDrive.Shadow.Opacity": 0.5,
+    "IconicElement.ManualDrive.Shadow.OffsetX": -1,
+    "RoadSpotLights.ColorMasking.Gradient": [
+      -1,
+      -1
+    ],
+    "RoadMasking.ScreenMask.Visibility": true,
+    "RoadMasking.ScreenMask.PositionY": 13,
+    "RoadMasking.ScreenMask.GradientLength": 50,
+    "RoadSpotLights.Mask.Scale": [
+      1,
+      0.5
+    ],
+    "RoadSpotLights.Mask.Fading": [
+      1,
+      2
+    ],
+    "CAM_CRANE_RIG.CraneGimbal.Distance": 83.257344,
+    "CAM_CRANE_RIG.CraneGimbal.Pitch": 4.49013,
+    "CAM_CRANE_RIG.CraneGimbal.Origin": [
+      -22.44642,
+      0,
+      0
+    ],
+    "CAM_CRANE_RIG.Frustum.HorizontalFOV": 20.40794,
+    "Rabbits.Rabbit.1.RabbitObject.Vehicle_ID": 1,
+    "Rabbits.Rabbit.1.RabbitObject.PositionX": -40,
+    "Rabbits.Rabbit.1.RabbitObject.PositionZ": 0,
+    "Rabbits.Rabbit.1.RabbitObject.Opacity": 1,
+    "Rabbits.Rabbit.1.RabbitObject.Length": 4.73,
+    "Rabbits.Rabbit.1.ACC_Target.Opacity": 1
+  },
+  "buffers": {
+    "VertexBuffer_RoadSegments_Lane_b_CP_Left0": [
+      [
+        10,
+        0,
+        5.4
+      ],
+      [
+        10,
+        0,
+        1.8
+      ],
+      [
+        10,
+        0,
+        -1.8
+      ]
+    ],
+    "VertexBuffer_RoadSegments_Lane_b_CP_Right0": [
+      [
+        10,
+        0,
+        1.8
+      ],
+      [
+        10,
+        0,
+        -1.8
+      ],
+      [
+        10,
+        0,
+        -5.4
+      ]
+    ],
+    "VertexBuffer_RoadSegments_Boundary_b_CP0": [
+      [
+        10,
+        0,
+        5.4
+      ],
+      [
+        10,
+        0,
+        1.8
+      ],
+      [
+        10,
+        0,
+        -1.8
+      ],
+      [
+        10,
+        0,
+        -5.4
+      ]
+    ],
+    "VertexBuffer_RoadSegments_Markings_b_CP0": [
+      [
+        10,
+        0,
+        5.4
+      ],
+      [
+        10,
+        0,
+        1.8
+      ],
+      [
+        10,
+        0,
+        -1.8
+      ],
+      [
+        10,
+        0,
+        -5.4
+      ]
+    ],
+    "VertexBuffer_RoadMasking_b_CP0": [
+      [
+        10,
+        0
+      ]
+    ],
+    "VertexBuffer_RoadSegments_Lane_b_CP_Left1": [
+      [
+        -50,
+        0,
+        5.4
+      ],
+      [
+        -50,
+        0,
+        1.8
+      ],
+      [
+        -50,
+        0,
+        -1.8
+      ]
+    ],
+    "VertexBuffer_RoadSegments_Lane_b_CP_Right1": [
+      [
+        -50,
+        0,
+        1.8
+      ],
+      [
+        -50,
+        0,
+        -1.8
+      ],
+      [
+        -50,
+        0,
+        -5.4
+      ]
+    ],
+    "VertexBuffer_RoadSegments_Boundary_b_CP1": [
+      [
+        -50,
+        0,
+        5.4
+      ],
+      [
+        -50,
+        0,
+        1.8
+      ],
+      [
+        -50,
+        0,
+        -1.8
+      ],
+      [
+        -50,
+        0,
+        -5.4
+      ]
+    ],
+    "VertexBuffer_RoadSegments_Markings_b_CP1": [
+      [
+        -50,
+        0,
+        5.4
+      ],
+      [
+        -50,
+        0,
+        1.8
+      ],
+      [
+        -50,
+        0,
+        -1.8
+      ],
+      [
+        -50,
+        0,
+        -5.4
+      ]
+    ],
+    "VertexBuffer_RoadMasking_b_CP1": [
+      [
+        -50,
+        0
+      ]
+    ],
+    "VertexBuffer_RoadSegments_Lane_b_CP_Left2": [
+      [
+        -110,
+        0,
+        5.4
+      ],
+      [
+        -110,
+        0,
+        1.8
+      ],
+      [
+        -110,
+        0,
+        -1.8
+      ]
+    ],
+    "VertexBuffer_RoadSegments_Lane_b_CP_Right2": [
+      [
+        -110,
+        0,
+        1.8
+      ],
+      [
+        -110,
+        0,
+        -1.8
+      ],
+      [
+        -110,
+        0,
+        -5.4
+      ]
+    ],
+    "VertexBuffer_RoadSegments_Boundary_b_CP2": [
+      [
+        -110,
+        0,
+        5.4
+      ],
+      [
+        -110,
+        0,
+        1.8
+      ],
+      [
+        -110,
+        0,
+        -1.8
+      ],
+      [
+        -110,
+        0,
+        -5.4
+      ]
+    ],
+    "VertexBuffer_RoadSegments_Markings_b_CP2": [
+      [
+        -110,
+        0,
+        5.4
+      ],
+      [
+        -110,
+        0,
+        1.8
+      ],
+      [
+        -110,
+        0,
+        -1.8
+      ],
+      [
+        -110,
+        0,
+        -5.4
+      ]
+    ],
+    "VertexBuffer_RoadMasking_b_CP2": [
+      [
+        -110,
+        0
+      ]
+    ],
+    "VertexBuffer_RoadSegments_Lane_b_CP_Left3": [
+      [
+        -170,
+        0,
+        5.4
+      ],
+      [
+        -170,
+        0,
+        1.8
+      ],
+      [
+        -170,
+        0,
+        -1.8
+      ]
+    ],
+    "VertexBuffer_RoadSegments_Lane_b_CP_Right3": [
+      [
+        -170,
+        0,
+        1.8
+      ],
+      [
+        -170,
+        0,
+        -1.8
+      ],
+      [
+        -170,
+        0,
+        -5.4
+      ]
+    ],
+    "VertexBuffer_RoadSegments_Boundary_b_CP3": [
+      [
+        -170,
+        0,
+        5.4
+      ],
+      [
+        -170,
+        0,
+        1.8
+      ],
+      [
+        -170,
+        0,
+        -1.8
+      ],
+      [
+        -170,
+        0,
+        -5.4
+      ]
+    ],
+    "VertexBuffer_RoadSegments_Markings_b_CP3": [
+      [
+        -170,
+        0,
+        5.4
+      ],
+      [
+        -170,
+        0,
+        1.8
+      ],
+      [
+        -170,
+        0,
+        -1.8
+      ],
+      [
+        -170,
+        0,
+        -5.4
+      ]
+    ],
+    "VertexBuffer_RoadMasking_b_CP3": [
+      [
+        -170,
+        0
+      ]
+    ],
+    "VertexBuffer_RoadSegments_Markings_b_Dash_Type": [
+      2,
+      1,
+      1,
+      2
+    ],
+    "VertexBuffer_RoadSegments_Markings_b_Dash_Length": [
+      180,
+      180,
+      180,
+      180
+    ],
+    "VertexBuffer_RoadSegments_Markings_b_Dash_Width": [
+      0.18,
+      0.18,
+      0.18,
+      0.18
+    ],
+    "VertexBuffer_RoadSegments_Markings_b_Dash_Offset": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "VertexBuffer_RoadSegments_Markings_b_DoubleBorderGap": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "VertexBuffer_RoadSegments_Markings_b_ColorizeConstruction": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "VertexBuffer_RoadSegments_Markings_b_Dash_Angle": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "VertexBuffer_RoadMasking_b_EndFade": [
+      [
+        0,
+        1
+      ]
+    ],
+    "VertexBuffer_RoadMasking_b_StartFade": [
+      [
+        0,
+        1
+      ]
+    ],
+    "VertexBuffer_RoadMasking_b_WidthEnd": [
+      18
+    ],
+    "VertexBuffer_RoadMasking_b_WidthStart": [
+      18
+    ],
+    "VertexBuffer_RoadMasking_b_FadeEdges": [
+      0.67
+    ]
+  }
+}

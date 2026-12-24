@@ -14,12 +14,15 @@
 // A piece is four [x, y] control points (spline.js).
 const spline = require('./spline');
 const glsl = require('./glsl');
+const profile = require('./profile');
 
 // SHUD road configuration (Part C §3.5, ShudHigh: the lane-level road the
-// slope filter serves; the app's lane-marking settings default to it).
+// slope filter serves; the app's lane-marking settings default to it). The
+// dash pattern is the profile's (profile.js: the scene's 9 m period or
+// ShudHigh's 12.5 m dash and 25 m gap).
 const CONFIG = {
     markingWidth: 0.275, backgroundWidth: 1.0, doubleScale: 2.75, outerScale: 1.0, innerScale: 1.0,
-    solidHeight: 0.10, dashedHeight: 0.0, dashLength: 12.5, dashSpacing: 25, dashGradient: 0,
+    solidHeight: 0.10, dashedHeight: 0.0, dashLength: profile.value('dash').length, dashSpacing: profile.value('dash').spacing, dashGradient: 0,
     dashedType: 'Dashed', separatorType: 'Solid', showBackground: true, laneWidth: 3.5
 };
 // SAND boundary type → marking type (RamsesLaneMarkingType values).
@@ -80,9 +83,11 @@ function build(model) {
         const pieces = b.pieces.filter((p) => !spline.degraded(p));
         const total = pieces.reduce((s, p) => s + spline.chord(p), 0);
         const s = dashScale(b.type, total);
-        const width = CONFIG.markingWidth * widthScale(b.type, b.outer);
+        // A row may carry its own width and dash offset (as the scene's
+        // marking rows do); else the configuration's.
+        const width = b.width !== undefined ? b.width : CONFIG.markingWidth * widthScale(b.type, b.outer);
         const height = DASHED.has(type) ? CONFIG.dashedHeight : CONFIG.solidHeight;
-        let offset = -(CONFIG.dashSpacing / 2) * ((CONFIG.dashLength + CONFIG.dashSpacing) / 18) * s;
+        let offset = b.offset !== undefined ? b.offset : -(CONFIG.dashSpacing / 2) * ((CONFIG.dashLength + CONFIG.dashSpacing) / 18) * s;
         for (const p of pieces) {
             const q = p.map(scene), cp = [q[0][0], q[0][1], q[1][0], q[1][1], q[2][0], q[2][1], q[3][0], q[3][1]];
             if (CONFIG.showBackground) bg.push(cp);

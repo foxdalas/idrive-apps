@@ -100,6 +100,40 @@ void main() {
     gl_Position = u_mvp * vec4(a_position, 0.0, 1.0);
 }
 `;
+// R352 Vignette (scene-spec Part D): a full-frame quad drawn black over
+// the elements (order 420, before the iconic element) with alpha from the
+// scene's vignette mask texture (T_Vignette_sHUD_Mask01, 400x240, its
+// right half mirrored onto the left), everything outside the texture
+// opaque, and the scene mask (Interface_Vignette MaskAll) over all of it.
+// Black emits no light on the HUD: it cuts the road away towards the
+// frame's top and bottom.
+const VIGNETTE_VS = `
+uniform vec2 u_Scale;
+uniform vec2 u_Offset;
+uniform float u_IsMirrored;
+out vec2 v_uv;
+void main() {
+    vec2 p = A_POS.xy;
+    float u = u_IsMirrored > 0.5 ? u_Scale.x * p.x : u_Scale.x * p.x * 0.5 + 0.5;
+    v_uv = vec2(u, 1.0 - (u_Scale.y * p.y * 0.5 + 0.5)) + vec2(-2.0 * u_Offset.x, u_Offset.y);
+    gl_Position = vec4(p, 0.0, 1.0);
+}
+`;
+const VIGNETTE_FS = `
+uniform sampler2D u_VignetteTexture;
+uniform float u_Opacity;
+uniform float u_SceneMask;
+in vec2 v_uv;
+out vec4 o_color;
+void main() {
+    vec2 out1 = step(vec2(1.0), v_uv) + step(v_uv, vec2(-1.0, 0.0));
+    float a = clamp(texture(u_VignetteTexture, v_uv).r + length(out1) + clamp(u_SceneMask, 0.0, 1.0), 0.0, 1.0);
+    o_color = vec4(0.0, 0.0, 0.0, a * u_Opacity);
+}
+`;
+// The quad as two front-facing triangles over clip space.
+const VIGNETTE_QUAD = { vertices: 4, indices: new Uint16Array([0, 1, 2, 2, 1, 3]),
+    attrs: { Position: { comps: 3, data: new Float32Array([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0]) } } };
 // A mask model: pieces in the SAND frame (x, y) with fades.
 // REDUCED: the centre line, extended 40 m back along its start tangent
 // (Part C §5.6). COMBINED is built by the dynamic road.
@@ -116,4 +150,4 @@ function maskRows(pieces) {
 }
 // Mask type → width and edge fading (RoadMaskSettings).
 const MASK = { NO_MASK: null, REDUCED_MASK: [13, 0.7, 0], COMBINED_MASK: [90, 0.9, 0], ANIMATION_MS: 1000 };
-module.exports = { FRAME, MASK_CAP, MASK_VS, MASK_FS, DRIVE_VS, DRIVE_FS, reduced, maskRows, MASK };
+module.exports = { FRAME, MASK_CAP, MASK_VS, MASK_FS, DRIVE_VS, DRIVE_FS, VIGNETTE_VS, VIGNETTE_FS, VIGNETTE_QUAD, reduced, maskRows, MASK };

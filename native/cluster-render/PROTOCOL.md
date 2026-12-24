@@ -338,6 +338,26 @@ scene made, dropped or made again beside a turn that is shown does not
 change the hand-off owner. It therefore starts no settle and no
 "yielded to a pop-up" release.
 
+The settle is the quiet `yield_ms` the target spends off the display
+before it is asked for again. It belongs to the stock roadbook: a hand-off
+is offered only from a target that is not requested, after the display has
+been clear that long, and a target that loses its owner while it stands
+where the roadbook was must be out before the roadbook is back. A change
+of the hand-off owner therefore settles whenever stock content is in play:
+a roadbook known (shown or parked), an offer made, confirmed, declined or
+being rechecked, an occupant the client stands or stood over, a pop-up
+block running, or the target not shown. It does not settle when a turn
+comes or ends beside the client's own content already shown on a clear
+HUD (the 3D scene first, the turn later): the target was shown by the
+plain rules, with every slot it gives way to clear and no roadbook, and
+those rules are the same with an owner and without one, so nothing is
+handed over and nothing has to be waited for. The turn appears in the
+scene that is shown, and when it ends the scene stays, under the ordinary
+wait-for-clear policy again. Stock content that shows after that takes the
+HUD at once as ever, and a KOMBI warning always does. A change from one
+client's turn to another's, and a change of the same owner between the
+standalone and the plain layout, settle as before.
+
 The composites are on the same target, so they follow its state. They
 are shown with the turn while it hands off, over stock content too when
 the owner stands over it. They are hidden whenever the target is hidden,

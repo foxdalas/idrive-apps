@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+The guarded HUD no longer blanks for 1.5 s when the G65 HUD's turn appears
+or ends beside its own 3D scene already shown. The turn's coming and going
+changes the hand-off owner, and every change of owner started the settle
+that protects the stock roadbook's hand-over: the target was released as
+"yielded to a pop-up" and asked for again `yield_ms` later, though no stock
+content was anywhere. The settle is now kept for the cases with stock
+content in play, or with the target not shown
+([3D composites and the hand-off](PROTOCOL.md#3d-composites-and-the-hand-off)).
+
 An effect layer's shaders are counted against the display's uniform
 vectors as a mesh part's are, on a target and in a canvas. An effect with
 `uniform vec4 u_big[5000]` was taken and left to fail on the display,

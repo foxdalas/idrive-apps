@@ -5112,6 +5112,92 @@ static void scene_lease_quiet()
     ok("lease quiet: renewed, shown and the lease's timer back", lease_view(r).mesh_on == 1 && again > 400 && again <= 500);
 }
 
+/* A turn that comes, ends and comes again beside the client's own 3D
+ * scene already shown on a clear HUD: the hand-off owner changes, the
+ * target stays shown throughout, never released. A stock pop-up still
+ * takes the HUD at once, and an owner change while the target is out
+ * still settles (out for yield_ms more). */
+static void hud_turn_beside_shown_scene()
+{
+    {
+        Rig r;
+        g65_rig(r);
+        std::vector<SlotInfo> rows;
+        for (uint64_t slot : {0x300, 0x301, 0x302, 0x321, 0x322, 0x323}) {
+            SlotInfo si;
+            si.slot = slot;
+            si.status = 1;
+            rows.push_back(si);
+        }
+        r.port.has_table = true;
+        r.svc->slots().on_slots(rows, r.now);
+        const int hud = r.svc->slots().index("hud");
+        Raw raw(r.path);
+        raw.send("{\"op\":\"hello\",\"app\":\"robertn_g65_hud\",\"proto\":1,\"g65_split\":1}");
+        bool always = true;   /* shown at every 100 ms */
+        auto alive = [&](int ms) {
+            for (int t = 0; t < ms; t += 100) {
+                raw.send("{\"op\":\"hud_alive\"}");
+                r.pump(100);
+                always = always && r.svc->slots().status(hud).state == TargetState::Shown;
+            }
+        };
+        auto turn = [&]() {
+            raw.send("{\"op\":\"layer\",\"ref\":1,\"target\":\"hud\",\"kind\":\"image\",\"hud_instruction\":1,"
+                     "\"guide_hold\":0,\"x\":465,\"y\":117,\"w\":310,\"h\":110}");
+            const std::string px(310 * 110 * 4, '\x7f');
+            const std::string m = cr::frame_head(1, 1, {cr::FrameRect{0, 0, 310, 110}}, px.size()) + px;
+            fcntl(raw.fd, F_SETFL, fcntl(raw.fd, F_GETFL) | O_NONBLOCK);
+            for (size_t at = 0; at < m.size();) {
+                const ssize_t n = write(raw.fd, m.data() + at, m.size() - at);
+                if (n > 0)
+                    at += (size_t)n;
+                r.pump(5);
+            }
+            fcntl(raw.fd, F_SETFL, fcntl(raw.fd, F_GETFL) & ~O_NONBLOCK);
+        };
+        raw.send("{\"op\":\"layer\",\"ref\":12,\"target\":\"hud\",\"kind\":\"effect\",\"y\":46,\"w\":800,\"h\":240,"
+                 "\"fs\":\"#version 100\\nprecision mediump float;void main(){gl_FragColor=vec4(1.0);}\"}");
+        alive(4000);
+        const std::string tag = "turn beside scene: ";
+        ok((tag + "the scene alone is shown, no owner").c_str(),
+           r.svc->slots().status(hud).state == TargetState::Shown && !r.svc->slots().hud_instruction_owner(hud));
+        const int releases = r.port.releases;
+        always = true;
+        turn();
+        alive(2500);
+        ok((tag + "the turn appears: owner set, shown throughout, no release").c_str(),
+           r.svc->slots().hud_instruction_owner(hud) != 0 && always && r.port.releases == releases);
+        raw.send("{\"op\":\"drop\",\"ref\":1}");
+        alive(2500);
+        ok((tag + "the turn ends: no owner, shown throughout, no release").c_str(),
+           !r.svc->slots().hud_instruction_owner(hud) && always && r.port.releases == releases);
+        turn();
+        alive(2500);
+        ok((tag + "the turn comes again: owner set, shown throughout, no release").c_str(),
+           r.svc->slots().hud_instruction_owner(hud) != 0 && always && r.port.releases == releases);
+        /* a pop-up still takes the HUD at once, with the owner or without */
+        rows[3].content = 0x01000600;
+        rows[3].status = 2;
+        rows[3].map_status = 1;
+        r.svc->slots().on_slots(rows, r.now);
+        alive(300);
+        ok((tag + "a stock pop-up still takes the HUD").c_str(),
+           r.svc->slots().status(hud).state != TargetState::Shown && r.port.releases == releases + 1);
+        rows[3].content = 0;
+        rows[3].status = 1;
+        rows[3].map_status = 0;
+        r.svc->slots().on_slots(rows, r.now);
+        raw.send("{\"op\":\"drop\",\"ref\":1}");
+        alive(300);
+        ok((tag + "the turn ending while yielded keeps the target out for the settle").c_str(),
+           r.svc->slots().status(hud).state != TargetState::Shown);
+        alive(4000);
+        ok((tag + "and the scene is back after it").c_str(), r.svc->slots().status(hud).state == TargetState::Shown);
+        ok((tag + "no error").c_str(), raw.events().find("\"ev\":\"error\"") == std::string::npos);
+    }
+}
+
 /* The guarded HUD's hand-off with the G65 3D scene (PROTOCOL.md "3D
  * composites and the hand-off"): the turn shown alone hands off; the
  * standalone client's mesh, effect and in-canvas layers made before or
@@ -7265,6 +7351,7 @@ int main()
     scene_lease();
     scene_lease_quiet();
     hud_handoff_with_scene();
+    hud_turn_beside_shown_scene();
     shared_canvases_owner_gone();
     legacy_geometry_aggregate();
     part_set_replay();

@@ -52,4 +52,24 @@ const dirs = ['STRAIGHT_ON', 'SLIGHT_LEFT', 'LEFT', 'HARD_LEFT', 'UTURN_LEFT', '
 for (const a of dirs) { assert(lane([a]), a); for (const b of dirs) if (a !== b) assert(lane([a, b]), a + b); }
 // The baking tool is in the repository, not in the unit package.
 assert(fs.existsSync(path.join(__dirname, '../tools/bake-g65.py')));
+// A panel copied from its kept pixels is the panel blended: on empty
+// canvas, over the corner of another panel, over a line through it and on
+// a canvas already full, at the primary and the secondary panel's places.
+{
+    const { Canvas } = require('../package/javascript/kit/canvas');
+    const C = { fill: G65.C.panel, outline: G65.C.panelOutline };
+    const places = [[G65.PRIMARY.x, G65.PRIMARY.y, 1], [G65.SECONDARY_AT.x, G65.SECONDARY_AT.y, G65.SECONDARY_AT.scale], [-20.5, 70.25, 1]];
+    const before = [() => {}, (cv) => cv.fillRect(0, 0, 60, 50, [10, 200, 30, 120]), (cv) => cv.line(0, 0, 310, 110, 3, [255, 255, 255, 200]),
+        (cv) => cv.fillRect(0, 0, 310, 110, [0, 0, 0, 255]), (cv) => { cv.d[(60 * 310 + 100) * 4] = 9; }];
+    for (let round = 0; round < 2; ++round) for (const [x, y, k] of places) for (const prepare of before) {
+        const a = new Canvas(G65.TURN.w, G65.TURN.h), b = new Canvas(G65.TURN.w, G65.TURN.h);
+        prepare(a); prepare(b);
+        const w = G65.PRIMARY.w * k, h = G65.PRIMARY.h * k;
+        G65.panel(a, x, y, w, h, 12 * k, C.fill, C.outline, 1.5 * k);
+        G65.blendPanel(b, x, y, w, h, 12 * k, C.fill, C.outline, 1.5 * k, Math.max(0, Math.floor(x)), Math.max(0, Math.floor(y)),
+            Math.min(b.w, Math.ceil(x + w)), Math.min(b.h, Math.ceil(y + h)));
+        assert(Buffer.from(a.d.buffer).equals(Buffer.from(b.d.buffer)), 'panel at ' + [x, y, k] + ' round ' + round);
+        assert(a.d.some((v) => v), 'something drawn');
+    }
+}
 console.log('PASS G65 pack: pinned, packaged, 140 arrows, 98 lane icons, four faces at the SHUD tokens with kerning, every manoeuvre mapped');

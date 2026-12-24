@@ -73,6 +73,18 @@ const encode = {
         [id, 1, x, y, w, h].forEach((v, i) => head.writeUInt32LE(v, i * 4));
         return message(M.X_PIXELS, Buffer.concat([head, Buffer.from(rgba.buffer, rgba.byteOffset, rgba.length)]));
     },
+    // Several rects of one pixmap in one message: rects [{ x, y, w, h }],
+    // fill(out, at) writes their pixels in turn (packed rows) from byte `at`.
+    pixelRects: (id, rects, fill) => {
+        let bytes = 0;
+        for (const r of rects) bytes += r.w * r.h * 4;
+        const head = 8 + 8 + rects.length * 16, out = Buffer.allocUnsafe(head + bytes);
+        out.writeUInt32LE(M.X_PIXELS, 0); out.writeUInt32LE(head - 8 + bytes, 4);
+        out.writeUInt32LE(id, 8); out.writeUInt32LE(rects.length, 12);
+        rects.forEach((r, i) => [r.x, r.y, r.w, r.h].forEach((v, k) => out.writeUInt32LE(v, 16 + i * 16 + k * 4)));
+        fill(out, head);
+        return out;
+    },
     frame: (ops) => message(M.FRAME, ops)
 };
 

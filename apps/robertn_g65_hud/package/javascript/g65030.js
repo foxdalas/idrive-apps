@@ -162,12 +162,62 @@ function colourAt(g, t) {
     }
     return s[s.length - 1][1];
 }
+// A panel's pixels on empty canvas depend on its place, size and gradients
+// alone, and the same few panels are drawn again for every new distance,
+// lane row and call card: those pixels are kept (PANELS of them) and
+// copied. Only where something is drawn already (the primary panel over
+// the secondary one's corner) is the panel blended pixel by pixel.
+const PANELS = 16;
+const panels = new Map(), gradientIds = new WeakMap();
+let gradients = 0;
+function gradientId(g) {
+    if (!g) return 0;
+    let id = gradientIds.get(g);
+    if (!id) gradientIds.set(g, id = ++gradients);
+    return id;
+}
 function panel(cv, x, y, w, h, r, fill, outline, ow) {
+    const x0 = Math.max(0, Math.floor(x)), y0 = Math.max(0, Math.floor(y));
+    const x1 = Math.min(cv.w, Math.ceil(x + w)), y1 = Math.min(cv.h, Math.ceil(y + h));
+    if (x1 <= x0 || y1 <= y0) return;
+    if (cv.d.byteOffset & 3) return blendPanel(cv, x, y, w, h, r, fill, outline, ow, x0, y0, x1, y1);
+    const key = [x, y, w, h, r, ow, cv.w, cv.h, gradientId(fill), gradientId(outline)].join(',');
+    const n = (x1 - x0) * 4, W = cv.w;
+    let kept = panels.get(key);
+    if (!kept) {
+        // The same arithmetic at the same place, on a canvas of its own.
+        const own = new Canvas(cv.w, cv.h);
+        blendPanel(own, x, y, w, h, r, fill, outline, ow, x0, y0, x1, y1);
+        kept = new Uint8Array(n * (y1 - y0));
+        for (let py = y0; py < y1; ++py) kept.set(own.d.subarray((py * W + x0) * 4, (py * W + x1) * 4), (py - y0) * n);
+        if (panels.size >= PANELS) panels.clear();
+        panels.set(key, kept);
+    }
+    // The box around what is drawn there already.
+    const u = new Uint32Array(cv.d.buffer, cv.d.byteOffset, cv.d.length >> 2);
+    let bx0 = x1, by0 = y1, bx1 = x0, by1 = y0;
+    for (let py = y0; py < y1; ++py) for (let px = x0, i = py * W + x0; px < x1; ++px, ++i) if (u[i]) {
+        if (px < bx0) bx0 = px;
+        if (px >= bx1) bx1 = px + 1;
+        if (py < by0) by0 = py;
+        by1 = py + 1;
+    }
+    const d = cv.d, row = (py, from, to) => {
+        if (to > from) d.set(kept.subarray((py - y0) * n + (from - x0) * 4, (py - y0) * n + (to - x0) * 4), (py * W + from) * 4);
+    };
+    for (let py = y0; py < y1; ++py) {
+        if (py < by0 || py >= by1) row(py, x0, x1);
+        else { row(py, x0, bx0); row(py, bx1, x1); }
+    }
+    if (by1 > by0) blendPanel(cv, x, y, w, h, r, fill, outline, ow, bx0, by0, bx1, by1);
+}
+// Blended into [x0, x1) x [y0, y1) of the canvas.
+function blendPanel(cv, x, y, w, h, r, fill, outline, ow, x0, y0, x1, y1) {
     const fa = (fill.angle || 0) * Math.PI / 180, oa = outline ? (outline.angle || 0) * Math.PI / 180 : 0;
     const dir = (a) => [Math.sin(a), -Math.cos(a), Math.abs(w * Math.sin(a)) + Math.abs(h * Math.cos(a))];
     const fd = dir(fa), od = dir(oa), cx = x + w / 2, cy = y + h / 2;
-    for (let py = Math.max(0, Math.floor(y)); py < Math.min(cv.h, Math.ceil(y + h)); ++py) {
-        for (let px = Math.max(0, Math.floor(x)); px < Math.min(cv.w, Math.ceil(x + w)); ++px) {
+    for (let py = y0; py < y1; ++py) {
+        for (let px = x0; px < x1; ++px) {
             const qx = Math.abs(px + .5 - cx) - (w / 2 - r), qy = Math.abs(py + .5 - cy) - (h / 2 - r);
             const d = Math.sqrt(Math.max(qx, 0) ** 2 + Math.max(qy, 0) ** 2) + Math.min(Math.max(qx, qy), 0) - r;
             const outer = clamp(.5 - d);
@@ -389,5 +439,5 @@ function laneRow(art, lanes, frame, aim) {
     return bytes(cv);
 }
 
-module.exports = { G65_FRAME, O, load, Face, icon, panel, maneuverPanel, bytes, laneRow, ccpArrow, maneuverName, laneIcons, roundabouts, get, colourAt,
+module.exports = { G65_FRAME, O, load, Face, icon, panel, blendPanel, maneuverPanel, bytes, laneRow, ccpArrow, maneuverName, laneIcons, roundabouts, get, colourAt,
     TURN, PRIMARY, SECONDARY_AT, ROW, LANE, OFFSET, RADIUS, LANE_RADIUS, OUTLINE, C, FILE, DIGEST };

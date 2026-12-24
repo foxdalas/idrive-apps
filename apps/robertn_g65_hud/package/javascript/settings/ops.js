@@ -87,12 +87,14 @@ class Ops {
         this._c(c, a);
         return this;
     }
-    // quads: Float32Array of (x y w h u0 v0 u1 v1) * n
-    glyphs(atlas, c, a, quads, n) {
+    // quads: Float32Array of (x y w h u0 v0 u1 v1) * n, moved down by dy
+    glyphs(atlas, c, a, quads, n, dy) {
         if (!n) return this;
         this._op(OP.GLYPHS, 3 + n * 8); this._w(atlas); this._c(c, a); this._w(n);
-        this.f.set(quads.subarray(0, n * 8), this.n);
-        this.n += n * 8;
+        const f = this.f, at = this.n, end = at + n * 8;
+        f.set(quads.length === n * 8 ? quads : quads.subarray(0, n * 8), at);
+        if (dy) for (let i = at + 1; i < end; i += 8) f[i] += dy;
+        this.n = end;
         return this;
     }
     clip(x, y, w, h) { this._op(OP.CLIP, 4); this._x(x); this._x(y); this._x(w); this._x(h); return this; }
@@ -104,6 +106,10 @@ class Ops {
         this._op(OP.ALPHA, 1); this._x(v); return this;
     }
     image(x, y, w, h, r, id) { this._op(OP.IMAGE, 6); this._x(x); this._x(y); this._x(w); this._x(h); this._x(r); this._w(id); return this; }
+    // Start over in the same buffer: for a list whose bytes() were copied
+    // (protocol.js, frame) before the next one is built.
+    reset() { this.n = 0; this.opacity = 1; return this; }
+    // A view of the list, not a copy.
     bytes() { return Buffer.from(this.buf, 0, this.n * 4); }
 }
 

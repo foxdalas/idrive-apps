@@ -9,6 +9,10 @@
 // Cost: a frame is built and sent only after a change and while something
 // eases (at most the display's rate); at rest the page sends one 8-byte
 // keep-alive a second while it is shown and nothing while it is not.
+// A frame is the whole draw list (mgu-render has no partial frame), built
+// in one reused buffer from text laid out once (faces.js). The picture of
+// the head-up display is four parts, each drawn and sent only when its
+// content is new to the pixmap it goes to (preview.js).
 const fs = require('fs');
 const zlib = require('zlib');
 const EventEmitter = require('events');
@@ -62,7 +66,11 @@ class SettingsPage extends EventEmitter {
         this.confirmMs = deps.confirmMs || CONFIRM_MS;
         this.unofferedMs = deps.unofferedRetry || UNOFFERED_RETRY_MS;
         this.timers = deps.timers || { setTimeout, clearTimeout, setInterval, clearInterval };
-        this.makeArt = deps.art || (() => { const h = this.hud(); return h && h.art || new (require('../art030').Art030)(); });
+        // The HUD's artwork while it runs, else one of our own, loaded once.
+        this.makeArt = deps.art || (() => {
+            const h = this.hud();
+            return h && h.art || this.ownArt || (this.ownArt = new (require('../art030').Art030)());
+        });
         this.groups = buildGroups(this.spec);
         this.focus = new Focus(this.groups);
         this.anim = new Animator(this.clock);
@@ -85,7 +93,8 @@ class SettingsPage extends EventEmitter {
         this.failures = 0;
         this.stopped = true;
         this.frames = 0;
-        this.previewState = { key: null, slot: -1, at: 0, live: false, off: false, note: '' };
+        // have: per pixmap, the key of each part of the picture it holds (null: never written).
+        this.previewState = { key: null, slot: -1, at: 0, live: false, off: false, note: '', have: [null, null] };
         this.animReady = false;     // the faces and values load on the first showing
         this.settings.onChange((key) => this._settingChanged(key));
     }
@@ -220,6 +229,7 @@ class SettingsPage extends EventEmitter {
         this.press = this.ccu = null;
         this.previewState.slot = -1;
         this.previewState.key = null;
+        this.previewState.have = [null, null];
         if (c) c.close();
         this._setAvailable(false);
         if (fallback && this.shown) this._fallback('renderer gone');
@@ -312,7 +322,8 @@ class SettingsPage extends EventEmitter {
         this._frame();
     }
     _frame() {
-        const ops = new Ops();
+        // One list, built anew in place: the message is a copy of it.
+        const ops = this.ops ? this.ops.reset() : (this.ops = new Ops());
         this.hits = View.draw(ops, this._viewState());
         this.dirty = false;
         this.settled = !this.anim.busy();
@@ -359,11 +370,31 @@ class SettingsPage extends EventEmitter {
         ps.note = m.off ? 'G65 HUD is off: the windshield shows BMW\'s own display.' :
             m.live ? 'Your current guidance, with these settings.' :
             !m.turn ? (get('navDirections') === 'off' ? 'Turn guidance is off.' : '') : 'An example: a right turn with lanes.';
-        let pixels;
-        try { pixels = Preview.render(this.makeArt(), m); } catch (e) { this.log.warn('settings preview: ' + (e && e.stack || e)); return; }
         const first = ps.slot < 0;
         const slot = first ? 0 : 1 - Math.round(this.anim.target('pv'));
-        this.conn.send(P.encode.pixels(PIX.PREVIEW[slot], 0, 0, Preview.W, Preview.H, pixels));
+        // Only the parts this pixmap does not hold already are drawn and
+        // sent; its first picture is sent whole (a new pixmap's pixels
+        // are undefined).
+        let message = null;
+        try {
+            const parts = Preview.parts(this.makeArt(), m), have = ps.have[slot];
+            if (!have) message = P.encode.pixelRects(PIX.PREVIEW[slot], [{ x: 0, y: 0, w: Preview.W, h: Preview.H }], (out, at) => {
+                out.fill(0, at);
+                for (const part of parts) if (part.key) Preview.place(out, at, part);
+            });
+            else {
+                const changed = parts.filter((part) => have[part.name] !== part.key);
+                let at = 0;
+                const offsets = changed.map((part) => { const o = at; at += part.w * part.h * 4; return o; });
+                if (changed.length) message = P.encode.pixelRects(PIX.PREVIEW[slot], changed, (out, start) => changed.forEach((part, i) => {
+                    const px = part.pixels(), o = start + offsets[i];
+                    if (px) out.set(px, o); else out.fill(0, o, o + part.w * part.h * 4);
+                }));
+            }
+            ps.have[slot] = {};
+            for (const part of parts) ps.have[slot][part.name] = part.key;
+        } catch (e) { this.log.warn('settings preview: ' + (e && e.stack || e)); return; }
+        if (message) this.conn.send(message);
         ps.slot = slot;
         if (first) this.anim.set('pv', slot);
         else this.anim.to('pv', slot, MS.preview);

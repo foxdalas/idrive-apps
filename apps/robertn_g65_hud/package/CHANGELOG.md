@@ -5,7 +5,8 @@
 The HUD does less work on the head unit. With Road view it sends the
 Cluster renderer about 60% fewer bytes and a quarter of the socket
 writes while driving, and with nothing on the HUD it wakes about half
-as often. Nothing on the HUD looks different.
+as often. A new distance on the turn card takes about a fifteenth of
+the drawing it took. Nothing on the HUD looks different.
 
 A new settings page on the central display, drawn by mgu-render inside
 the app's own page: the settings in six groups, switches and choices
@@ -16,7 +17,11 @@ controller both work. mgu-render stays optional: the page needs
 mgu-render with its wide page layout, touch routing and images, and
 without them, or whenever the renderer stops, reports an error or does
 not confirm the page, the app opens the familiar settings list, which
-stays under About → Classic list.
+stays under About → Classic list. The page is light on the head unit:
+its picture of the head-up display redraws and sends only the part a
+change touches (a tenth to a fifth of it for one setting or a new
+distance), and each frame of its motion takes a quarter of the work to
+build.
 
 Experimental Road view can bend its road. When the car reports a valid
 lane shape, the road, the lanes, the cars and the ACC and lane cues

@@ -33,6 +33,7 @@ function load() {
     const places = [];
     for (const name of Object.keys(faces)) {
         const face = faces[name];
+        face.id = name;
         face.uv = new Map();
         for (const [lo, hi] of RANGES) for (let cp = lo; cp <= hi; ++cp) {
             const g = face.glyphs.get(cp);
@@ -76,7 +77,21 @@ function advance(face, cps, tracking) {
     }
     return w;
 }
-function measure(face, text, tracking) { return advance(face, chars(face, text), tracking); }
+// The page shows the same few texts in every frame: their widths, line
+// breaks and glyph runs are worked out once and kept (KEPT of each; past
+// that the store starts over).
+const KEPT = 1024;
+function keep(store, key, value) {
+    if (store.size >= KEPT) store.clear();
+    store.set(key, value);
+    return value;
+}
+const widths = new Map();
+function measure(face, text, tracking) {
+    const key = face.id + '\n' + (tracking || 0) + '\n' + text;
+    const w = widths.get(key);
+    return w !== undefined ? w : keep(widths, key, advance(face, chars(face, text), tracking));
+}
 // Cut to width with an ellipsis.
 function fit(face, cps, width, tracking) {
     if (advance(face, cps, tracking) <= width) return cps;
@@ -87,7 +102,12 @@ function fit(face, cps, width, tracking) {
     return cps.length ? cps.concat(dots) : [];
 }
 // Greedy word wrap into at most maxLines lines; the last one ellipsised.
+const wraps = new Map();
 function wrap(face, text, width, maxLines) {
+    const key = face.id + '\n' + width + '\n' + maxLines + '\n' + text;
+    return wraps.get(key) || keep(wraps, key, wrapNow(face, text, width, maxLines));
+}
+function wrapNow(face, text, width, maxLines) {
     const words = String(text || '').split(/\s+/).filter(Boolean);
     const lines = [];
     let line = '';
@@ -102,19 +122,18 @@ function wrap(face, text, width, maxLines) {
     return lines;
 }
 
-// Text as GLYPHS quads: (x, baseline) on whole pixels; align 'left',
-// 'right' (x is the right edge) or 'center'. Returns the width drawn.
+// A text laid out from pen x: its quads (x y w h u0 v0 u1 v1 each, y from
+// the baseline) and its width.
+const NONE = { n: 0, width: 0, quads: new Float32Array(0) };
 let quads = new Float32Array(8 * 256);
-function text(ops, atlasId, face, str, x, base, color, opts) {
-    opts = opts || {};
+function layout(face, str, x, opts) {
     const tracking = opts.tracking || 0;
     let cps = chars(face, opts.upper ? String(str).toUpperCase() : str);
     if (opts.width != null) cps = fit(face, cps, opts.width, tracking);
-    if (!cps.length) return 0;
+    if (!cps.length) return NONE;
     const width = advance(face, cps, tracking);
     let pen = opts.align === 'right' ? x - width : opts.align === 'center' ? x - width / 2 : x;
     pen = Math.round(pen);
-    const b = Math.round(base);
     if (quads.length < cps.length * 8) quads = new Float32Array(cps.length * 16);
     let n = 0;
     for (let i = 0; i < cps.length; ++i) {
@@ -123,15 +142,25 @@ function text(ops, atlasId, face, str, x, base, color, opts) {
         if (!g) continue;
         const uv = face.uv.get(cps[i]);
         if (uv && g.w && g.h) {
-            const gx = Math.round(pen) + g.x, gy = b + g.y, k = n * 8;
-            quads[k] = gx; quads[k + 1] = gy; quads[k + 2] = g.w; quads[k + 3] = g.h;
+            const gx = Math.round(pen) + g.x, k = n * 8;
+            quads[k] = gx; quads[k + 1] = g.y; quads[k + 2] = g.w; quads[k + 3] = g.h;
             quads[k + 4] = uv[0]; quads[k + 5] = uv[1]; quads[k + 6] = uv[0] + g.w; quads[k + 7] = uv[1] + g.h;
             n++;
         }
         pen += g.step;
     }
-    ops.glyphs(atlasId, color, opts.alpha, quads, n);
-    return width;
+    return { n, width, quads: quads.slice(0, n * 8) };
+}
+// Text as GLYPHS quads: (x, baseline) on whole pixels; align 'left',
+// 'right' (x is the right edge) or 'center'. Returns the width drawn.
+const runs = new Map();
+function text(ops, atlasId, face, str, x, base, color, opts) {
+    opts = opts || {};
+    const key = face.id + '\n' + x + '\n' + (opts.width == null ? '' : opts.width) + '\n' + (opts.tracking || 0) + '\n' +
+        (opts.align || '') + (opts.upper ? 'U' : '') + '\n' + str;
+    const run = runs.get(key) || keep(runs, key, layout(face, str, x, opts));
+    ops.glyphs(atlasId, color, opts.alpha, run.quads, run.n, Math.round(base));
+    return run.width;
 }
 
 module.exports = { load, chars, measure, wrap, text, FILE, DIGEST };

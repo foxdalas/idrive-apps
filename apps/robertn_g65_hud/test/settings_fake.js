@@ -54,7 +54,7 @@ class FakeRender extends EventEmitter {
     listen() { return new Promise((ok) => this.server.listen(this.path, ok)); }
     _client(s) {
         this.connections++;
-        const c = { s, buf: Buffer.alloc(0), res: { atlases: new Map(), ramps: new Map(), pixmaps: new Map() }, sent: [], frame: null, frames: 0, shown: false, grab: null, mode: null };
+        const c = { s, buf: Buffer.alloc(0), res: { atlases: new Map(), ramps: new Map(), pixmaps: new Map() }, sent: [], pixels: [], frame: null, frames: 0, shown: false, grab: null, mode: null };
         this.clients.push(c);
         this.client = c;
         s.on('data', (chunk) => {
@@ -112,8 +112,12 @@ class FakeRender extends EventEmitter {
             case T.X_PIXELS: {
                 const pix = c.res.pixmaps.get(w(0)), n = w(1);
                 let off = 8 + n * 16;
+                const sent = { id: w(0), rects: [], bytes: p.length };
+                c.pixels.push(sent);
                 for (let k = 0; k < n; ++k) {
                     const [x, y, rw, rh] = [w(2 + k * 4), w(3 + k * 4), w(4 + k * 4), w(5 + k * 4)];
+                    if (x + rw > pix.w || y + rh > pix.h || off + rw * rh * 4 > p.length) throw new Error('X_PIXELS rect outside pixmap ' + w(0));
+                    sent.rects.push([x, y, rw, rh]);
                     for (let row = 0; row < rh; ++row) {
                         pix.d.set(p.slice(off, off + rw * 4), ((y + row) * pix.w + x) * 4);
                         off += rw * 4;

@@ -60,30 +60,90 @@ function key(m) {
     return JSON.stringify(m, (k, v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v));
 }
 
-// The frame in premultiplied RGBA (W x H), for an X_PIXMAP.
+// The frame is four parts, each a rectangle of it with a key that names
+// what it shows. A part is drawn when its key is new and kept (a few of
+// each), so a change of one setting or of the live distance redraws and
+// uploads that part alone, and a change back redraws nothing. Only the
+// lane row overlaps another part, the dock band under it: it is drawn
+// with the band's pixels behind and sent after it.
+const SX = X0, SY = G65_FRAME.y;
+const UNION = { x: COMPANION.x, y: SOLO.y, w: SOLO.x + SOLO.w - COMPANION.x, h: SOLO.h };
+const local = (r) => ({ x: r.x - SX, y: r.y - SY, w: r.w, h: r.h });
+const RECT = { dock: { x: 0, y: Dock.DOCK.y - SY, w: W, h: Dock.DOCK.h }, turn: local(TURN), context: local(UNION), row: local(ROW) };
+const ORDER = ['dock', 'turn', 'context', 'row'];
+const KEPT = 6;
+const kept = { dock: new Map(), turn: new Map(), context: new Map(), row: new Map() };
+const scratch = {};
+let keptArt = null;
+
+function dockBand() { return { w: Dock.DOCK.w, h: Dock.DOCK.h, d: Dock.band(token('surface_dock_defaultone').slice(0, 3)) }; }
+const DRAW = {
+    dock: (cv) => cv.blit(dockBand(), Dock.DOCK.x - SX, 0),
+    turn: (cv, art, m) => cv.blit({ w: TURN.w, h: TURN.h, d: art.turn(m.turn, m.street) }, 0, 0),
+    context: (cv, art, m) => cv.blit({ w: SOLO.w, h: SOLO.h, d: context(art, layout(m.road ? Object.assign({}, m.road) : null, m.panel, !!m.road)) },
+        (m.turn ? COMPANION : SOLO).x - UNION.x, 0),
+    row: (cv, art, m) => {
+        cv.blit(dockBand(), Dock.DOCK.x - ROW.x, Dock.DOCK.y - ROW.y);
+        if (m.lanes) cv.blit({ w: ROW.w, h: ROW.h, d: laneStrip(art, m.lanes) }, 0, 0);
+    }
+};
+// What each part shows, '' for nothing.
+function keys(m) {
+    if (m.off) return { dock: '', turn: '', context: '', row: '' };
+    const dock = m.turn ? token('surface_dock_defaultone').slice(0, 3).join(',') : '';
+    return { dock,
+        turn: m.turn ? key([m.turn, m.street]) : '',
+        context: m.road || m.panel ? key([!!m.turn, m.road, m.panel]) : '',
+        row: m.turn ? dock + key(m.lanes || null) : '' };
+}
+// A part's pixels, premultiplied RGBA; null when it shows nothing.
+function pixels(name, k, art, m) {
+    if (!k) return null;
+    if (art !== keptArt) { for (const n of ORDER) kept[n].clear(); keptArt = art; }
+    const have = kept[name];
+    let out = have.get(k);
+    if (out) { have.delete(k); have.set(k, out); return out; }
+    const r = RECT[name], cv = scratch[name] || (scratch[name] = new Canvas(r.w, r.h));
+    cv.d.fill(0);
+    DRAW[name](cv, art, m);
+    // The oldest part's buffer is drawn over: nothing else holds it (an
+    // upload copies).
+    if (have.size >= KEPT) { const old = have.keys().next().value; out = have.get(old); have.delete(old); out.fill(0); }
+    else out = new Uint8Array(r.w * r.h * 4);
+    const d = cv.d;
+    for (let i = 0; i < d.length; i += 4) {
+        const a = d[i + 3];
+        if (!a) continue;
+        out[i] = (d[i] * a + 127) / 255; out[i + 1] = (d[i + 1] * a + 127) / 255; out[i + 2] = (d[i + 2] * a + 127) / 255;
+        out[i + 3] = a;
+    }
+    have.set(k, out);
+    return out;
+}
+// The parts of the frame for a model, in the order they are sent:
+// [{ name, key, x, y, w, h, pixels() }].
+function parts(art, m) {
+    const ks = keys(m);
+    return ORDER.map((name) => {
+        const r = RECT[name];
+        return { name, key: ks[name], x: r.x, y: r.y, w: r.w, h: r.h, pixels: () => pixels(name, ks[name], art, m) };
+    });
+}
+// Rows of a part copied into a W-wide picture (a Buffer or Uint8Array) at
+// byte offset `at`; a part that shows nothing clears its rectangle.
+function place(out, at, part) {
+    const px = part.pixels(), n = part.w * 4;
+    for (let y = 0; y < part.h; ++y) {
+        const o = at + ((part.y + y) * W + part.x) * 4;
+        if (px) out.set(px.subarray(y * n, y * n + n), o);
+        else out.fill(0, o, o + n);
+    }
+}
+// The whole frame in premultiplied RGBA (W x H).
 function render(art, m) {
-    const slot = new Canvas(800, 480);
-    const copy = (r, pixels) => slot.blit({ w: r.w, h: r.h, d: pixels }, r.x, r.y);
-    if (!m.off) {
-        if (m.turn) {
-            const D = Dock.DOCK;
-            slot.blit({ w: D.w, h: D.h, d: Dock.band(token('surface_dock_defaultone').slice(0, 3)) }, D.x, D.y);
-            copy(TURN, art.turn(m.turn, m.street));
-        }
-        if (m.road || m.panel) copy(m.turn ? COMPANION : SOLO, context(art, layout(m.road ? Object.assign({}, m.road) : null, m.panel, !!m.road)));
-        if (m.lanes) copy(ROW, laneStrip(art, m.lanes));
-    }
-    const out = new Uint8Array(W * H * 4), d = slot.d;
-    for (let y = 0; y < H; ++y) {
-        let i = ((y + G65_FRAME.y) * 800 + X0) * 4, j = y * W * 4;
-        for (let x = 0; x < W; ++x, i += 4, j += 4) {
-            const a = d[i + 3];
-            if (!a) continue;
-            out[j] = (d[i] * a + 127) / 255; out[j + 1] = (d[i + 1] * a + 127) / 255; out[j + 2] = (d[i + 2] * a + 127) / 255;
-            out[j + 3] = a;
-        }
-    }
+    const out = new Uint8Array(W * H * 4);
+    for (const part of parts(art, m)) if (part.key) place(out, 0, part);
     return out;
 }
 
-module.exports = { model, key, render, W, H, EXAMPLE_CALL };
+module.exports = { model, key, parts, place, render, W, H, RECT, EXAMPLE_CALL };

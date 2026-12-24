@@ -33,6 +33,21 @@ wrong way. With it off the road stays straight as before. Either way the
 app's log now names the field and the value the car sent when a shape is
 rejected, and the bend it would draw.
 
+**Record road data in logs** records more, for working out the shape of
+the road and for a speed limit later on. With Cluster renderer 0.11.11 it
+also logs: the left and right edge of your lane as the car's older lane
+signal sends them, five times a second, beside how the car is turning;
+exact counts of how often the newer road signals were fully valid; whether
+the assisted driving view's road data is offered at all; how curved the
+map says the roads around are; and the speed limit the car reads from
+signs. Numbers only: no positions, road or link names, or identifiers.
+Nothing of it appears on the HUD, the speed limit included, and nothing
+is recorded unless you turn recording on with Road view.
+`tools/check-recording.html` and `tools/replay-road.js` read the new
+records. Tested on a computer with made-up values; nothing of it has been
+recorded in a car yet, and some of these signals may not be available to
+an app.
+
 On the head unit the app now measures how much it still has to send to
 the Cluster renderer. The head unit's Node.js does not report it the way
 newer versions do, so the limits on it never applied in the car: a

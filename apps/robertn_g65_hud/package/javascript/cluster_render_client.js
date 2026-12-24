@@ -188,6 +188,8 @@ class ClusterRender extends EventEmitter {
                 this.context030 = this.g65;
                 this.caps = ev;
                 this.g65Frame = this.g65 && ev.g65_frame === 1;
+                // It logs the road recording's geo16 records (0.11.11).
+                this.geo16 = this.g65 && ev.geo16 === 1;
                 // Older services leave scene_lease out: no lease, as before.
                 this.lease = this.g65 && ev.scene_lease > 0 ? ev.scene_lease : 0;
                 this._refreshing(true);

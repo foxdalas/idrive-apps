@@ -16,7 +16,9 @@ const probe = new Geometry({ now: () => now, watch: (name, inst, fields, reset, 
     return () => {};
 } });
 assert.deepStrictEqual(watches.map((w) => w.name.split('.').pop()), ['RoadOutputAssistedDrivingView', 'DAADataServer',
-    'LaneBoundaries', 'LaneBoundariesLegacy', 'LaneBoundariesLegacy2']);
+    'LaneBoundaries', 'LaneBoundariesLegacy', 'LaneBoundariesLegacy2',
+    // the recording's second part (test/roadrecord030.js)
+    'MapApiLinksSD', 'MapApiLinksSDLow', 'TrafficSignDisplayControl']);
 assert.ok(watches.every((w) => w.inst === '1' && typeof w.up === 'function'));
 assert.deepStrictEqual(Object.keys(watches[0].fields), ['roadSegmentUpdate', 'egoVehiclePositionUpdate']);
 
@@ -57,7 +59,7 @@ watches[3].fields.LaneMarkingEGOLeftHandGeometry({ curvatureLaneMarkingEGOLeftHa
 probe.scene({ scene: { extensions: [{ key: { id: 7 } }, { key: { id: 7 } }, { key: { id: 12 } }] } });
 now = 100;
 // Once a source answered, the first record is the probe version.
-assert.strictEqual(probe.snapshot(), '200000,30,1');
+assert.strictEqual(probe.snapshot(), '200000,30,2');
 const got = drain();
 assert.strictEqual(got[1], 4 + 257 * 6, 'ego mask: AND 4, OR 6');
 assert.strictEqual(got[2], 0, 'segment flags clear');
@@ -118,7 +120,7 @@ console.log('PASS road probe: raw masks, nested flags, hidden curvature, availab
     g.scene({ scene: { extensions: [{ key: { id: 123 } }] } });
     subs.push({ iface: 'de.bmw.environmentalmodel.LaneBoundariesLegacy2', failed: ['laneMarkingEgoLeftHandGeometry'] });
     const out = Array.from({ length: 50 }, () => { t += 200; return g.snapshot(); });
-    assert.strictEqual(out[0], '200000,30,1', 'version first on an empty poll');
+    assert.strictEqual(out[0], '200000,30,2', 'version first on an empty poll');
     const rec = (k) => out.find((s) => s.startsWith('200000,' + k + ','));
     assert.ok(rec(24) && rec(24).endsWith(',25'), 'legacy curvature');
     assert.ok(rec(28) && rec(28).endsWith(',123'), 'extension id');

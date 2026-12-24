@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
 const { RoadProbe } = require('./roadprobe030');
+const { RoadRecord, IFACE: REC, EVENT: REC_EVENT } = require('./roadrecord030');
 // Read-only observations. Only a wholly valid clothoid (inspect below)
 // reaches the 3D road (scene3d/bend.js); nothing else is drawn from here.
 const feeds = [
@@ -386,7 +387,11 @@ class Geometry {
         this.samples = 0;
         this.shapes = new Shapes(this.now, owner.log);
         const probe = this.probe = new RoadProbe(this.now);
-        const observe = [(v)=>probe.roadSegment(v),(v)=>probe.roadModel(v),(v)=>probe.laneBoundaries(v)];
+        // The second part of the recording (roadrecord030.js, geo16).
+        const record = this.record = new RoadRecord({now:this.now,speed:owner.speed,subs:()=>owner.subs});
+        const observe = [(v)=>{ probe.roadSegment(v); record.road.arrive(0); },
+            (v)=>{ probe.roadModel(v); record.masks.roadModel(v); },
+            (v)=>{ probe.laneBoundaries(v); record.masks.laneBoundaries(v); }];
         // reset('error') is a failed subscription, any other reset the
         // provider going away.
         const state = (i) => [(why)=>probe.state(i,why==='error' ? 3 : 2),()=>probe.state(i,1)];
@@ -399,12 +404,24 @@ class Geometry {
                 observe[i](v);
             }};
             // Same eventgroup as roadSegmentUpdate: does the producer send anything?
-            if (i === 0) hooks.egoVehiclePositionUpdate = () => probe.position();
-            return owner.watch(name,'1',hooks,(why)=>{ this.values[i]={at:this.now(),k:-4}; this.shapes.lost(i); down(why); },true,up);
+            if (i === 0) hooks.egoVehiclePositionUpdate = () => { probe.position(); record.road.arrive(1); };
+            return owner.watch(name,'1',hooks,(why)=>{ this.values[i]={at:this.now(),k:-4}; this.shapes.lost(i); down(why);
+                if (i === 0 && why !== 'error') record.road.offer.down(); },true,
+            () => { up(); if (i === 0) record.road.offer.up(); });
         }).concat(legacy.map(([i,name,field,n]) => {
             const [down,up] = state(i);
-            return owner.watch(name,'1',{[field]:(v)=>probe.legacy(n,v)},down,true,up);
-        }));
+            const hooks = {[field]:(v)=>{ probe.legacy(n,v); if (!n) record.pairs.take(0,v); }};
+            // Legacy's right boundary, on the same subscription as its left.
+            if (!n) hooks[REC_EVENT.legacy[1]] = (v) => record.pairs.take(1,v);
+            return owner.watch(name,'1',hooks,down,true,up);
+        }),REC.maps.map((name,n) => {
+            // The map's link frames: watched until the recorder drops them.
+            const m = record.maps[n];
+            const stop = owner.watch(name,'1',{[REC_EVENT.map]:(v)=>m.frame(v)},(why)=>{ if (why !== 'error') m.offer.down(); },true,()=>m.offer.up());
+            m.drop = stop;
+            return stop;
+        }),[owner.watch(REC.sign,'1',{[REC_EVENT.sign]:(v)=>record.sign.feed(v)},
+            (why)=>{ record.sign.lost(); if (why !== 'error') record.sign.offer.down(); },true,()=>record.sign.offer.up())]);
     }
     // Subscribe calls that threw (kit/signals.js res.failed), per interface.
     _failures() {
@@ -418,6 +435,11 @@ class Geometry {
     shape() { return this.shapes.shape(); }
     // SichtAbsicht scene, passed in by the Road view subscription.
     scene(v) { this.probe.scene(v); }
+    // The GNSS heading the app watches anyway, for the turning beside a
+    // Legacy pair; null when the fix went.
+    heading(h) { if (h === null) this.record.turning.lost(); else this.record.turning.heading(h); }
+    // One geo16 record for this heartbeat, or null.
+    geo() { return this.record.next(); }
     snapshot() {
         const now = this.now();
         const readings = feeds.map((_,i) => {

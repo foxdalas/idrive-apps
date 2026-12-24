@@ -37,11 +37,100 @@ function decode(line) {
             lsaState:{laneMarkingDisplayLeft:left,laneMarkingDisplayRight:right,lsaManeuver:change},
             accState:{accState:acc,followingState:follow,desiredDistanceSteps:gap}},lanes,detectedObjects}};
 }
+// The geo16 records of a recording (roadrecord030.js), summed up. Kept
+// word for word the same in tools/replay-road.js and
+// tools/check-recording.html (test/recording.js compares them).
+function geoSummary(records) {
+    const S = ['alive', 'cHL', 'positionY', 'length', 'angle', 'curvature', 'curvaturechange', 'age'];
+    const T = {
+        1: ['LaneBoundariesLegacy ego pair', ['seq'].concat(S.map((f) => 'left.' + f), S.map((f) => 'right.' + f), ['yaw', 'yawUnit', 'speed'])],
+        2: ['RoadModel masks', ['seconds', 'seen', 'egoZero', 'segmentZero', 'bothZero', 'n0', 'n1', 'n2', 'n3', 'n4', 'n5', 'nOther']],
+        3: ['LaneBoundaries front entry', ['entry', 'seconds', 'seen', 'present', 'zero', 'model0', 'model1', 'model2', 'model255', 'modelOther', 'clean']],
+        4: ['LaneBoundaries front', ['seconds', 'seen', 'entriesMin', 'entriesMax', 'anyClean', 'twoClean']],
+        5: ['RoadOutputAssistedDrivingView', ['seconds', 'available', 'ups', 'downs', 'subscription', 'roadSegmentUpdate', 'egoVehiclePositionUpdate']],
+        6: ['map curvature', ['source', 'seconds', 'available', 'subscription', 'frames', 'eventDataQualifier', 'extendedQualifier', 'poolMax',
+            'refsMax', 'values', 'negative', 'zero', 'positive', 'b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'bad', 'min', 'max']],
+        7: ['displayed speed limit', ['seconds', 'available', 'subscription', 'arrivals', 'changes', 'displaySpeedLimit', 'unit', 'invalidFlag']],
+        8: ['recorder version', ['version']]
+    };
+    const span = () => ({ min: null, max: null, distinct: 0, seen: {} });
+    const note = (s, x) => {
+        if (x < 0) return;
+        if (s.min === null || x < s.min) s.min = x;
+        if (s.max === null || x > s.max) s.max = x;
+        if (!s.seen[x]) { s.seen[x] = 1; s.distinct++; }
+    };
+    const map = () => ({ records: 0, available: 0, subscription: 0, frames: 0, values: 0, negative: 0, zero: 0, positive: 0, min: null, max: null });
+    const out = { records: 0, malformed: 0, version: null, types: {},
+        legacy: { rows: 0, matched: 0, lost: 0, turning: 0, left: span(), right: span(), leftCHL: {}, rightCHL: {} },
+        roadModel: { seen: 0, egoZero: 0, segmentZero: 0, bothZero: 0, numSegments: [0, 0, 0, 0, 0, 0, 0] },
+        front: [0, 1, 2, 3].map(() => ({ present: 0, zero: 0, clean: 0, model: [0, 0, 0, 0, 0] })),
+        frontSamples: { seen: 0, anyClean: 0, twoClean: 0, entriesMin: null, entriesMax: null },
+        roadOutput: { records: 0, available: 0, subscription: 0, roadSegmentUpdate: 0, egoVehiclePositionUpdate: 0 },
+        maps: [map(), map()],
+        speedLimit: { records: 0, available: 0, subscription: 0, arrivals: 0, shown: {} } };
+    let seq = null;
+    for (const text of records) {
+        const ok = typeof text === 'string' && text.length <= 128 && /^[1-9](,(0|-?[1-9]\d{0,5})){1,23}$/.test(text);
+        const f = ok ? text.split(',').map(Number) : [], t = T[f[0]];
+        if (!t || f.length !== t[1].length + 1 || (f[0] === 3 && f[1] > 3) || (f[0] === 6 && f[1] > 1)) { out.malformed++; continue; }
+        const v = {};
+        t[1].forEach((name, i) => { v[name] = f[i + 1]; });
+        out.records++;
+        out.types[f[0] + ' ' + t[0]] = (out.types[f[0] + ' ' + t[0]] || 0) + 1;
+        if (f[0] === 1) {
+            const l = out.legacy, both = v['left.age'] >= 0 && v['right.age'] >= 0;
+            l.rows++;
+            if (both && Math.abs(v['left.age'] - v['right.age']) <= 30) l.matched++;
+            if (seq !== null && v.seq !== (seq + 1) % 100000) l.lost++;
+            seq = v.seq;
+            if (v.yaw !== 99999) l.turning++;
+            note(l.left, v['left.curvature']);
+            note(l.right, v['right.curvature']);
+            if (v['left.cHL'] >= 0) l.leftCHL[v['left.cHL']] = (l.leftCHL[v['left.cHL']] || 0) + 1;
+            if (v['right.cHL'] >= 0) l.rightCHL[v['right.cHL']] = (l.rightCHL[v['right.cHL']] || 0) + 1;
+        } else if (f[0] === 2) {
+            const m = out.roadModel;
+            m.seen += v.seen; m.egoZero += v.egoZero; m.segmentZero += v.segmentZero; m.bothZero += v.bothZero;
+            ['n0', 'n1', 'n2', 'n3', 'n4', 'n5', 'nOther'].forEach((k, i) => { m.numSegments[i] += v[k]; });
+        } else if (f[0] === 3) {
+            const e = out.front[v.entry];
+            e.present += v.present; e.zero += v.zero; e.clean += v.clean;
+            ['model0', 'model1', 'model2', 'model255', 'modelOther'].forEach((k, i) => { e.model[i] += v[k]; });
+        } else if (f[0] === 4) {
+            const s = out.frontSamples;
+            s.seen += v.seen; s.anyClean += v.anyClean; s.twoClean += v.twoClean;
+            if (v.entriesMin >= 0 && (s.entriesMin === null || v.entriesMin < s.entriesMin)) s.entriesMin = v.entriesMin;
+            if (s.entriesMax === null || v.entriesMax > s.entriesMax) s.entriesMax = v.entriesMax;
+        } else if (f[0] === 5) {
+            const r = out.roadOutput;
+            r.records++; r.available = v.available; r.subscription = v.subscription;
+            r.roadSegmentUpdate += v.roadSegmentUpdate; r.egoVehiclePositionUpdate += v.egoVehiclePositionUpdate;
+        } else if (f[0] === 6) {
+            const m = out.maps[v.source];
+            m.records++; m.available = v.available; m.subscription = v.subscription; m.frames += v.frames;
+            m.values += v.values; m.negative += v.negative; m.zero += v.zero; m.positive += v.positive;
+            if (v.values && (m.min === null || v.min < m.min)) m.min = v.min;
+            if (v.values && (m.max === null || v.max > m.max)) m.max = v.max;
+        } else if (f[0] === 7) {
+            const s = out.speedLimit, key = v.displaySpeedLimit + '/' + v.unit + '/' + v.invalidFlag;
+            s.records++; s.available = v.available; s.subscription = v.subscription; s.arrivals += v.arrivals;
+            s.shown[key] = (s.shown[key] || 0) + 1;
+        } else out.version = v.version;
+    }
+    delete out.legacy.left.seen;
+    delete out.legacy.right.seen;
+    return out;
+}
 function replay(text, paint, options) {
     let now=0, last=null, gaps=0, packets=0, malformed=0;
     const t=new Traffic030(()=>now, options), curve=[{}, {}, {}], probes={};
+    const geo=[];
     t.enable(true);
     for (const line of text.split(/\r?\n/)) {
+        // The recording's second part (roadrecord030.js): summed up, not replayed.
+        const g=/G65 geo16 (.*)$/.exec(line);
+        if (g) { geo.push(g[1]); continue; }
         const probe=/G65 curve16 (-?\d+),(-?\d+),(-?\d+)$/.exec(line);
         if (probe && probe[1]==='200000' && probe[2]==='0' && +probe[3]>160000 && +probe[3]<192768) {
             curve.forEach((v,i)=>{
@@ -76,7 +165,7 @@ function replay(text, paint, options) {
                 vehicles:road ? road.cars.length : 0,change:road ? road.change : 0,acc:!!(road && road.acc)},road);
         }
     }
-    return {packets,gaps,malformed,curve,probes};
+    return {packets,gaps,malformed,curve,probes,geo:geoSummary(geo)};
 }
 if (require.main===module) {
     const [, ,file,dir,reference]=process.argv;
@@ -97,4 +186,4 @@ if (require.main===module) {
     console.log(JSON.stringify(stats));
     if (!stats.packets) process.exitCode=2;
 }
-module.exports={decode,replay};
+module.exports={decode,replay,geoSummary};

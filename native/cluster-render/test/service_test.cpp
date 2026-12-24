@@ -5263,6 +5263,98 @@ static void heartbeat_after_stall()
     }
 }
 
+/* geo16, the G65 HUD's road recording in hud_alive: logged only from the
+ * split G65 client, only as plain integers within the caps, no more than
+ * one record every 140 ms; whatever else comes, the heartbeat holds. */
+static void geo16_records()
+{
+    const char *mesh = "{\"op\":\"layer\",\"ref\":3,\"target\":\"hud\",\"kind\":\"mesh\",\"y\":46,\"w\":800,\"h\":240}";
+    uint64_t seq = 0;
+    std::vector<std::string> lines;
+    auto logged = [&](const std::string &what) {
+        lines.clear();
+        cld::log_lines_since(&seq, &lines);
+        int n = 0;
+        for (const std::string &l : lines)
+            n += l.find("G65 geo16 " + what) != std::string::npos;
+        return n;
+    };
+    auto alive = [](const std::string &geo) { return "{\"op\":\"hud_alive\",\"geo16\":\"" + geo + "\"}"; };
+    {
+        Rig r;
+        g65_rig(r);
+        Raw raw(r.path);
+        raw.send("{\"op\":\"hello\",\"app\":\"robertn_g65_hud\",\"proto\":1,\"g65_split\":1}");
+        raw.send(mesh);
+        r.pump(20);
+        ok("geo16: the hello offers it to the split G65 client", raw.events().find("\"geo16\":1") != std::string::npos);
+        logged("");
+        const std::string pair = "1,42,7,3,511,63,511,480,2047,0,7,3,512,63,510,470,2047,12,-1500,1,2780";
+        raw.send(alive(pair));
+        r.pump(150);
+        ok("geo16: a record of integers is logged as it came", logged(pair) == 1);
+        /* the longest one taken: 24 fields, 128 bytes */
+        std::string longest = "9";
+        for (int k = 0; k < 23; k++)
+            longest += k < 12 ? ",-99999" : ",9999";
+        longest = longest.substr(0, 128);
+        while (longest.back() == ',' || longest.back() == '-')
+            longest.pop_back();
+        raw.send(alive(longest));
+        r.pump(150);
+        ok("geo16: up to 24 fields and 128 bytes", logged(longest) == 1);
+        std::string fields25 = "1";
+        for (int k = 0; k < 24; k++)
+            fields25 += ",1";
+        const std::string bad[] = {"", "1", "0,1", "10,1", "-1,1", "1,", ",1", "1,,2", "1,01", "1,-0", "1,-", "1,1.5",
+                                   "1,1e3", "1,0x10", "1, 2", "1,2;3,4", "1,abc", "1,1234567", "1,-1234567", "1,+2",
+                                   fields25, std::string("1,") + std::string(127, '1'),
+                                   "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25", "1,2\\n3"};
+        int taken = 0;
+        for (const std::string &b : bad) {
+            raw.send(alive(b));
+            r.pump(150);
+            taken += logged("");
+        }
+        ok("geo16: anything but plain integers within the caps is not logged", taken == 0);
+        raw.send("{\"op\":\"hud_alive\",\"geo16\":7}");
+        r.pump(150);
+        ok("geo16: a bare number is no record", logged("") == 0);
+        /* the rate: of ten sent 20 ms apart only the first and the one 140 ms on */
+        for (int k = 0; k < 10; k++) {
+            raw.send(alive("2,10," + std::to_string(k)));
+            r.pump(20);
+        }
+        const int burst = logged("2,10,");
+        ok("geo16: one record every 140 ms at the soonest", burst == 2);
+        /* a refused record costs the next one nothing, and nothing of this
+         * touched the heartbeat or the scene */
+        r.pump(150);
+        raw.send(alive("x"));
+        raw.send(alive("3,1,2"));
+        r.pump(150);
+        ok("geo16: a refused record does not hold back the next", logged("3,1,2") == 1);
+        ok("geo16: the client and its scene stay, no error",
+           r.svc->compositor().layers().size() == 1 && raw.events().find("\"ev\":\"error\"") == std::string::npos);
+        r.pump(2000);
+        raw.send(alive("x"));
+        r.pump(1000);
+        ok("geo16: a heartbeat with a bad record still renews", r.svc->compositor().layers().size() == 1);
+    }
+    {
+        /* not the split client: nothing is logged, and the hello says so */
+        Rig r;
+        g65_rig(r);
+        Raw raw(r.path);
+        raw.send("{\"op\":\"hello\",\"app\":\"robertn_g65_hud\",\"proto\":1}");
+        r.pump(20);
+        logged("");
+        raw.send(alive("1,2,3"));
+        r.pump(150);
+        ok("geo16: only with g65_split", logged("") == 0 && raw.events().find("\"geo16\":0") != std::string::npos);
+    }
+}
+
 /* The 3D lease is judged after what the client already sent is read: a
  * pass that comes late (the service's own stall) finds the renewal queued
  * and declares no lapse. A client that sent none still lapses, at that
@@ -7613,6 +7705,7 @@ int main()
     hud_turn_beside_shown_scene();
     lease_after_stall();
     heartbeat_after_stall();
+    geo16_records();
     lease_hold_refuses_pixels();
     refused_part_leaves_nothing();
     cover_ref_reused();

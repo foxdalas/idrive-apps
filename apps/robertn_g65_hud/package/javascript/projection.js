@@ -543,6 +543,12 @@ class Projection {
             fields.curve16 = this.sources.geometry.snapshot();
             this.nextGeometry = now+1000;
         }
+        // The recording's second part: one record a heartbeat at most, and
+        // only to a renderer that takes it (0.11.11, hello geo16).
+        if (traffic.trace && this.sources.geometry && this.client.geo16) {
+            const geo = this.sources.geometry.geo();
+            if (geo) fields.geo16 = geo;
+        }
         if (this.client.heartbeat(quiet, state, moving, traffic.status, this.directions.cameraStatus(), fields) === false) return;
         this.moving = moving;
         this.sentState = state;

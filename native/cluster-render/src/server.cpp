@@ -1542,6 +1542,42 @@ void Server::op_layer(Client &c, const cr::Json &j, int64_t now_ms)
 
 // Fixed numeric schema shared with trace030.js. Reject the entire batch
 // on a malformed row. Never copy free text from a client into the log.
+/* geo16: one record of the G65 HUD's opt-in road recording, logged as it
+ * came. Integers separated by commas and nothing else: 2 to kGeoFields of
+ * them, each of 1 to 6 digits with an optional minus, written the one way
+ * a number is (no leading zero, no "-0"), the first (the record's type)
+ * 1 to 9, at most kGeoBytes bytes in all. With one record taken every
+ * kGeoMs at the soonest that is at most 8 lines and about 1.3 KB of log a
+ * second, whatever the client sends. */
+static const size_t kGeoBytes = 128;
+static const unsigned kGeoFields = 24;
+static const int64_t kGeoMs = 140;
+static bool geo_record(const std::string &text)
+{
+    if (text.empty() || text.size() > kGeoBytes)
+        return false;
+    size_t i = 0;
+    for (unsigned n = 0;; ++n) {
+        if (n == kGeoFields || i == text.size())
+            return false;
+        const bool negative = text[i] == '-';
+        if (negative)
+            ++i;
+        const size_t start = i;
+        while (i < text.size() && text[i] >= '0' && text[i] <= '9')
+            ++i;
+        const size_t digits = i - start;
+        if (digits < 1 || digits > 6 || (digits > 1 && text[start] == '0') || (negative && text[start] == '0'))
+            return false;
+        if (n == 0 && (negative || digits != 1 || text[start] == '0'))
+            return false;
+        if (i == text.size())
+            return n >= 1;
+        if (text[i++] != ',')
+            return false;
+    }
+}
+
 static bool road_batch(const std::string &text)
 {
     if (text.empty() || text.size() > 850)
@@ -1637,6 +1673,16 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
                 curve == std::to_string(a) + "," + std::to_string(b) + "," + std::to_string(d)) {
                 log_info("G65 curve16 %d,%d,%d", a, b, d);
                 c.hud_curve_ms = now_ms;
+            }
+        }
+        // The same recording's raw geometry and counts (geo_record()):
+        // only from the split G65 client, one record per kGeoMs, and
+        // like the two above nothing of it touches the heartbeat.
+        if (c.hud_split && j.count("geo16") && (c.hud_geo_ms < 0 || now_ms - c.hud_geo_ms >= kGeoMs)) {
+            const std::string geo = str(j, "geo16");
+            if (geo_record(geo)) {
+                log_info("G65 geo16 %s", geo.c_str());
+                c.hud_geo_ms = now_ms;
             }
         }
         // Regular diagnostics contain only known state codes and counts.
@@ -1789,6 +1835,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
                                  {"canvas_samples", "4"},
                                  {"canvas_share", "1"},
                                  {"g65_frame", "1"},
+                                 {"geo16", c.hud_split ? "1" : "0"},
                                  {"uniform_vectors", std::to_string(comp_->vertex_uniform_vectors())},
                                  {"fragment_uniform_vectors", std::to_string(comp_->fragment_uniform_vectors())},
                                  {"instances", comp_->instancing() ? "1" : "0"},

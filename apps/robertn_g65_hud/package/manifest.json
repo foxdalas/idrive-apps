@@ -198,7 +198,8 @@
     "de.bmw.environmentalmodel.LaneBoundariesLegacy": {
       "instances": "1",
       "broadcasts": [
-        "LaneMarkingEGOLeftHandGeometry"
+        "LaneMarkingEGOLeftHandGeometry",
+        "LaneMarkingEGORightHandGeometry"
       ]
     },
     "de.bmw.environmentalmodel.LaneBoundariesLegacy2": {
@@ -206,6 +207,24 @@
       "broadcasts": [
         "laneMarkingEgoLeftHandGeometry"
       ]
+    },
+    "de.bmw.infotainment.navigation.foresight.MapApiLinksSD": {
+      "instances": "1",
+      "broadcasts": [
+        "linksFrame"
+      ]
+    },
+    "de.bmw.infotainment.navigation.foresight.MapApiLinksSDLow": {
+      "instances": "1",
+      "broadcasts": [
+        "linksFrame"
+      ]
+    },
+    "de.bmw.dass.driverassistanceapplications.TrafficSignDisplayControl": {
+      "instances": "1",
+      "attributes": {
+        "displaySpeedLimitAndNoPassingRestriction": "s"
+      }
     },
     "de.bmw.infotainment.connectivity.telephony.ConnectivityAggregator": {
       "instances": "1",

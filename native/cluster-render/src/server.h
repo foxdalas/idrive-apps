@@ -121,6 +121,7 @@ private:
         int64_t hud_input_ms = -1;
         int64_t hud_trace_ms = -1;
         int64_t hud_curve_ms = -1;
+        int64_t hud_geo_ms = -1;
         int64_t hud_log_ms = -1;
         RecvBuffer in;
         std::string out;

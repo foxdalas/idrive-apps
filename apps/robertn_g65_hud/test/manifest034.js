@@ -104,5 +104,44 @@ for (const iface of [LAT, COORD, 'de.bmw.dass.driverassistanceapplications.Assis
     assert.ok(g && !g.methods, iface + ': no methods');
     for (const k of Object.keys(g.attributes || {})) assert.strictEqual(g.attributes[k], 's', iface + '.' + k);
 }
+// The road recording's sources: subscriptions only. No method, no getter
+// the catalogue does not have (the sign display's fields are
+// notifier-only), and only the events the recorder reads.
+{
+    const SIGN = 'de.bmw.dass.driverassistanceapplications.TrafficSignDisplayControl';
+    const MAPS = ['de.bmw.infotainment.navigation.foresight.MapApiLinksSD', 'de.bmw.infotainment.navigation.foresight.MapApiLinksSDLow'];
+    const RECORDED = MAPS.concat(SIGN, 'de.bmw.dass.pad.communication.RoadOutputAssistedDrivingView', 'de.bmw.environmentalmodel.DAADataServer',
+        'de.bmw.environmentalmodel.LaneBoundaries', 'de.bmw.environmentalmodel.LaneBoundariesLegacy',
+        'de.bmw.environmentalmodel.LaneBoundariesLegacy2');
+    for (const iface of RECORDED) {
+        const g = manifest.proxies[iface];
+        assert.ok(g && typeof g === 'object' && g.instances === '1' && !g.methods, iface + ': instance 1, no methods');
+        for (const k of Object.keys(g.attributes || {})) assert.strictEqual(g.attributes[k], 's', iface + '.' + k);
+    }
+    assert.deepStrictEqual(manifest.proxies[SIGN], { instances: '1', attributes: { displaySpeedLimitAndNoPassingRestriction: 's' } });
+    for (const iface of MAPS) assert.deepStrictEqual(manifest.proxies[iface], { instances: '1', broadcasts: ['linksFrame'] });
+    assert.deepStrictEqual(manifest.proxies['de.bmw.environmentalmodel.LaneBoundariesLegacy'].broadcasts,
+        ['LaneMarkingEGOLeftHandGeometry', 'LaneMarkingEGORightHandGeometry']);
+    // What the recorder subscribes is what the manifest grants.
+    const R = require('../package/javascript/roadrecord030');
+    assert.deepStrictEqual([R.IFACE.sign, R.IFACE.maps, R.IFACE.legacy], [SIGN, MAPS, 'de.bmw.environmentalmodel.LaneBoundariesLegacy']);
+    assert.ok(manifest.proxies[SIGN].attributes[R.EVENT.sign] && manifest.proxies[MAPS[0]].broadcasts.includes(R.EVENT.map));
+    for (const e of R.EVENT.legacy) assert.ok(manifest.proxies[R.IFACE.legacy].broadcasts.includes(e), e);
+    for (const e of R.EVENT.road) assert.ok(manifest.proxies[R.IFACE.road].broadcasts.includes(e), e);
+    // Reading the sign display would fail the install: it has no getter.
+    assert.strictEqual(fields[SIGN].members.displaySpeedLimitAndNoPassingRestriction.get, false);
+    broken({ [SIGN]: { instances: '1', attributes: { displaySpeedLimitAndNoPassingRestriction: 'rs' } } });
+    broken({ [SIGN]: { instances: '1', broadcasts: ['displaySpeedLimitAndNoPassingRestriction'] } });
+    broken({ [MAPS[0]]: { instances: '1', attributes: { linksFrame: 's' } } });
+    broken({ [MAPS[1]]: { instances: 'Main_Instance', broadcasts: ['linksFrame'] } });
+    // Nowhere in the manifest a setter: the grammar has none, and no
+    // method was added for the recording.
+    const methods = Object.keys(manifest.proxies).filter((k) => manifest.proxies[k].methods).sort();
+    assert.deepStrictEqual(methods, ['de.bmw.infotainment.dataprivacy.privacysettings.PrivacySettings',
+        'de.bmw.infotainment.hmi.usecasemanagement.UseCaseRegistry', 'de.bmw.infotainment.navigation.guiding.GuidanceEventList',
+        'de.bmw.infotainment.telematic.oap.AppBookmarks', 'de.bmw.infotainment.telematic.oap.PrivateEntryPoint',
+        'de.bmw.infotainment.telematic.oap.WakeUpOnDemand', 'de.bmw.infotainment.telematic.oap.WodControl',
+        'de.bmw.infotainment.telematic.provisioning.Provisioning', 'org.genivi.nodestatemanager.Consumer']);
+}
 console.log('PASS manifest: every interface is in the 030 extract, every read has a getter, every subscription a notifier, ' +
     'every broadcast and notifier an event ID and eventgroup, every method a method and every instance exists (' + n + ' checked)');

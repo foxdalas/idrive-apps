@@ -71,8 +71,12 @@ class Sources030 {
             statusHUDSelection: (v) => { this.mode = hudMode(v); }
         }, () => { this.mode = 'waiting-hud'; });
         this.watch('navigation.positioning.Positioning', 'Main_Instance', {
-            rawPositionData: (v) => { this.fixed = validFix(v) ? this.now() : null; }
-        }, () => { this.fixed = null; });
+            rawPositionData: (v) => {
+                this.fixed = validFix(v) ? this.now() : null;
+                // Only while recording: the heading's change, never the heading.
+                if (this.geometry) this.geometry.heading(this.fixed !== null && v ? v.heading : null);
+            }
+        }, () => { this.fixed = null; if (this.geometry) this.geometry.heading(null); });
         this.watch('fasus.FASuS', '1', {
             requestWarnBrakeCoordinatorDisplay: (v) => this.alert('brake', value(v, 'requestDisplaySymbol'), 18),
             statusRequestEMS: (v) => this.alert('emergency', value(v, 'requestDisplayCentralEmergencyStop'), 2)
@@ -126,6 +130,9 @@ class Sources030 {
             this.shapeWatch = null;
         }
     }
+    // The speed limit the car's sign recognition displays, { value, unit }
+    // or null. Known only while recording, and drawn nowhere yet.
+    speedLimit() { return this.geometry ? this.geometry.record.sign.current() : null; }
     // The newest valid shape, or null.
     shape() {
         const g = this.shapeWanted && (this.geometry || this.shapeWatch);
@@ -137,7 +144,8 @@ class Sources030 {
     // replaces the array.
     recorder() {
         const self = this, d = this.view030, road = DV.IFACE.road, event = DV.EVENT.street;
-        return { now: this.now, log: this.ctx && this.ctx.log, get subs() { return self.subs; }, watch: (name, instance, handlers, reset, periodic, up) => {
+        return { now: this.now, log: this.ctx && this.ctx.log, get subs() { return self.subs; },
+            speed: () => (self.traffic ? self.traffic.speed() : null), watch: (name, instance, handlers, reset, periodic, up) => {
             if (name !== road || !handlers[event]) return this.watch(name, instance, handlers, reset, periodic, up);
             const own = handlers[event];
             return this.watch(name, instance, Object.assign({}, handlers, { [event]: (v) => { own(v); d.shared(v); } }),

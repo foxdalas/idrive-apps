@@ -267,7 +267,7 @@ the navigation lane are unverified. The recorded values never steer the
 picture; only a wholly valid clothoid bends the 3D road ("The bend of the
 road" below).
 
-A road probe (`roadprobe030.js`) shares the same line. On a poll with
+A road probe (`roadprobe030.js`, version 2: kind 30 says so) shares the same line. On a poll with
 no numeric sample, once any of its six sources has arrived or reported
 availability (the version record alone does not count), it sends one due
 record `200000,K,P` (K 1–30, P below 200000; `KINDS` names each K).
@@ -284,6 +284,87 @@ egoVehiclePositionUpdate. Kinds 28 and 29 list SichtAbsicht scene
 extension ids. An unchanged mask is repeated every two minutes at most.
 `replay-road.js` and `check-recording.html` list the records apart
 from the samples.
+
+#### Recording, second part: geo16
+
+With Cluster renderer 0.11.11 or later (its hello says `geo16`), the same
+recording also sends `geo16` records (`roadrecord030.js`), because one
+curve16 record every 900 ms cannot carry them. With an older renderer
+none are sent and the rest of the recording is unchanged. Everything here
+is collected and logged; nothing of it is drawn or decided on. A record
+is integers separated by commas, the first its type, at most 24 of them
+and 128 bytes. -1 means "not there". No coordinates, link or object IDs,
+offsets or names are read into a record.
+
+| Type | What | Fields after the type |
+|---|---|---|
+| 1 | LaneBoundariesLegacy: the ego lane's left (event 0x8003) and right (0x8004) boundary of one cycle, raw. Up to about 5 a second | `seq` (0–99999, a gap means lost records); for left then right: `alive`, `cHL`, `positionY` (10 bits), `length` (6), `angle` (10), `curvature` (10), `curvaturechange` (12), `age` in ms at pairing; then `yaw`, `yawUnit`, `speed` |
+| 2 | RoadModel, every 10 s: exact counts over the interval's samples | `seconds`, `seen`, samples with `egoLane.invalidFlags` exactly 0, with `segments[0].invalid_flags` exactly 0, with both; `numSegments` 0, 1, 2, 3, 4, 5, other |
+| 3 | LaneBoundaries front entry, every 10 s, one record for each of entries 0–3 | `entry`, `seconds`, `seen`, entries present, with `laneBoundaryInvalidFlags` exactly 0; `modelQualifier` 0, 1, 2, 255, other; `clean` (that mask 0, both clothoid masks 0 and the qualifier 0) |
+| 4 | LaneBoundaries front, every 10 s | `seconds`, `seen`, fewest and most entries in a sample, samples with at least one clean entry, with two or more |
+| 5 | RoadOutputAssistedDrivingView, every 30 s and when it changes | `seconds`, `available`, availability changes to offered and to not offered, `subscription`, arrivals of roadSegmentUpdate and of egoVehiclePositionUpdate |
+| 6 | Map curvature, every 60 s, for MapApiLinksSD (source 0) and MapApiLinksSDLow (1), `linksFrame.linkAttributes.curvatureOnLinkPool` | `source`, `seconds`, `available`, `subscription`, `frames`, the last event and extended qualifier, the largest pool and refs array, values looked at, negative, zero, positive; values by size below 1e-4, 3e-4, 1e-3, 3e-3, 1e-2 and from 1e-2 1/m; not numbers; smallest and largest in 1e-6 1/m (clamped to ±99999) |
+| 7 | The speed limit the car's sign recognition displays (TrafficSignDisplayControl `displaySpeedLimitAndNoPassingRestriction`), when it changes (2 s apart at least) and every 60 s | `seconds`, `available`, `subscription`, `arrivals`, `changes`, `displaySpeedLimit`, unit (0 km/h, 1 mph, 2 not available), `invalidFlag` |
+| 8 | The recorder's version, at the start and every 5 minutes | `version` (2) |
+
+`available`: 0 nothing heard yet, 1 offered, 2 not offered (the binding's
+availability callback). `subscription`: 0 not made yet, 1 made and no
+call threw, 2 the first event's subscribe call threw, 3 the second's,
+4 both, 5 the proxy could not be built, 6 dropped by the recorder for its
+rate. The binding reports no acknowledgement of a subscription, so 1
+means only that nothing failed on this side.
+
+Notes on what each can and cannot tell:
+
+- **Type 1.** The catalogue gives these fields no scale, offset, sign or
+  reference point, and its defaults (all ones: 1023, 63, 4095, 15) are
+  schema defaults, not proven "invalid" markers; so the values are
+  recorded as sent. A left and a right sample count as one cycle's when
+  they arrive within 30 ms; both `alive` counters and ages are there to
+  check that offline. A side that had no partner for a second is recorded
+  alone, the other side as -1. Only the ego events are read: the next
+  boundaries of 0x8006 are not, and on LaneBoundariesLegacy2 the left
+  geometry stays event 0x8002 as before. `yaw` is the car's turning from
+  the one source the app watches anyway, the GNSS heading of
+  `rawPositionData`: its change per second times 1000 (99999: none in the
+  last 2.5 s). The catalogue types that heading as a Double without a
+  unit: `yawUnit` 1 means a value above 2π was seen, so degrees, and the
+  change is taken the short way round; 0 means the plain difference. The
+  heading itself is never recorded. `speed` is the ego speed from
+  SichtAbsicht in cm/s. The fix comes about once a second and is noise
+  while standing, so this gives the sign and rough size of a bend, not a
+  calibration. No yaw-rate or steering-angle signal is subscribed.
+- **Types 2 to 4.** The first probe's AND and OR of a mask over an
+  interval cannot show whether any single sample was 0; these count it.
+  The masks stay strict whatever the counts say: a bend is drawn only
+  from a wholly valid message.
+- **Type 6.** A candidate for comparing the sensed lane with the map,
+  nothing more. At most 2000 values of a frame are looked at, and a
+  source that sends more than 40 frames in a minute is unsubscribed for
+  the rest of the recording (the binding decodes each whole frame, up to
+  10000 values on MapApiLinksSD), which shows as subscription 6.
+- **Type 7.** Recorded only. `SpeedLimit030.current()` gives a limit for
+  a later version to draw (invalidFlag 0, a unit of km/h or mph, a value
+  of 1 to 254), and nothing calls it. Which raw values mean "no limit" is
+  not established.
+
+The recorder sends one record every 150 ms at the soonest, counts and
+pairs in turn: with pairs flowing that is 5 lines and about 530 bytes of
+log a second, 32 KB a minute, beside road16 and curve16. The renderer
+takes at most one every 140 ms. Its log file takes 512 bytes a second
+after a 64 KB reserve, which road16 alone already passes, and rotates at
+512 KB: the file holds the first minutes and then notes how many lines it
+left out, and the complete recording is in the journal the log export
+keeps. That limit is unchanged.
+
+`check-recording.html` and `replay-road.js` sum the records up: pairs and
+the raw curvature range on each side, exact-zero counts, what
+RoadOutputAssistedDrivingView and the map sources offered, the limits
+shown. Tested on a computer with synthetic values
+(`test/roadrecord030.js`, `test/recording.js`, `test/socket.js` through
+the renderer); none of these sources has been recorded in a car with
+this version, and whether MapApiLinksSD, MapApiLinksSDLow or
+TrafficSignDisplayControl is offered to an app at all is unknown.
 
 The 3D scene takes each new SichtAbsicht frame once; between frames the
 renderer moves the road and the car along G65's own interpolation. An

@@ -327,6 +327,13 @@ async function context030(h, ctx, host) {
         assert(ctx.handlers.roadSegmentUpdate[0].closed && roadSubs() === 1);
         await until(() => host.log().includes('G65 road16 '),'numeric replay stream');
         await until(() => host.log().includes('G65 curve16 -5,-5,-5'),'optional geometry sources absent');
+        // The recording's second part goes through the renderer's own check
+        // (0.11.11, hello geo16): its version, then what it can say with no
+        // provider there.
+        assert.strictEqual(h.client.geo16, true);
+        await until(() => host.log().includes('G65 geo16 8,2'),'geo16 version record');
+        await until(() => /G65 geo16 5,\d+,[02],0,[01],[015],0,0\n/.test(host.log()),'geo16 RoadOutput record');
+        assert(!/G65 geo16 (?![1-9](,(0|-?[1-9]\d{0,5})){1,23}\n)/.test(host.log()),'only numbers');
         settings.set('recordRoad',false);
         await until(() => ctx.handlers.roadSegmentUpdate.length === 3,'street type subscription again');
         assert(ctx.handlers.roadSegmentUpdate[1].closed && roadSubs() === 1);

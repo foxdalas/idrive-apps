@@ -17,7 +17,8 @@
 // per 900 ms, so the probe adds no log lines. Fixed codes only: no
 // coordinates, IDs or payloads. P is below 200000. Pairs are a + 257 * b,
 // where 256 in a byte means "seen, but not an integer 0..255".
-const VERSION = 1;
+// 2: with the geo16 records of roadrecord030.js beside these.
+const VERSION = 2;
 // Sources, in this order, in the availability (K 17) and timing (K 18..23)
 // records.
 const SOURCES = ['roadSegmentUpdate', 'RoadModel', 'LaneBoundaries', 'egoVehiclePositionUpdate',

@@ -9493,5 +9493,86 @@
     ]
    }
   }
+ },
+ "de.bmw.infotainment.navigation.foresight.MapApiLinksSD": {
+  "instances": [
+   "1"
+  ],
+  "members": {
+   "linksFrame": {
+    "event": true,
+    "id": 32774,
+    "groups": [
+     1
+    ]
+   },
+   "sdMapMatchedPositionAndMPP": {
+    "event": true,
+    "id": 32776,
+    "groups": [
+     1
+    ]
+   }
+  }
+ },
+ "de.bmw.infotainment.navigation.foresight.MapApiLinksSDLow": {
+  "instances": [
+   "1"
+  ],
+  "members": {
+   "linksFrame": {
+    "event": true,
+    "id": 32769,
+    "groups": [
+     1
+    ]
+   },
+   "sdMapMatchedPositionAndMPP": {
+    "event": true,
+    "id": 32770,
+    "groups": [
+     1
+    ]
+   }
+  }
+ },
+ "de.bmw.dass.driverassistanceapplications.TrafficSignDisplayControl": {
+  "instances": [
+   "1"
+  ],
+  "members": {
+   "displayColorLabel": {
+    "get": false,
+    "notify": true,
+    "id": 32771,
+    "groups": [
+     1
+    ]
+   },
+   "displayDriverAssistanceLongitudinal": {
+    "get": false,
+    "notify": true,
+    "id": 32772,
+    "groups": [
+     1
+    ]
+   },
+   "displayForesight": {
+    "get": false,
+    "notify": true,
+    "id": 32770,
+    "groups": [
+     1
+    ]
+   },
+   "displaySpeedLimitAndNoPassingRestriction": {
+    "get": false,
+    "notify": true,
+    "id": 32769,
+    "groups": [
+     1
+    ]
+   }
+  }
  }
 }

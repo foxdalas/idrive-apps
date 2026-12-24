@@ -47,6 +47,18 @@ The service's render pass takes less from the heap with canvases on a
 target: under the G65 HUD's load 1,252 allocations a second for 1,576, and
 187 for 345 with the car standing (`make bench`).
 
+`hud_alive` takes a new optional field, `geo16`, for the G65 HUD's opt-in
+road recording: one record of plain integers, logged as `G65 geo16 ...`
+([PROTOCOL.md](PROTOCOL.md), beside `road16` and `curve16`). Only from the
+split G65 client (the hello now says `geo16`), only 2 to 24 integers of
+up to 6 digits in at most 128 bytes, the first 1 to 9, and one record
+every 140 ms at the soonest: at most 8 lines and about 1.3 KB of log a
+second whatever a client sends, about 0.5 KB with the app's own pace.
+Anything else is dropped without a word and without touching the
+heartbeat. The log file's limit is unchanged (512 bytes a second after a
+64 KB reserve, the lines past it counted in its "left out" note and kept
+on stderr, so in the journal). Tested on a computer, not in a car.
+
 A G65 HUD client is no longer released for a heartbeat the service had
 not yet read. The service judged the heartbeat before reading what the
 client had already sent, so when a pass of its own came late (busy with a

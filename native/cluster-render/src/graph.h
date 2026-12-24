@@ -372,6 +372,22 @@ struct Animation {
     uint64_t owner = 0;    /* its connection's: whose turn it takes (KeyGate) */
 };
 
+/* Whether a mesh layer's pass (a view's) clears depth before it draws. Its
+ * parts share one depth buffer, and one mesh layer does not depth-test
+ * against another's, so a view one of whose parts tests or writes depth
+ * (any_depth) clears it. In a canvas the clear is of the whole buffer the
+ * canvas draws in (four times its pixels at 4 samples), for every such
+ * view, every frame: there it is left out while none of those parts is
+ * drawn after it (drawn_depth: the view shown and inside the canvas, the
+ * part visible, with geometry and a count), which nothing can see: the
+ * views after it clear depth themselves before they test it, and a
+ * canvas's quads do not test it. On the target itself nothing changes:
+ * there the depth buffer is the display's, which cut-outs mark. */
+inline bool view_clears_depth(bool in_canvas, bool any_depth, bool drawn_depth)
+{
+    return in_canvas ? drawn_depth : any_depth;
+}
+
 /* The bytes an animation's keys take to the renderer: a time and the
  * values, a key. */
 inline uint64_t key_bytes(const Animation &a) { return a.t.size() * (4 + 4 * uint64_t(a.width)); }

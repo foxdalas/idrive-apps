@@ -1119,7 +1119,11 @@ it), is canvases and the layers drawn in them:
 - **Clear.** A canvas's first pass clears its colour to `clear`, and its
   depth and stencil, every frame it is drawn. A mesh layer's pass clears
   depth when one of its parts tests it: its parts share one depth buffer,
-  and one mesh layer does not depth-test against another's.
+  and one mesh layer does not depth-test against another's. In a canvas
+  (iDrive 7) a mesh layer none of whose depth-testing parts is drawn
+  (hidden, at `count` 0, without geometry, or the layer not visible)
+  clears nothing: the clear is of the canvas's whole buffer, and an
+  element that waits its turn costs the display nothing.
 - **Sharing buffers.** A canvas with `share` draws in the colour and depth
   buffers of a canvas of the client's made before it, of the same target,
   `w`, `h`, `samples`, `depth` and `once`, that shares none (else `a

@@ -580,7 +580,9 @@ public:
         auto v = views_.find(quad);
         if (v != views_.end()) {
             v->second.r = r;
-            return frame(v->second);
+            const bool good = frame(v->second);
+            clear_depth(v->second, quad);   /* its rect may have left the surface */
+            return good;
         }
         auto it = quads_.find(quad);
         if (it == quads_.end())
@@ -665,7 +667,9 @@ public:
         auto v = views_.find(quad);
         if (v != views_.end()) {
             v->second.shown = on;
-            return ok(v->second.root->setVisibility(on && !v->second.offscreen));
+            const bool good = ok(v->second.root->setVisibility(on && !v->second.offscreen));
+            clear_depth(v->second, quad);
+            return good;
         }
         auto q = quads_.find(quad);
         return q != quads_.end() && ok(q->second.mesh->setVisibility(on));
@@ -841,7 +845,9 @@ public:
             return false;
         it->second.p = p;
         it->second.camera = camera;
-        return frame(it->second);
+        const bool good = frame(it->second);
+        clear_depth(it->second, view);   /* its rect may have left the surface */
+        return good;
     }
 
     void drop_view(int view) override
@@ -1714,14 +1720,21 @@ private:
         const int32_t rank = p.ranked ? p.rank : handle;
         if (want == p.grouped && (!want || rank == p.grouped_rank))
             return true;
-        ramses::RenderGroup &g = *views_[p.view].group;
+        View &v = views_[p.view];
+        ramses::RenderGroup &g = *v.group;
         if (p.grouped && want && !ok(g.removeMeshNode(*p.mesh)))
             return false;
         p.grouped_rank = rank;
-        if (want)
-            return p.grouped = ok(g.addMeshNode(*p.mesh, rank));
-        p.grouped = !ok(g.removeMeshNode(*p.mesh));
-        return !p.grouped;
+        bool good;
+        if (want) {
+            good = p.grouped = ok(g.addMeshNode(*p.mesh, rank));
+        } else {
+            p.grouped = !ok(g.removeMeshNode(*p.mesh));
+            good = !p.grouped;
+        }
+        if (p.depth)
+            clear_depth(v, p.view);   /* the view's first or last part that tests depth, drawn or not */
+        return good;
     }
     /* Its state (AnimTable) and the objects of the one playing. */
     struct Anim : AnimState {
@@ -2093,12 +2106,18 @@ private:
         layout_dirty_ = true;   /* their passes and views at their new bases */
     }
 
-    /* A view clears depth when one of its parts tests it. */
+    /* A view clears depth when one of its parts tests it; in a canvas, only
+     * while such a part is drawn after the clear (view_clears_depth()): in
+     * its render group, the view shown and inside the canvas. */
     void clear_depth(View &v, int view)
     {
-        bool depth = false;
+        bool any = false, drawn = false;
         for (const auto &kv : parts_)
-            depth = depth || (kv.second.view == view && kv.second.depth);
+            if (kv.second.view == view && kv.second.depth) {
+                any = true;
+                drawn = drawn || kv.second.grouped;
+            }
+        const bool depth = view_clears_depth(v.surface != 0, any, drawn && v.shown && !v.offscreen);
         if (depth != v.depth)
             v.pass->setClearFlags(depth ? ramses::EClearFlags_Depth : ramses::EClearFlags_None);
         v.depth = depth;

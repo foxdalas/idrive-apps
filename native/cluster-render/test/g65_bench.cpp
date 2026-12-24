@@ -172,6 +172,51 @@ public:
         return px;
     }
 
+    /* A frame of the canvases the display draws every frame, as the
+     * RAMSES 19 backend makes its passes: a 3D pass a view, clearing depth
+     * by view_clears_depth() (graph.h); idle: a view one of whose parts
+     * tests depth with none of them drawn (the view hidden, or none of
+     * those parts visible with geometry and a count), which cleared the
+     * canvas's whole depth buffer for nothing before that rule. */
+    struct Frame {
+        int views = 0, depth_clears = 0, idle_clears = 0, parts = 0;
+        uint64_t clear_px = 0, idle_clear_px = 0;
+    };
+    Frame frame() const
+    {
+        Frame f;
+        for (const auto &vk : pending.views) {
+            auto c = pending.canvases.find(vk.second.canvas);
+            if (c == pending.canvases.end() || c->second.spec.once || !c->second.enabled ||
+                (c->second.paced && !c->second.mixed))
+                continue;
+            f.views++;
+            bool any = false, drawn_depth = false;
+            int drawn = 0;
+            for (const auto &pk : pending.parts) {
+                const FakePart &p = pk.second;
+                if (p.view != vk.first || p.pivot)
+                    continue;
+                const bool depth = p.look.depth_test() != DepthFunc::Off || p.look.depth_writes();
+                const bool draws = vk.second.visible && p.visible && p.count > 0 && p.geometry;
+                any = any || depth;
+                drawn_depth = drawn_depth || (depth && draws);
+                drawn += draws;
+            }
+            const uint64_t px = (uint64_t)c->second.spec.w * c->second.spec.h * c->second.spec.samples;
+            f.parts += drawn;
+            if (view_clears_depth(true, any, drawn_depth)) {
+                f.depth_clears++;
+                f.clear_px += px;
+            }
+            if (any && !drawn_depth) {
+                f.idle_clears++;
+                f.idle_clear_px += px;
+            }
+        }
+        return f;
+    }
+
 private:
     Calls *n_;
 };
@@ -244,6 +289,8 @@ struct Result {
     int64_t rest_ms = -1;      /* canvas_rest_ms; -1: the service's default */
     double drawn_px = 0;       /* the canvases' area drawn, from the renderer's state */
     double guard_px_s = 0;     /* the mean of the frame guard's count, a second */
+    /* a frame of the HUD's canvases, summed over the time counted (ms) */
+    double f_views = 0, f_depth = 0, f_idle = 0, f_parts = 0, f_px = 0, f_idle_px = 0, f_ms = 0;
 };
 
 /* The whole trace once, into a new service. */
@@ -376,9 +423,19 @@ bool run(const std::vector<Chunk> &trace, int64_t from_ms, const std::string &di
         if (counted) {
             /* until the next pass the display draws what it was last told */
             auto hud = gpu.live.find("hud");
-            if (hud != gpu.live.end())
-                res->drawn_px += (double)static_cast<BenchGraph *>(hud->second)->every_frame_px() * 60.0 *
-                                 (double)(wake - now) / 1000.0;
+            if (hud != gpu.live.end()) {
+                const BenchGraph *bg = static_cast<BenchGraph *>(hud->second);
+                const double dt = (double)(wake - now);
+                res->drawn_px += (double)bg->every_frame_px() * 60.0 * dt / 1000.0;
+                const BenchGraph::Frame f = bg->frame();
+                res->f_views += f.views * dt;
+                res->f_depth += f.depth_clears * dt;
+                res->f_idle += f.idle_clears * dt;
+                res->f_parts += f.parts * dt;
+                res->f_px += (double)f.clear_px * 60.0 * dt / 1000.0;
+                res->f_idle_px += (double)f.idle_clear_px * 60.0 * dt / 1000.0;
+                res->f_ms += dt;
+            }
             const FrameGuard *fg = svc.compositor().frame_guard(2);
             if (fg && now >= guard_at) {
                 guard_at = now + 1000;
@@ -483,6 +540,11 @@ int main(int argc, char **argv)
                 (double)best.calls.written / 1024.0 / s);
     std::printf("  canvases  %.1f Mpx/s drawn by the display (the frame guard counted %.1f)\n", best.drawn_px / 1e6 / s,
                 best.guard_px_s / 1e6);
+    if (best.f_ms > 0)
+        std::printf("  a frame   %.1f parts drawn in %.1f 3D passes of those canvases; %.1f of them clear depth "
+                    "(%.1f Mpx/s), %.1f more with a depth part and none drawn clear nothing (%.1f Mpx/s spared)\n",
+                    best.f_parts / best.f_ms, best.f_views / best.f_ms, best.f_depth / best.f_ms,
+                    best.f_px / 1e6 / s, best.f_idle / best.f_ms, best.f_idle_px / 1e6 / s);
     std::printf("  socket    %.1f writes/s in, %.1f events/s out\n", (double)best.messages / s,
                 (double)best.events / s);
     std::printf("  %s\n", best.frame_guard.empty() ? "frame guard: no step (canvases drawn every frame)" : best.frame_guard.c_str());

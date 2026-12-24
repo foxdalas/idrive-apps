@@ -4753,6 +4753,14 @@ int main()
     unchanged_uniforms();
     paced_canvas_held();
     canvas_rest();
+    /* a mesh layer's depth clear (graph.h): on the target whenever a part
+     * tests depth; in a canvas only while such a part is drawn */
+    ok("depth clear: on the target with a depth part, drawn or not",
+       view_clears_depth(false, true, true) && view_clears_depth(false, true, false) &&
+           !view_clears_depth(false, false, false));
+    ok("depth clear: in a canvas only while a depth part is drawn",
+       view_clears_depth(true, true, true) && !view_clears_depth(true, true, false) &&
+           !view_clears_depth(true, false, false));
     effect_uniform_vectors();
     frame_guard_gap();
     cutouts();

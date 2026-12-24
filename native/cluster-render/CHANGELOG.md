@@ -19,6 +19,16 @@ canvas by its draws. On iDrive 8 nothing changes. `make bench` prints what
 the display draws in the HUD's canvases: with the car standing 0 Mpx/s for
 115 before, with the scene moving 115 as before.
 
+A mesh layer in a canvas that draws nothing no longer clears the canvas's
+depth buffer. Each mesh layer with a depth-testing part cleared depth at
+the start of its pass, drawn or not, and in a canvas of 4 samples that is
+four times the canvas's pixels a layer a frame: the G65 HUD keeps an
+element a layer, most of them hidden at any time, and 7 of its 14 clears a
+frame (323 Mpx a second of 645, by `make bench`'s count of the passes) were
+for layers with nothing to draw. Nothing drawn changes: a layer that
+tests depth clears it first, as before (iDrive 7; on a target itself, and
+on iDrive 8, as before).
+
 `canvas_resolve = filter` (cluster-render.conf, iDrive 7) resolves a canvas
 of 4 samples with one bilinear sample a pixel in place of four exact
 reads: a quarter of the copy pass's texture reads. It is off: a GPU's

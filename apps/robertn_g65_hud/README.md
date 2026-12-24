@@ -127,11 +127,18 @@ read, once a second at most.
 It fails closed. Each call session (the aggregate leaving or reaching
 DISCONNECTED) forgets every caller and duration and reads the instances
 again; the card names only the instance in exactly the aggregate's state,
-with what was read in this session. A getter reply is dropped if a
-notification or a new session came while it was asked. A ring that no
-notification confirms for 90 s ends, any other state that nothing
-confirms for 10 s ends, and the aggregate going unavailable ends the
-card at once. With the setting off nothing is watched, and switching it
+with what was read in this session. Each instance on its own forgets
+its caller when its call ends, takes no name, number or duration while
+it is disconnected, and reads them again when it starts a call, so a
+late name of the last call never labels the next. A getter reply is
+dropped if a notification, a new session or a new call of that instance
+came while it was asked. Switching the setting off and on starts a new
+generation: nothing from an earlier subscription, nor from a watch still
+being set up then, is taken. Only the aggregate and the instance in the
+aggregate's state confirm a call; another call's events do not. A ring
+(incoming) that nothing confirms for 90 s ends; any other state
+(dialling, active, held) that nothing confirms for 10 s ends; and the
+aggregate going unavailable ends the card at once. With the setting off nothing is watched, and switching it
 off forgets the call and the card's cached pixels. The log records only
 state changes, never a name or a number.
 

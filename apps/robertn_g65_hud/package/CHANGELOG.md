@@ -10,6 +10,9 @@ matching renderer.
 The call card never shows a caller from an earlier call, never comes
 back after the call ended, and goes if the phone stops reporting the
 call. With Calls on the HUD off, the app reads nothing about calls.
+Turning the setting off and on, a late name after a call ended, or
+another call's events can no longer bring back an old caller or keep a
+finished call on screen.
 
 The second manoeuvre's panel now always shows a distance when navigation
 gives one: the distance between the two turns when it can be measured,

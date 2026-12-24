@@ -143,5 +143,95 @@ async function setup() {
         assert(!h.ctx.notes.join('\n').includes('Caller'), 'no caller logged');
         h.ctx.cleanup();
     }
-    console.log('PASS calls fail closed: per-session identity, exact state, stale replies dropped, a 10 s bound, provider loss, nothing kept or watched when off');
+    // Off and on again: nothing from the earlier generation's
+    // subscriptions revives an identity.
+    {
+        const { c, agg, inst } = await setup();
+        agg.fields.aggregatedCallState(2);
+        await settle();
+        const old = inst(1).fields;
+        old.state(2);
+        old.name('First');
+        c.enable(false);
+        await settle();
+        c.enable(true);
+        await settle();
+        const agg2 = c.agg;
+        assert(agg2 && agg2 !== agg, 'a new aggregate watch');
+        agg.fields.aggregatedCallState(2);
+        assert.strictEqual(c.card(), null, 'the old aggregate subscription is ignored');
+        agg2.fields.aggregatedCallState(2);
+        await settle();
+        old.state(2);
+        old.name('Old callback');
+        assert.deepStrictEqual(c.card(), { kind: 'call', state: 'active', label: '', seconds: 0 }, 'no identity from an old subscription');
+        c.stop();
+    }
+    // A watch still being set up when the setting goes off and on again
+    // is of an ended generation: shut down, never used.
+    {
+        const ctx = fixture(), t = { now: 50000 };
+        const waits = [];
+        const watch = ctx.signals.watch;
+        ctx.signals.watch = function () {
+            const args = arguments;
+            return new Promise((ok) => waits.push(() => ok(watch.apply(ctx.signals, args))));
+        };
+        const c = new Calls030(ctx, () => {}, () => t.now);
+        c.start();
+        clearInterval(c.timer);
+        await settle();
+        const early = waits.splice(0);
+        c.enable(false);
+        c.enable(true);
+        clearInterval(c.timer);
+        await settle();
+        early.forEach((f) => f());
+        await settle(); await settle();
+        const first = ctx.calls.filter((x) => x.iface === AGG)[0];
+        assert(first && first.closed && c.agg !== first, 'the earlier generation\'s watch shut down on completion');
+        waits.splice(0).forEach((f) => f());
+        await settle(); await settle();
+        assert(c.agg && !c.agg.closed && c.agg !== first, 'this generation\'s watch used');
+        c.stop();
+    }
+    // An instance's identity is per call: disconnected, a late name, then
+    // a new call of the same instance does not reuse it; its own name is
+    // read again when it starts.
+    {
+        const { c, agg, inst } = await setup();
+        agg.fields.aggregatedCallState(2);
+        await settle();
+        const s = inst(1);
+        s.fields.state(2);
+        s.fields.name('Old');
+        s.fields.state(0);
+        s.fields.name('Late after disconnect');
+        s.proxy = { getValue: (f) => Promise.resolve(f === 'name' ? 'New caller' : f === 'state' ? 2 : 0) };
+        s.fields.state(2);
+        assert.deepStrictEqual(c.card(), { kind: 'call', state: 'active', label: '', seconds: 0 }, 'no late name reused');
+        await settle(); await settle();
+        assert.strictEqual(c.card().label, 'New caller', 'the new call\'s name read again');
+        c.stop();
+    }
+    // Liveness: only the aggregate and the instance in its state renew it.
+    {
+        const { c, t, agg, inst } = await setup();
+        agg.fields.aggregatedCallState(2);
+        await settle();
+        inst(1).fields.state(2);
+        t.now += 9000;
+        inst(1).fields.state(2);                       // Call1 itself, still active: confirms
+        t.now += 3000;
+        c.tick();
+        assert(c.card(), 'confirmed by the matching instance 3 s ago');
+        t.now += 6000;
+        inst(2).fields.state(0);                       // another instance: renews nothing
+        inst(2).fields.name('Other');
+        t.now += 2000;
+        c.tick();
+        assert.strictEqual(c.card(), null, 'an unrelated instance\'s events keep no call alive');
+        c.stop();
+    }
+    console.log('PASS calls fail closed: per-session identity, exact state, stale replies dropped, a 10 s bound, provider loss, nothing kept or watched when off, per-generation subscriptions, per-call instance identity, liveness from the matching call only');
 })().catch((e) => { console.error(e); process.exitCode = 1; });

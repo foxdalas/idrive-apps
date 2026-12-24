@@ -19,11 +19,20 @@
 // Fail closed. Every call session (the aggregate leaving or reaching
 // DISCONNECTED) clears every caller field and duration and re-reads the
 // instances, so a card only shows an identity read in this session, from
-// the instance in exactly the aggregate's state. A getter reply counts
-// only if no notification and no new session came while it was asked. A
-// ring that nothing confirms for RING_MS ends; any other state that
-// nothing confirms for LOST_MS ends; the aggregate going unavailable ends
-// the card at once.
+// the instance in exactly the aggregate's state. So does every instance
+// on its own: when its call ends they are cleared, while it is
+// disconnected its name, number and duration are not taken, and when it
+// starts a call they are read again, so a late name of the last call is
+// never the next one's. A getter
+// reply counts only if no notification, no new session and no new call of
+// that instance came while it was asked. Every subscription, and every
+// watch still being set up, belongs to one generation (start to stop):
+// after a stop nothing of an earlier generation is taken, even once the
+// setting is on again. Liveness comes only from the aggregate and from the
+// state of the instance that is in the aggregate's state; another call's
+// event renews nothing. A ring (INCOMING) that nothing confirms for
+// RING_MS (90 s) ends; any other state that nothing confirms for LOST_MS
+// (10 s) ends; the aggregate going unavailable ends the card at once.
 //
 // The caller's name and number are personal data: they are never logged.
 // Only state changes are.
@@ -51,6 +60,9 @@ class Calls030 {
         this.at = this.confirmed = null;
         this.session = 0;
         this.aggRev = 0;
+        // start..stop generation; _watchCalls generation.
+        this.gen = 0;
+        this.callGen = 0;
         this.calls = [];
         for (let i = 0; i < INSTANCES; ++i) this.calls.push(blank());
         this.subs = [];
@@ -66,14 +78,17 @@ class Calls030 {
         if (this.running) return;
         this.running = true;
         this.stopped = false;
-        this._watch(AGG, '1', { aggregatedCallState: (v) => { this.aggRev++; this.aggregate(v, true); } },
-            (sub) => { this.agg = sub; }, (up) => { if (!up) this._lost('provider unavailable'); });
+        const gen = ++this.gen;
+        const live = () => !this.stopped && gen === this.gen;
+        this._watch(AGG, '1', { aggregatedCallState: (v) => { if (!live()) return; this.aggRev++; this.aggregate(v, true); } },
+            (sub) => { this.agg = sub; }, (up) => { if (live() && !up) this._lost('provider unavailable'); });
         this.timer = setInterval(() => this.tick(), POLL_MS);
         if (this.timer.unref) this.timer.unref();
     }
     stop() {
         this.running = false;
         this.stopped = true;
+        this.gen++;
         clearInterval(this.timer);
         this._unwatchCalls();
         this.subs.splice(0).forEach((s) => s.shutdown());
@@ -86,8 +101,11 @@ class Calls030 {
     }
     _watch(iface, instance, handlers, done, availability) {
         const opts = availability ? { availability } : undefined;
+        const gen = this.gen;
         Promise.resolve().then(() => this.ctx.signals.watch(iface, instance, handlers, this.log, opts)).then((sub) => {
-            if (this.stopped) return sub.shutdown();
+            // A watch completing after a stop (and maybe a new start) is
+            // of a generation that is over.
+            if (this.stopped || gen !== this.gen) return sub.shutdown();
             this.subs.push(sub);
             if (done) done(sub);
         }).catch((e) => this.log.warn('calls: ' + iface.split('.').pop() + ' unavailable: ' + e));
@@ -97,53 +115,74 @@ class Calls030 {
         this.session++;
         for (const c of this.calls) Object.assign(c, blank());
         if (!this.callSubs) return;
-        const session = this.session;
-        this.callSubs.forEach((sub) => {
-            const c = this.calls[sub.index];
-            if (!sub.proxy || sub.available === false) return;
-            for (const f of FIELDS) {
-                const rev = c.rev[f];
-                sub.proxy.getValue(f, 3000).then((v) => {
-                    if (this.stopped || session !== this.session || rev !== c.rev[f] || sub.available === false) return;
-                    sub.handlers[f](v, true);
-                }).catch(() => {});
-            }
-        });
+        this.callSubs.forEach((sub) => this._read(sub, FIELDS));
+    }
+    // Getter reads of an instance's fields: each reply counts only in the
+    // same generation, session and call of that instance, with no
+    // notification of the field meanwhile.
+    _read(sub, fields) {
+        const c = this.calls[sub.index];
+        if (!sub.proxy || sub.available === false) return;
+        const gen = this.gen, callGen = this.callGen, session = this.session, epoch = c.epoch;
+        for (const f of fields) {
+            const rev = c.rev[f];
+            sub.proxy.getValue(f, 3000).then((v) => {
+                if (this.stopped || gen !== this.gen || callGen !== this.callGen || session !== this.session ||
+                    epoch !== c.epoch || rev !== c.rev[f] || sub.available === false) return;
+                sub.handlers[f](v, true);
+            }).catch(() => {});
+        }
     }
     _watchCalls() {
         this.lingerUntil = null;
         if (this.callSubs) return;
         this.callSubs = [];
+        const gen = this.gen, callGen = ++this.callGen;
+        const live = () => !this.stopped && gen === this.gen && callGen === this.callGen;
         for (let i = 0; i < INSTANCES; ++i) {
             const c = this.calls[i];
-            // A notification (polled false) or a getter reply of this session.
+            // A notification (polled false) or a getter reply of this
+            // session; nothing from a subscription of an earlier generation.
             const set = (f, fn) => (v, polled) => {
+                if (!live()) return;
                 if (!polled) c.rev[f] = (c.rev[f] || 0) + 1;
-                fn(v);
-                this.at = this.confirmed = this.now();
-                this.changed();
+                if (fn(v) !== false) this.changed();
             };
+            // The identity of the call this instance has now: none while
+            // it is disconnected.
+            const identity = (fn) => (v) => (c.state === 'disconnected' ? false : fn(v));
+            let sub = null;
             const handlers = {
                 state: set('state', (v) => {
                     const s = stateOf(v) || 'disconnected';
                     if (s !== c.state) {
                         // A new call or a new state of it: the time counts from here.
                         c.since = this.now();
-                        if (s === 'disconnected') Object.assign(c, { name: '', number: '', duration: null, durationAt: null });
+                        if (s === 'disconnected') {
+                            // The call ended: its identity is of no other call,
+                            // nor is a reply asked for while it was on.
+                            c.epoch = (c.epoch || 0) + 1;
+                            Object.assign(c, { name: '', number: '', duration: null, durationAt: null });
+                        }
                     }
+                    const started = c.state === 'disconnected' && s !== 'disconnected';
                     c.state = s;
+                    // Only the instance in the aggregate's state confirms the call.
+                    if (s !== 'disconnected' && s === this.state) this.at = this.confirmed = this.now();
+                    if (started && sub) this._read(sub, ['name', 'number', 'duration']);
                 }),
-                name: set('name', (v) => { c.name = text(v); }),
-                number: set('number', (v) => { c.number = text(v); }),
-                duration: set('duration', (v) => {
+                name: set('name', identity((v) => { c.name = text(v); })),
+                number: set('number', identity((v) => { c.number = text(v); })),
+                duration: set('duration', identity((v) => {
                     if (Number.isInteger(v) && v >= 0 && v < 65535) { c.duration = v; c.durationAt = this.now(); }
-                })
+                }))
             };
-            this._watch(CALL, 'Call' + (i + 1), handlers, (sub) => {
-                if (!this.callSubs) return sub.shutdown();
-                sub.index = i;
-                sub.handlers = handlers;
-                this.callSubs.push(sub);
+            this._watch(CALL, 'Call' + (i + 1), handlers, (s) => {
+                if (!this.callSubs || !live()) return s.shutdown();
+                sub = s;
+                s.index = i;
+                s.handlers = handlers;
+                this.callSubs.push(s);
             });
         }
     }
@@ -151,6 +190,7 @@ class Calls030 {
         if (!this.callSubs) return;
         for (const s of this.callSubs) { s.shutdown(); this.subs = this.subs.filter((x) => x !== s); }
         this.callSubs = null;
+        this.callGen++;
         for (const c of this.calls) Object.assign(c, blank());
     }
     // aggregatedCallState: a notification (or a getter reply).

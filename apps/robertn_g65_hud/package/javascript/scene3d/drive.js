@@ -123,7 +123,7 @@ function guidance(turn, metres) {
 }
 
 // After a renderer write backlog the scene is made again no sooner than this.
-const RETRY_MS = 5000, ID_LINES = 12;
+const RETRY_MS = 5000, ID_LINES = 12, BEND_LOG_MS = 10000, BEND_LINES = 40;
 
 class Drive3D {
     constructor(client, log) {
@@ -142,6 +142,9 @@ class Drive3D {
         this.anchor = 0;
         this.idRabbits = ID_RABBITS;
         this.idLines = 0;
+        this.bendDrawn = false;
+        this.bendLines = 0;
+        this.bendLogAt = -Infinity;
         this.reset();
         // What the renderer says about the scene's own objects: the frame's
         // layer shown, or anything refused (the scene goes; the 2D HUD runs on).
@@ -251,7 +254,8 @@ class Drive3D {
     // (the road view is wanted), turn, metres (to the turn), routing,
     // final (metres to a drive's destination, or null), projected,
     // warning (0..100 or null), speed, geometry (the newest valid lane
-    // clothoid, geometry030.js shape(), or null: the road is straight) }.
+    // clothoid, geometry030.js shape(), or null), bendRoad (draw the bend:
+    // the "Bend the road" setting; else the road is straight) }.
     // now: monotonic ms.
     frame(i, now) {
         try {
@@ -305,6 +309,17 @@ class Drive3D {
         this.log.info('3D scene ids: ' + m.map((x) => x.role + ' ' + x.id + ' ' + (x.side || '-') + ': ' +
             (x.car ? 'found in ' + (x.lane || 'unknown lane') + (x.ok ? '' : ' (no match)') : 'not among ' +
                 (r.cars || []).map((c) => c.id).join(',') || 'no objects')).join('; '));
+    }
+    // The bend the filter holds while it follows a shape, drawn or not:
+    // a line every BEND_LOG_MS, BEND_LINES a run.
+    _bendLog(shape, draw, now) {
+        const b = this.bend;
+        if (b.state !== 'following' || !shape || this.bendLines >= BEND_LINES || now - this.bendLogAt < BEND_LOG_MS) return;
+        this.bendLogAt = now;
+        this.bendLines++;
+        this.log.info('3D scene bend ' + (draw ? 'drawn' : 'not drawn (Bend the road is off)') + ': arc ' + b.k.toFixed(5) +
+            ' 1/m, heading ' + b.h.toFixed(1) + ' deg, from ' + (shape.source === 2 ? 'LaneBoundaries' : 'RoadModel') +
+            ' k ' + shape.k.toFixed(5) + ' c ' + shape.c.toFixed(7) + ' valid ' + Math.round(shape.length) + ' m');
     }
     _frame(i, now) {
         if (this.expired !== null && this.expired !== undefined) this._resume();
@@ -363,15 +378,27 @@ class Drive3D {
             if (out.type === 'STATIC' || out.type === 'BASIC') this.bend.reset();
         }
         // The bend of the dynamic road, from a valid lane clothoid only:
-        // filtered every tick, sent when it moved. Without one (never
-        // valid, stale, rejected) it holds briefly, then eases to straight.
-        // It moves vertices ahead of the ego and nothing else: what shows,
-        // in which colour and when the view withdraws never depends on it.
+        // filtered every tick. Without one (never valid, stale, rejected)
+        // it holds briefly, then eases to straight. It is drawn only with
+        // "Bend the road" on (i.bendRoad; off by default: the clothoid's
+        // sign, scale and timing against the delayed traffic are not
+        // verified on a car); otherwise it is telemetry for the log and
+        // the road stays straight. Drawn, it moves vertices ahead of the
+        // ego and nothing else: what shows, in which colour and when the
+        // view withdraws never depends on it.
+        const draw = !!i.bendRoad;
+        if (draw !== this.bendDrawn) {
+            // Switched: from straight, whichever way.
+            this.bendDrawn = draw;
+            this.bend.reset();
+            sc.straighten(now);
+        }
         if (r && (this.type === 'DYNAMIC' || this.type === 'TRANSIENT')) {
             const move = this.bend.update(i.geometry || null, now);
+            this._bendLog(i.geometry, draw, now);
             // The rows in short pieces before the first bend reaches them.
-            if (this.bend.split && !this.road.split) sc.dynamic(this.road.update(r, this.bend), now);
-            if (move) sc.bend(move.k, move.ms, now);
+            if (draw && this.bend.split && !this.road.split) sc.dynamic(this.road.update(r, this.bend), now);
+            if (draw && move) sc.bend(move.k, move.ms, now);
         }
         this.wanted = this.type !== 'EMPTY';
         // A new 030 sample (its stamp): the road, lanes, objects, states.
@@ -393,7 +420,7 @@ class Drive3D {
             this.sample = stamp;
             this.sampleDyn = this.type === 'DYNAMIC';
             this.cueKey = cueKey;
-            if (fresh && (this.type === 'DYNAMIC' || this.type === 'TRANSIENT')) sc.dynamic(this.road.update(r, this.bend), now);
+            if (fresh && (this.type === 'DYNAMIC' || this.type === 'TRANSIENT')) sc.dynamic(this.road.update(r, draw ? this.bend : null), now);
             const main = who[0];
             sc.carpet.update({ keepDistance: r && r.acc ? kd0 : 'OFF', lateral: lat, scene: this.type, mask,
                 target: main ? { x: main.x, egoLane: true } : null, stopLine: null, path: null, cut }, now);

@@ -21,5 +21,6 @@
   "SID_ROBERTN_G65_HUD_SET_LANEBARGRAPH": "Lane countdown bar",
   "SID_ROBERTN_G65_HUD_SET_LANESECONDROW": "Next junction lanes",
   "SID_ROBERTN_G65_HUD_SET_LANECCP": "Own lane marker (experimental)",
-  "SID_ROBERTN_G65_HUD_SET_ACCSTATUS": "ACC status in road view"
+  "SID_ROBERTN_G65_HUD_SET_ACCSTATUS": "ACC status in road view",
+  "SID_ROBERTN_G65_HUD_SET_ROADBEND": "Bend the road (experimental)"
 }

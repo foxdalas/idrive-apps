@@ -169,6 +169,13 @@
       "label": "ACC status in road view"
     },
     {
+      "key": "roadBend",
+      "type": "bool",
+      "default": false,
+      "label": "Bend the road (experimental)",
+      "developer": true
+    },
+    {
       "key": "positionMarker",
       "type": "bool",
       "default": false,

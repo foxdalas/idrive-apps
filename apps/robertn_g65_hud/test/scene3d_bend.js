@@ -3,9 +3,11 @@
 // The bend of the 3D road from the car's lane clothoid, on synthetic 030
 // samples: only a wholly valid message gives a shape (any nonzero mask,
 // a reduced qualifier: none), what a rejection logs and how often, the
-// shape's own subscriptions, the filter (smooth, clamped, held, eased
-// back), the pose value's keys, and that without a shape the scene sends
-// what it always did. Where a headless Chromium is present, the bent
+// shape's own subscriptions, that only a new measurement by the source's
+// own timestamp renews a shape (a repeated or replayed message never
+// does), the ego pair of LaneBoundaries, the filter (smooth, clamped,
+// held, eased back), the pose value's keys, and that without a shape, or
+// with "Bend the road" off, the scene sends what it always did. Where a headless Chromium is present, the bent
 // road is drawn (tools/preview3d.js; G65_SHOTS=<dir> keeps the pictures).
 const assert = require('assert');
 const fs = require('fs');
@@ -21,14 +23,22 @@ const preview = require('../tools/preview3d');
 
 const near = (a, b, e) => assert.ok(Math.abs(a - b) < (e || 1e-9), a + ' vs ' + b);
 const ok = { eventDataQualifier: 0, extendedQualifier: 0 };
+// Each synthetic message is a new measurement, 50 ms after the last one
+// by the source's own stamp, unless a test gives the stamp itself.
+let tick = 100000;
+const std = (n) => ({ seconds: Math.floor(n / 20), nanoseconds: n % 20 * 50000000, sync_state: 0 });
 const seg = (o) => Object.assign({ invalid_flags: 0, angle: 0.01, curvature: 0.004, curvature_change: 0.00003, valid_length: 80 }, o);
-const model = (lane, segment, top) => Object.assign({}, ok, top, { egoLane: Object.assign({ invalidFlags: 0,
+const model = (lane, segment, top) => Object.assign({ timestamp: std(++tick) }, ok, top, { egoLane: Object.assign({ invalidFlags: 0,
     centerLine: { numSegments: 1, startPoint: { commonPoint2DInvalidFlags: 0, x: 0, y: 0.2 }, segments: [seg(segment)] } }, lane),
 leftLane: { invalidFlags: 255 }, rightLane: { invalidFlags: 255 } });
 const edge = (o, base, params) => Object.assign({ laneBoundaryInvalidFlags: 0, modelQualifier: 0,
+    pointSegment1: { commonPoint2DInvalidFlags: 0, x: 0, y: 1.8 },
     baseSegment1: Object.assign({ commonClothoidBaseInvalidFlags: 0, angle: 0.02, curvature: 0.002 }, base),
     parametersSegment1: Object.assign({ commonClothoidParametersInvalidFlags: 0, curvatureChange: 0, validLength: 60 }, params) }, o);
-const bounds = (edges, top) => Object.assign({}, ok, top, { laneBoundaryFront: edges });
+const at = (y, flags) => ({ pointSegment1: { commonPoint2DInvalidFlags: flags || 0, x: 0, y } });
+// The ego lane's two boundaries: 1.8 m to the left, 1.7 m to the right.
+const pair = (l, r, lp, rp) => [edge(at(1.8), l, lp), edge(at(-1.7), r, rp)];
+const bounds = (edges, top) => Object.assign({ counter: ++tick % 65536, timestamp: tick * 50 }, ok, top, { laneBoundaryFront: edges });
 
 // 1. Validation: a shape only from a wholly valid message. ----------------
 let r = G.inspect(1, model());
@@ -45,6 +55,10 @@ for (const mask of [1, 2, 4, 8, 16, 32, 64, 128, 255, 3, 'x', null, undefined, 0
     assert.deepStrictEqual([r.k, r.code, r.value, r.shape], [-2, 16, mask, undefined], 'laneBoundaryInvalidFlags ' + mask);
     r = G.inspect(2, bounds([edge({}, { commonClothoidBaseInvalidFlags: mask })]));
     assert.deepStrictEqual([r.k, r.code, r.value, r.shape], [-2, 21, mask, undefined], 'base flags ' + mask);
+    // One of the ego pair flagged: the other alone is no shape.
+    for (const bad of [{ laneBoundaryInvalidFlags: mask }, null])
+        assert.strictEqual(G.inspect(2, bounds([Object.assign(edge(at(1.8), bad ? {} : { commonClothoidBaseInvalidFlags: mask }), bad),
+            edge(at(-1.7))])).shape, undefined, 'half a pair ' + mask);
 }
 for (const mask of [1, 2, 128, 255]) {
     r = G.inspect(2, bounds([edge({}, {}, { commonClothoidParametersInvalidFlags: mask })]));
@@ -55,6 +69,8 @@ for (const mask of [1, 2, 128, 255]) {
 for (const q of [1, 2, 255, 'EVENT_DATA_AVAILABLE_REDUCED', 'EVENT_DATA_NOT_AVAILABLE', undefined]) {
     r = G.inspect(1, model({}, {}, { eventDataQualifier: q }));
     assert.deepStrictEqual([r.k, r.code, r.value, r.shape], [-3, 1, q, undefined]);
+    r = G.inspect(2, bounds(pair(), { eventDataQualifier: q }));
+    assert.deepStrictEqual([r.k, r.code, r.value, r.shape], [-3, 1, q, undefined]);
 }
 r = G.inspect(1, model({}, {}, { extendedQualifier: 'SENSOR_BLOCKED' }));
 assert.deepStrictEqual([r.code, r.value], [2, 'SENSOR_BLOCKED']);
@@ -64,20 +80,142 @@ r = G.inspect(1, model({}, { curvature_change: 1, angle: 3 }));
 assert.deepStrictEqual([r.shape.c, r.shape.heading], [0, null]);
 assert.strictEqual(G.inspect(1, model({}, { valid_length: 1e6 })).shape, null);
 assert.strictEqual(G.inspect(1, model({}, { curvature: NaN })).code, 23);
-// LaneBoundaries: the mean of the boundaries that are valid outright; one
-// whose model qualifier is reduced, unfilled or missing gives a recording
-// sample as before, but no shape.
-r = G.inspect(2, bounds([edge({ laneBoundaryInvalidFlags: 16 }), edge({}, { curvature: 0.002 }), edge({}, { curvature: 0.004 }, { validLength: 40 }),
-    edge({ modelQualifier: 1 }, { curvature: 0.1 })]));
-assert.strictEqual(r.k, 100200);
-near(r.shape.k, 0.003); near(r.shape.length, 40); near(r.shape.heading, 0.02);
+
+// LaneBoundaries: the ego lane's two boundaries only, and only in agreement.
+r = G.inspect(2, bounds(pair({ curvature: 0.002 }, { curvature: 0.003 }, { validLength: 40 })));
+assert.strictEqual(r.k, 100200);                        // the recording sample is the first valid entry, as ever
+near(r.shape.k, 0.0025); near(r.shape.length, 40); near(r.shape.heading, 0.02); near(r.shape.offset, 0.05);
+// Other lanes' boundaries beside them change nothing, whatever they hold
+// and wherever in the list they are.
+const far = [edge(at(5.4), { curvature: -0.05 }), edge(at(-5.2), { curvature: 0.09 })];
+r = G.inspect(2, bounds([far[0]].concat(pair({ curvature: 0.002 }, { curvature: 0.003 }), [far[1]])));
+near(r.shape.k, 0.0025);
+// Opposite curves never cancel into a straight road: no shape.
+r = G.inspect(2, bounds(pair({ curvature: 0.004 }, { curvature: -0.004 })));
+assert.deepStrictEqual([r.shape, r.why], [undefined, 'the ego boundaries disagree in curvature']);
+r = G.inspect(2, bounds(pair({ curvature: 0.004 }, { curvature: 0.0056 })));
+assert.strictEqual(r.shape, undefined, 'beyond the tolerance');
+assert.ok(G.inspect(2, bounds(pair({ curvature: 0.004 }, { curvature: 0.0054 }))).shape, 'within it');
+r = G.inspect(2, bounds(pair({ angle: 0.05 }, { angle: -0.05 })));
+assert.deepStrictEqual([r.shape, r.why], [undefined, 'the ego boundaries disagree in heading']);
+// One boundary, both on one side, a far pair, or no valid start point:
+// nothing says it is the ego lane.
+for (const [edges, why] of [
+    [[edge(at(1.8))], 'no boundary on both sides of the ego'],
+    [[edge(at(1.8)), edge(at(5.3))], 'no boundary on both sides of the ego'],
+    [[edge(at(1.8)), edge(at(-1.7, 1))], 'no boundary on both sides of the ego'],
+    [[edge(at(1.8)), edge({ pointSegment1: undefined })], 'no boundary on both sides of the ego'],
+    [[edge(at(1.8)), edge({ pointSegment1: { commonPoint2DInvalidFlags: 0, x: 80, y: -1.7 } })], 'no boundary on both sides of the ego'],
+    [[edge(at(5.3)), edge(at(-5.3))], 'the nearest boundaries are no lane apart'],
+    [[edge(at(0.4)), edge(at(-0.4))], 'the nearest boundaries are no lane apart']]) {
+    r = G.inspect(2, bounds(edges));
+    assert.deepStrictEqual([r.k, r.shape, r.why], [100200, undefined, why]);
+}
+// A boundary whose model qualifier is reduced, unfilled or missing gives
+// a recording sample as before, but is no half of a pair.
 for (const q of [1, 2, 255, 'LANE_BOUNDARY_MODEL_AVAILABLE_REDUCED', undefined]) {
-    r = G.inspect(2, bounds([edge({ modelQualifier: q })]));
+    r = G.inspect(2, bounds([edge(at(1.8)), Object.assign(edge(at(-1.7)), { modelQualifier: q })]));
     assert.deepStrictEqual([r.k, r.shape], [100200, undefined], 'modelQualifier ' + q);
 }
-assert.ok(G.inspect(2, bounds([edge({ modelQualifier: 'LANE_BOUNDARY_MODEL_AVAILABLE' })])).shape);
+assert.ok(G.inspect(2, bounds([edge(at(1.8)), Object.assign(edge(at(-1.7)), { modelQualifier: 'LANE_BOUNDARY_MODEL_AVAILABLE' })])).shape);
 
-// 2. The rejection log: field, value, qualifiers and masks; rate-limited. --
+// 2. Only a new measurement renews a shape. --------------------------------
+{
+    // The sequence itself: learnt, then forward only.
+    const p = new G.Progress();
+    const T = (ms) => ({ t: ms });
+    assert.deepStrictEqual([p.step(T(5000), 0), p.step(T(5000), 10), p.step(T(5040), 20), p.step(T(5040), 30), p.step(T(5000), 40),
+        p.step(T(5080), 50), p.step(null, 60)], ['learn', 'dup', 'new', 'dup', 'old', 'new', 'none']);
+    // A jump beyond 2 s ahead is no step of this sequence; a restart (going
+    // back) is taken over at its third forward message, not on a stray one.
+    assert.strictEqual(p.step(T(9000), 70), 'old');
+    assert.deepStrictEqual([p.step(T(100), 80), p.step(T(5120), 90), p.step(T(140), 100), p.step(T(180), 110), p.step(T(220), 120),
+        p.step(T(260), 130)], ['old', 'new', 'old', 'old', 'new', 'new']);
+    // After 1 s of silence, or the provider gone: learnt again.
+    assert.deepStrictEqual([p.step(T(300), 1130), p.step(T(340), 1140)], ['learn', 'new']);
+    p.gap();
+    assert.deepStrictEqual([p.step(T(380), 1150), p.step(T(300), 1160), p.step(T(340), 1170)], ['learn', 'learn', 'new']);
+    // The counter with its timestamp: wraps; one without the other is no step.
+    const q = new G.Progress(), C = (c, t) => ({ c, t });
+    assert.deepStrictEqual([q.step(C(65534, 100), 0), q.step(C(65535, 150), 10), q.step(C(1, 250), 20), q.step(C(2, 250), 30),
+        q.step(C(1, 300), 40), q.step(C(1, 250), 50), q.step(C(300, 400), 60), q.step(C(2, 4294967290), 70), q.step(C(3, 5), 80)],
+    ['learn', 'new', 'new', 'old', 'old', 'dup', 'old', 'old', 'old']);
+    assert.deepStrictEqual(G.stampOf(1, { timestamp: { seconds: 7, nanoseconds: 250000000, sync_state: 1 } }), { t: 7250 });
+    for (const t of [undefined, {}, { seconds: 7 }, { seconds: -1, nanoseconds: 0 }, { seconds: 7, nanoseconds: 1e9 }, { seconds: 7.5, nanoseconds: 0 },
+        { seconds: 7, nanoseconds: 0, sync_state: 255 }, { seconds: 7, nanoseconds: 0, sync_state: 'KSTDTIMESTAMPSYNCSTATE_INVALID' }])
+        assert.strictEqual(G.stampOf(1, { timestamp: t }), null);
+    assert.deepStrictEqual(G.stampOf(2, { counter: 9, timestamp: 77 }), { c: 9, t: 77 });
+    for (const m of [{ counter: 9 }, { timestamp: 77 }, { counter: 65536, timestamp: 1 }, { counter: 1, timestamp: -1 }, { counter: '1', timestamp: 1 }])
+        assert.strictEqual(G.stampOf(2, m), null);
+}
+// The review's case: the identical message delivered again every 100 ms
+// for 10 s (a cache, a replay, a frozen provider). It never becomes a
+// shape, and one that was a shape runs out after 400 ms and stays out.
+for (const i of [1, 2]) {
+    let now = 0;
+    const lines = [];
+    const shapes = new G.Shapes(() => now, { info: (m) => lines.push(m) }), b = new B.RoadBend();
+    const make = () => (i === 1 ? model() : bounds(pair()));
+    const frozen = make();
+    for (; now <= 10000; now += 100) { assert.strictEqual(shapes.take(i, frozen, G.inspect(i, frozen)), false); b.update(shapes.shape(), now); }
+    assert.deepStrictEqual([shapes.shape(), b.state, b.k, b.split], [null, 'straight', 0, false], 'a repeated first message');
+    assert.ok(new RegExp('^road geometry ' + G.feeds[i][1] + ' valid but not taken \\(the same timestamp again\\): event=0 ').test(lines[0]), lines[0]);
+    // A live stream, then the last message repeated for ever.
+    let last;
+    for (let n = 0; n < 20; ++n, now += 100) { last = make(); shapes.take(i, last, G.inspect(i, last)); b.update(shapes.shape(), now); }
+    assert.ok(shapes.shape() && b.state === 'following' && b.k > 0, 'a live stream is followed');
+    const stamped = shapes.shape().at;
+    for (let n = 0; n < 100; ++n, now += 100) {
+        assert.strictEqual(shapes.take(i, last, G.inspect(i, last)), false);
+        b.update(shapes.shape(), now);
+        const s = shapes.shape();
+        assert.ok(!s || (s.at === stamped && now - stamped < G.SHAPE_FRESH_MS), 'a repeat never renews');
+    }
+    assert.deepStrictEqual([shapes.shape(), b.state, b.k], [null, 'straight', 0], 'source ' + i + ' after 10 s of repeats');
+    // The watermark outlasts the shape: the old message again, and ones
+    // older still, are nothing; the stream moving on is taken at once.
+    const older = Object.assign({}, last, i === 1 ? { timestamp: std(5) } : { counter: (last.counter + 65000) % 65536, timestamp: last.timestamp - 500 });
+    for (const m of [last, older, last]) { now += 100; assert.strictEqual(shapes.take(i, m, G.inspect(i, m)), false); assert.strictEqual(shapes.shape(), null); }
+    now += 100;
+    const next = make();
+    assert.strictEqual(shapes.take(i, next, G.inspect(i, next)), true);
+    assert.strictEqual(shapes.shape().at, now);
+    // A restart (the stamps go back): not trusted until it has moved
+    // forward three times; a stray old message in between starts that over.
+    tick -= 300;
+    const taken = [];
+    for (let n = 0; n < 4; ++n) { now += 100; const m = make(); taken.push(shapes.take(i, m, G.inspect(i, m))); }
+    assert.deepStrictEqual(taken, [false, false, true, true], 'restart of source ' + i);
+    // A valid message without a usable stamp is no shape.
+    now += 100;
+    const bare = Object.assign(make(), i === 1 ? { timestamp: { seconds: 1, nanoseconds: 0, sync_state: 255 } } : { counter: undefined });
+    assert.strictEqual(shapes.take(i, bare, G.inspect(i, bare)), false);
+    // An invalid new message withdraws the shape; a repeated invalid one
+    // (a replay) does not touch a newer valid one.
+    now += 100;
+    let m = make(); assert.ok(shapes.take(i, m, G.inspect(i, m)) && shapes.shape());
+    const invalid = i === 1 ? model({ invalidFlags: 1 }) : bounds([edge({ laneBoundaryInvalidFlags: 1 })]);
+    now += 100; shapes.take(i, invalid, G.inspect(i, invalid));
+    assert.strictEqual(shapes.shape(), null);
+    now += 100; m = make(); assert.ok(shapes.take(i, m, G.inspect(i, m)));
+    now += 100; shapes.take(i, invalid, G.inspect(i, invalid));
+    assert.ok(shapes.shape(), 'an old invalid message is ignored');
+    // The provider gone and back: learnt again, the first message alone is not trusted.
+    shapes.lost(i);
+    assert.strictEqual(shapes.shape(), null);
+    now += 100; m = make(); assert.strictEqual(shapes.take(i, m, G.inspect(i, m)), false);
+    now += 100; m = make(); assert.strictEqual(shapes.take(i, m, G.inspect(i, m)), true);
+}
+// LaneBoundaries: the counter moving on over one unchanged timestamp is
+// the same measurement sent again; with the timestamp it is new.
+{
+    let now = 0;
+    const shapes = new G.Shapes(() => now);
+    const send = (c, t) => { now += 100; const m = bounds(pair(), { counter: c, timestamp: t }); return shapes.take(2, m, G.inspect(2, m)); };
+    assert.deepStrictEqual([send(10, 500), send(11, 550), send(12, 550), send(13, 550), send(14, 600)], [false, true, false, false, true]);
+}
+
+// 3. The rejection log: field, value, qualifiers and masks; rate-limited. --
 {
     let now = 0;
     const lines = [];
@@ -87,10 +225,10 @@ assert.ok(G.inspect(2, bounds([edge({ modelQualifier: 'LANE_BOUNDARY_MODEL_AVAIL
     bad.leftLane = { invalidFlags: 0 };
     feed(1, bad);
     assert.deepStrictEqual(lines, ['road geometry RoadModel rejected at egoLane.invalidFlags=4: event=0 extended=0 ' +
-        'egoLane.invalidFlags=4 left=0 right=255 numSegments=1 segments.invalid_flags=0 startPoint=0']);
+        'egoLane.invalidFlags=4 left=0 right=255 numSegments=1 segments.invalid_flags=0 startPoint=0 sync_state=0']);
     assert.strictEqual(shapes.shape(), null);
     // The same picture, 1000 times in the next five minutes: no line.
-    for (let i = 0; i < 1000; ++i) { now += 250; feed(1, bad); }
+    for (let i = 0; i < 1000; ++i) { now += 250; feed(1, model({ invalidFlags: 4 }, {}, { leftLane: { invalidFlags: 0 } })); }
     assert.strictEqual(lines.length, 1);
     // A different value within 10 s of a line waits; then it is logged.
     now = G.LOG_REPEAT_MS - 5000;
@@ -109,22 +247,34 @@ assert.ok(G.inspect(2, bounds([edge({ modelQualifier: 'LANE_BOUNDARY_MODEL_AVAIL
     assert.strictEqual(lines.length, 4);
     // The other source has its own turn: every entry's mask and qualifier.
     feed(2, bounds([edge({ laneBoundaryInvalidFlags: 16, modelQualifier: 'LANE_BOUNDARY_MODEL_NOT_AVAILABLE' }),
-        edge({ laneBoundaryInvalidFlags: 255, modelQualifier: 255 }, { commonClothoidBaseInvalidFlags: 3 }, { commonClothoidParametersInvalidFlags: 2 })],
+        edge({ laneBoundaryInvalidFlags: 255, modelQualifier: 255, pointSegment1: { commonPoint2DInvalidFlags: 3 } },
+            { commonClothoidBaseInvalidFlags: 3 }, { commonClothoidParametersInvalidFlags: 2 })],
     { extendedQualifier: 0, laneRecognitionFront: { laneRecognitionInvalidFlags: 1 } }));
     assert.strictEqual(lines[4], 'road geometry LaneBoundaries rejected at laneBoundaryInvalidFlags=16: event=0 extended=0 ' +
-        'laneBoundaryInvalidFlags=16/255 modelQualifier=LANE_BOUNDARY_MODEL_NOT_AVAILABLE/255 base=0/3 parameters=0/2 recognition=1');
-    // A rejected qualifier names its value; an acceptance is logged too.
+        'laneBoundaryInvalidFlags=16/255 modelQualifier=LANE_BOUNDARY_MODEL_NOT_AVAILABLE/255 base=0/3 parameters=0/2 point=0/3 recognition=1');
+    // A rejected qualifier names its value.
     now += G.LOG_MS;
     feed(1, model({}, {}, { eventDataQualifier: 'EVENT_DATA_AVAILABLE_REDUCED' }));
     assert.ok(/RoadModel rejected at eventDataQualifier=EVENT_DATA_AVAILABLE_REDUCED: event=EVENT_DATA_AVAILABLE_REDUCED extended=0 /.test(lines[5]), lines[5]);
+    // An acceptance is logged too, once the sequence is trusted (its first
+    // message after the gap is learnt, without a line).
     now += G.LOG_MS;
+    feed(1, model());
+    assert.strictEqual(lines.length, 6);
+    now += 50;
     feed(1, model());
     assert.ok(/^road geometry RoadModel accepted: event=0 extended=0 egoLane.invalidFlags=0 /.test(lines[6]), lines[6]);
     assert.strictEqual(shapes.shape().k, 0.004);
-    // Nothing of the payload: no curvature, no coordinate, no odd string.
+    // Each message delivered twice beside a live stream: no line for the repeats.
+    for (let n = 0; n < 400; ++n) { now += 100; const m = model(); feed(1, m); feed(1, m); }
+    assert.strictEqual(lines.length, 7);
+    // Valid boundaries that are no ego pair: why there is no shape.
     now += G.LOG_MS;
+    feed(2, bounds(pair({ curvature: 0.004 }, { curvature: -0.004 })));
+    assert.ok(/^road geometry LaneBoundaries no drawable shape \(the ego boundaries disagree in curvature\): event=0 extended=0 laneBoundaryInvalidFlags=0\/0 /.test(lines[7]), lines[7]);
+    // Nothing of the payload: no curvature, no coordinate, no odd string.
     feed(1, model({ invalidFlags: 'secret 48.1,11.5' }));
-    assert.ok(/invalidFlags=\?: .* egoLane.invalidFlags=\? /.test(lines[7]) && !/secret|48\.1|0\.004/.test(lines.join('\n')));
+    assert.ok(/invalidFlags=\?: .* egoLane.invalidFlags=\? /.test(lines[8]) && !/secret|48\.1|0\.004|1\.8/.test(lines.join('\n')));
     // A run's cap.
     for (let i = 0; i < 200; ++i) { now += G.LOG_MS; feed(1, model({ invalidFlags: i % 250 + 1 })); }
     assert.strictEqual(lines.length, G.LOG_LINES);
@@ -133,7 +283,7 @@ assert.ok(G.inspect(2, bounds([edge({ modelQualifier: 'LANE_BOUNDARY_MODEL_AVAIL
     new G.Shapes(() => 0).take(1, bad, G.inspect(1, bad));
 }
 
-// 3. The shape's freshness and its own subscriptions. ----------------------
+// The shape's freshness and its own subscriptions. --------------------------
 {
     let now = 0;
     const subs = [];
@@ -147,20 +297,33 @@ assert.ok(G.inspect(2, bounds([edge({ modelQualifier: 'LANE_BOUNDARY_MODEL_AVAIL
     assert.deepStrictEqual(open(), ['DAADataServer'], 'RoadModel alone at first');
     assert.strictEqual(w.shape(), null);
     subs[0].handlers.RoadModel(model());
-    assert.deepStrictEqual([w.shape().k, w.shape().source, w.shape().at], [0.004, 1, 0]);
-    now = G.SHAPE_FRESH_MS - 1; assert.ok(w.shape());
-    now = G.SHAPE_FRESH_MS; assert.strictEqual(w.shape(), null, 'a stale shape is none');
+    assert.strictEqual(w.shape(), null, 'the first message of a sequence is not trusted');
+    now = 50;
+    subs[0].handlers.RoadModel(model());
+    assert.deepStrictEqual([w.shape().k, w.shape().source, w.shape().at], [0.004, 1, 50]);
+    now = 50 + G.SHAPE_FRESH_MS - 1; assert.ok(w.shape());
+    now = 50 + G.SHAPE_FRESH_MS; assert.strictEqual(w.shape(), null, 'a stale shape is none');
     // An invalid message withdraws the shape at once.
     subs[0].handlers.RoadModel(model()); assert.ok(w.shape());
+    now += 50;
     subs[0].handlers.RoadModel(model({ invalidFlags: 1 })); assert.strictEqual(w.shape(), null);
     // No valid RoadModel for 3 s: LaneBoundaries is watched as well.
     now += G.FALLBACK_MS; w.shape();
     assert.deepStrictEqual(open(), ['DAADataServer', 'LaneBoundaries']);
-    subs[1].handlers.LaneBoundaries(bounds([edge()]));
+    subs[1].handlers.LaneBoundaries(bounds(pair()));
+    now += 50;
+    subs[1].handlers.LaneBoundaries(bounds(pair()));
     assert.deepStrictEqual([w.shape().k, w.shape().source], [0.002, 2]);
-    // RoadModel valid for 3 s again: it leads, and LaneBoundaries goes.
+    // RoadModel valid and new for 3 s again: it leads, and LaneBoundaries goes.
+    subs[0].handlers.RoadModel(model());
     for (let t = 0; t <= G.FALLBACK_MS; t += 100) { now += 100; subs[0].handlers.RoadModel(model()); assert.strictEqual(w.shape().source, 1); }
     assert.deepStrictEqual(open(), ['DAADataServer']);
+    // RoadModel frozen (the same message for ever): it counts as no shape,
+    // so LaneBoundaries comes back after 3 s.
+    const frozen = model();
+    for (let t = 0; t < G.FALLBACK_MS + 500; t += 100) { now += 100; subs[0].handlers.RoadModel(frozen); w.shape(); }
+    assert.strictEqual(w.shape(), null);
+    assert.deepStrictEqual(open(), ['DAADataServer', 'LaneBoundaries']);
     // The provider gone: no shape.
     subs[0].reset('down');
     assert.strictEqual(w.shape(), null);
@@ -180,6 +343,7 @@ assert.ok(G.inspect(2, bounds([edge({ modelQualifier: 'LANE_BOUNDARY_MODEL_AVAIL
     const src = new Sources030(ctx, () => {}, () => t);
     const open = (re) => calls.filter((s) => !s.closed && re.test(s.name)).length;
     const settle = () => new Promise((res) => setTimeout(res, 5));
+    const twice = (hooks, segment) => { hooks.RoadModel(model({}, segment)); t += 50; hooks.RoadModel(model({}, segment)); };
     (async () => {
         assert.strictEqual(src.shape(), null);
         await settle();
@@ -188,13 +352,13 @@ assert.ok(G.inspect(2, bounds([edge({ modelQualifier: 'LANE_BOUNDARY_MODEL_AVAIL
         src.roadShape(true);
         await settle();
         assert.deepStrictEqual([open(/DAADataServer$/), open(/LaneBoundaries$/), calls.length], [1, 0, 1]);
-        calls[0].hooks.RoadModel(model());
+        twice(calls[0].hooks);
         assert.strictEqual(src.shape().k, 0.004);
         src.recordGeometry(true);
         await settle();
         assert.strictEqual(open(/DAADataServer$/), 1, 'the recorder takes the subscription over');
         assert.ok(calls[0].closed && !src.shapeWatch && src.geometry);
-        calls.filter((s) => !s.closed && /DAADataServer$/.test(s.name))[0].hooks.RoadModel(model({}, { curvature: -0.003 }));
+        twice(calls.filter((s) => !s.closed && /DAADataServer$/.test(s.name))[0].hooks, { curvature: -0.003 });
         assert.strictEqual(src.shape().k, -0.003, 'the recorder feeds the shape');
         src.recordGeometry(false);
         await settle();
@@ -318,20 +482,21 @@ const road = { width: 3.6, offset: 0.1, sign: 1, sides: [{ id: 8, center: 3.6, w
     assist: 'active', assistGap: 2, left: 1, right: 1, change: 0, phase: 1, alpha: 1,
     cars: [{ id: 3, kind: 'car', lane: 7, x: 40, lateral: 0, width: 2, following: true, alpha: 1 }] };
 const base = { active: true, on: true, road, turn: null, metres: null, routing: false, projected: false, final: null, warning: null };
-// A drive of `ms` with a shape per tick from `geometry(t)`; the client's ops.
-function drive(ms, geometry, tail) {
+// A drive of `ms` with a shape per tick from `geometry(t)`, "Bend the
+// road" on unless `off`; the client's ops and the log.
+function drive(ms, geometry, off) {
     let now = 0;
-    const c = preview.recorder(() => now);
-    const d = new Drive3D(c, { info() {}, warn(m) { throw new Error(m); } });
+    const c = preview.recorder(() => now), notes = [];
+    const d = new Drive3D(c, { info(m) { notes.push(m); }, warn(m) { throw new Error(m); } });
     d.ready();
     for (; now <= ms; now += 50) {
         const i = Object.assign({}, base, { stamp: Math.floor(now / 100), road: Object.assign({}, road, { offset: 0.1 + 0.3 * Math.sin(now / 900) }) });
         if (geometry) i.geometry = geometry(now);
+        if (!off) i.bendRoad = true;
         d.frame(i, now);
         if (now === 0) c.emit('scene_layer', d.scene.driveLayer, 'shown', '');
     }
-    if (tail) tail(d, c, () => now);
-    return { c, d, end: now };
+    return { c, d, end: now, notes };
 }
 const text = (c) => JSON.stringify(c.ops.map((e) => e.o || e.b));
 // Geometry never there, null, or only ever invalid (so never a shape):
@@ -340,6 +505,20 @@ const none = drive(6000, null), nil = drive(6000, () => null), stale = drive(600
 assert.strictEqual(text(nil.c), text(none.c));
 assert.strictEqual(text(stale.c), text(none.c), 'a stale shape changes nothing');
 assert.ok(!none.d.bend.split && none.d.scene.state.bend === 0);
+// "Bend the road" off (the default): a valid, fresh shape is worked out
+// and logged, and nothing of it is drawn: the same messages again.
+{
+    const live = (t) => ({ k: 0.006, c: 0.00001, heading: 0.03, length: 90, at: t, source: 1 });
+    const plain = drive(25000, null, true), off = drive(25000, live, true);
+    assert.strictEqual(text(off.c), text(plain.c), 'off: byte for byte the straight road');
+    assert.deepStrictEqual([off.d.scene.state.bend, off.d.road.split, off.d.bend.state], [0, false, 'following']);
+    near(off.d.bend.k, 0.0062, 1e-4);
+    const told = off.notes.filter((m) => /^3D scene bend /.test(m));
+    assert.strictEqual(told.length, 3, 'a line every 10 s');
+    assert.ok(/^3D scene bend not drawn \(Bend the road is off\): arc 0\.006\d\d 1\/m, heading 1\.7 deg, from RoadModel k 0\.00600 c 0\.0000100 valid 90 m$/.test(told[2]), told[2]);
+    assert.strictEqual(plain.notes.filter((m) => /^3D scene bend /.test(m)).length, 0);
+    assert.ok(/^3D scene bend drawn: /.test(drive(3000, live).notes.filter((m) => /^3D scene bend /.test(m))[0]));
+}
 const poseKeys = (run) => run.c.ops.filter((e) => e.o && e.o.op === 'animate' && e.o.ref === run.d.scene.poseVal.ref)
     .map((e) => ({ t: e.t, keys: e.o.keys.split(' ').map((k) => { const [ms, v] = k.split(':'); return [+ms].concat(v.split(',').map(Number)); }) }));
 assert.ok(poseKeys(none).every((a) => a.keys.every((k) => k[4] === 0)), 'straight: bend 0 in every key');
@@ -401,15 +580,24 @@ const bentRun = drive(12000, shapeAt);
     const d = new Drive3D(c, { info() {}, warn(m) { throw new Error(m); } });
     d.ready();
     const g = () => ({ k: 0.01, c: 0, heading: 0, length: 90, at: now });
-    for (; now <= 4000; now += 50) d.frame(Object.assign({}, base, { stamp: now, geometry: g() }), now);
+    for (; now <= 4000; now += 50) d.frame(Object.assign({}, base, { stamp: now, geometry: g(), bendRoad: true }), now);
+    assert.ok(d.scene.state.bend > 0.009);
+    // The setting switched off while bent: straight at once; on again: it eases in from straight.
+    const pk = () => c.ops.filter((e) => e.o && e.o.op === 'animate' && e.o.ref === d.scene.poseVal.ref).pop().o.keys;
+    d.frame(Object.assign({}, base, { stamp: now, geometry: g() }), now);
+    assert.ok(d.scene.state.bend === 0 && pk().split(' ').every((k) => +k.split(',')[3] === 0), 'off: straight');
+    now += 50;
+    d.frame(Object.assign({}, base, { stamp: now, geometry: g(), bendRoad: true }), now);
+    assert.ok(d.scene.state.bend < 0.001, 'on: from straight');
+    for (const end = now + 4000; now <= end; now += 50) d.frame(Object.assign({}, base, { stamp: now, geometry: g(), bendRoad: true }), now);
     assert.ok(d.scene.state.bend > 0.009);
     // The road withdrawn: it fades out as it was (no move during the fade).
     const poses = () => c.ops.filter((e) => e.o && e.o.op === 'animate' && e.o.ref === d.scene.poseVal.ref);
     let n = poses().length;
-    for (const end = now + 3000; now <= end; now += 50) d.frame(Object.assign({}, base, { road: null, stamp: now, geometry: g() }), now);
+    for (const end = now + 3000; now <= end; now += 50) d.frame(Object.assign({}, base, { road: null, stamp: now, geometry: g(), bendRoad: true }), now);
     assert.deepStrictEqual([d.type, poses().length], ['EMPTY', n]);
     // Back, without a shape: it starts straight, at once.
-    d.frame(Object.assign({}, base, { stamp: now }), now);
+    d.frame(Object.assign({}, base, { stamp: now, bendRoad: true }), now);
     assert.deepStrictEqual([d.type, d.scene.state.bend, d.bend.k, d.bend.split], ['DYNAMIC', 0, 0, false]);
     assert.ok(poses().length > n && poses().slice(n).every((e) => e.o.keys.split(' ').every((k) => +k.split(',')[3] === 0)));
     // The generic road (scene.pose) is straight too.

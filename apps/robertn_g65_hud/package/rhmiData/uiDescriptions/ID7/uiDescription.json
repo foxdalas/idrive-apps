@@ -391,6 +391,28 @@
             }
           ]
         },
+        "41": {
+          "type": "checkBox",
+          "name": "SET_ROADBEND",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 2,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "SID_ROBERTN_G65_HUD_SET_ROADBEND",
+                "type": "StringId"
+              }
+            }
+          ]
+        },
         "39": {
           "type": "checkBox",
           "name": "SET_CALLS",

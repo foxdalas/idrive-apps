@@ -23,12 +23,15 @@ change touches (a tenth to a fifth of it for one setting or a new
 distance), and each frame of its motion takes a quarter of the work to
 build.
 
-Experimental Road view can bend its road. When the car reports a valid
-lane shape, the road, the lanes, the cars and the ACC and lane cues
-follow it smoothly, and the road eases back to straight when the shape
-stops being valid. On cars that report no valid shape the road stays
-straight as before, and the app's log now names the field and the value
-the car sent instead.
+Experimental Road view can bend its road: a new setting, **Bend the road
+(experimental)**, off by default, on the classic settings list (About →
+Classic list). With it on, when the car reports a
+valid and new lane shape, the road, the lanes, the cars and the ACC and
+lane cues follow it smoothly, and the road eases back to straight when
+the shape stops being valid. It is unverified on a car and may bend the
+wrong way. With it off the road stays straight as before. Either way the
+app's log now names the field and the value the car sent when a shape is
+rejected, and the bend it would draw.
 
 ## 0.4.0
 

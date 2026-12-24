@@ -18,7 +18,10 @@ In mgu Store, refresh `foxdalas/idrive-apps` on `card-preview`. Update
 3. **BMW camera alerts**, **Lane countdown bar** and **Next junction
    lanes** start on. **Own lane marker (experimental)** (the G65's moving own-lane arrow), **Road view
    (experimental)** and **Position marker without a route** start off.
-   **ACC status in road view** starts on and only applies with Road view. Road view needs fresh
+   **ACC status in road view** starts on and only applies with Road view.
+   **Bend the road (experimental)**, on the classic list only (About →
+   Classic list), starts off: with it the road follows the lane shape the
+   car reports, which no drive has verified yet. Road view needs fresh
    signals. An empty picture cannot indicate that the road is clear.
    **Show over BMW HUD content** and **Calls on the HUD** start on: see below.
 4. To stop the app's display, clear **Show G65 HUD**. **Start with the car**
@@ -331,10 +334,25 @@ once per run as `3D scene 030 gap: …`:
 
 ### The bend of the road
 
+The bend is drawn only with **Bend the road (experimental)** on (off by
+default; a developer switch on the classic settings list, About →
+Classic list, not on the drawn page, whose Road view group is full): the
+clothoid's sign, its scale and its timing against the
+traffic, which is shown about 400 ms late, are not verified on a car.
+With it off the same bend is worked out and logged every 10 s while a
+shape is followed (`3D scene bend not drawn (Bend the road is off): arc
+… 1/m, heading … deg, from RoadModel k … c … valid … m`, 40 lines a
+run), and the road stays straight.
+
 While Road view is on, `geometry030.js` watches the ego lane's clothoid:
 `DAADataServer.RoadModel` (egoLane.centerLine, first segment), and
-`LaneBoundaries.LaneBoundaries` (the mean of its valid front boundaries)
-only while RoadModel has given no shape for 3 s. While Record road
+`LaneBoundaries.LaneBoundaries` only while RoadModel has given no shape
+for 3 s. LaneBoundaries carries no lane assignment, so its shape comes
+from the ego lane's two boundaries alone: the valid one nearest the ego
+on each side by its start point (pointSegment1, valid, 2 to 6 m apart),
+and only while the two agree (curvature within 0.0015 1/m, heading within
+0.035 rad). A lone boundary, another lane's, or two that bend differently
+give no shape; opposite curves are never averaged into a straight road. While Record road
 geometry is on, the recorder's subscriptions serve instead; never two on
 one event. Road view off: nothing is watched.
 
@@ -348,6 +366,18 @@ a raw mask, so any nonzero mask rejects the message. A reduced qualifier
 (1) rejects it too: the provider calls its data degraded and nothing says
 which member is.
 
+Only a new measurement renews the shape, by the source's own progression:
+RoadModel's timestamp (seconds and nanoseconds, not with sync_state
+INVALID), LaneBoundaries' E2E counter together with its timestamp. A
+message is new when it is ahead of the newest one seen (a timestamp by up
+to 2 s; a counter by 1 to 256 with its timestamp ahead). The same stamp
+again renews nothing however often it is delivered, so a cached or
+replayed message lets the shape run out after 400 ms; an older one is
+ignored; one without a usable stamp gives no shape. After the provider
+went away or 1 s without a message the sequence is trusted from its
+second forward message; one that goes back without an outage is taken
+over after three forward messages of the new sequence.
+
 What stops a message is logged with what the car sent there: the field,
 its value, both qualifiers and every mask the check reads (numbers and
 enum names only, no curvature or coordinate):
@@ -356,6 +386,8 @@ enum names only, no curvature or coordinate):
 road geometry RoadModel rejected at egoLane.invalidFlags=4: event=0 extended=0 egoLane.invalidFlags=4 left=255 right=255 numSegments=1 segments.invalid_flags=0 startPoint=0
 road geometry LaneBoundaries rejected at laneBoundaryInvalidFlags=16: event=0 extended=0 laneBoundaryInvalidFlags=16/16/255/255 modelQualifier=0/0/2/2 base=0/0/3/3 parameters=0/0/3/3 recognition=0
 road geometry RoadModel accepted: event=0 extended=0 egoLane.invalidFlags=0 …
+road geometry RoadModel valid but not taken (the same timestamp again): event=0 …
+road geometry LaneBoundaries no drawable shape (the ego boundaries disagree in curvature): event=0 …
 ```
 
 A line when a source's picture changes, at most one a source in 10 s, an
@@ -363,7 +395,10 @@ unchanged one again after 5 minutes, 60 a run.
 
 A valid shape bends the dynamic road (`scene3d/bend.js`): the clothoid
 k + c·s as the one arc that meets it 60 m ahead (k + c·L/3, L no further
-than its valid length), weighed down below 45 m of valid length (nothing
+than its valid length). That is the small-angle lateral approximation
+(y = k·x²/2 + c·x³/6 at L), a choice of one number for one arc and not a
+calibration: nearer and further than L the arc leaves the clothoid, and
+nothing has been fitted against a car. It is weighed down below 45 m of valid length (nothing
 below 15 m), clamped to ±0.01 1/m (a 100 m radius), low-passed (350 ms)
 and slew-limited (0.012 1/m a second). The lane's heading (±8°) turns the
 road about the ego the same way. A shape older than 400 ms is not

@@ -259,7 +259,9 @@ Bits 0–4, 5–9 and 10–14 index the three rejection fields in geometry030.js
 Every fifth failed poll with a field error can carry this record when
 no source supplies a measurement. Older readers miscount it as samples.
 The units, timing and association with
-the navigation lane are unverified. These values never steer the picture.
+the navigation lane are unverified. The recorded values never steer the
+picture; only a wholly valid clothoid bends the 3D road ("The bend of the
+road" below).
 
 A road probe (`roadprobe030.js`) shares the same line. On a poll with
 no numeric sample, once any of its six sources has arrived or reported
@@ -309,10 +311,11 @@ app, a BMW warning) and built again when the road returns.
 What 030 does not carry is not drawn, and each missing input is logged
 once per run as `3D scene 030 gap: …`:
 
-- No usable road geometry: RoadOutputAssistedDrivingView sends its road
-  flagged invalid, so lanes are straight, from SichtAbsicht, with the G65
-  UNKNOWN boundary type (lane surfaces and edge bands, no painted lines),
-  and no ramps or most probable path.
+- No road geometry beyond one bend: lanes come from SichtAbsicht (their
+  widths and places), with the G65 UNKNOWN boundary type (lane surfaces
+  and edge bands, no painted lines), and no ramps or most probable path.
+  They are straight unless the car sends a valid lane clothoid ("The bend
+  of the road" below); on the recorded drives it sent none.
 - Objects have no heading, height or G65 class beyond car, van, truck,
   bus, motorbike and bicycle. The G65 ACC auxiliary target has no 030
   source.
@@ -325,6 +328,62 @@ once per run as `3D scene 030 gap: …`:
 - The bend warning tinting the icon is our formula from the navigation's
   estimated bend speed: 200 x (speed - estimate) / estimate, 0 to 100, in
   steps of 5. The G65 gets it from its navigation.
+
+### The bend of the road
+
+While Road view is on, `geometry030.js` watches the ego lane's clothoid:
+`DAADataServer.RoadModel` (egoLane.centerLine, first segment), and
+`LaneBoundaries.LaneBoundaries` (the mean of its valid front boundaries)
+only while RoadModel has given no shape for 3 s. While Record road
+geometry is on, the recorder's subscriptions serve instead; never two on
+one event. Road view off: nothing is watched.
+
+A message gives a shape only when it is valid throughout: event qualifier
+EVENT_DATA_AVAILABLE (0), extended qualifier NORMAL_OPERATION_MODE (0),
+every invalid-flags mask on the way to the curvature 0 (egoLane.invalidFlags
+and the segment's invalid_flags; or laneBoundaryInvalidFlags, both clothoid
+masks and modelQualifier LANE_BOUNDARY_MODEL_AVAILABLE). The 030 catalogue
+types the masks as plain UInt8 and defines no bit, and no drive has shown
+a raw mask, so any nonzero mask rejects the message. A reduced qualifier
+(1) rejects it too: the provider calls its data degraded and nothing says
+which member is.
+
+What stops a message is logged with what the car sent there: the field,
+its value, both qualifiers and every mask the check reads (numbers and
+enum names only, no curvature or coordinate):
+
+```
+road geometry RoadModel rejected at egoLane.invalidFlags=4: event=0 extended=0 egoLane.invalidFlags=4 left=255 right=255 numSegments=1 segments.invalid_flags=0 startPoint=0
+road geometry LaneBoundaries rejected at laneBoundaryInvalidFlags=16: event=0 extended=0 laneBoundaryInvalidFlags=16/16/255/255 modelQualifier=0/0/2/2 base=0/0/3/3 parameters=0/0/3/3 recognition=0
+road geometry RoadModel accepted: event=0 extended=0 egoLane.invalidFlags=0 …
+```
+
+A line when a source's picture changes, at most one a source in 10 s, an
+unchanged one again after 5 minutes, 60 a run.
+
+A valid shape bends the dynamic road (`scene3d/bend.js`): the clothoid
+k + c·s as the one arc that meets it 60 m ahead (k + c·L/3, L no further
+than its valid length), weighed down below 45 m of valid length (nothing
+below 15 m), clamped to ±0.01 1/m (a 100 m radius), low-passed (350 ms)
+and slew-limited (0.012 1/m a second). The lane's heading (±8°) turns the
+road about the ego the same way. A shape older than 400 ms is not
+followed: the bend holds for 1 s, then eases back to straight; a road
+that comes back after a withdrawal starts straight. The renderer does the
+bending: the vertex shaders take the road frame as arc length and offset
+along a circle through the ego (`glsl.js` roadToScene, the fourth
+component of the pose value, with existing protocol ops only, so every
+renderer that draws the scene bends it), so lanes, ACC carpet, cars, lane
+lines and the route ribbon turn together, a change costs one animation of
+one value, and the road's rows are sent once more (cut into 11 pieces
+ahead of the ego). Nothing bends within the first metres and nothing
+shows or hides by it: which cues show, their colours and every withdrawal
+are decided without the geometry.
+
+Unverified until a drive shows a valid shape: that curvature and angle
+are 1/m and radians, left positive (`CAL` in `bend.js` flips either
+sign), how often the events arrive, and whether the heading agrees with
+SichtAbsicht's lane offset. The clothoid's lateral start point is read
+but not drawn: SichtAbsicht places the lanes.
 
 ### Assistance state from 030
 

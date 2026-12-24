@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+'use strict';
+// The bend of the dynamic road, from the car's own lane clothoid
+// (geometry030.js: only a message whose qualifiers say available and
+// whose invalid-flag masks are all zero gives a shape).
+//
+// The scene draws one arc: every vertex shader bends the road frame about
+// the ego by a curvature (glsl.js roadToScene, u_pose.w), so the lanes,
+// the ACC carpet, the cars, the lane lines and the route ribbon turn
+// together, and a change is one animated number for the renderer. This
+// module makes that number:
+//
+//  - the clothoid k + c·s as the arc that meets it LOOK metres ahead
+//    (k + c·L/3 has the clothoid's lateral offset at L), L no further
+//    than the clothoid is valid;
+//  - weighed down for a short valid length (nothing below MIN_LENGTH,
+//    all from FULL_LENGTH), clamped to ±K_MAX;
+//  - low-passed (TAU_MS) and slew-limited (SLEW a second), so a jump in
+//    the input is a turn of the road, not a pop;
+//  - a sample older than FRESH_MS is not followed: the last target holds
+//    for HOLD_MS, then the road eases back to straight by the same filter;
+//  - sent when it moved by K_STEP, at most every SEND_MS, as a linear move
+//    the renderer plays.
+//
+// The lane heading turns the road about the ego the same way (the pose's
+// own heading, dynamic.js), filtered alike and clamped to ±HEADING_MAX.
+//
+// CAL: what no drive has confirmed. The catalogue gives the members no
+// unit or sign; ISO 8855 (left positive, radians, 1/m) is assumed, as the
+// G65 SAND geometry has it. A drive that shows the road bending or
+// turning the wrong way flips the sign here.
+const CAL = { curvatureSign: 1, headingSign: 1, heading: true };
+const K_MAX = 0.01, LOOK = 60, MIN_LENGTH = 15, FULL_LENGTH = 45;
+const FRESH_MS = 400, HOLD_MS = 1000, TAU_MS = 350, SLEW = 0.012, SEND_MS = 200, K_STEP = 0.00001;
+const HEADING_MAX = 8, HEADING_STEP = 0.1, DT_MAX = 250;
+// Road pieces ahead of the ego once the road bends (dynamic.js): the road
+// meshes have four segments a piece, so 150 m bends in 3.4 m steps, and
+// three lanes' boundaries still fit one part (4 x 12 rows of 50).
+const PIECES = 11;
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+// The arc for a shape (geometry030.js shapeOf), 1/m; 0 when unusable.
+function arc(s) {
+    if (!s || !Number.isFinite(s.k) || !(s.length >= MIN_LENGTH)) return 0;
+    const L = Math.min(LOOK, s.length), c = Number.isFinite(s.c) ? s.c : 0;
+    const gain = clamp((s.length - MIN_LENGTH) / (FULL_LENGTH - MIN_LENGTH), 0, 1);
+    return clamp(CAL.curvatureSign * gain * (s.k + c * L / 3), -K_MAX, K_MAX);
+}
+// The lane's heading from the ego for a shape, degrees left.
+function headingOf(s) {
+    if (!CAL.heading || !s || s.heading === null || !Number.isFinite(s.heading) || !(s.length >= MIN_LENGTH)) return 0;
+    return clamp(CAL.headingSign * s.heading * 180 / Math.PI, -HEADING_MAX, HEADING_MAX);
+}
+class RoadBend {
+    constructor() { this.reset(); }
+    // The road is straight again at once (a new scene, the generic road).
+    reset() {
+        this.k = 0;
+        this.h = 0;
+        this.target = 0;
+        this.targetH = 0;
+        this.goodAt = null;
+        this.last = null;
+        this.sent = 0;
+        this.sentAt = -Infinity;
+        this.split = false;
+        this.state = 'straight';
+    }
+    // The filtered lane heading, degrees left, in HEADING_STEP steps.
+    get heading() { return Math.round(this.h / HEADING_STEP) * HEADING_STEP || 0; }
+    // shape: the newest valid one with its arrival time `at`, or null.
+    // Returns { k, ms }: move the bend to k over ms; or null.
+    update(shape, now) {
+        const fresh = !!(shape && Number.isFinite(shape.at) && now >= shape.at && now - shape.at < FRESH_MS);
+        if (fresh) {
+            this.target = arc(shape);
+            this.targetH = headingOf(shape);
+            this.goodAt = now;
+            this.state = 'following';
+        } else if (this.goodAt !== null && now - this.goodAt < HOLD_MS && now >= this.goodAt) this.state = 'holding';
+        else {
+            this.target = 0;
+            this.targetH = 0;
+            this.goodAt = null;
+            this.state = this.k === 0 && this.h === 0 ? 'straight' : 'easing';
+        }
+        const dt = this.last === null ? 0 : clamp(now - this.last, 0, DT_MAX);
+        this.last = now;
+        if (dt > 0) {
+            const f = 1 - Math.exp(-dt / TAU_MS), most = SLEW * dt / 1000;
+            this.k += clamp((this.target - this.k) * f, -most, most);
+            this.h += (this.targetH - this.h) * f;
+            // Home: no endless tail towards straight.
+            if (this.target === 0 && Math.abs(this.k) < K_STEP / 2) this.k = 0;
+            if (this.targetH === 0 && Math.abs(this.h) < HEADING_STEP / 2) this.h = 0;
+        }
+        if (this.k !== 0 || this.target !== 0) this.split = true;
+        if (now - this.sentAt < SEND_MS) return null;
+        if (Math.abs(this.k - this.sent) < K_STEP && !(this.k === 0 && this.sent !== 0)) return null;
+        this.sent = this.k;
+        this.sentAt = now;
+        return { k: this.k, ms: SEND_MS };
+    }
+}
+module.exports = { RoadBend, arc, headingOf, CAL, K_MAX, LOOK, MIN_LENGTH, FULL_LENGTH, FRESH_MS, HOLD_MS, TAU_MS, SLEW, SEND_MS,
+    K_STEP, HEADING_MAX, PIECES };

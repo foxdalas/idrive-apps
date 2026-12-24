@@ -76,7 +76,7 @@ void main() {
     float h = radians(u_place.z);
     vec3 local = A_POS * u_place.w;
     vec3 world = roadToScene(rotY(local, h) + vec3(u_place.x, 0.0, u_place.y));
-    vec3 n = normalize(rotY(A_NRM, h + radians(u_pose.z)));
+    vec3 n = normalize(rotY(A_NRM, h + radians(u_pose.z) + g65BendTurn(u_place.x)));
     vec4 eye = g65Eye();
     vec3 nv = g65ViewDir(n, eye.w);
     // The view axis (0, 0, 1) reflected about the normal, back in the
@@ -175,7 +175,7 @@ void main() {
     vec4 eye = g65Eye();
     vec3 pivot = roadToScene(vec3(u_place.x, 0.0, u_place.y));
     vec3 dc = eye.xyz - pivot;
-    float rot = radians(u_place.z + u_pose.z);
+    float rot = radians(u_place.z + u_pose.z) + g65BendTurn(u_place.x);
     float hz = clamp(-1.0 + 1.5 * abs(cos(atan(dc.z, dc.x) - rot)), 0.0, 1.0);
     float vt = clamp(abs(cos(atan(eye.y))), 0.0, 1.0);
     float w = mix(u_mk2.y, u_mk2.z, min(hz, vt));

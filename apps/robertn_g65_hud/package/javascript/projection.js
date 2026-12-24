@@ -335,6 +335,8 @@ class Projection {
             if (!traffic.active || !this.setting('recordRoad')) traffic.trace = null;
             else if (!traffic.trace) traffic.trace = new Trace();
             this.sources.recordGeometry(!!traffic.trace);
+            // The lane clothoid the 3D road bends by: only while the scene can draw it.
+            this.sources.roadShape(this._contextWanted('roadView') && !this.drive3d.off);
             const old = this.programme, p = decision(this);
             const phase = motion.phase(old.turn, p.turn, Nav.metres(p.turn));
             if (p.turn) p.turn = Object.assign({}, p.turn, { phase:phase.name });
@@ -456,7 +458,7 @@ class Projection {
         const t = p.state === 'turn' ? p.turn : null;
         const metres = t ? Nav.metres(t) : null;
         this.drive3d.frame({ active: !QUIET.has(p.state), on, road, stamp: on ? traffic.stamp : null, turn: t, metres,
-            assist: on ? this.sources.view030.view(now) : null,
+            assist: on ? this.sources.view030.view(now) : null, geometry: on ? this.sources.shape() : null,
             routing: !!t, projected: !!(t && t.projected),
             final: t && t.kind === 'destination' && t.flag !== false ? metres : null,
             warning: this.bendWarning === undefined ? null : this.bendWarning }, now);

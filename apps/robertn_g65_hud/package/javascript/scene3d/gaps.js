@@ -8,7 +8,7 @@
 const GAPS = {
     'pad.coordinate': 'road: RoadOutputAssistedDrivingView Coordinate (UInt16) has no known scale or origin; its boundary geometry and ego position are logged raw and not drawn',
     'pad.absent': 'road: RoadOutputAssistedDrivingView sends no road; lanes come from SichtAbsicht (straight, lane-relative)',
-    'road.curvature': 'road: 030 gives no usable curvature (RoadModel and LaneBoundaries arrive flagged invalid); lanes are straight',
+    'road.curvature': 'road: no valid lane clothoid from 030 yet (RoadModel and LaneBoundaries arrived flagged invalid on the recorded drives); lanes are straight until one arrives',
     'road.boundaryType': 'road: SichtAbsicht has no boundary type or colour; boundaries take the G65 UNKNOWN type, which paints no marking (lane surfaces and edge bands only)',
     'road.length': 'road: SichtAbsicht gives no lane length; lanes reach the G65 dynamic length (150 m)',
     'road.mpp': 'road: no most probable path in 030 lanes; the MPP highlight is not drawn',

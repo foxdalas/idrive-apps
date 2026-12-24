@@ -156,6 +156,23 @@ async function controller() {
     await ev(knob += 1, 0, 0);
     await ev(knob, 0, left); await ev(knob, 0, 0);
     assert.deepStrictEqual([h.page.focus.group, h.page.focus.row], [0, 3], 'back to the remembered row');
+    // Held press plus a tilt on a choice row: the tilt picks the next
+    // option, and the release does not cycle it again.
+    {
+        const saved = knob;
+        await ev(knob = 200, 0, 0);                // resync, no turn
+        h.page._focus(1, 0);                       // Navigation, Turn guidance
+        const was = h.settings.get('navDirections');
+        await ev(knob, 1, 0); await ev(knob, 1, 4); await ev(knob, 1, 0); await ev(knob, 0, 0);
+        assert.notStrictEqual(h.settings.get('navDirections'), was, 'the tilt picked an option');
+        const once = h.settings.get('navDirections');
+        await ev(knob, 0, 10); await ev(knob, 0, 0);
+        assert.strictEqual(h.settings.get('navDirections'), was, 'exactly one option step, the release added none');
+        assert.notStrictEqual(once, undefined);
+        knob = saved;
+        await ev(knob, 0, 0);                      // resync back
+        h.page._focus(0, 3);
+    }
     // A short push turning long (right 4 then 5) acts once. Move the
     // counter away from 0xffff first (a jump that large is a resync).
     await ev(knob = 100, 0, 0);
@@ -200,6 +217,13 @@ async function controller() {
         await ev(knob, 1, 0); await ev(knob += 1, 15, 0); await ev(knob, 0, 0);
         assert.strictEqual(h.settings.changes.length, n, 'turn and invalid while held: no change');
         await ev(knob -= 2, 0, 0);
+    }
+    // A turn in the same event as the release is a move, not a click.
+    {
+        const n = h.settings.changes.length;
+        await ev(knob, 1, 0); await ev(knob += 1, 0, 0);
+        assert.strictEqual(h.settings.changes.length, n, 'turn and release together: no change');
+        await ev(knob -= 1, 0, 0);
     }
     // A tilt held through ineffective or invalid values acts once.
     {

@@ -419,17 +419,18 @@ class SettingsPage extends EventEmitter {
         }
         const now = { knob, press: prev.press, tilt: prev.tilt };
         this.ccu = now;
+        let moved = false;
         if (knob !== KNOB_INVALID && prev.knob !== KNOB_INVALID) {
             const turn = ((knob - prev.knob + 0x8000) & 0xffff) - 0x8000;
             // A jump this large is a resync (wrap, restart), not a turn.
-            if (turn && Math.abs(turn) <= KNOB_MAX_STEP) this._move(turn);
+            if (turn && Math.abs(turn) <= KNOB_MAX_STEP) { this._move(turn); moved = true; }
         }
-        // Focus moved away from a held press (a turn, a tilt): the press
-        // no longer belongs to the row in focus; it is cancelled and
-        // nothing arms again until the button is back at 0.
-        this._ccuStray(now);
+        if (this._ccuTilt(now, tilt)) moved = true;
+        // Any accepted turn or tilt while the button is held (also in the
+        // same event as its release) cancels the press: it was a move,
+        // not a click. Nothing arms again until the button is back at 0.
+        if (moved) this._ccuStray(now);
         this._ccuPress(now, press);
-        this._ccuTilt(now, tilt);
     }
     _ccuPress(now, press) {
         if (press === 0) {
@@ -452,26 +453,24 @@ class SettingsPage extends EventEmitter {
     }
     _ccuStray(now) {
         if (now.press !== 'armed') return;
-        const p = this.press;
-        if (p && p.controller && p.hit.group === this.focus.group && p.hit.row === this.focus.row) return;
-        if (p && p.controller) this._cancelPress();
+        if (this.press && this.press.controller) this._cancelPress();
         now.press = 'blocked';
     }
     _ccuTilt(now, tilt) {
-        if (tilt === 0) { now.tilt = 'neutral'; return; }
+        if (tilt === 0) { now.tilt = 'neutral'; return false; }
         const dir = TILT[tilt];
         if (!dir) {
             if (!TILT_IGNORED[tilt] && !this.tiltSeen.has(tilt)) { this.tiltSeen.add(tilt); this.log.info('settings page: controller tilt ' + tilt + ' ignored'); }
             now.tilt = 'blocked';
-            return;
+            return false;
         }
         // Short turning long keeps the direction: one action per push.
-        if (now.tilt !== 'neutral') return;
+        if (now.tilt !== 'neutral') return false;
         now.tilt = dir;
         if (dir === 'up') this._move(-1);
         else if (dir === 'down') this._move(1);
         else this._tilt(dir === 'left' ? -1 : 1);
-        this._ccuStray(now);
+        return true;
     }
     _move(steps) {
         const g = this.focus.group;

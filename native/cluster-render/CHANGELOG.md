@@ -2,22 +2,28 @@
 
 ## Unreleased
 
-A canvas nothing moves in is no longer drawn every frame. The display drew
-every canvas without `once` 60 times a second while something shown sampled
-it, whether or not its picture changed: the G65 HUD's two 4-sample canvases
-are 115 Mpx a second of the instrument cluster's GPU, standing at a light as
-much as driving. Now such a canvas rests while no animation plays in it (of
-its layers, or of a value they follow) and no canvas it samples moves: the
-display draws it in the flushes that change something in it and not in
+Experimental, off by default: a canvas nothing moves in can rest
+(`canvas_rest_ms` in cluster-render.conf; 0, the default, leaves every
+canvas drawn as before). The display draws every canvas without `once` 60
+times a second while something shown samples it, whether or not its picture
+changes: the G65 HUD's two 4-sample canvases are 115 Mpx a second of the
+instrument cluster's GPU, standing at a light as much as driving. With
+`canvas_rest_ms` above 0 such a canvas rests while no animation plays in it
+(of its layers, or of a value they follow) and no canvas it samples moves:
+the display draws it in the flushes that change something in it and not in
 between, and every frame again from the flush that starts the next
-animation, until a second after that one's last key
-(`canvas_rest_ms`, 0 to have it as before). The picture is the same; a
-client changes nothing, and `once` means what it did
+animation, until that many ms after that one's last key
 ([Canvases](PROTOCOL.md#canvases), "At rest"). A looping animation or
-`time` 1 keeps a canvas drawn every frame. The frame guard counts a resting
-canvas by its draws. On iDrive 8 nothing changes. `make bench` prints what
-the display draws in the HUD's canvases: with the car standing 0 Mpx/s for
-115 before, with the scene moving 115 as before.
+`time` 1 keeps a canvas drawn every frame, the frame guard counts a resting
+canvas by its draws, and iDrive 8 never rests one. It is off because the
+service only estimates when an animation ends (when it sent it plus its
+last key, by the head unit's clock): the display plays it on its own clock
+and reports no end, so a display running further behind than the time set,
+or one that paused, could keep a frame before the animation's last until
+the next change. It has not been tried on a car. `make bench` with
+`--rest 1000` prints what the display would draw in the HUD's canvases:
+with the car standing 0 Mpx/s for 115, with the scene moving 115 either
+way.
 
 A mesh layer in a canvas that draws nothing no longer clears the canvas's
 depth buffer. Each mesh layer with a depth-testing part cleared depth at

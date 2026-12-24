@@ -8,7 +8,7 @@
 const assert = require('assert');
 const path = require('path');
 const os = require('os');
-const { setup, wait, until } = require('./settings_harness');
+const { setup, wait, until, toFront } = require('./settings_harness');
 const { CAPS } = require('./settings_fake');
 const View = require('../package/javascript/settings/view');
 const { TILT } = require('../package/javascript/settings/page');
@@ -64,7 +64,7 @@ async function handshake() {
     await until(() => c.frames === 1 && c.shown, 'first frame');
     assert(c.res.atlases.get(View.ID.ATLAS) && c.res.pixmaps.size === 4 && c.res.ramps.size === 2);
     assert.strictEqual(c.grab, null, 'no controller before the HMI shows the page');
-    h.server.state(null, { front: 1 });
+    await toFront(h);
     await until(() => c.grab && c.grab[0] === 1, 'controller held');
     // The frame draws: rasterise it and check the selected group's title is lit.
     const frame = await h.still();
@@ -83,7 +83,7 @@ async function roundTrip() {
     const h = await setup();
     const c = h.server.client;
     h.page.visible(true);
-    h.server.state(null, { front: 1 });
+    await toFront(h);
     await until(() => c.frames > 0 && h.page.front, 'shown');
     await h.still();
     // Touch the second row (Show over BMW content): toggles it.
@@ -127,7 +127,7 @@ async function controller() {
     const h = await setup();
     const c = h.server.client;
     h.page.visible(true);
-    h.server.state(null, { front: 1 });
+    await toFront(h);
     await until(() => c.grab && c.grab[0] === 1, 'held');
     let knob = 65530;
     const ev = async (k, press, tilt) => { h.server.ccu(k, press, tilt); await wait(15); };
@@ -202,7 +202,7 @@ async function idle() {
     const h = await setup();
     const c = h.server.client;
     h.page.visible(true);
-    h.server.state(null, { front: 1 });
+    await toFront(h);
     await h.still();
     // At rest: TICKs bring no frames, only the keep-alive once a second.
     const frames = c.frames, sent = c.sent.length;
@@ -238,7 +238,118 @@ async function idle() {
     console.log('PASS settings page: no frames at rest (keep-alive only), ' + used + ' frames for a toggle, silent while hidden');
 }
 
+// Review fixes (Codex): an ERROR after the grant, a stale "in front"
+// across a hide, and silence taken for a grant.
+async function errors() {
+    const { PIX } = require('../package/javascript/settings/page');
+    // An ERROR with the page shown and in front: the list, once, and the
+    // page offered again later.
+    {
+        const h = await setup({ retry: [40] });
+        const c = h.server.client;
+        h.page.visible(true);
+        await toFront(h);
+        await until(() => c.frames > 0 && c.grab && c.grab[0] === 1, 'shown and held');
+        h.server._send(c, 103, Buffer.from('atlas full'));
+        await until(() => h.events.fallback.length === 1, 'fallback on a late error');
+        assert(!h.page.available && !h.page.grabbed && !h.page.front);
+        assert.deepStrictEqual(h.events.available, [true, false]);
+        await until(() => h.server.connections === 2 && h.page.available, 'offered again');
+        await wait(30);
+        assert.strictEqual(h.events.fallback.length, 1, 'the list opened once');
+        await h.close();
+    }
+    // An upload the renderer has no room for: the atlas, a pixmap, the preview.
+    for (const errorOn of [{ type: 'X_ATLAS_Z' }, { type: 'X_PIXMAP', id: PIX.BG }, { type: 'X_PIXELS', id: PIX.GLOW },
+        { type: 'X_PIXELS', id: PIX.PREVIEW[0] }]) {
+        const h = await setup({ server: { errorOn }, retry: [60000] });
+        h.page.visible(true);
+        await until(() => h.events.fallback.length === 1, 'fallback on ' + JSON.stringify(errorOn));
+        assert(!h.page.available && !h.page.grabbed, JSON.stringify(errorOn));
+        await wait(30);
+        assert.strictEqual(h.events.fallback.length, 1);
+        await h.close();
+    }
+    console.log('PASS settings page: an ERROR after the grant (a late one, or an upload: atlas, pixmap, preview) opens the list once and drops the page until it is offered again');
+}
+
+async function staleFront() {
+    const h = await setup();
+    const c = h.server.client;
+    h.page.visible(true);
+    await toFront(h);
+    await until(() => c.grab && c.grab[0] === 1, 'held');
+    h.page.visible(false);
+    await until(() => c.grab[0] === 0 && !c.shown, 'released on hide');
+    assert(!h.page.front, 'front forgotten on hide');
+    // A state while hidden (the list in front) is stale.
+    h.server.state(null, { front: 1 });
+    await wait(30);
+    assert(!h.page.front && c.grab[0] === 0, 'no front while hidden');
+    // Shown again: the renderer says on screen, not yet in front.
+    const knob = 100;
+    h.page.visible(true);
+    await until(() => c.shown, 'shown again');
+    await wait(40);
+    assert.strictEqual(c.grab[0], 0, 'no grab before a fresh front');
+    h.server.ccu(knob, 0, 0); h.server.ccu(knob + 1, 0, 0);
+    h.server.touch(1, 800, 300); h.server.touch(3, 800, 300);
+    await wait(30);
+    assert.deepStrictEqual([h.page.focus.group, h.page.focus.row, h.settings.changes.length], [0, 0, 0], 'no input before a fresh front');
+    await toFront(h);
+    await until(() => c.grab[0] === 1, 'held after a fresh front');
+    // Hidden with the renderer silent on SHOW: a remembered front must not
+    // bring the grab back.
+    h.page.visible(false);
+    await until(() => c.grab[0] === 0, 'released');
+    h.server.opts.silentShow = true;
+    h.page.visible(true);
+    await wait(60);
+    assert.strictEqual(c.grab[0], 0);
+    await h.close();
+    console.log('PASS settings page: a hide forgets "in front"; no grab or input until a fresh X_STATE while shown');
+}
+
+async function confirmation() {
+    // No X_STATE after X_MODE: never offered.
+    {
+        const h = await setup({ server: { grant: false }, unavailable: true, grantMs: 100, retry: [60000] });
+        await until(() => h.notes.some((n) => /no wide layout confirmed/.test(n)), 'grant timeout');
+        assert(!h.page.available);
+        h.page.visible(true);
+        assert.strictEqual(h.events.fallback.length, 1);
+        await h.close();
+    }
+    // Granted, but nothing after SHOW: the list after the window.
+    {
+        const h = await setup({ confirmMs: 150 });
+        h.server.opts.silentShow = true;
+        h.page.visible(true);
+        await until(() => h.server.client.shown, 'shown');
+        assert.strictEqual(h.events.fallback.length, 0);
+        await until(() => h.events.fallback.length === 1, 'confirmation timeout', 1000);
+        assert(!h.page.available && !h.page.shown, 'the tile opens the list until offered again');
+        await h.close();
+    }
+    // Confirmed but covered (on screen, not in front): no timeout.
+    {
+        const h = await setup({ confirmMs: 150 });
+        h.server.opts.silentShow = true;
+        h.page.visible(true);
+        await until(() => h.server.client.shown, 'shown');
+        h.server.state(null, { onScreen: 1, front: 0 });
+        await wait(400);
+        assert.strictEqual(h.events.fallback.length, 0, 'covered is no timeout');
+        assert(h.page.available && h.page.shown && !h.page.grabbed);
+        await h.close();
+    }
+    console.log('PASS settings page: offered only after X_STATE confirms the wide layout; a showing the renderer never confirms falls back, a covered one does not');
+}
+
 (async () => {
+    await errors();
+    await staleFront();
+    await confirmation();
     await fallbacks();
     await handshake();
     await roundTrip();

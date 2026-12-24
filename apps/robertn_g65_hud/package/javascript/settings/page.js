@@ -27,7 +27,11 @@ const BG_SIZE = { w: 480, h: 158 }, GLOW_SIZE = 128;
 const MS = { focus: 240, nav: 280, enter: 320, help: 260, toggle: 200, seg: 240, press: 90, release: 240, preview: 260 };
 const RETRY_MS = [2000, 5000, 15000, 30000];
 const UNOFFERED_RETRY_MS = 60000;
-const KEEPALIVE_MS = 1000, PREVIEW_POLL_MS = 500, PREVIEW_MIN_MS = 250, TICK_TIMEOUT_MS = 250, GRANT_MS = 800;
+const KEEPALIVE_MS = 1000, PREVIEW_POLL_MS = 500, PREVIEW_MIN_MS = 250, TICK_TIMEOUT_MS = 250;
+// The renderer confirms the wide layout (X_STATE) within GRANT_MS of our
+// X_MODE, and a shown page (any X_STATE) within CONFIRM_MS of SHOW;
+// silence either time means the classic list.
+const GRANT_MS = 2000, CONFIRM_MS = 2500;
 // Tilt values of FrontCCU's RotaryEncoderStateFront, taken as the eight
 // directions clockwise from north (1 up .. 8 up-left): unverified, so
 // every other value is logged once and ignored.
@@ -46,6 +50,8 @@ class SettingsPage extends EventEmitter {
         this.clock = deps.clock || Date.now;
         this.path = deps.path || process.env.MGU_RENDER_SOCKET || SOCKET;
         this.retryMs = deps.retry || RETRY_MS;
+        this.grantMs = deps.grantMs || GRANT_MS;
+        this.confirmMs = deps.confirmMs || CONFIRM_MS;
         this.unofferedMs = deps.unofferedRetry || UNOFFERED_RETRY_MS;
         this.timers = deps.timers || { setTimeout, clearTimeout, setInterval, clearInterval };
         this.makeArt = deps.art || (() => { const h = this.hud(); return h && h.art || new (require('../art030').Art030)(); });
@@ -55,7 +61,8 @@ class SettingsPage extends EventEmitter {
         this.conn = null;
         this.available = false;
         this.shown = false;        // our RHMI state is visible
-        this.front = false;        // mgu-render: the HMI shows our screen
+        this.front = false;        // mgu-render: the HMI shows our screen (an X_STATE since this showing)
+        this.confirmed = false;    // an X_STATE came since this showing
         this.granted = false;
         this.grabbed = false;
         this.uploaded = false;
@@ -141,9 +148,9 @@ class SettingsPage extends EventEmitter {
         c.send(P.encode.fps(60));
         c.send(P.encode.claim([{ x: BACK_W, y: 0, w: box.w - BACK_W, h: box.h }]));
         c.send(P.encode.show(false));
-        // Granted once X_STATE says embed/wide, or when no refusal came.
+        // Granted only once X_STATE says embed/wide; silence is no grant.
         this._clear('grant');
-        this.timers.grant = this._timer(() => { this.timers.grant = null; this._grant(c); }, GRANT_MS);
+        this.timers.grant = this._timer(() => { this.timers.grant = null; this._unoffered(c, 'no wide layout confirmed'); }, this.grantMs);
     }
     _state(c, s) {
         if (c !== this.conn) return;
@@ -151,6 +158,11 @@ class SettingsPage extends EventEmitter {
         // X_MODE; a refusal comes as an ERROR (_refusal).
         if (s.mode === P.MODE.EMBED && s.layout === P.LAYOUT.WIDE) this._grant(c);
         else if (this.granted) return this._unoffered(c, 'the renderer moved us to mode ' + s.mode + ' layout ' + s.layout);
+        else return;
+        // Only a state that comes while our page is shown counts: one from
+        // before (the list in front, a hidden page) is stale.
+        if (!this.shown) return;
+        if (!this.confirmed) { this.confirmed = true; this._clear('confirm'); }
         const front = !!(s.onScreen && s.front);
         if (front !== this.front) {
             this.front = front;
@@ -163,13 +175,19 @@ class SettingsPage extends EventEmitter {
         if (c !== this.conn || this.granted) return;
         this._clear('grant');
         this.granted = true;
-        this.failures = 0;
         this._setAvailable(true);
         if (this.shown) { try { this._show(); } catch (e) { this._fallback('show: ' + e.message); } }
     }
+    // Any ERROR ends the page on this connection: before the grant it is a
+    // refusal; after it something we sent (an upload past the renderer's
+    // room, a frame) was not taken, and the page cannot be trusted to show.
+    // The list opens (once, if shown) and the page is offered again later.
     _refusal(c, text) {
         this.log.warn('settings page: renderer error: ' + text);
-        if (c === this.conn && !this.granted) this._unoffered(c, 'refused: ' + text);
+        if (c !== this.conn) return;
+        if (!this.granted) return this._unoffered(c, 'refused: ' + text);
+        this._drop(true);
+        this._retry(null, true);
     }
     _unoffered(c, why) {
         if (c !== this.conn) return;
@@ -183,7 +201,7 @@ class SettingsPage extends EventEmitter {
         this.conn = null;
         this._clear('grant');
         this._stopTimers();
-        this.granted = this.uploaded = this.inflight = this.grabbed = this.front = false;
+        this.granted = this.uploaded = this.inflight = this.grabbed = this.front = this.confirmed = false;
         this.press = this.ccu = null;
         this.previewState.slot = -1;
         this.previewState.key = null;
@@ -213,9 +231,17 @@ class SettingsPage extends EventEmitter {
         this._upload(c);
         this._updatePreview(true);
         this.dirty = true;
+        this.front = this.confirmed = false;
+        this.ccu = null;
         c.send(P.encode.show(true));
-        this._grab();
         this._stopTimers();
+        // No word from the renderer after SHOW: it does not show us. The
+        // list opens, and the tile keeps opening it until the page is
+        // offered again.
+        this.timers.confirm = this._timer(() => {
+            this.timers.confirm = null;
+            if (!this.confirmed) this._unoffered(c, 'the renderer did not confirm the page');
+        }, this.confirmMs);
         this.timers.keep = this._every(() => this._keepAlive(), KEEPALIVE_MS);
         this.timers.poll = this._every(() => this._updatePreview(false), PREVIEW_POLL_MS);
         this.inflight = false;
@@ -228,12 +254,14 @@ class SettingsPage extends EventEmitter {
             if (this.grabbed) this.conn.send(P.encode.grab(false));
             this.conn.send(P.encode.show(false));
         }
-        this.grabbed = false;
+        // The next showing needs a fresh X_STATE before input or the grab.
+        this.grabbed = this.front = this.confirmed = false;
+        this.ccu = null;
         this.inflight = false;
     }
     // Hold the controller only while our page is in front.
     _grab() {
-        const want = !!(this.shown && this.front && this.info && (this.info.caps & P.CAP.CONTROLLER));
+        const want = !!(this.shown && this.confirmed && this.front && this.info && (this.info.caps & P.CAP.CONTROLLER));
         if (want === this.grabbed || !this.conn) return;
         this.grabbed = want;
         this.ccu = null;
@@ -280,6 +308,7 @@ class SettingsPage extends EventEmitter {
     }
     _tick(c) {
         if (c !== this.conn) return;
+        this.failures = 0;          // a frame was taken: the backoff starts over
         this._clear('tick');
         this.inflight = false;
         this._kick();
@@ -327,7 +356,7 @@ class SettingsPage extends EventEmitter {
 
     // -------- input --------
     _touch(phase, x, y) {
-        if (!this.shown || !this.front) return;
+        if (!this.shown || !this.confirmed || !this.front) return;
         if (phase === 1) {
             const hit = this._hit(x, y);
             this._cancelPress();
@@ -363,7 +392,7 @@ class SettingsPage extends EventEmitter {
     }
     // FrontCCU RotaryEncoderStateFront: [0] sequence, [1..2] knob (BE), [3] press, [4] tilt.
     _ccu(b) {
-        if (!this.shown || !this.front || !this.grabbed || b.length < 5) return;
+        if (!this.shown || !this.confirmed || !this.front || !this.grabbed || b.length < 5) return;
         const now = { knob: b.readUInt16BE(1), press: b[3], tilt: b[4] };
         const prev = this.ccu;
         this.ccu = now;
@@ -480,7 +509,7 @@ class SettingsPage extends EventEmitter {
         if (name === 'keep' || name === 'poll') this.timers.clearInterval(t); else this.timers.clearTimeout(t);
         this.timers[name] = null;
     }
-    _stopTimers() { for (const n of ['keep', 'poll', 'tick']) this._clear(n); }
+    _stopTimers() { for (const n of ['keep', 'poll', 'tick', 'confirm']) this._clear(n); }
 }
 
 module.exports = { SettingsPage, TILT, MS, BACK_W, PIX };

@@ -20,6 +20,12 @@ for (const k of Object.keys(T)) NAMES[T[k]] = k;
 
 const CAPS = { touch: 1, controller: 2, front: 4, pixmap: 8, packed: 512 };
 
+// fs.rmSync is newer than the unit's Node 8.
+function rmrf(p) {
+    let st;
+    try { st = fs.lstatSync(p); } catch (e) { return; }
+    if (st.isDirectory()) { for (const n of fs.readdirSync(p)) rmrf(path.join(p, n)); fs.rmdirSync(p); } else fs.unlinkSync(p);
+}
 function packet(type, payload) {
     const h = Buffer.alloc(8);
     h.writeUInt32LE(type >>> 0, 0); h.writeUInt32LE(payload.length, 4);
@@ -32,7 +38,9 @@ function u32s(list) {
 }
 
 class FakeRender extends EventEmitter {
-    // opts: { legacy: READY only, layouts (bits), caps, refuse: ERROR on X_MODE, grant: X_STATE on X_MODE (default) }
+    // opts: { legacy: READY only, layouts (bits), caps, refuse: ERROR on X_MODE, grant: X_STATE on X_MODE (default),
+    //   silentShow: no X_STATE on SHOW (default: on screen, not yet in front), errorOn: { type: 'X_ATLAS_Z', id } an
+    //   ERROR for that message (and that pixmap id), as a renderer out of room answers an upload }
     constructor(opts) {
         super();
         this.opts = Object.assign({ layouts: 0b11, caps: CAPS.touch | CAPS.controller | CAPS.front | CAPS.pixmap | CAPS.packed, grant: true }, opts);
@@ -67,6 +75,8 @@ class FakeRender extends EventEmitter {
         c.sent.push(name);
         this.log.push(name);
         const w = (i) => p.readUInt32LE(i * 4), fl = (i) => p.readFloatLE(i * 4);
+        const err = this.opts.errorOn;
+        if (err && err.type === name && (err.id == null || err.id === w(0))) this._send(c, E.ERROR, Buffer.from(err.text || 'out of room'));
         switch (type) {
             case T.HELLO: {
                 c.hello = p.toString('utf8');
@@ -87,7 +97,11 @@ class FakeRender extends EventEmitter {
                 } else if (this.opts.grant) this.state(c, { mode: c.mode[0], layout: c.mode[1], onScreen: 0, front: 0 });
                 break;
             case T.PLACE: c.place = [p.readInt32LE(0), p.readInt32LE(4), p.readInt32LE(8), p.readInt32LE(12), fl(4), fl(5), fl(6)]; break;
-            case T.SHOW: c.shown = !!w(0); this.emit('show', c, c.shown); break;
+            case T.SHOW:
+                c.shown = !!w(0);
+                if (this.opts.grant && !this.opts.silentShow && c.mode) this.state(c, { mode: c.mode[0], layout: c.mode[1], onScreen: c.shown ? 1 : 0, front: 0 });
+                this.emit('show', c, c.shown);
+                break;
             case T.FPS: c.fps = w(0); break;
             case T.CLAIM: c.claims = []; for (let i = 0; i < w(0); ++i) c.claims.push([fl(1 + i * 4), fl(2 + i * 4), fl(3 + i * 4), fl(4 + i * 4)]); break;
             case T.X_GRAB: c.grab = [w(0), p.length >= 8 ? w(1) : 0]; break;
@@ -131,8 +145,8 @@ class FakeRender extends EventEmitter {
     drop(c) { (c || this.client).s.destroy(); }
     close() {
         for (const c of this.clients) c.s.destroy();
-        return new Promise((ok) => this.server.close(() => { fs.rmSync(this.dir, { recursive: true, force: true }); ok(); }));
+        return new Promise((ok) => this.server.close(() => { rmrf(this.dir); ok(); }));
     }
 }
 
-module.exports = { FakeRender, CAPS };
+module.exports = { FakeRender, CAPS, rmrf };

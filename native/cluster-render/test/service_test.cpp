@@ -4474,6 +4474,25 @@ static void uniform_count()
     ok("uniforms: a size by expression refused", !count("#define N 4\nuniform vec4 u_a[N*2];", &n));
     ok("uniforms: a size by an undefined name refused", !count("uniform vec4 u_a[M];", &n));
     ok("uniforms: an array of arrays refused", !count("uniform vec4 u_a[2][3];", &n));
+    /* a #define is a single literal or it sizes nothing */
+    ok("uniforms: a #define of an expression refused, not counted at its first token",
+       !count("#define LANES 2 + 1\nuniform vec4 paint[LANES];\n", &n));
+    ok("uniforms: one of two #if branches an expression: refused",
+       !count("#if A\n#define N 4\n#else\n#define N (2*3)\n#endif\nuniform vec4 u_a[N];", &n));
+    ok("uniforms: a #define with comments after it counted",
+       count("#define N 12 // lanes\n#define M /* rows */ 3 /* more */\nuniform vec4 u_a[N];uniform vec4 u_b[M];", &n) &&
+           n == 15);
+    ok("uniforms: # define, spaced, counted", count("  #  define N 7\nuniform vec4 u_a[N];", &n) && n == 7);
+    ok("uniforms: a function-like, empty or continued #define sizes nothing",
+       !count("#define N(x) 4\nuniform vec4 u_a[N];", &n) && !count("#define N\nuniform vec4 u_a[N];", &n) &&
+           !count("#define N 4 \\\n + 1\nuniform vec4 u_a[N];", &n));
+    ok("uniforms: a #define past 32 bits, or signed, refused",
+       !count("#define N 4294967296\nuniform vec4 u_a[N];", &n) &&
+           !count("#define N 99999999999999999999999\nuniform vec4 u_a[N];", &n) &&
+           !count("#define N -1\nuniform vec4 u_a[N];", &n) && !count("uniform vec4 u_a[0x100000000];", &n));
+    ok("uniforms: the largest 32-bit sizes saturate, never wrap",
+       count("uniform mat4 u_a[4294967295];uniform mat4 u_b[4294967295];", &n) && n == UINT32_MAX);
+    ok("uniforms: a #define unused elsewhere does not matter", count("#define K 2 + 1\nuniform vec4 u_a[3];", &n) && n == 3);
     Rig r;
     Raw raw(r.path);
     raw.send("{\"op\":\"hello\",\"app\":\"raw\",\"proto\":1}");

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+The uniform count reads a `#define` used as an array size whole. Before,
+`#define LANES 2 + 1` counted 2. Now an expression, a function-like macro,
+an empty value or a continued line sizes no array, so a part that uses one
+is refused. Comments after the value are allowed. Sizes past 32 bits are
+refused and the total saturates.
+
 A part_set update that the service refuses no longer changes what the C++
 and Node clients send again after a reconnect. Each update carries a `seq`.
 The error carries that seq and the part's state as the service holds it.

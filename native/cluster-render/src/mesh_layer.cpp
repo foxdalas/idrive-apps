@@ -4,8 +4,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
+#include <set>
 
 #include "log.h"
 
@@ -42,20 +44,74 @@ MeshLayer::MeshLayer(uint32_t id, int target, uint64_t seq, crk::UploadPacer &pa
 
 namespace {
 
-/* A whole number as GLSL writes one (decimal, 0x hex, a u suffix); false
- * for anything else. */
+/* A whole number as GLSL writes one (decimal, 0x hex, 0 octal, a u
+ * suffix) that fits 32 bits; false for anything else, a sign or a space
+ * included. */
 bool literal(const std::string &t, uint64_t *v)
 {
     std::string d = t;
     if (!d.empty() && (d.back() == 'u' || d.back() == 'U'))
         d.pop_back();
-    if (d.empty())
+    if (d.empty() || !std::isdigit((unsigned char)d[0]))
         return false;
+    errno = 0;
     char *end = nullptr;
     const unsigned long long n = std::strtoull(d.c_str(), &end, 0);
-    if (!end || *end)
+    if (!end || *end || errno == ERANGE || n > UINT32_MAX)
         return false;
     *v = n;
+    return true;
+}
+
+/* A #define line: its name and, when what follows the name (comments
+ * aside) is a single literal, its value. False: not a #define. *valid
+ * false: a #define of anything else (an expression, a function-like
+ * macro, a continued line, nothing), which no size may use. */
+bool define_line(const std::string &line, std::string *name, uint64_t *v, bool *valid)
+{
+    size_t i = 0;
+    auto spaces = [&]() {
+        while (i < line.size() && (line[i] == ' ' || line[i] == '\t'))
+            i++;
+    };
+    if (i >= line.size() || line[i] != '#')
+        return false;
+    i++;
+    spaces();
+    if (line.compare(i, 6, "define") != 0 || i + 6 >= line.size() || (line[i + 6] != ' ' && line[i + 6] != '\t'))
+        return false;
+    i += 6;
+    spaces();
+    const size_t start = i;
+    while (i < line.size() && (std::isalnum((unsigned char)line[i]) || line[i] == '_'))
+        i++;
+    *name = line.substr(start, i - start);
+    *valid = false;
+    if (name->empty() || std::isdigit((unsigned char)(*name)[0]) || (i < line.size() && line[i] == '('))
+        return !name->empty();
+    /* the rest, its comments taken out */
+    std::string rest;
+    for (; i < line.size(); i++) {
+        if (line.compare(i, 2, "//") == 0)
+            break;
+        if (line.compare(i, 2, "/*") == 0) {
+            const size_t end = line.find("*/", i + 2);
+            if (end == std::string::npos)
+                return true;   /* a comment going on past the line */
+            rest += ' ';
+            i = end + 1;
+            continue;
+        }
+        rest += line[i];
+    }
+    const size_t a = rest.find_first_not_of(" \t\r");
+    if (a == std::string::npos)
+        return true;
+    const size_t b = rest.find_last_not_of(" \t\r");
+    const std::string value = rest.substr(a, b - a + 1);
+    if (value.find_first_of(" \t\\") != std::string::npos)
+        return true;
+    *valid = literal(value, v);
     return true;
 }
 
@@ -68,6 +124,7 @@ bool uniform_vectors(const std::string &src, uint32_t *out, std::string *why)
      * so every #if branch counts at its most) */
     std::vector<std::string> w;
     std::map<std::string, uint64_t> defines;
+    std::set<std::string> unsized;   /* #defined as anything but a literal */
     std::string cur;
     auto flush = [&]() {
         if (!cur.empty())
@@ -89,12 +146,13 @@ bool uniform_vectors(const std::string &src, uint32_t *out, std::string *why)
             size_t nl = src.find('\n', i);
             if (nl == std::string::npos)
                 nl = src.size();
-            char name[128] = {}, value[128] = {};
-            const std::string line = src.substr(i, nl - i);
+            std::string name;
             uint64_t v = 0;
-            if (std::sscanf(line.c_str(), "# define %127s %127s", name, value) == 2 ||
-                std::sscanf(line.c_str(), "#define %127s %127s", name, value) == 2) {
-                if (literal(value, &v) && (!defines.count(name) || defines[name] < v))
+            bool valid = false;
+            if (define_line(src.substr(i, nl - i), &name, &v, &valid)) {
+                if (!valid)
+                    unsized.insert(name);
+                else if (!defines.count(name) || defines[name] < v)
                     defines[name] = v;
             }
             i = nl;
@@ -147,6 +205,11 @@ bool uniform_vectors(const std::string &src, uint32_t *out, std::string *why)
                 const std::string size = k + 1 < w.size() ? w[k + 1] : "";
                 uint64_t v = 0;
                 auto d = defines.find(size);
+                if (unsized.count(size)) {
+                    *why = "uniform " + name + "'s array size " + size +
+                           " is #defined as other than a whole number, not counted";
+                    return false;
+                }
                 if (k + 2 >= w.size() || w[k + 2] != "]" || !(literal(size, &v) || d != defines.end())) {
                     *why = "uniform " + name + "'s array size is not a number or a #define of one";
                     return false;
@@ -158,7 +221,9 @@ bool uniform_vectors(const std::string &src, uint32_t *out, std::string *why)
                     return false;
                 }
             }
-            n += elements * (uint64_t)each;
+            /* elements fit 32 bits and each is at most 4: no overflow here,
+             * and the sum saturates */
+            n = std::min<uint64_t>(n + elements * (uint64_t)each, (uint64_t)UINT32_MAX + 1);
             if (k < w.size() && w[k] == ",")
                 k++;
             else if (k < w.size() && w[k] != ";") {

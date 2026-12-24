@@ -581,8 +581,11 @@ A part's shaders are counted from their declarations when the part comes,
 a `float`, `int`, `bool` or vector one vector, a `matN` N, an array its
 elements times that, samplers none, comments left out and every
 declaration counted so every `#if` branch counts. An array's size is a
-whole number or a name `#define`d as one (the largest where it is defined
-more than once); a uniform the count cannot size, a struct or block type,
+whole number of at most 32 bits, or a name `#define`d as one (the largest
+where it is defined more than once). Such a `#define` has a single literal
+after its name, with comments allowed. A name `#define`d anywhere as
+anything else, such as an expression (`2 + 1`), a function-like macro,
+an empty value or a continued line, sizes no array. A uniform the count cannot size, a struct or block type,
 an array of arrays or a size of anything else, refuses the part (`a
 uniform of type S (a struct or a block) is not counted: declare its
 members as plain uniforms`), so the count never falls short. Past either

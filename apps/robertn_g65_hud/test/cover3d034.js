@@ -30,7 +30,10 @@ function scene(ms) {
 const SLOW = 20000, ATTEMPTS = 4;
 // The renderer's leases, and a stall long enough to lapse one: the app's
 // heartbeats are at most 100 ms apart and its tick 50 ms.
-const LEASE_MS = 500, STALL_MS = LEASE_MS - 200;
+const LEASE_MS = 500, STALL_MS = LEASE_MS - 150;
+// How long after a stall its lapse can still show: by then the app's next
+// heartbeats have renewed the leases.
+const FRESH_MS = LEASE_MS / 2;
 
 (async () => {
     const ctx = context(), service = await host(ctx, true);
@@ -65,10 +68,13 @@ const LEASE_MS = 500, STALL_MS = LEASE_MS - 200;
         // lease lapsed is done again on the new cover and scene, at most
         // ATTEMPTS times. But only a lapse that is proven: the stall that
         // explains it was measured here (this process's own timer, or the
-        // renderer's answer to a ping on its stdin, late by STALL_MS).
+        // renderer's answer to a ping on its stdin, late by STALL_MS),
+        // inside the same attempt, and the loss was seen during it or
+        // within FRESH_MS of its end.
         // A cover or scene that goes without one fails the test at once.
         const stalls = [], losses = [];
-        let beat = Date.now(), pinged = 0, pingedAt = 0, ponged = 0;
+        let beat = Date.now(), pinged = 0, pingedAt = 0, ponged = 0, watched = 0;
+        const taken = new Set();
         service.p.stdout.on('data', (b) => {
             if (!/budget/.test(String(b)) || ponged === pinged) return;
             const now = Date.now();
@@ -79,6 +85,11 @@ const LEASE_MS = 500, STALL_MS = LEASE_MS - 200;
             const now = Date.now();
             if (now - beat >= STALL_MS) stalls.push({ from: beat, to: now, who: 'this process was held up' });
             beat = now;
+            // The cover gone or another one, and not by the renderer's
+            // word: the app took it back. Stamped when first seen.
+            const cover = h.pictures.get('cover'), ref = cover ? cover.ref : 0;
+            if (watched && ref !== watched && !taken.has(watched)) losses.push({ what: 'the app took its cover ' + watched + ' back', at: now });
+            watched = ref;
             if (ponged === pinged && now - pingedAt >= 100) { pinged++; pingedAt = now; service.command('budget'); }
         }, 20);
         // Every stall up to now is on record: a ping sent from here on is answered.
@@ -86,7 +97,11 @@ const LEASE_MS = 500, STALL_MS = LEASE_MS - 200;
             const from = pinged;
             await until(() => ponged > from, 'the renderer answers a ping', SLOW);
         };
-        const explained = (at) => stalls.find((x) => x.from <= at && x.to >= at - 3 * LEASE_MS);
+        // The stall a loss seen at `at` came from: one it fell into or
+        // followed at once. Stalls from before the current attempt are
+        // gone by then (beside() forgets them once the cover and scene
+        // stand again), so an old stall never excuses a later loss.
+        const explained = (at) => stalls.find((x) => x.from <= at && at <= x.to + FRESH_MS);
         // What this test sent beside the scene. A scene made again must
         // not find them holding the old scene's canvas: they go at once.
         let probes = [];
@@ -101,6 +116,7 @@ const LEASE_MS = 500, STALL_MS = LEASE_MS - 200;
         h.client.prependListener('expired', (ref) => {
             const cover = h.pictures.get('cover');
             if (!cover || cover.ref !== ref) return;
+            taken.add(ref);
             losses.push({ what: 'the renderer took the cover ' + ref, at: Date.now() });
             clearProbes();
         });
@@ -119,9 +135,9 @@ const LEASE_MS = 500, STALL_MS = LEASE_MS - 200;
         const up = () => covered() && h.drive3d.shown;
         let judged = 0;
         // Every loss so far has its stall, or the test fails.
-        const judge = async (what, gone) => {
+        const judge = async (what) => {
             await measured();
-            const all = losses.slice(judged).concat(gone ? [{ what: gone, at: Date.now() }] : []);
+            const all = losses.slice(judged);
             judged = losses.length;
             for (const loss of all) {
                 const stall = explained(loss.at);
@@ -145,11 +161,13 @@ const LEASE_MS = 500, STALL_MS = LEASE_MS - 200;
                 assert(up(), 'the 3D scene is on: ' + JSON.stringify(refused));
                 await judge('before "' + what + '"');
                 if (!up()) continue;
+                // The cover and scene stand, their leases fresh: what was
+                // measured before this explains nothing from here on.
+                stalls.length = 0;
                 clearProbes();
                 const at = losses.length, coverRef = h.pictures.get('cover').ref;
-                const gone = () => !h.pictures.has('cover') || h.pictures.get('cover').ref !== coverRef;
                 const refs = attempt(coverRef, n);
-                await until(() => losses.length !== at || gone() || refs.every((ref) => answers.has(ref)), what + ': answered', SLOW);
+                await until(() => losses.length !== at || refs.every((ref) => answers.has(ref)), what + ': answered', SLOW);
                 // Our answers came after everything sent before them was
                 // handled, so a removal or refusal caused by it is in by now.
                 for (const ref of refs) {
@@ -157,7 +175,10 @@ const LEASE_MS = 500, STALL_MS = LEASE_MS - 200;
                     if (a && a.losses === at) assert.strictEqual(a.kind, expected, what + ': probe ' + ref + ' ' + a.kind + ' (' + a.detail + ')');
                 }
                 const inTime = refs.every((ref) => answers.has(ref) && answers.get(ref).losses === at);
-                const lost = await judge('during "' + what + '"', losses.length === at && gone() ? 'the app took its cover back' : null);
+                // One more look by the timer, so a cover just gone is on record.
+                const seen = beat;
+                await until(() => beat !== seen, 'the timer', SLOW);
+                const lost = await judge('during "' + what + '"');
                 if (!lost || (!standing && inTime)) return check(coverRef, refs, !lost);
                 console.error('cover3d034: "' + what + '" again (attempt ' + (n + 1) + ' void)');
             }

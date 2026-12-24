@@ -175,9 +175,23 @@ async function controller() {
     assert.deepStrictEqual([h.page.focus.group, h.page.focus.row], [1, 0], 'no turn from 0xffff or a resync jump');
     await ev(knob -= 1, 0, 0);                 // back to Display, Start with the car
     assert.deepStrictEqual([h.page.focus.group, h.page.focus.row], [0, 3]);
+    // Press 3 (ineffective) and 15 (invalid) are neither a press nor a
+    // release: a press held through them still acts once on release.
+    {
+        const n = h.settings.changes.length;
+        await ev(knob, 3, 0); await ev(knob, 15, 0); await ev(knob, 0, 0);
+        assert.strictEqual(h.settings.changes.length, n, 'press 3 or 15 is no press');
+        await ev(knob, 1, 0); await ev(knob, 15, 0); await ev(knob, 2, 0); await ev(knob, 3, 0);
+        assert.strictEqual(h.settings.changes.length, n, 'no release while held');
+        await ev(knob, 0, 0);
+        assert.strictEqual(h.settings.changes.length, n + 1, 'one change on the real release');
+    }
+    // Ineffective deflections (3, 6, 9, 12) do nothing and are not logged.
+    await ev(knob, 0, 6); await ev(knob, 0, 9); await ev(knob, 0, 12); await ev(knob, 0, 0);
+    assert(!h.notes.some((n) => /tilt (6|9|12) ignored/.test(n)));
     // An unknown tilt value is logged once and ignored.
-    await ev(knob, 0, 3); await ev(knob, 0, 0); await ev(knob, 0, 3); await ev(knob, 0, 0);
-    assert.strictEqual(h.notes.filter((n) => /tilt 3 ignored/.test(n)).length, 1);
+    await ev(knob, 0, 13); await ev(knob, 0, 0); await ev(knob, 0, 13); await ev(knob, 0, 0);
+    assert.strictEqual(h.notes.filter((n) => /tilt 13 ignored/.test(n)).length, 1);
     assert(!h.notes.some((n) => /tilt 15 ignored/.test(n)));
     // Covered by the HMI (a popup, its menu): the controller goes back at
     // once and input is ignored until the page is in front again.

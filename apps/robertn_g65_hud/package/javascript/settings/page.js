@@ -35,12 +35,15 @@ const GRANT_MS = 2000, CONFIRM_MS = 2500;
 // Tilt values of FrontCCU's RotaryEncoderStateFront, taken as the eight
 // directions clockwise from north (1 up .. 8 up-left): unverified, so
 // every other value is logged once and ignored.
-// RotaryEncoderStateFront tilt codes, short and long push of each
-// direction: up 1/2, right 4/5, down 7/8, left 10/11; 0 centre; 15 is
-// several at once (ignored). Press: 0 idle, 1 short, 2 long. The knob
-// counts up turning right (clockwise); 0xffff means no valid position.
+// RotaryEncoderStateFront (030 catalogue enums). Deflection: 0 centre,
+// up 1/2, right 4/5, down 7/8, left 10/11 (short, long); 3/6/9/12
+// ineffective and 15 invalid, both ignored. Press: 0 idle, 1 short,
+// 2 long; 3 ineffective and 15 invalid are neither a press nor a release.
+// The knob (operation, U16) counts up turning right; 0xffff (its default)
+// means no valid position.
 const TILT = { 1: 'up', 2: 'up', 4: 'right', 5: 'right', 7: 'down', 8: 'down', 10: 'left', 11: 'left' };
-const TILT_SEVERAL = 15, KNOB_INVALID = 0xffff, KNOB_MAX_STEP = 64;
+const TILT_IGNORED = { 3: 1, 6: 1, 9: 1, 12: 1, 15: 1 }, KNOB_INVALID = 0xffff, KNOB_MAX_STEP = 64;
+const PRESS = { 0: 'idle', 1: 'down', 2: 'down' };
 const TOUCH_SLOP = 28;
 // The wide box's x < 104 stays the HMI's back arrow.
 const BACK_W = 104;
@@ -406,8 +409,11 @@ class SettingsPage extends EventEmitter {
     // FrontCCU RotaryEncoderStateFront: [0] sequence, [1..2] knob (BE), [3] press, [4] tilt.
     _ccu(b) {
         if (!this.shown || !this.confirmed || !this.front || !this.grabbed || b.length < 5) return;
-        const now = { knob: b.readUInt16BE(1), press: b[3], tilt: b[4] };
         const prev = this.ccu;
+        // A press value that is no state (3, 15) changes nothing: the
+        // last valid one stands.
+        const press = PRESS[b[3]] ? b[3] : (prev ? prev.press : 0);
+        const now = { knob: b.readUInt16BE(1), press, tilt: b[4] };
         this.ccu = now;
         if (!prev) return;
         if (now.knob === KNOB_INVALID || prev.knob === KNOB_INVALID) {
@@ -429,7 +435,7 @@ class SettingsPage extends EventEmitter {
         // A short push that turns long keeps its direction: compare the
         // directions, not the codes, so it acts once.
         const dir = TILT[now.tilt], prevDir = TILT[prev.tilt];
-        if (!now.tilt || now.tilt === TILT_SEVERAL) return;
+        if (!now.tilt || TILT_IGNORED[now.tilt]) return;
         if (!dir) {
             if (!this.tiltSeen.has(now.tilt)) { this.tiltSeen.add(now.tilt); this.log.info('settings page: controller tilt ' + now.tilt + ' ignored'); }
             return;

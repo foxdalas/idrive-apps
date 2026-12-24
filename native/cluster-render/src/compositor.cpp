@@ -874,10 +874,19 @@ void Compositor::guard_frames(int ti, Target &t, int64_t now_ms, uint64_t cpu_us
         if (!cv.spec().once && !cv.paced() && cv.due())
             every += cv.draw_pixels();
     }
-    /* only the service's own canvases slow down: none, nothing to guard */
-    if (!any)
+    /* only the service's own canvases slow down: none, nothing to guard,
+     * and the time without one is no canvas's cost (the target may stay
+     * shown for its other layers) */
+    if (!any) {
+        t.guard.idle(now_ms);
+        t.guard_every = 0;
         return;
-    if (!t.guard.sample(now_ms, cpu_us, every, t.drawn_px))
+    }
+    /* the time since the last sample at what was drawn then: a canvas made
+     * now did not cost the display the sleep before it */
+    const uint64_t was = t.guard_every;
+    t.guard_every = every;
+    if (!t.guard.sample(now_ms, cpu_us, was, t.drawn_px))
         return;
     status_gen_++;
     for (auto &ck : canvases_)
@@ -2916,6 +2925,7 @@ void Compositor::render(int64_t now_ms)
         if ((!t.graph && !t.file) || !flushing) {
             /* not drawn: no canvas of its costs the display anything */
             t.guard.idle(now_ms);
+            t.guard_every = 0;
             continue;
         }
         t.uncover = false;
@@ -2959,6 +2969,9 @@ void Compositor::render(int64_t now_ms)
     for (int ti : render_order_) {
         if (targets_[ti].file && !targets_[ti].graph) {
             render_file(ti, targets_[ti], now_ms);
+            /* a scene file alone: none of the service's canvases in it */
+            targets_[ti].guard.idle(now_ms);
+            targets_[ti].guard_every = 0;
             continue;
         }
         const int64_t t0 = clock_us_();

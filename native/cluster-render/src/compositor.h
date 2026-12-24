@@ -762,6 +762,10 @@ private:
     struct Target {
         FrameGuard guard;        /* its canvases' cost (frame_guard.h) */
         uint64_t drawn_px = 0;   /* pixels of its canvases redrawn in the last render_target() */
+        /* what its canvases drew every frame as of the guard's last sample:
+         * the time up to the next one is billed at that, not at what is
+         * drawn from then on; 0 while nothing of it is drawn */
+        uint64_t guard_every = 0;
         bool flushing = false;   /* slots_->flushing() at the last render() */
         int64_t key_tokens = 0;  /* its key bucket's bytes (refill_keys()) */
         std::unique_ptr<Graph> graph;

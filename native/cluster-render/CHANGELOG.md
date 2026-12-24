@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+The frame guard bills a target's canvases only for the time they were
+there. A target that stayed shown for its other layers while it had no
+canvas (the 3D scene dropped, the turn card left) kept the guard's clock
+standing, so the first sample after a canvas came back counted the whole
+gap as drawn and as a full window: a step to 30 a second 10 ms after the
+scene returned. A canvas made after the loop had slept was billed for the
+sleep the same way. Time with no canvas now counts as time off the
+display, a scene file alone the same, and the time between two samples is
+billed at what was drawn at the first of them.
+
 The guarded HUD no longer blanks for 1.5 s when the G65 HUD's turn appears
 or ends beside its own 3D scene already shown. The turn's coming and going
 changes the hand-off owner, and every change of owner started the settle

@@ -4378,6 +4378,69 @@ static void effect_uniform_vectors()
     ok("effect vectors: a display configured for more takes more", id != 0);
 }
 
+/* The frame guard bills a target's canvases only for the time they were
+ * there. A target that stays shown for a video while its canvas is gone
+ * for 10 s, the canvas made again: no step on that gap. And a canvas made
+ * after a long sleep beside one drawn once is not billed for the sleep. */
+static void frame_guard_gap()
+{
+    for (int kind = 0; kind < 2; kind++) {
+        Rig r;
+        std::string err;
+        FrameGuardConfig fc;
+        fc.gpu_px = 2000000;   /* a 256x128 canvas and its copy every frame are 3.9 Mpx/s */
+        r.comp->set_frame_guard(fc);
+        VideoParams vp;
+        const uint32_t vid = r.comp->add_video(1, r.panel, params(Klass::Content, R(416, 120, W, H)), vp, r.now, &err);
+        VideoLayer *vl = static_cast<VideoLayer *>(r.comp->layer(1, vid));
+        const std::vector<uint8_t> a = frame(3);
+        vl->offer(a.data(), r.now);
+        auto canvas = [&](uint64_t owner, bool once) {
+            CanvasSpec cs;
+            cs.w = 256;
+            cs.h = 128;
+            cs.once = once;
+            const uint32_t cv = r.comp->add_canvas(owner, r.panel, cs, &err);
+            LayerParams in = params(Klass::Content, R(0, 0, 256, 128));
+            in.canvas = cv;
+            r.comp->add_effect(owner, r.panel, in, "", kSample, 0, r.now, &err);
+            const uint32_t shown =
+                r.comp->add_effect(owner, r.panel, params(Klass::Overlay, R(0, 0, 256, 128)), "", kSample, 0, r.now, &err);
+            r.comp->bind(owner, shown, 0, "u_atlas", cv, &err);
+        };
+        if (kind == 0) {
+            canvas(2, false);
+            r.run(200);
+            r.slots.on_shown(0x01000400, r.now);
+            r.run(1000);
+            r.comp->remove_owner(2);
+        } else {
+            canvas(3, true);   /* drawn once: guarded, costing nothing while it rests */
+            r.run(200);
+            r.slots.on_shown(0x01000400, r.now);
+            r.run(1000);
+        }
+        if (kind == 0) {
+            for (int k = 0; k < 100; k++) {   /* 10 s shown, the video alive */
+                vl->offer(a.data(), r.now);
+                r.run(100);
+            }
+            canvas(2, false);
+            r.step(10);
+        } else {
+            /* the loop asleep 10 s, woken by the client making its canvas */
+            canvas(2, false);
+            r.step(10000);
+        }
+        const FrameGuard *fg = r.comp->frame_guard(r.panel);
+        const char *name = kind ? "frame guard: a canvas made after 10 s beside one drawn once is not billed the 10 s"
+                                : "frame guard: 10 s shown with no canvas, then one: no step on the gap";
+        ok(name, fg && fg->fps() == 0 && fg->gpu_px_per_s() < 200000);
+        r.run(6000);
+        ok("frame guard: and over its budget for a window of its own it steps down", fg && fg->fps() == 30);
+    }
+}
+
 int main()
 {
     ok("030: extended companion belongs only to standalone turns",
@@ -4446,6 +4509,7 @@ int main()
     unchanged_uniforms();
     paced_canvas_held();
     effect_uniform_vectors();
+    frame_guard_gap();
     cutouts();
     cutouts_republished();
     limits();

@@ -100,6 +100,7 @@ class Projection {
         this.log.info('bend chevrons: ' + (this.art.chevrons ? 'SlopeHud pack' : 'own art, ' + this.art.chevronSource));
         this.programme = { state: 'connecting' };
         this.pictures = new Map();
+        this.items = new Map();
         // Pictures the renderer refused: made plain (no handoff), or left out.
         this.plain = new Set();
         this.skipped = new Set();
@@ -228,9 +229,12 @@ class Projection {
     _event(event) {
         if (this.log.event) this.log.event(event);
     }
+    // Asked some forty times a tick: the schema's items are looked up once.
     setting(key) {
-        const item = this.ctx.settings.item(key), v = this.ctx.settings.get(key);
+        let item = this.items.get(key);
+        if (item === undefined) this.items.set(key, item = this.ctx.settings.item(key) || null);
         if (!item) return undefined;
+        const v = this.ctx.settings.get(key);
         if (item.type === 'choice') return item.options.some((o) => o[0] === v) ? v : item.default;
         return typeof v === 'boolean' ? v : item.default;
     }

@@ -5,7 +5,8 @@
 The HUD does less work on the head unit. With Road view it sends the
 Cluster renderer about 60% fewer bytes and a quarter of the socket
 writes while driving, and with nothing on the HUD it wakes about half
-as often. Nothing on the HUD looks different.
+as often. A new distance on the turn card takes about a fifteenth of
+the drawing it took. Nothing on the HUD looks different.
 
 A new settings page on the central display, drawn by mgu-render inside
 the app's own page: the settings in six groups, switches and choices

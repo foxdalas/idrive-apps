@@ -172,12 +172,14 @@ class Sources030 {
         const changed = (fn) => (v) => {
             if (closed || this.stopped) return;
             // Cyclic traffic is sampled by the regular HUD tick, except a
-            // withdrawal: a road or an ACC cue that goes, or the standstill
-            // the speed-cover test rests on, ticks at once.
+            // withdrawal: a road or an ACC cue that goes, the standstill
+            // the speed-cover test rests on, or an assistant's takeover
+            // warning that begins, ticks at once.
             if (periodic) {
-                const had = this.traffic.road, stood = this.traffic.standing();
+                const had = this.traffic.road, stood = this.traffic.standing(), warned = this.view030.warning();
                 fn(v);
-                if (withdrawn(had, this.traffic.road) || (stood && !this.traffic.standing())) this.changed();
+                if (withdrawn(had, this.traffic.road) || (stood && !this.traffic.standing()) ||
+                    (!warned && this.view030.warning())) this.changed();
                 return;
             }
             // A repeated notification that changes nothing the HUD decides

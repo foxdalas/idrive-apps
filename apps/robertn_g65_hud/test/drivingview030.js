@@ -203,8 +203,53 @@ assert.strictEqual(v.warning(), false, 'a fresh sample ends it');
 h.markings(field(11, { laneMarkingDisplayLeft: 1, laneMarkingColorLeft: 'EMPHASIZED', laneMarkingCharakterLeft: 0,
     laneMarkingDisplayRight: 0, laneMarkingColorRight: 0, laneMarkingCharakterRight: 0 }));
 assert.strictEqual(v.warning(), true, 'an emphasized marking');
+// An outage does not end a hold (review 1abdcaa): it runs out.
 v.clear('markings');
-assert.strictEqual(v.warning(), false);
+assert.strictEqual(v.warning(), true, 'held through the outage');
+now += DV.WARN_HOLD_MS;
+assert.strictEqual(v.warning(), false, 'then expires');
+
+// E2E counters (review 1abdcaa): UInt16, forward only, out-of-order
+// notifications change nothing.
+{
+    let t = 0;
+    const w = new DV.DrivingView030(() => t, null);
+    w.enable(true);
+    const hw = w.handlers();
+    const wh = (counter, color) => hw.wheel(field(counter, { displayLateralWarning: 0, steeringWheelDisplay: 1,
+        steeringWheelColor: color, steeringWheelAnimation: 0, handsOnSymbol: 0 }));
+    wh(42, 3);
+    assert.strictEqual(w.warning(), true);
+    t++; wh(41, 1);
+    assert.strictEqual(w.warning(), true, 'an older clear does not end the gate');
+    t++; wh(43, 1);
+    assert.strictEqual(w.warning(), false, 'a newer clear does');
+    t++; wh(42, 3);
+    assert.strictEqual(w.warning(), false, 'an older warning does not reopen it');
+    t++; wh(44, 1); wh(45, 3);
+    w.clear('wheel');
+    assert.strictEqual(w.warning(), true, 'provider gone: the hold stays');
+    t++; wh(3, 1);
+    assert.strictEqual(w.warning(), true, 'a relearnt counter behind the warning does not end it');
+    t++; wh(46, 1);
+    assert.strictEqual(w.warning(), false, 'a confirmed newer clear does');
+    // Wrap-around, range, step bound.
+    const hoo = (counter) => hw.hoo(field(counter, { displayHooSymbolPar: 'ACTIVE' }));
+    t += 2000; hoo(65535);
+    assert.strictEqual(w.view(t).style, 'HOO');
+    t += 600; hoo(0);
+    t += 600;
+    assert.strictEqual(w.view(t).style, 'HOO', '65535 → 0 is forward');
+    t += 100; hoo(0 + DV.COUNTER_STEP + 1);
+    t += 400;
+    assert.strictEqual(w.view(t).style, undefined, 'a jump beyond the step renews nothing');
+    for (const bad of [65536, -1, 1.5]) {
+        t += 2000; hoo(bad);
+        assert.strictEqual(w.view(t).style, undefined, 'counter ' + bad);
+    }
+    t += 2000; hoo(500);
+    assert.strictEqual(w.view(t).style, 'HOO', 'learnt again after the lease');
+}
 
 // A new generation ignores the old subscription's handlers.
 const old = h;
@@ -293,6 +338,18 @@ assert(notes.some((n) => /drivingview: hoo arrives every \d+ ms/.test(n)), 'noti
     }
     src.drivingView(true);
     assert.strictEqual(ctx.calls.length, 4, 'no second subscription');
+    // The warning's first sample ticks the HUD at once; others do not.
+    let ticks = 0;
+    src.changed = () => { ticks++; };
+    const wheelOf = (counter, color) => field(counter, { displayLateralWarning: 0, steeringWheelDisplay: 1,
+        steeringWheelColor: color, steeringWheelAnimation: 0, handsOnSymbol: 0 });
+    ctx.emit('displaySteeringWheel', wheelOf(1, 1));
+    assert.strictEqual(ticks, 0);
+    ctx.emit('displaySteeringWheel', wheelOf(2, 3));
+    assert.strictEqual(ticks, 1, 'the warning edge ticks at once');
+    ctx.emit('displaySteeringWheel', wheelOf(3, 3));
+    assert.strictEqual(ticks, 1, 'not every warning sample');
+    t += DV.WARN_HOLD_MS;
     ctx.emit('displayHooSymbol', field(1, { displayHooSymbolPar: 3 }));
     assert.strictEqual(src.view030.view().style, 'HOO');
     // A provider that goes away: unknown.

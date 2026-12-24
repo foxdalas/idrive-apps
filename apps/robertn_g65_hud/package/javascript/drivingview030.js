@@ -55,6 +55,14 @@ const RISE = 0.001;
 // A takeover or lane departure warning keeps the road withdrawn this long
 // after its last sample, unless a fresh sample ends it first.
 const WARN_HOLD_MS = 2000;
+// CommonCRCCounter is a UInt16 that counts up and wraps; notifications are
+// unreliable (UDP), so they may come late or out of order. A sample is new
+// only when its counter is 1 to COUNTER_STEP ahead of the newest accepted
+// one; anything else within a lease is old and ignored. The counter is
+// learnt again from the next sample once the lease ran out or the provider
+// went away (a new epoch).
+const COUNTER_MOD = 65536, COUNTER_STEP = 256;
+const ahead = (c, base) => { const d = (c - base + COUNTER_MOD) % COUNTER_MOD; return d >= 1 && d <= COUNTER_STEP; };
 const LOG_LIMIT = 8, SILENT_MS = 10000, RATE_SAMPLES = 20;
 // roadSegmentUpdate is large (50 lane segments of 100 vertices): the
 // binding decodes all of it for the few fields read here. The street type
@@ -300,6 +308,7 @@ class DrivingView030 {
         this.clocks = Object.create(null);
         this.counters = Object.create(null);
         this.warnUntil = Object.create(null);
+        this.warnCounter = Object.create(null);
         for (const k of KINDS) this.clocks[k] = new Clock();
     }
     // On while the 3D scene wants the data. Each switch is a new
@@ -318,13 +327,14 @@ class DrivingView030 {
         for (const k of KINDS) out[k] = (v) => { if (gen === this.gen && this.active) this.feed(k, v); };
         return out;
     }
-    // A provider went away: what it gave is unknown.
+    // A provider went away: what it gave is unknown, and its counter is
+    // learnt again. A warning hold runs on: only a confirmed newer clear,
+    // or its expiry, ends it.
     clear(kinds) {
         for (const k of [].concat(kinds)) {
             this.values[k] = null;
             this.clocks[k].reset();
             this.counters[k] = undefined;
-            this.warnUntil[k] = 0;
         }
     }
     _note(kind, raw) {
@@ -374,10 +384,14 @@ class DrivingView030 {
         let take = 'new';
         if (TIMED[kind]) take = this.clocks[kind].take(decoded ? decoded.stamp : null, now);
         else if (decoded) {
-            if (decoded.counter === this.counters[kind]) take = 'dup';
-            else this.counters[kind] = decoded.counter;
+            const last = this.counters[kind];
+            if (last && now >= last.at && now - last.at < FIELD_MS && !ahead(decoded.counter, last.c))
+                take = decoded.counter === last.c ? 'dup' : 'old';
+            else this.counters[kind] = { c: decoded.counter, at: now };
         }
         if (take === 'dup') { this.counts.dup++; return; }
+        // Out of order: older than what is shown, so it changes nothing.
+        if (take === 'old') { this.counts.rejected++; return; }
         if (take === 'bad' || !decoded) {
             this.counts.rejected++;
             this.values[kind] = null;
@@ -386,7 +400,11 @@ class DrivingView030 {
         this.counts.accepted++;
         decoded.at = now;
         this.values[kind] = decoded;
-        if (decoded.warning !== undefined) this.warnUntil[kind] = decoded.warning ? now + WARN_HOLD_MS : 0;
+        if (decoded.warning === true) {
+            this.warnUntil[kind] = now + WARN_HOLD_MS;
+            this.warnCounter[kind] = decoded.counter;
+        } else if (decoded.warning === false && this.warnUntil[kind] &&
+            ahead(decoded.counter, this.warnCounter[kind])) this.warnUntil[kind] = 0;
     }
     _lateral(v) {
         if (!v || typeof v !== 'object') return null;
@@ -412,7 +430,8 @@ class DrivingView030 {
     }
     // The Coordinated fields: a usable qualifier and an E2E counter.
     _field(v) {
-        return !!(v && typeof v === 'object' && qualifierOk(v.eventDataQualifier) && Number.isInteger(v.counter));
+        return !!(v && typeof v === 'object' && qualifierOk(v.eventDataQualifier) && Number.isInteger(v.counter) &&
+            v.counter >= 0 && v.counter < COUNTER_MOD);
     }
     _arrows(v) {
         const a = v || {};
@@ -529,4 +548,4 @@ class DrivingView030 {
 }
 module.exports = { DrivingView030, IFACE, EVENT, FIELD, Clock, stampOf, objectId, street, laneLayerVisible, arrowDisplay,
     algState, laneChange, swaChange, emergency, lcwSide, hooStyle, keepLane, decoder, MOTORWAY, RAMP,
-    TIMED_MS, LATE_MS, FIELD_MS, STREET_MS, STREET_MIN_MS, WARN_HOLD_MS, LOG_LIMIT, RATE_SAMPLES, SILENT_MS };
+    TIMED_MS, LATE_MS, FIELD_MS, COUNTER_STEP, STREET_MS, STREET_MIN_MS, WARN_HOLD_MS, LOG_LIMIT, RATE_SAMPLES, SILENT_MS };

@@ -4268,6 +4268,70 @@ static void unchanged_uniforms()
     ok("a part's new value is sent", g && g->flushes == f2 + 1 && sent);
 }
 
+/* A paced canvas on a target held for a layer's write (holds()) is not
+ * staged, so it asks for no wake: the loop sleeps until the holding layer's
+ * own time, not 1 ms at a time. */
+static void paced_canvas_held()
+{
+    Rig r;
+    std::string err;
+    FrameGuardConfig fc;
+    fc.gpu_px = 1000;
+    r.comp->set_frame_guard(fc);
+    VideoParams vp;
+    const uint32_t vid = r.comp->add_video(1, r.panel, params(Klass::Content, R(416, 120, W, H)), vp, r.now, &err);
+    VideoLayer *vl = static_cast<VideoLayer *>(r.comp->layer(1, vid));
+    const std::vector<uint8_t> a = frame(3), b = frame(9);
+    vl->offer(a.data(), r.now);
+    CanvasSpec cs;
+    cs.w = 256;
+    cs.h = 128;
+    const uint32_t cv = r.comp->add_canvas(2, r.panel, cs, &err);
+    LayerParams in = params(Klass::Content, R(0, 0, 256, 128));
+    in.canvas = cv;
+    r.comp->add_effect(2, r.panel, in, "", kSample, 0, r.now, &err);
+    const uint32_t shown =
+        r.comp->add_effect(2, r.panel, params(Klass::Overlay, R(0, 0, 256, 128)), "", kSample, 0, r.now, &err);
+    r.comp->bind(2, shown, 0, "u_atlas", cv, &err);
+    r.run(200);
+    r.slots.on_shown(0x01000400, r.now);
+    r.run(7000);
+    FakeGraph *g = r.g("panel");
+    const Canvas *c = r.comp->canvas(cv);
+    ok("held: the canvas is paced by the frame guard", c && c->paced() && g);
+    if (!c || !g)
+        return;
+    g->write_budget = 1000;   /* the video's write refused: the target held */
+    vl->offer(b.data(), r.now);
+    r.step(40);
+    g->written = 0;
+    int ones = 0, ticks = 0;
+    const int64_t until = r.now + 2000;
+    while (r.now < until && ticks < 4000) {   /* as the service: sleep wake_in_ms, tick */
+        const int64_t w = r.comp->wake_in_ms(r.now);
+        if (w < 0)
+            break;
+        ones += w == 1;
+        ticks++;
+        g->written = 0;
+        r.step(w);
+    }
+    ok("held: a paced canvas does not wake the loop every millisecond", ticks < 400 && ones < 50);
+    std::printf("     %d ticks in 2 s of hold, %d of them 1 ms wakes\n", ticks, ones);
+    /* the hold over: the canvas is drawn again at its rate */
+    g->write_budget = -1;
+    r.run(300);
+    auto redraws = [&]() {
+        int n = 0;
+        for (const auto &kv : g->pending.canvases)
+            n += kv.second.redraws;
+        return n;
+    };
+    const int d0 = redraws();
+    r.run(1000);
+    ok("held: the hold over, the canvas is drawn at its rate again", redraws() - d0 >= 5 && redraws() - d0 <= 31);
+}
+
 int main()
 {
     ok("030: extended companion belongs only to standalone turns",
@@ -4334,6 +4398,7 @@ int main()
     republish_keeps_content();
     effects();
     unchanged_uniforms();
+    paced_canvas_held();
     cutouts();
     cutouts_republished();
     limits();

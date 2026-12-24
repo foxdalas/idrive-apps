@@ -3743,7 +3743,10 @@ int64_t Compositor::wake_in_ms(int64_t now_ms) const
                 if (slots_->flushing(kv.second.layer->target()))
                     at(kv.second.layer->wake_in_ms(now_ms));
             const Canvas &cv = *ck.second.canvas;
-            if (slots_->flushing(cv.target())) {
+            /* held (holds()): render_target stages no canvas, so a canvas
+             * due waits for the layer holding the target, which has its
+             * own wake; asked now it would be overdue at every tick */
+            if (slots_->flushing(cv.target()) && !holds(targets_[cv.target()])) {
                 at(cv.wake_in_ms(now_ms));
                 /* drawn every frame: its cost sampled for the frame guard */
                 if (!cv.spec().once && !cv.paced() && cv.due())

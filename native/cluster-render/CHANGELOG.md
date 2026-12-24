@@ -14,6 +14,11 @@ counts only for its part inside the window and the time off the display
 counts nothing (`make bench`: 43 flushes and 48 wake-ups a second down to
 13 and 18).
 
+A canvas paced by the frame guard, or drawn once with a rate, no longer
+wakes the service every millisecond while its target is held for a layer's
+write (a video frame the upload budget refused): 61 wake-ups in 2 s of
+hold where there were 1,969.
+
 A uniform set to the value it already has is not sent to the renderer
 again: no call into RAMSES, no flush for it, and a canvas drawn once is not
 redrawn for it. A value set after an animation of that uniform, or in a new

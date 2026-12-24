@@ -28,6 +28,9 @@ function scene(ms) {
 
 // Waits end when their condition holds; the limit only bounds a failure.
 const SLOW = 20000, ATTEMPTS = 4;
+// The renderer's leases, and a stall long enough to lapse one: the app's
+// heartbeats are at most 100 ms apart and its tick 50 ms.
+const LEASE_MS = 500, STALL_MS = LEASE_MS - 200;
 
 (async () => {
     const ctx = context(), service = await host(ctx, true);
@@ -37,7 +40,7 @@ const SLOW = 20000, ATTEMPTS = 4;
     h.client.send = (m) => { if (m.op === 'canvas' || m.op === 'layer') sent.push(m); return send(m); };
     h.client.on('scene_refused', (op, ref, reason) => refused.push('scene ' + op + ' ' + ref + ' ' + reason));
     h.client.on('refused', (op, ref, reason) => refused.push(op + ' ' + ref + ' ' + reason));
-    let feed = null;
+    let feed = null, monitor = null;
     try {
         h.start();
         await until(() => h.client.ready && h.client.g65Frame && ctx.handlers.rawPositionData, 'ready', SLOW);
@@ -53,17 +56,37 @@ const SLOW = 20000, ATTEMPTS = 4;
         ctx.emit('guidanceState', 'ACTIVE');
         ctx.emit('conclusiveDart', { maneuver: step });
         ctx.emit('drivingDirection', { drivingDirectionConfirmed: 0 }, 'SpeedAcceleration');
-        // The cover's and the scene's leases are short (500 ms): when this
-        // process or the renderer is held up for longer (a loaded host),
-        // the renderer takes the cover or hides the scene and the app
-        // makes them again. A lapse is a fact of the host, not of what
-        // is tested here, so everything below waits on the renderer's
-        // answers, never on a sleep, and a step during which a lease
-        // lapsed is void and done again on the new cover and scene, at
-        // most ATTEMPTS times: a cover that goes whenever the scene's
-        // layers come still fails.
-        let lapses = 0;
-        const expired = [];
+        // The cover's and the scene's leases are short (LEASE_MS): when
+        // this process or the renderer is held up for about that long (a
+        // loaded host), the renderer takes the cover or hides the scene
+        // and the app makes them again. Such a lapse is a fact of the
+        // host, not of what is tested here: everything below waits on the
+        // renderer's answers, never on a sleep, and a step during which a
+        // lease lapsed is done again on the new cover and scene, at most
+        // ATTEMPTS times. But only a lapse that is proven: the stall that
+        // explains it was measured here (this process's own timer, or the
+        // renderer's answer to a ping on its stdin, late by STALL_MS).
+        // A cover or scene that goes without one fails the test at once.
+        const stalls = [], losses = [];
+        let beat = Date.now(), pinged = 0, pingedAt = 0, ponged = 0;
+        service.p.stdout.on('data', (b) => {
+            if (!/budget/.test(String(b)) || ponged === pinged) return;
+            const now = Date.now();
+            if (now - pingedAt >= STALL_MS) stalls.push({ from: pingedAt, to: now, who: 'the renderer answered late' });
+            ponged = pinged;
+        });
+        monitor = setInterval(() => {
+            const now = Date.now();
+            if (now - beat >= STALL_MS) stalls.push({ from: beat, to: now, who: 'this process was held up' });
+            beat = now;
+            if (ponged === pinged && now - pingedAt >= 100) { pinged++; pingedAt = now; service.command('budget'); }
+        }, 20);
+        // Every stall up to now is on record: a ping sent from here on is answered.
+        const measured = async () => {
+            const from = pinged;
+            await until(() => ponged > from, 'the renderer answers a ping', SLOW);
+        };
+        const explained = (at) => stalls.find((x) => x.from <= at && x.to >= at - 3 * LEASE_MS);
         // What this test sent beside the scene. A scene made again must
         // not find them holding the old scene's canvas: they go at once.
         let probes = [];
@@ -72,30 +95,71 @@ const SLOW = 20000, ATTEMPTS = 4;
             probes = [];
         };
         const probe = (m) => { h.client.tracked.add(m.ref); probes.push(m.ref); send(m); };
-        h.client.on('expired', (ref) => { expired.push(ref); lapses++; clearProbes(); });
-        h.client.on('scene_expired', () => { lapses++; clearProbes(); });
-        const states = new Map();
-        h.client.on('scene_layer', (ref, state) => states.set(ref, state));
-        const answered = (ref) => states.has(ref) || refused.some((r) => r.indexOf(' ' + ref + ' ') >= 0);
+        // The renderer took the standing cover, or hid the standing scene
+        // (a new epoch). Before the app's own listeners, which forget them.
+        let epoch = 0;
+        h.client.prependListener('expired', (ref) => {
+            const cover = h.pictures.get('cover');
+            if (!cover || cover.ref !== ref) return;
+            losses.push({ what: 'the renderer took the cover ' + ref, at: Date.now() });
+            clearProbes();
+        });
+        h.client.prependListener('scene_expired', (e) => {
+            assert(e > epoch, 'a new scene epoch: ' + e + ' after ' + epoch);
+            epoch = e;
+            losses.push({ what: 'the renderer hid the scene (epoch ' + e + ')', at: Date.now() });
+            clearProbes();
+        });
+        // Each probe's first answer, and how many losses there were by then.
+        const answers = new Map();
+        const answer = (ref, kind, detail) => { if (!answers.has(ref)) answers.set(ref, { kind, detail, losses: losses.length }); };
+        h.client.on('scene_layer', (ref, state) => answer(ref, 'taken', state));
+        h.client.on('scene_refused', (op, ref, reason) => answer(ref, 'refused', reason));
         const covered = () => h.pictures.has('cover') && h.pictures.get('cover').shown && h.client.hudTest;
         const up = () => covered() && h.drive3d.shown;
+        let judged = 0;
+        // Every loss so far has its stall, or the test fails.
+        const judge = async (what, gone) => {
+            await measured();
+            const all = losses.slice(judged).concat(gone ? [{ what: gone, at: Date.now() }] : []);
+            judged = losses.length;
+            for (const loss of all) {
+                const stall = explained(loss.at);
+                assert(stall, what + ': ' + loss.what + ' with no stall to explain it (stalls of ' + STALL_MS + ' ms or more: ' +
+                    JSON.stringify(stalls.map((x) => [x.who, x.to - x.from])) + ')');
+                console.error('cover3d034: ' + loss.what + '; ' + stall.who + ' for ' + (stall.to - stall.from) + ' ms');
+            }
+            return all.length;
+        };
         // A step on a standing cover and scene: attempt(coverRef, n) sends
-        // and returns the refs whose answers end it, then check(coverRef,
-        // refs) asserts. Void when a lease lapsed or the app took its
-        // cover back (no fresh speed after a stall) meanwhile.
-        const beside = async (what, attempt, check) => {
+        // probes and returns their refs; each is expected 'taken' or
+        // 'refused'; check(coverRef, refs, standing) asserts the rest. A
+        // probe answered before any loss is held to its expectation
+        // whether or not the step is then done again. standing: the step
+        // counts only if nothing was lost by its end; otherwise it counts
+        // once every probe was answered before the first loss (the last
+        // step's refusal ends the scene: it cannot be done twice).
+        const beside = async (what, expected, standing, attempt, check) => {
             for (let n = 0; n < ATTEMPTS; ++n) {
                 await until(() => up() || h.drive3d.off, 'cover and 3D scene up (' + what + ', attempt ' + (n + 1) + ')', SLOW);
                 assert(up(), 'the 3D scene is on: ' + JSON.stringify(refused));
+                await judge('before "' + what + '"');
+                if (!up()) continue;
                 clearProbes();
-                const at = lapses, coverRef = h.pictures.get('cover').ref;
+                const at = losses.length, coverRef = h.pictures.get('cover').ref;
+                const gone = () => !h.pictures.has('cover') || h.pictures.get('cover').ref !== coverRef;
                 const refs = attempt(coverRef, n);
-                await until(() => lapses !== at || refs.every(answered), what + ': answered', SLOW);
+                await until(() => losses.length !== at || gone() || refs.every((ref) => answers.has(ref)), what + ': answered', SLOW);
                 // Our answers came after everything sent before them was
                 // handled, so a removal or refusal caused by it is in by now.
-                const cover = h.pictures.get('cover');
-                if (lapses === at && cover && cover.ref === coverRef) return check(coverRef, refs);
-                console.error('cover3d034: a lease lapsed during "' + what + '" (attempt ' + (n + 1) + '): again');
+                for (const ref of refs) {
+                    const a = answers.get(ref);
+                    if (a && a.losses === at) assert.strictEqual(a.kind, expected, what + ': probe ' + ref + ' ' + a.kind + ' (' + a.detail + ')');
+                }
+                const inTime = refs.every((ref) => answers.has(ref) && answers.get(ref).losses === at);
+                const lost = await judge('during "' + what + '"', losses.length === at && gone() ? 'the app took its cover back' : null);
+                if (!lost || (!standing && inTime)) return check(coverRef, refs, !lost);
+                console.error('cover3d034: "' + what + '" again (attempt ' + (n + 1) + ' void)');
             }
             throw new Error(what + ': a lease lapsed in each of ' + ATTEMPTS + ' attempts');
         };
@@ -107,33 +171,31 @@ const SLOW = 20000, ATTEMPTS = 4;
         const live = () => sent.filter((m) => m.op === 'layer' && (m.kind === 'mesh' || m.kind === 'effect') &&
             h.client.tracked.has(m.ref) && (!m.canvas || h.client.tracked.has(m.canvas)));
         let extra = [];
-        await beside('scene layers beside the cover', (coverRef, n) => {
+        await beside('scene layers beside the cover', 'taken', true, (coverRef, n) => {
             assert.deepStrictEqual(refused, [], 'nothing refused while the cover is up');
             extra = live().filter((m, i, all) => !m.canvas || all.findIndex((x) => x.canvas) === i)
                 .map((m, i) => Object.assign({}, m, { ref: 900000 + n * 100 + i }));
             assert(extra.length >= 3 && extra.some((m) => m.canvas) && extra.some((m) => !m.canvas && m.kind === 'effect'),
                 'HUD mesh and effect and a canvas mesh: ' + extra.map((m) => m.kind + (m.canvas ? '@canvas' : '')));
-            assert(h.client.layers.has(coverRef) && !expired.includes(coverRef), 'the cover is up as they come');
+            assert(h.client.layers.has(coverRef), 'the cover is up as they come');
             // Tracked as scene objects, so their events reach scene_layer and scene_refused.
             extra.forEach(probe);
             return extra.map((m) => m.ref);
         }, (coverRef) => {
             assert.deepStrictEqual(refused, [], 'scene layers beside the cover taken, nothing refused while the cover is up');
-            assert(extra.every((m) => states.has(m.ref)), 'each answered with a layer state: ' + extra.map((m) => m.ref + ':' + states.get(m.ref)));
-            assert(up() && h.client.layers.has(coverRef) && !expired.includes(coverRef),
-                'the cover stays up beside the scene and is not removed for them');
+            assert(extra.every((m) => answers.get(m.ref).kind === 'taken'), 'each answered with a layer state');
+            assert(up() && h.client.layers.has(coverRef), 'the cover stays up beside the scene and is not removed for them');
         });
         // The check above sees a refusal of such a ref: the cover's own
         // rectangle as a plain mesh is refused. (That refusal ends the 3D
         // scene, as any refusal of a scene object does: the last step.)
-        await beside('a mesh at the cover rectangle', (coverRef, n) => {
+        await beside('a mesh at the cover rectangle', 'refused', false, (coverRef, n) => {
             const ref = 900900 + n;
             probe(Object.assign({}, live().find((m) => !m.canvas && m.kind === 'mesh'), { ref }, Cover.COVER));
             return [ref];
-        }, (coverRef, refs) => {
-            assert(refused.some((r) => r.indexOf(' ' + refs[0] + ' ') >= 0) && !states.has(refs[0]),
-                'a mesh at the cover rectangle refused: ' + states.get(refs[0]) + ' ' + JSON.stringify(refused));
-            assert(covered(), 'the cover stays');
+        }, (coverRef, refs, standing) => {
+            assert(refused.some((r) => r.indexOf(' ' + refs[0] + ' ') >= 0), 'a mesh at the cover rectangle refused: ' + JSON.stringify(refused));
+            if (standing) assert(covered(), 'the cover stays');
         });
         // The scene's layers drawn straight onto the HUD (its composite of
         // the offscreen canvases); the canvases themselves are offscreen,
@@ -160,6 +222,7 @@ const SLOW = 20000, ATTEMPTS = 4;
         throw e;
     } finally {
         clearInterval(feed);
+        clearInterval(monitor);
         h.stop();
         await service.close();
         ctx.cleanup();

@@ -34,8 +34,10 @@ assert.strictEqual(bad.frames+bad.snapshots,0);
         '1,2,8,3,541,40,511,455,2047,0,-1,-1,-1,-1,-1,-1,-1,-1,99999,0,-1','1,5,9,3,541,40,511,455,2047,0,9,3,470,38,512,470,2050,2,99999,0,-1',
         '2,10,170,3,2,1,0,169,1,0,0,0,0','2,10,170,0,0,0,0,170,0,0,0,0,0','3,0,10,54,53,3,53,0,0,0,0,2','3,1,10,54,53,3,2,50,1,0,0,1',
         '4,10,54,0,5,2,1','5,30,2,0,1,1,0,0','5,30,1,1,0,1,7,1','6,1,60,1,1,3,0,0,12,2,9,4,1,4,2,1,1,1,1,2,3,-99999,20000','6,0,60,2,1,0,-1,-1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0',
-        '7,3,1,1,1,1,50,0,0','7,60,1,1,9,0,50,0,0','7,2,1,1,2,1,80,0,0'];
-    const junk=['8,x','0,1','3,4,10,54,53,3,53,0,0,0,0,2','6,2,60,2,1,0,-1,-1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0','1,2,3','8,2,2'];
+        '7,3,1,1,1,1,50,0,0','7,60,1,1,9,0,50,0,0','7,2,1,1,2,1,80,0,0',
+        '9,1,0,1,252,240,-1,254,4000,0,0,800,0,20,3000,1,1500','9,1,0,1,252,240,-1,254,-2500,0,0,800,0,20,3000,1,1500',
+        '9,1,0,1,252,255,-1,254,999999,999999,0,800,0,20,3000,1,1500','9,2,3,0,254,252,252,254,-100,0,0,800,0,180,99999,0,1500'];
+    const junk=['8,x','0,1','3,4,10,54,53,3,53,0,0,0,0,2','6,2,60,2,1,0,-1,-1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0','1,2,3','8,2,2','9,3,0,1,252,240,-1,254,4000,0,0,800,0,20,3000,1,1500'];
     const text=lines.concat(junk).map((l,i)=>'2026-12-24 19:17:'+String(10+i)+'.000 I G65 geo16 '+l).join('\n');
     const g=JSON.parse(JSON.stringify(sandbox.analyze(new Map([[0,text]])).geo));
     assert.deepStrictEqual(g,JSON.parse(JSON.stringify(tool.replay(text,()=>{}).geo)));
@@ -49,6 +51,8 @@ assert.strictEqual(bad.frames+bad.snapshots,0);
     assert.deepStrictEqual(g.maps,[{records:1,available:2,subscription:1,frames:0,values:0,negative:0,zero:0,positive:0,min:null,max:null},
         {records:1,available:1,subscription:1,frames:3,values:9,negative:4,zero:1,positive:4,min:-99999,max:20000}]);
     assert.deepStrictEqual(g.speedLimit,{records:3,available:1,subscription:1,arrivals:12,shown:{'50/0/0':2,'80/0/0':1}});
+    assert.deepStrictEqual(g.clothoids,[{records:3,masks:{'252/240/-1':2,'252/255/-1':1},values:2,min:-2500,max:4000,sameSign:1,oppositeSign:1},
+        {records:1,masks:{'254/252/252':1},values:1,min:-100,max:-100,sameSign:0,oppositeSign:0}]);
     // The page draws it without a browser's help beyond the DOM calls it makes.
     assert.strictEqual(sandbox.analyze(new Map([[0,'G65 road16 1,0,0,0']])).geo.records,0);
 }
@@ -107,9 +111,10 @@ assert.strictEqual(sandbox.analyze(windows).windows.length,0);
     vm.runInNewContext(html.split('<script>')[1].split('</script>')[0],box);
     const log=['G65 road16 1,0,0,0','G65 geo16 8,2','G65 geo16 1,1,7,3,540,40,511,480,2047,4,7,3,470,38,512,478,2050,0,-3000,1,2780',
         'G65 geo16 2,10,170,3,2,1,0,169,1,0,0,0,0','G65 geo16 5,30,2,0,1,1,0,0','G65 geo16 7,3,1,1,1,1,50,0,0',
-        'G65 geo16 6,1,60,1,1,3,0,0,12,2,9,4,1,4,2,1,1,1,1,2,3,-99999,20000'].join('\n');
+        'G65 geo16 6,1,60,1,1,3,0,0,12,2,9,4,1,4,2,1,1,1,1,2,3,-99999,20000',
+        'G65 geo16 9,1,0,1,252,240,-1,254,4000,0,0,800,0,20,3000,1,1500'].join('\n');
     box.render(box.analyze(new Map([[0,log]])));
     const all=texts.join('\n');
-    for(const want of ['geo16','480…480 (1 разных)','3 / 170','roadSegmentUpdate 0','50/0/0 × 1','от -0.099999 до 0.02 1/м','недоступен'])
+    for(const want of ['geo16','480…480 (1 разных)','3 / 170','roadSegmentUpdate 0','50/0/0 × 1','от -0.099999 до 0.02 1/м','недоступен','252/240/-1 × 1 · кривизна от 0.004 до 0.004 1/м'])
         assert.ok(all.includes(want),want+'\n'+all);
 }

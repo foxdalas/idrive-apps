@@ -305,7 +305,8 @@ offsets or names are read into a record.
 | 5 | RoadOutputAssistedDrivingView, every 30 s and when it changes | `seconds`, `available`, availability changes to offered and to not offered, `subscription`, arrivals of roadSegmentUpdate and of egoVehiclePositionUpdate |
 | 6 | Map curvature, every 60 s, for MapApiLinksSD (source 0) and MapApiLinksSDLow (1), `linksFrame.linkAttributes.curvatureOnLinkPool` | `source`, `seconds`, `available`, `subscription`, `frames`, the last event and extended qualifier, the largest pool and refs array, values looked at, negative, zero, positive; values by size below 1e-4, 3e-4, 1e-3, 3e-3, 1e-2 and from 1e-2 1/m; not numbers; smallest and largest in 1e-6 1/m (clamped to ±99999) |
 | 7 | The speed limit the car's sign recognition displays (TrafficSignDisplayControl `displaySpeedLimitAndNoPassingRestriction`), when it changes (2 s apart at least) and every 60 s | `seconds`, `available`, `subscription`, `arrivals`, `changes`, `displaySpeedLimit`, unit (0 km/h, 1 mph, 2 not available), `invalidFlag` |
-| 8 | The recorder's version, at the start and every 5 minutes | `version` (2) |
+| 8 | The recorder's version, at the start and every 5 minutes | `version` (3) |
+| 9 | The road clothoid as sent, in turn with type 1: RoadModel's ego lane, first segment (source 1), and LaneBoundaries' front entries, first segment, the filled ones in turn (source 2). Only while a mask is not all ones (255) | `source`, `entry`, `model` (numSegments, or modelQualifier), `flags` (invalidFlags, or laneBoundaryInvalidFlags), `baseFlags` (invalid_flags, or the base's), `parameterFlags` (-1 for RoadModel), `pointFlags` of the start point; `curvature` in 1e-6, `change` in 1e-8, `angle` in 1e-4, `length` in 0.1, start point `x` and `y` in 0.01 of the unit sent; `yaw`, `yawUnit`, `speed` as in type 1. 999999: no number there |
 
 `available`: 0 nothing heard yet, 1 offered, 2 not offered (the binding's
 availability callback). `subscription`: 0 not made yet, 1 made and no
@@ -338,6 +339,20 @@ Notes on what each can and cannot tell:
   interval cannot show whether any single sample was 0; these count it.
   The masks stay strict whatever the counts say: a bend is drawn only
   from a wholly valid message.
+- **Type 9.** The drive of 24 Dec 2026 (0.6.1) had no mask at exactly 0
+  in any sample, though numSegments was often 1 and modelQualifier often
+  0. The masks were 255 without a model and, with one, 252
+  (egoLane.invalidFlags), 240 (segments[0].invalid_flags) and 254
+  (laneBoundaryInvalidFlags). That fits unused high bits that are always
+  set, with the low 2, 4 and 1 bits meaning something; it is an inference
+  and the catalogue does not confirm it. The numbers are therefore
+  recorded with their raw masks, to be compared with `yaw` offline, and
+  drawing stays strict until they are.
+- **Type 1, first drive.** None were recorded on 0.6.0 to 0.6.2: the age
+  had a fraction, and the renderer drops such a record. The left
+  curvature in curve16 (kind 24) of that drive reads as a 10-bit value
+  with its bytes swapped: the low 8 bits change smoothly from sample to
+  sample and the top 2 do not. An inference too; the values stay raw.
 - **Type 6.** A candidate for comparing the sensed lane with the map,
   nothing more. At most 2000 values of a frame are looked at, and a
   source that sends more than 40 frames in a minute is unsubscribed for

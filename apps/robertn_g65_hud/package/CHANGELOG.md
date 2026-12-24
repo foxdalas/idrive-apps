@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+The optional road recording (Record road data in the log) now records
+the left and right lane boundaries together. Since 0.6.0 those records
+were lost: the renderer refused them because one number in them had a
+fraction. It also records the road's curve as the car sends it. On the
+drive of 24 Dec 2026 the car did send a road model, but marked it in a
+way the app takes for "invalid"; the next recording is to show whether
+the numbers can be trusted. Nothing on the HUD changes: the 3D road
+still bends only from data the car marks fully valid. Tested on a
+computer, not yet in a car.
+
 ## 0.6.2
 
 Road view's 3D road no longer vanishes right after it appears. On the

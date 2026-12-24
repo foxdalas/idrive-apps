@@ -390,8 +390,8 @@ class Geometry {
         // The second part of the recording (roadrecord030.js, geo16).
         const record = this.record = new RoadRecord({now:this.now,speed:owner.speed,subs:()=>owner.subs});
         const observe = [(v)=>{ probe.roadSegment(v); record.road.arrive(0); },
-            (v)=>{ probe.roadModel(v); record.masks.roadModel(v); },
-            (v)=>{ probe.laneBoundaries(v); record.masks.laneBoundaries(v); }];
+            (v)=>{ probe.roadModel(v); record.roadModel(v); },
+            (v)=>{ probe.laneBoundaries(v); record.laneBoundaries(v); }];
         // reset('error') is a failed subscription, any other reset the
         // provider going away.
         const state = (i) => [(why)=>probe.state(i,why==='error' ? 3 : 2),()=>probe.state(i,1)];

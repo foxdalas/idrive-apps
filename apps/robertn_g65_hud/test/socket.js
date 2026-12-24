@@ -333,8 +333,23 @@ async function context030(h, ctx, host) {
         // An older renderer (HUD_TEST_SERVICE 0.11.9/0.11.10) offers no
         // geo16: then the app sends none and nothing is logged.
         if (h.client.geo16) {
-            await until(() => host.log().includes('G65 geo16 8,2'),'geo16 version record');
+            await until(() => host.log().includes('G65 geo16 8,3'),'geo16 version record');
             await until(() => /G65 geo16 5,\d+,[02],0,[01],[015],0,0\n/.test(host.log()),'geo16 RoadOutput record');
+            // Legacy pairs and clothoids reach the renderer's log on the
+            // app's own clock, whose fractions it would refuse.
+            const legacy = (S) => ({ ['aliveLaneMarkingEGO'+S+'HandGeometry']: 3, ['cHLLaneMarkingEGO'+S+'HandGeometry']: 3,
+                ['positionYLaneMarkingEGO'+S+'Hand']: 500, ['lengthLaneMarkingEGO'+S+'Hand']: 40, ['angleLaneMarkingEGO'+S+'Hand']: 511,
+                ['curvatureLaneMarkingEGO'+S+'Hand']: 480, ['curvaturechangeLaneMarkingEGO'+S+'Hand']: 2047 });
+            const feed = setInterval(() => {
+                ctx.emit('LaneMarkingEGOLeftHandGeometry', legacy('Left'));
+                ctx.emit('LaneMarkingEGORightHandGeometry', legacy('Right'));
+                ctx.emit('RoadModel', { eventDataQualifier: 0, extendedQualifier: 0, egoLane: { invalidFlags: 252, centerLine: { numSegments: 1,
+                    segments: [{ invalid_flags: 240, curvature: 0.004, curvature_change: 0, angle: 0, valid_length: 80 }] } } });
+            }, 59);
+            try {
+                await until(() => /G65 geo16 1,\d+,3,3,500,40,511,480,2047,\d+,3,3,500,40,511,480,2047,\d+,/.test(host.log()), 'geo16 Legacy pair');
+                await until(() => /G65 geo16 9,1,0,1,252,240,-1,-1,4000,0,0,800,/.test(host.log()), 'geo16 clothoid');
+            } finally { clearInterval(feed); }
             assert(!/G65 geo16 (?![1-9](,(0|-?[1-9]\d{0,5})){1,23}\n)/.test(host.log()),'only numbers');
         } else {
             assert(process.env.HUD_TEST_SERVICE, 'the repo renderer offers geo16');

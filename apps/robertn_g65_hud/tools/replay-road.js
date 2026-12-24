@@ -51,7 +51,9 @@ function geoSummary(records) {
         6: ['map curvature', ['source', 'seconds', 'available', 'subscription', 'frames', 'eventDataQualifier', 'extendedQualifier', 'poolMax',
             'refsMax', 'values', 'negative', 'zero', 'positive', 'b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'bad', 'min', 'max']],
         7: ['displayed speed limit', ['seconds', 'available', 'subscription', 'arrivals', 'changes', 'displaySpeedLimit', 'unit', 'invalidFlag']],
-        8: ['recorder version', ['version']]
+        8: ['recorder version', ['version']],
+        9: ['road clothoid', ['source', 'entry', 'model', 'flags', 'baseFlags', 'parameterFlags', 'pointFlags', 'curvature', 'change',
+            'angle', 'length', 'x', 'y', 'yaw', 'yawUnit', 'speed']]
     };
     const span = () => ({ min: null, max: null, distinct: 0, seen: {} });
     const note = (s, x) => {
@@ -61,6 +63,7 @@ function geoSummary(records) {
         if (!s.seen[x]) { s.seen[x] = 1; s.distinct++; }
     };
     const map = () => ({ records: 0, available: 0, subscription: 0, frames: 0, values: 0, negative: 0, zero: 0, positive: 0, min: null, max: null });
+    const clothoid = () => ({ records: 0, masks: {}, values: 0, min: null, max: null, sameSign: 0, oppositeSign: 0 });
     const out = { records: 0, malformed: 0, version: null, types: {},
         legacy: { rows: 0, matched: 0, lost: 0, turning: 0, left: span(), right: span(), leftCHL: {}, rightCHL: {} },
         roadModel: { seen: 0, egoZero: 0, segmentZero: 0, bothZero: 0, numSegments: [0, 0, 0, 0, 0, 0, 0] },
@@ -68,12 +71,14 @@ function geoSummary(records) {
         frontSamples: { seen: 0, anyClean: 0, twoClean: 0, entriesMin: null, entriesMax: null },
         roadOutput: { records: 0, available: 0, subscription: 0, roadSegmentUpdate: 0, egoVehiclePositionUpdate: 0 },
         maps: [map(), map()],
-        speedLimit: { records: 0, available: 0, subscription: 0, arrivals: 0, shown: {} } };
+        speedLimit: { records: 0, available: 0, subscription: 0, arrivals: 0, shown: {} },
+        clothoids: [clothoid(), clothoid()] };
     let seq = null;
     for (const text of records) {
         const ok = typeof text === 'string' && text.length <= 128 && /^[1-9](,(0|-?[1-9]\d{0,5})){1,23}$/.test(text);
         const f = ok ? text.split(',').map(Number) : [], t = T[f[0]];
-        if (!t || f.length !== t[1].length + 1 || (f[0] === 3 && f[1] > 3) || (f[0] === 6 && f[1] > 1)) { out.malformed++; continue; }
+        if (!t || f.length !== t[1].length + 1 || (f[0] === 3 && f[1] > 3) || (f[0] === 6 && f[1] > 1) ||
+            (f[0] === 9 && (f[1] < 1 || f[1] > 2))) { out.malformed++; continue; }
         const v = {};
         t[1].forEach((name, i) => { v[name] = f[i + 1]; });
         out.records++;
@@ -116,6 +121,19 @@ function geoSummary(records) {
             const s = out.speedLimit, key = v.displaySpeedLimit + '/' + v.unit + '/' + v.invalidFlag;
             s.records++; s.available = v.available; s.subscription = v.subscription; s.arrivals += v.arrivals;
             s.shown[key] = (s.shown[key] || 0) + 1;
+        } else if (f[0] === 9) {
+            // By source: the masks seen (flags/base/parameters), the curvature
+            // in 1e-6 1/m, and its sign against a clear turn of the car
+            // (above 0.5 m/s, 1 degree or 0.02 rad a second).
+            const c = out.clothoids[v.source - 1], key = v.flags + '/' + v.baseFlags + '/' + v.parameterFlags;
+            c.records++;
+            c.masks[key] = (c.masks[key] || 0) + 1;
+            if (v.curvature === 999999) continue;
+            c.values++;
+            if (c.min === null || v.curvature < c.min) c.min = v.curvature;
+            if (c.max === null || v.curvature > c.max) c.max = v.curvature;
+            if (v.yaw !== 99999 && Math.abs(v.yaw) >= (v.yawUnit ? 1000 : 20) && v.speed > 50 && v.curvature)
+                c[(v.yaw > 0) === (v.curvature > 0) ? 'sameSign' : 'oppositeSign']++;
         } else out.version = v.version;
     }
     delete out.legacy.left.seen;

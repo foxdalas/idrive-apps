@@ -261,7 +261,7 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     let now = 0;
     const rec = new R.RoadRecord({ now: () => now, speed: () => 20, subs: () => [] });
     assert.strictEqual(rec.next(), '8,' + R.VERSION);
-    assert.strictEqual(R.VERSION, 2);
+    assert.strictEqual(R.VERSION, 3);
     assert.strictEqual(rec.next(), null, 'not twice within 150 ms');
     now += R.GEO_MS;
     assert.strictEqual(rec.next(), '5,0,0,0,0,0,0,0');
@@ -286,6 +286,57 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
         assert.strictEqual(R.decodeGeo(bad), null, String(bad));
     assert.deepStrictEqual(R.decodeGeo('8,2'), { type: 8, name: 'recorder version', values: { version: 2 } });
     for (const t of Object.keys(R.TYPES)) assert.ok(R.TYPES[t].fields.length + 1 <= R.GEO_FIELDS, 'type ' + t);
+}
+
+// 9. The clothoids: raw masks and scaled numbers, whatever the masks say,
+// but nothing while they are all ones. Then the whole recorder on a clock
+// with fractions, as the car's is (Nav.mono): every record in form, pairs,
+// clothoids and counts all through, and no gap in the pair numbers.
+{
+    let now = 1000.4567;
+    const c = new R.Clothoids(() => now, () => [-3000, 1, 1390]);
+    const model = (lane, seg, o) => ({ egoLane: { invalidFlags: lane, centerLine: { numSegments: 1, startPoint: { commonPoint2DInvalidFlags: 252, x: 1.25, y: -0.31 },
+        segments: [Object.assign({ invalid_flags: seg, curvature: -0.0041239, curvature_change: 0.0000123, angle: 0.0123, valid_length: 80.24 }, o)] } } });
+    c.roadModel(model(252, 240));
+    const row = formed(c.next(now));
+    assert.strictEqual(row, '9,1,0,1,252,240,-1,252,-4124,1230,123,802,125,-31,-3000,1,1390');
+    assert.strictEqual(R.decodeGeo(row).values.curvature, -4124);
+    assert.strictEqual(c.next(now), null, 'each message once');
+    c.roadModel(model(252, 240, { curvature: NaN, curvature_change: 5, angle: 'x', valid_length: undefined }));
+    assert.deepStrictEqual(formed(c.next(now)).split(',').slice(8, 12), ['999999', '999998', '999999', '999999'], 'no number, and clamped');
+    c.roadModel(model(255, 255));
+    assert.strictEqual(c.next(now), null, 'no model');
+    c.roadModel(model(252, 240)); c.roadModel(model(255, 255));
+    assert.strictEqual(c.next(now), null, 'the model went before its turn');
+    c.roadModel(model(252, 240)); now += R.CLOTHOID_FRESH_MS + 1;
+    assert.strictEqual(c.next(now), null, 'too old');
+    for (const v of [null, {}, { egoLane: {} }, { egoLane: { centerLine: { segments: [] } } }, 'x']) { c.roadModel(v); c.laneBoundaries(v); assert.strictEqual(c.next(now), null); }
+    const edge = (flags, y) => ({ laneBoundaryInvalidFlags: flags, modelQualifier: 0, pointSegment1: { commonPoint2DInvalidFlags: 252, x: 0, y },
+        baseSegment1: { commonClothoidBaseInvalidFlags: 252, angle: 0, curvature: 0.001 },
+        parametersSegment1: { commonClothoidParametersInvalidFlags: 252, curvatureChange: 0, validLength: 60 } });
+    const seen = [];
+    for (let n = 0; n < 6; n++) {
+        c.laneBoundaries({ laneBoundaryFront: [edge(255, 5), edge(254, 1.8), null, edge(254, -1.7)] });
+        const v = R.decodeGeo(formed(c.next(now))).values;
+        seen.push(v.entry + ':' + v.y);
+    }
+    assert.deepStrictEqual(seen, ['1:180', '3:-170', '1:180', '3:-170', '1:180', '3:-170'], 'the filled entries in turn');
+
+    const rec = new R.RoadRecord({ now: () => now, speed: () => 20.123, subs: () => [] });
+    const sent = [];
+    for (let step = 0; step < 6000; step++) {
+        now += 10.0371;
+        if (step % 6 === 0) { rec.pairs.take(0, left()); now += 0.613; rec.pairs.take(1, right()); }
+        if (step % 8 === 0) rec.roadModel(model(252, 240));
+        if (step % 6 === 3) rec.laneBoundaries({ laneBoundaryFront: [edge(254, 1.8), edge(254, -1.7)] });
+        if (step % 100 === 0) rec.turning.heading(step / 100);
+        if (step % 21 === 0) { const r = rec.next(); if (r) sent.push(R.decodeGeo(formed(r))); }
+    }
+    assert.ok(sent.every(Boolean), 'every record decodes');
+    const n = (t, s) => sent.filter((d) => d.type === t && (!s || d.values.source === s)).length;
+    assert.ok(n(1) > 110 && n(9, 1) > 50 && n(9, 2) > 50 && n(2) >= 5 && n(3) >= 20, JSON.stringify([n(1), n(9, 1), n(9, 2), n(2), n(3)]));
+    const seqs = sent.filter((d) => d.type === 1).map((d) => d.values.seq);
+    assert.ok(seqs.every((s, i) => !i || s === seqs[i - 1] + 1), 'no gap in the pair numbers');
 }
 
 // Geometry (the recorder): what it subscribes, and that each feed reaches
@@ -322,7 +373,7 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     by('TrafficSignDisplayControl').fields.displaySpeedLimitAndNoPassingRestriction({ invalidFlag: 0, displaySpeedLimit: 80, displaySpeedLimitUnit: 0 });
     const out = all();
     const first = (t, pick) => out.map(R.decodeGeo).filter((d) => d.type === t && (!pick || pick(d.values)))[0].values;
-    assert.strictEqual(out[0], '8,2');
+    assert.strictEqual(out[0], '8,3');
     assert.deepStrictEqual([first(1)['left.curvature'], first(1)['right.curvature'], first(1).yaw, first(1).speed], [480, 478, 2000, 1390]);
     assert.deepStrictEqual([first(2).seen, first(2).egoZero, first(2).bothZero], [1, 1, 1]);
     assert.deepStrictEqual([first(3).entry, first(3).present, first(3).zero, first(3).model0, first(4).anyClean], [0, 1, 0, 1, 0]);
@@ -342,7 +393,7 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     // The offline tools read them.
     const stats = replay(out.map((r) => '2026-12-24 19:17:15.000 I G65 geo16 ' + r).join('\n') + '\nG65 geo16 8,x\nG65 geo16 0,1', () => {});
     assert.ok(stats.geo.records === out.length && stats.geo.malformed === 2 && stats.geo.types['1 LaneBoundariesLegacy ego pair'] >= 1, JSON.stringify(stats.geo));
-    assert.strictEqual(stats.geo.version, 2);
+    assert.strictEqual(stats.geo.version, 3);
     g.close();
     assert.ok(watches.every((w) => w.stopped), 'closing ends every subscription');
 }

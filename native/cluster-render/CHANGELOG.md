@@ -14,6 +14,13 @@ counts only for its part inside the window and the time off the display
 counts nothing (`make bench`: 43 flushes and 48 wake-ups a second down to
 13 and 18).
 
+A uniform set to the value it already has is not sent to the renderer
+again: no call into RAMSES, no flush for it, and a canvas drawn once is not
+redrawn for it. A value set after an animation of that uniform, or in a new
+scene, is sent as before. The G65 HUD sets `u_FadeIn` and `u_FadeOut` to
+the same value with every sample (`make bench`: 61 uniforms a second set in
+the renderer down to 43).
+
 ## 0.11.9
 
 `scene_refresh` takes `discard: 1` (hello `scene_discard: 1`). It ends a

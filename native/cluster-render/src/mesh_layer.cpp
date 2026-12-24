@@ -483,16 +483,17 @@ Pose MeshLayer::pose(uint32_t part) const
     return it == parts_.end() ? Pose() : it->second.pose;
 }
 
+/* As EffectLayer::set_uniform(): the value held is not sent again. */
 bool MeshLayer::set_uniform(uint32_t part, const std::string &name, const float *v, int n)
 {
     auto it = parts_.find(part);
-    return it != parts_.end() && it->second.uniforms.set(name, v, n);
+    return it != parts_.end() && it->second.uniforms.set(name, v, n, !animating(part, name));
 }
 
 bool MeshLayer::set_uniform(uint32_t part, const std::string &name, UniformType t, const float *v, uint32_t elements)
 {
     auto it = parts_.find(part);
-    return it != parts_.end() && it->second.uniforms.set(name, t, v, elements);
+    return it != parts_.end() && it->second.uniforms.set(name, t, v, elements, !animating(part, name));
 }
 
 std::vector<int> MeshLayer::effects() const

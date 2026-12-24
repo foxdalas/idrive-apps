@@ -67,11 +67,16 @@ changes or moves, at most 60 frames a second for the short animations,
 and nothing at rest beyond a keep-alive once a second; the preview is
 redrawn at most a few times a second, and only when it changes.
 
-Without mgu-render, with an older one, without its wide layout (it
-needs a head-unit restart after mgu-render's install), or whenever the
-renderer stops or refuses the page, the tile opens the classic settings
-list exactly as before; a page that was open switches to it. Set
-`G65_SETTINGS_PAGE=0` in the app's environment to keep the list only.
+mgu-render stays optional. The page needs an mgu-render that offers the
+embed **wide** layout (it needs a head-unit restart after mgu-render's
+install), routes touch to the page and takes images (pixmaps) at least as
+wide as the preview; the iDrive controller is used only where it can be
+held. Without any of these, or whenever the renderer stops, reports an
+error (an upload it has no room for, for one) or does not confirm that it
+shows the page, the tile opens the classic settings list exactly as
+before; a page that was open switches to it, once, and the drawn page is
+offered again after a while. Set `G65_SETTINGS_PAGE=0` in the app's
+environment to keep the list only.
 
 More screenshots: [docs/media/settings](docs/media/settings); the motion
 (focus, a switch, a group change, a choice) at 30 frames a second:

@@ -4332,6 +4332,52 @@ static void paced_canvas_held()
     ok("held: the hold over, the canvas is drawn at its rate again", redraws() - d0 >= 5 && redraws() - d0 <= 31);
 }
 
+/* An effect layer's shaders are counted against the display's uniform
+ * vectors as a part's are: past them, or not countable, refused with
+ * nothing made, on the target and in a canvas. */
+static void effect_uniform_vectors()
+{
+    Rig r;
+    std::string err;
+    const std::string head = "#version 100\nprecision mediump float;\n";
+    const std::string body = "void main(){gl_FragColor=vec4(1.0);}";
+    const size_t before = r.comp->layers().size();
+    uint32_t id = r.comp->add_effect(1, r.panel, params(Klass::Overlay, R(0, 0, 8, 8)), "",
+                                     head + "uniform vec4 u_big[5000];\n" + body, 0, r.now, &err);
+    ok("effect vectors: 5000 in the fragment shader refused",
+       !id && err.find("the effect's fragment shader's uniforms take 5000 vectors; the display takes 224") !=
+                  std::string::npos);
+    err.clear();
+    id = r.comp->add_effect(1, r.panel, params(Klass::Overlay, R(0, 0, 8, 8)),
+                            "#version 100\nattribute vec2 a_position;uniform mat4 u_mvp;uniform vec4 u_v[253];\n"
+                            "void main(){gl_Position=u_mvp*vec4(a_position,0.0,1.0)+u_v[0];}",
+                            head + body, 0, r.now, &err);
+    ok("effect vectors: 257 in the vertex shader refused",
+       !id && err.find("the effect's vertex shader's uniforms take 257 vectors; the display takes 256") != std::string::npos);
+    err.clear();
+    id = r.comp->add_effect(1, r.panel, params(Klass::Overlay, R(0, 0, 8, 8)), "",
+                            head + "#define U uniform\nU vec4 u_big[5000];\n" + body, 0, r.now, &err);
+    ok("effect vectors: one that cannot be counted refused", !id && err.find("holds uniform") != std::string::npos);
+    CanvasSpec cs;
+    cs.w = 64;
+    cs.h = 64;
+    const uint32_t cv = r.comp->add_canvas(1, r.panel, cs, &err);
+    LayerParams in = params(Klass::Content, R(0, 0, 64, 64));
+    in.canvas = cv;
+    err.clear();
+    id = r.comp->add_effect(1, r.panel, in, "", head + "uniform vec4 u_big[225];\n" + body, 0, r.now, &err);
+    ok("effect vectors: refused in a canvas as on the target", cv && !id && err.find("225 vectors") != std::string::npos);
+    ok("effect vectors: a refused effect leaves no layer", r.comp->layers().size() == before);
+    err.clear();
+    id = r.comp->add_effect(1, r.panel, params(Klass::Overlay, R(0, 0, 8, 8)), "",
+                            head + "uniform vec4 u_ok[224];\n" + body, 0, r.now, &err);
+    ok("effect vectors: at the limit taken", id && err.empty());
+    r.comp->set_uniform_vectors(1024, 1024);
+    id = r.comp->add_effect(1, r.panel, params(Klass::Overlay, R(0, 0, 8, 8)), "",
+                            head + "uniform vec4 u_more[1000];\n" + body, 0, r.now, &err);
+    ok("effect vectors: a display configured for more takes more", id != 0);
+}
+
 int main()
 {
     ok("030: extended companion belongs only to standalone turns",
@@ -4399,6 +4445,7 @@ int main()
     effects();
     unchanged_uniforms();
     paced_canvas_held();
+    effect_uniform_vectors();
     cutouts();
     cutouts_republished();
     limits();

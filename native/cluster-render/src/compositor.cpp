@@ -605,6 +605,25 @@ uint32_t Compositor::add_image(uint64_t owner, int target, const LayerParams &lp
     return id;
 }
 
+bool Compositor::vectors_fit(const char *what, const std::string &vs, const std::string &fs, std::string *err) const
+{
+    uint32_t v = 0, f = 0;
+    std::string why;
+    if (!uniform_vectors(vs, &v, &why) || !uniform_vectors(fs, &f, &why)) {
+        *err = why;
+        return false;
+    }
+    if (v > vertex_vectors_ || f > fragment_vectors_) {
+        const bool vert = v > vertex_vectors_;
+        *err = std::string("the ") + what + "'s " + (vert ? "vertex" : "fragment") + " shader's uniforms take " +
+               std::to_string(vert ? v : f) + " vectors; the display takes " +
+               std::to_string(vert ? vertex_vectors_ : fragment_vectors_) +
+               " (hello uniform_vectors, fragment_uniform_vectors)";
+        return false;
+    }
+    return true;
+}
+
 uint32_t Compositor::add_effect(uint64_t owner, int target, const LayerParams &lp, const std::string &vs,
                                 const std::string &fs, uint32_t time_fps, int64_t now_ms, std::string *err)
 {
@@ -623,6 +642,11 @@ uint32_t Compositor::add_effect(uint64_t owner, int target, const LayerParams &l
     const int fx = compile(vs.empty() ? kQuadVertexShader : vs, fs, err);
     if (!fx)
         return 0;
+    /* as a part's shaders (add_part): an effect takes uniform arrays too */
+    if (!vectors_fit("effect", vs.empty() ? kQuadVertexShader : vs, fs, err)) {
+        drop_effect(fx);
+        return 0;
+    }
     const uint32_t id = admit(owner, target, 0, err);
     if (!id) {
         drop_effect(fx);
@@ -773,20 +797,8 @@ bool Compositor::add_part(uint64_t owner, uint32_t layer, uint32_t part, const s
         /* Within what every GPU links (uniform_vectors()): a stage past it
          * would fail on the display, holding up the target's scene; one it
          * cannot count is refused, never let through uncounted. */
-        uint32_t v = 0, f = 0;
-        std::string why;
-        if (!uniform_vectors(vs, &v, &why) || !uniform_vectors(fs, &f, &why)) {
+        if (!vectors_fit("part", vs, fs, err)) {
             drop_effect(fx);
-            *err = why;
-            return false;
-        }
-        if (v > vertex_vectors_ || f > fragment_vectors_) {
-            drop_effect(fx);
-            const bool vert = v > vertex_vectors_;
-            *err = std::string("the part's ") + (vert ? "vertex" : "fragment") + " shader's uniforms take " +
-                   std::to_string(vert ? v : f) + " vectors; the display takes " +
-                   std::to_string(vert ? vertex_vectors_ : fragment_vectors_) +
-                   " (hello uniform_vectors, fragment_uniform_vectors)";
             return false;
         }
         attrs = gpu_->attributes(fx);

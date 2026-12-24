@@ -289,6 +289,12 @@ public:
     /* Compiles the built-in effects (video atlas, packed blocks, image). */
     bool init(std::string *err);
 
+    /* A part's or an effect layer's shaders within the uniform vectors
+     * every GPU links (uniform_vectors(), set_uniform_vectors()): a stage
+     * past them would fail on the display, holding up the target's scene;
+     * one that cannot be counted is refused, never let through uncounted.
+     * what: "part" or "effect", for *err. */
+    bool vectors_fit(const char *what, const std::string &vs, const std::string &fs, std::string *err) const;
     /* New layers, owned by a client; 0 with *err when refused. */
     uint32_t add_video(uint64_t owner, int target, const LayerParams &lp, const VideoParams &vp, int64_t now_ms,
                        std::string *err);

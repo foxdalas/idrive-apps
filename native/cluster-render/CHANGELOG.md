@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+An effect layer's shaders are counted against the display's uniform
+vectors as a mesh part's are, on a target and in a canvas. An effect with
+`uniform vec4 u_big[5000]` was taken and left to fail on the display,
+holding up the target's scene; it is refused now (`the effect's fragment
+shader's uniforms take 5000 vectors; the display takes 224`), and so is one
+the count cannot size.
+
 The count of a part's uniform vectors can no longer be slipped past by the
 preprocessor. `#define U uniform` and `U vec4 u_big[5000];` was counted as
 nothing, and so were a function-like macro that declares, a `#define` of a

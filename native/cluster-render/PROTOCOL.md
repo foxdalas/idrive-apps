@@ -648,6 +648,8 @@ members as plain uniforms`), so the count never falls short. Past either
 budget, the part is refused (`the part's vertex shader's uniforms take
 257 vectors; the display takes 256`) and nothing reaches the display, whose
 renderer would otherwise fail on the shader and hold up the target's scene.
+An effect layer's shaders are counted the same way when the layer comes
+(`the effect's fragment shader's uniforms take ...`).
 `cluster-render.conf` raises both once the cluster's GPU limits are known.
 
 A mesh layer has at most 256 parts, a client's mesh layers 1,024 together

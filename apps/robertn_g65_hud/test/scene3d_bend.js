@@ -96,6 +96,22 @@ assert.deepStrictEqual([r.shape, r.why], [undefined, 'the ego boundaries disagre
 r = G.inspect(2, bounds(pair({ curvature: 0.004 }, { curvature: 0.0056 })));
 assert.strictEqual(r.shape, undefined, 'beyond the tolerance');
 assert.ok(G.inspect(2, bounds(pair({ curvature: 0.004 }, { curvature: 0.0054 }))).shape, 'within it');
+// Opposite curves never average to a straight road: above the noise
+// floor of 0.0003 1/m on either side they are no pair, however mild.
+for (const k of [0.0004, 0.0007, 0.00075]) for (const sign of [1, -1]) {
+    r = G.inspect(2, bounds(pair({ curvature: k * sign }, { curvature: -k * sign })));
+    assert.deepStrictEqual([r.shape, r.why], [undefined, 'the ego boundaries bend opposite ways'], 'opposite ' + k);
+}
+assert.strictEqual(G.inspect(2, bounds(pair({ curvature: 0.0012 }, { curvature: -0.0001 }))).why, 'the ego boundaries bend opposite ways');
+r = G.inspect(2, bounds(pair({ curvature: 0.0002 }, { curvature: -0.0002 })));
+assert.strictEqual(r.shape.k, 0, 'both straight within the noise');
+assert.ok(G.inspect(2, bounds(pair({ curvature: 0.0007 }, { curvature: 0 }))).shape, 'one straight, one mild');
+// A boundary without a valid heading cannot be checked against the other.
+for (const side of [0, 1]) for (const angle of [undefined, null, 'x', 2]) {
+    const e = pair(side ? {} : { angle }, side ? { angle } : {});
+    r = G.inspect(2, bounds(e));
+    assert.deepStrictEqual([r.shape, r.why], [undefined, 'an ego boundary has no valid heading'], 'heading ' + angle);
+}
 r = G.inspect(2, bounds(pair({ angle: 0.05 }, { angle: -0.05 })));
 assert.deepStrictEqual([r.shape, r.why], [undefined, 'the ego boundaries disagree in heading']);
 // One boundary, both on one side, a far pair, or no valid start point:
@@ -123,24 +139,57 @@ assert.ok(G.inspect(2, bounds([edge(at(1.8)), Object.assign(edge(at(-1.7)), { mo
 {
     // The sequence itself: learnt, then forward only.
     const p = new G.Progress();
-    const T = (ms) => ({ t: ms });
-    assert.deepStrictEqual([p.step(T(5000), 0), p.step(T(5000), 10), p.step(T(5040), 20), p.step(T(5040), 30), p.step(T(5000), 40),
-        p.step(T(5080), 50), p.step(null, 60)], ['learn', 'dup', 'new', 'dup', 'old', 'new', 'none']);
-    // A jump beyond 2 s ahead is no step of this sequence; a restart (going
-    // back) is taken over at its third forward message, not on a stray one.
-    assert.strictEqual(p.step(T(9000), 70), 'old');
-    assert.deepStrictEqual([p.step(T(100), 80), p.step(T(5120), 90), p.step(T(140), 100), p.step(T(180), 110), p.step(T(220), 120),
-        p.step(T(260), 130)], ['old', 'new', 'old', 'old', 'new', 'new']);
-    // After 1 s of silence, or the provider gone: learnt again.
-    assert.deepStrictEqual([p.step(T(300), 1130), p.step(T(340), 1140)], ['learn', 'new']);
+    const T = (ms) => ({ t: ms }), run = (list, at, key) => list.map((ms, n) => p.step((key || T)(ms), at + n * 10));
+    assert.deepStrictEqual([p.step(T(50000), 0), p.step(T(50000), 10), p.step(T(50040), 20), p.step(T(50040), 30), p.step(T(50000), 40),
+        p.step(T(50080), 50), p.step(null, 60)], ['learn', 'dup', 'new', 'dup', 'old', 'new', 'none']);
+    // A jump beyond 2 s ahead is no step of this sequence, and two of them
+    // are no restart yet; the sequence itself goes on.
+    assert.deepStrictEqual(run([54000, 54040, 50120, 54080], 70), ['old', 'old', 'new', 'old']);
+    // A little below the mark is reordering or a replay, never a restart:
+    // however many of them come, and in whatever order.
+    assert.deepStrictEqual(run([49000, 49040, 49080, 49120, 49160, 49200], 110), ['old', 'old', 'old', 'old', 'old', 'old']);
+    assert.ok(run(Array.from({ length: 200 }, (_, n) => 45000 + n * 20), 170).every((x) => x === 'old'), 'a long run below the mark');
+    assert.strictEqual(p.step(T(50160), 2170), 'new');
+    // A restart far back (more than 10 s): taken over at its third forward
+    // message; a message seen before in between starts that over.
+    assert.deepStrictEqual(run([20000, 20040, 50160, 20080, 20120, 20160, 20200], 2180), ['old', 'old', 'dup', 'old', 'old', 'new', 'new']);
+    // The mark is the new epoch's: nothing at or below it, nor the old epoch again.
+    assert.deepStrictEqual(run([20160, 20200, 20120, 50160, 50120], 2250), ['old', 'dup', 'old', 'old', 'old']);
+    // A changed sync_state is a restart too, with the same three messages.
+    assert.deepStrictEqual(run([19000, 19040, 19080], 2300, (ms) => ({ t: ms, s: 1 })), ['old', 'old', 'new']);
+    // After 1 s of silence: two messages ahead of the mark, three below it.
+    const S = (ms) => ({ t: ms, s: 1 });
+    assert.deepStrictEqual(run([19120, 19160], 3400, S), ['learn', 'new']);
+    assert.deepStrictEqual(run([18000, 18040, 18080, 18120], 4500, S), ['learn', 'learn', 'new', 'new']);
+    // The provider gone: the same. What was seen before the outage is a
+    // replay after it too, in a loop for as long as it likes.
     p.gap();
-    assert.deepStrictEqual([p.step(T(380), 1150), p.step(T(300), 1160), p.step(T(340), 1170)], ['learn', 'learn', 'new']);
+    for (let n = 0; n < 50; ++n) assert.deepStrictEqual(run([18040, 18080, 18120, 19160], 4600 + n * 40, S), ['learn', 'learn', 'dup', 'learn']);
+    assert.deepStrictEqual(run([18160, 18200], 6600, S), ['learn', 'new']);
+    // The review's two patterns on the sequence itself, for both kinds of
+    // stamp: after 99 and 100 were taken, 97 to 100 again in a loop, and
+    // older messages between repeats of the newest.
+    for (const key of [(n) => ({ t: n * 50, s: 0 }), (n) => ({ c: n, t: n * 50 })]) {
+        const w = new G.Progress();
+        let now = 0;
+        const step = (n) => w.step(key(n), now += 50);
+        assert.deepStrictEqual([step(99), step(100)], ['learn', 'new']);
+        assert.deepStrictEqual([97, 100, 98, 100, 99, 100].map(step), ['old', 'dup', 'old', 'dup', 'old', 'dup']);
+        for (let n = 0; n < 100; ++n) assert.deepStrictEqual([97, 98, 99, 100].map(step), ['old', 'old', 'old', 'dup'], 'cycle ' + n);
+        assert.deepStrictEqual([96, 95, 94, 93, 101].map(step), ['old', 'old', 'old', 'old', 'new']);
+        // The same when the newest was never repeated, and when the loop
+        // is all the source sends from its first message on.
+        const v = new G.Progress();
+        now = 0;
+        const go = (n) => v.step(key(n), now += 50);
+        for (let n = 0; n < 100; ++n) assert.deepStrictEqual([97, 98, 99, 100].map(go).filter((x) => x === 'new').length, n ? 0 : 3, 'loop ' + n);
+    }
     // The counter with its timestamp: wraps; one without the other is no step.
     const q = new G.Progress(), C = (c, t) => ({ c, t });
     assert.deepStrictEqual([q.step(C(65534, 100), 0), q.step(C(65535, 150), 10), q.step(C(1, 250), 20), q.step(C(2, 250), 30),
         q.step(C(1, 300), 40), q.step(C(1, 250), 50), q.step(C(300, 400), 60), q.step(C(2, 4294967290), 70), q.step(C(3, 5), 80)],
     ['learn', 'new', 'new', 'old', 'old', 'dup', 'old', 'old', 'old']);
-    assert.deepStrictEqual(G.stampOf(1, { timestamp: { seconds: 7, nanoseconds: 250000000, sync_state: 1 } }), { t: 7250 });
+    assert.deepStrictEqual(G.stampOf(1, { timestamp: { seconds: 7, nanoseconds: 250000000, sync_state: 1 } }), { t: 7250, s: 1 });
     for (const t of [undefined, {}, { seconds: 7 }, { seconds: -1, nanoseconds: 0 }, { seconds: 7, nanoseconds: 1e9 }, { seconds: 7.5, nanoseconds: 0 },
         { seconds: 7, nanoseconds: 0, sync_state: 255 }, { seconds: 7, nanoseconds: 0, sync_state: 'KSTDTIMESTAMPSYNCSTATE_INVALID' }])
         assert.strictEqual(G.stampOf(1, { timestamp: t }), null);
@@ -180,9 +229,28 @@ for (const i of [1, 2]) {
     const next = make();
     assert.strictEqual(shapes.take(i, next, G.inspect(i, next)), true);
     assert.strictEqual(shapes.shape().at, now);
-    // A restart (the stamps go back): not trusted until it has moved
-    // forward three times; a stray old message in between starts that over.
-    tick -= 300;
+    // The review's patterns on the shape: older messages between repeats
+    // of the newest, then the last four in a loop every 50 ms. None is a
+    // shape again, the held one runs out, and the next real one is taken.
+    const recent = [make(), make(), make(), make()];
+    for (const m of recent) { now += 50; assert.strictEqual(shapes.take(i, m, G.inspect(i, m)), true); }
+    for (const n of [0, 3, 1, 3, 2, 3]) { now += 50; assert.strictEqual(shapes.take(i, recent[n], G.inspect(i, recent[n])), false, 'interleaved ' + n); }
+    for (let n = 0; n < 400; ++n) {
+        now += 50;
+        assert.strictEqual(shapes.take(i, recent[n % 4], G.inspect(i, recent[n % 4])), false, 'source ' + i + ' replay ' + n);
+        b.update(shapes.shape(), now);
+    }
+    assert.deepStrictEqual([shapes.shape(), b.state, b.k], [null, 'straight', 0], 'source ' + i + ' after 20 s of replay');
+    now += 50;
+    const fresh = make();
+    assert.strictEqual(shapes.take(i, fresh, G.inspect(i, fresh)), true);
+    // A little back (5 s) without an outage is no restart: never taken.
+    tick -= 100;
+    for (let n = 0; n < 50; ++n) { now += 50; const m = make(); assert.strictEqual(shapes.take(i, m, G.inspect(i, m)), false, 'a small step back'); }
+    tick += 60;
+    // A restart (the stamps go far back): not trusted until it has moved
+    // forward three times.
+    tick -= 3000;
     const taken = [];
     for (let n = 0; n < 4; ++n) { now += 100; const m = make(); taken.push(shapes.take(i, m, G.inspect(i, m))); }
     assert.deepStrictEqual(taken, [false, false, true, true], 'restart of source ' + i);

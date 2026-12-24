@@ -352,7 +352,11 @@ from the ego lane's two boundaries alone: the valid one nearest the ego
 on each side by its start point (pointSegment1, valid, 2 to 6 m apart),
 and only while the two agree (curvature within 0.0015 1/m, heading within
 0.035 rad). A lone boundary, another lane's, or two that bend differently
-give no shape; opposite curves are never averaged into a straight road. While Record road
+give no shape. Opposite curves are never averaged into a straight road:
+once either side is above 0.0003 1/m (a radius under 3.3 km, taken as the
+noise floor below which a sign means nothing; not measured on a car) the
+two must bend the same way. A boundary without a valid heading cannot be
+compared, so the pair gives no shape. While Record road
 geometry is on, the recorder's subscriptions serve instead; never two on
 one event. Road view off: nothing is watched.
 
@@ -369,14 +373,27 @@ which member is.
 Only a new measurement renews the shape, by the source's own progression:
 RoadModel's timestamp (seconds and nanoseconds, not with sync_state
 INVALID), LaneBoundaries' E2E counter together with its timestamp. A
-message is new when it is ahead of the newest one seen (a timestamp by up
-to 2 s; a counter by 1 to 256 with its timestamp ahead). The same stamp
-again renews nothing however often it is delivered, so a cached or
-replayed message lets the shape run out after 400 ms; an older one is
-ignored; one without a usable stamp gives no shape. After the provider
-went away or 1 s without a message the sequence is trusted from its
-second forward message; one that goes back without an outage is taken
-over after three forward messages of the new sequence.
+message is new only when it is a step ahead of the highest one taken (a
+timestamp by up to 2 s; a counter by 1 to 256 with its timestamp ahead).
+The same stamp again renews nothing however often it is delivered, so a
+cached or replayed message lets the shape run out after 400 ms; an older
+one is ignored; one without a usable stamp gives no shape. The last 1024
+stamps of each source are remembered, across outages too: one that comes
+again is a replay, whatever order or loop it comes in, and is never part
+of a new sequence.
+
+A sequence that does not continue the old one is taken over only with
+evidence of a restart, and after forward messages never seen before with
+nothing else between them: after the provider went away or 1 s without a
+message, two of them when it goes on ahead of the old mark and three when
+it starts below it; without an outage, three of them, and only on a jump
+far beyond reordering (a timestamp more than 10 s back, a counter more
+than 1024 back, either ahead by more than a step) or a changed
+sync_state. A little below the mark with none of that is reordering or a
+replay, and nothing is taken until the stream passes the mark: the road
+stays straight meanwhile. A replay of messages older than both 10 s and
+the remembered stamps cannot be told from a restart and would be drawn
+once.
 
 What stops a message is logged with what the car sent there: the field,
 its value, both qualifiers and every mask the check reads (numbers and

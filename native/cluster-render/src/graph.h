@@ -388,6 +388,31 @@ inline bool view_clears_depth(bool in_canvas, bool any_depth, bool drawn_depth)
     return in_canvas ? drawn_depth : any_depth;
 }
 
+/* A pass's depth clear: the one it should have (want) and the one the
+ * renderer took last (on), which changes only when the call that sets it
+ * succeeds. A call refused leaves it due, for the next apply(): a backend
+ * applies it again before it flushes, and a clear that is wanted and still
+ * not on fails that flush (blocks()), since what the pass draws would test
+ * a depth buffer nothing cleared; one only left on costs its clear and
+ * nothing else. */
+struct DepthClear {
+    bool want = false, on = false;
+    bool logged = false;   /* its refusal is in the log: once until it is taken */
+    bool due() const { return want != on; }
+    bool blocks() const { return want && !on; }
+    /* set(want): the renderer's call; true when it took it */
+    template <class Set> bool apply(Set set)
+    {
+        if (!due())
+            return true;
+        if (!set(want))
+            return false;
+        on = want;
+        logged = false;
+        return true;
+    }
+};
+
 /* The bytes an animation's keys take to the renderer: a time and the
  * values, a key. */
 inline uint64_t key_bytes(const Animation &a) { return a.t.size() * (4 + 4 * uint64_t(a.width)); }

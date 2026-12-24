@@ -48,9 +48,10 @@ struct ServiceConfig {
     uint32_t vertex_uniform_vectors = 256, fragment_uniform_vectors = 224;
     /* The frame guard's budgets (frame_guard.h; cluster-render.conf frame_*) */
     FrameGuardConfig frame_guard;
-    /* A canvas rests once nothing moved in it for this long
-     * (Compositor::set_canvas_rest_ms(); cluster-render.conf canvas_rest_ms) */
-    int64_t canvas_rest_ms = 1000;
+    /* A canvas rests once nothing moved in it for this long; 0: never, the
+     * default (experimental: Compositor::set_canvas_rest_ms();
+     * cluster-render.conf canvas_rest_ms) */
+    int64_t canvas_rest_ms = 0;
     std::string socket_path = "/dev/shm/cluster-render/render.sock";
     unsigned socket_mode = 0660;
     std::string socket_group;

@@ -73,6 +73,7 @@ struct FakeView {
     bool visible = false;
     int32_t order = 0;
     int canvas = 0;
+    DepthClear clear;   /* its pass's depth clear, as the RAMSES 19 backend keeps it */
 };
 
 struct FakeCanvas {
@@ -143,6 +144,35 @@ public:
     const int64_t *flush_cost_us = nullptr;
     long write_budget = -1;        /* refuse writes once this many bytes went; -1: never */
     bool fail_flush = false;
+    /* The next calls that set a pass's depth clear are refused (RAMSES's
+     * setClearFlags failing); clear_calls: all of them, refused or not. */
+    int fail_clear_flags = 0, clear_calls = 0;
+    /* A view's depth clear by view_clears_depth(), as the RAMSES 19 backend
+     * sets it: kept only when the call is taken, due again at flush(); the
+     * call that changed what the view draws does not fail for it. */
+    void clear_depth(int view)
+    {
+        auto v = pending.views.find(view);
+        if (v == pending.views.end())
+            return;
+        bool any = false, drawn = false;
+        for (const auto &pk : pending.parts) {
+            const FakePart &p = pk.second;
+            if (p.view != view || p.pivot || !(p.look.depth_test() != DepthFunc::Off || p.look.depth_writes()))
+                continue;
+            any = true;
+            drawn = drawn || (p.visible && p.count > 0 && p.geometry);
+        }
+        v->second.clear.want = view_clears_depth(v->second.canvas != 0, any, drawn && v->second.visible);
+        set_clear(v->second);
+    }
+    bool set_clear(FakeView &v)
+    {
+        return v.clear.apply([this](bool) {
+            clear_calls++;
+            return fail_clear_flags > 0 ? (fail_clear_flags--, false) : true;
+        });
+    }
     bool refuse_textures = false;  /* immutable_texture() refused, as a backend without the format */
     bool refuse_canvases = false;  /* canvas() refused */
     int refuse_pace = 0;           /* pace_canvas() calls refused, from the next */
@@ -329,7 +359,7 @@ public:
     bool show(int quad, bool on) override
     {
         if (pending.views.count(quad))
-            return pending.views[quad].visible = on, true;
+            return pending.views[quad].visible = on, clear_depth(quad), true;
         return has(quad) && (pending.quads[quad].visible = on, true);
     }
     bool order(int quad, int32_t o) override
@@ -401,6 +431,7 @@ public:
         p.look = look;
         p.count = look.instances;
         pending.parts[next] = p;
+        clear_depth(view);   /* refused: again at flush() */
         return next++;
     }
     bool geometry(int part, const Geometry &g) override
@@ -423,6 +454,7 @@ public:
         for (const VertexAttribute &a : kVertexAttributes)
             floats += g.*a.data ? a.width : 0;
         geometry_bytes += (size_t)g.vertices * 4 * floats + (size_t)g.indices * 2;
+        clear_depth(it->second.view);
         return true;
     }
     bool pose(int part, const Pose &p) override
@@ -433,7 +465,10 @@ public:
     void drop_part(int part) override
     {
         stop_on(part);
+        auto it = pending.parts.find(part);
+        const int view = it == pending.parts.end() ? 0 : it->second.view;
         pending.parts.erase(part);
+        clear_depth(view);   /* refused: again at flush() */
     }
     int value(uint32_t width) override
     {
@@ -556,6 +591,7 @@ public:
         it->second.visible = visible;
         it->second.count = count;
         it->second.draws++;
+        clear_depth(it->second.view);
         return true;
     }
     bool parent(int part, int parent) override
@@ -682,6 +718,10 @@ public:
             *clock_us += *flush_cost_us;
         if (fail_flush)
             return false;
+        /* depth clears refused, again; one wanted and not on holds the flush */
+        for (auto &vk : pending.views)
+            if (vk.second.clear.due() && !set_clear(vk.second) && vk.second.clear.blocks())
+                return false;
         make_animations();
         flushed_bytes += written;
         shown = pending;

@@ -631,7 +631,12 @@ public:
      * they follow, played that long ago by the service's clock, none
      * looping or waiting, and no canvas its layers sample moving. The
      * time covers the renderer's clock running behind the head unit's.
-     * 0: canvases never rest. */
+     * 0, the default: canvases never rest. Experimental: the end of an
+     * animation is the service's estimate (when it was made plus its last
+     * key), not the display's own report, so a display behind by more
+     * than this time, or one that stood still, can rest a canvas on a
+     * frame before its last; off until tried on a car. kCanvasRestMs: the
+     * time to try it with. */
     void set_canvas_rest_ms(int64_t ms) { canvas_rest_ms_ = ms; }
     static const int64_t kCanvasRestMs = 1000;
     const FrameGuard *frame_guard(int target) const
@@ -1042,7 +1047,7 @@ private:
     bool instancing_ = true;
     uint32_t vertex_vectors_ = kVertexUniformVectors, fragment_vectors_ = kFragmentUniformVectors;
     FrameGuardConfig guard_cfg_;
-    int64_t canvas_rest_ms_ = kCanvasRestMs;
+    int64_t canvas_rest_ms_ = 0;
     /* What the target's mesh layers but m draw leave of kMaxTargetIndices. */
     uint64_t target_room(const MeshLayer *m) const;
     uint32_t client_parts(uint64_t owner) const;

@@ -1000,6 +1000,8 @@ public:
             if (p.grouped) {
                 views_[p.view].group->removeMeshNode(*p.mesh);
                 p.grouped = false;
+                if (p.depth)
+                    clear_depth(views_[p.view], p.view);
             }
             p.have = false;
             for (const ramses::Resource *r : res)
@@ -1522,6 +1524,14 @@ public:
         if (layout_dirty_)
             relayout();
         settle_animations();
+        /* a depth clear a call refused, again before anything is drawn; a
+         * view that would test depth nothing cleared is not flushed */
+        if (!settle_clears()) {
+            if (!flush_failing_)
+                log_error("ramses: flush %llu: held, a view's depth clear is not on", (unsigned long long)tag);
+            flush_failing_ = true;
+            return false;
+        }
         const ramses::status_t s = scene_->flush(ramses::ESceneFlushMode_Synchronous, tag);
         if (!ok(s) && !flush_failing_)
             log_error("ramses: flush %llu: %s", (unsigned long long)tag, client_.getStatusMessage(s));
@@ -1591,7 +1601,8 @@ private:
         Projection p;
         Pose camera;
         int32_t order = 0, render_order = 0;
-        bool shown = false, offscreen = false, depth = false;
+        bool shown = false, offscreen = false;
+        DepthClear clear;   /* its pass's depth clear (clear_depth()) */
         int surface = 0;
     };
     /* Where quads and views are drawn: the target (canvas 0), or a canvas:
@@ -2109,7 +2120,7 @@ private:
     /* A view clears depth when one of its parts tests it; in a canvas, only
      * while such a part is drawn after the clear (view_clears_depth()): in
      * its render group, the view shown and inside the canvas. */
-    void clear_depth(View &v, int view)
+    bool clear_depth(View &v, int view)
     {
         bool any = false, drawn = false;
         for (const auto &kv : parts_)
@@ -2117,10 +2128,40 @@ private:
                 any = true;
                 drawn = drawn || kv.second.grouped;
             }
-        const bool depth = view_clears_depth(v.surface != 0, any, drawn && v.shown && !v.offscreen);
-        if (depth != v.depth)
-            v.pass->setClearFlags(depth ? ramses::EClearFlags_Depth : ramses::EClearFlags_None);
-        v.depth = depth;
+        v.clear.want = view_clears_depth(v.surface != 0, any, drawn && v.shown && !v.offscreen);
+        return set_clear(v, view);
+    }
+
+    /* The view's pass given the clear it wants; what it has is kept only
+     * when RAMSES took the call. False, and in the log, when it did not.
+     * The call that changed what the view draws does not fail for it (a
+     * part's geometry refused is taken down again): flush() tries again
+     * before anything is drawn, and holds while a clear wanted is not on
+     * (settle_clears()). */
+    bool set_clear(View &v, int view)
+    {
+        ramses::status_t s = ramses::StatusOK;
+        const bool good = v.clear.apply([&](bool on) {
+            s = v.pass->setClearFlags(on ? ramses::EClearFlags_Depth : ramses::EClearFlags_None);
+            return ok(s);
+        });
+        if (!good && !v.clear.logged) {
+            log_error("ramses: view %d: depth clear not turned %s: %s", view, v.clear.want ? "on" : "off",
+                      client_.getStatusMessage(s));
+            v.clear.logged = true;
+        }
+        return good;
+    }
+
+    /* Every depth clear a call refused, again; false while one that is
+     * wanted is still not on (DepthClear::blocks()). */
+    bool settle_clears()
+    {
+        bool good = true;
+        for (auto &kv : views_)
+            if (kv.second.clear.due() && !set_clear(kv.second, kv.first))
+                good = good && !kv.second.clear.blocks();
+        return good;
     }
 
     void destroy_view(View &v)

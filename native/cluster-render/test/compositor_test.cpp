@@ -4343,6 +4343,7 @@ static void paced_canvas_held()
 static void canvas_rest()
 {
     Rig r;
+    r.comp->set_canvas_rest_ms(Compositor::kCanvasRestMs);   /* off unless set (experimental) */
     std::string err;
     CanvasSpec cs;
     cs.w = 256;
@@ -4535,12 +4536,11 @@ static void canvas_rest()
         all = all && kv.second.paced && kv.second.redraws >= 1;
     ok("rest: published again: the canvases made again, drawn and at rest", all);
 
-    /* canvas_rest_ms 0: as before, every frame, and the guard steps */
+    /* as the compositor is made, canvas_rest_ms 0: as before, every frame, and the guard steps */
     Rig q;
     FrameGuardConfig fc;
     fc.gpu_px = 1000000;   /* a 256x128 canvas and its copy every frame are 3.9 Mpx/s */
     q.comp->set_frame_guard(fc);
-    q.comp->set_canvas_rest_ms(0);
     const uint32_t C = q.comp->add_canvas(1, q.panel, cs, &err);
     in.canvas = C;
     q.comp->add_effect(1, q.panel, in, "", kLevelFs, 0, q.now, &err);
@@ -4551,7 +4551,7 @@ static void canvas_rest()
     q.slots.on_shown(0x01000400, q.now);
     q.run(2000);
     FakeGraph *qg = q.g("panel");
-    ok("rest: canvas_rest_ms 0: drawn every frame", qg && qg->shown.canvases.size() == 1 &&
+    ok("rest: off by default (canvas_rest_ms 0): drawn every frame", qg && qg->shown.canvases.size() == 1 &&
                                                         !qg->shown.canvases.begin()->second.paced &&
                                                         q.comp->canvas(C)->every_frame());
     q.run(6000);
@@ -4560,6 +4560,7 @@ static void canvas_rest()
     /* a backend that does not say when its animations end (RAMSES 27): none rests */
     Rig n;
     n.gpu.canvases_rest = false;
+    n.comp->set_canvas_rest_ms(Compositor::kCanvasRestMs);
     const uint32_t D = n.comp->add_canvas(1, n.panel, cs, &err);
     in.canvas = D;
     n.comp->add_effect(1, n.panel, in, "", kLevelFs, 0, n.now, &err);
@@ -4573,6 +4574,67 @@ static void canvas_rest()
     ok("rest: a backend that cannot tell an animation's end: drawn every frame, never asked to rest",
        ng && ng->shown.canvases.size() == 1 && !ng->shown.canvases.begin()->second.paced &&
            ng->shown.canvases.begin()->second.pace_calls == 0);
+}
+
+/* A view's depth clear the renderer refuses to set (RAMSES's
+ * setClearFlags failing): what the pass has is not taken as changed, the
+ * call that drew the part stands (its geometry is not taken down), and the
+ * flush tries again, holding while a clear that is wanted is not on. */
+static void depth_clear_refused()
+{
+    FakeGraph g;
+    CanvasSpec cs;
+    cs.w = 64;
+    cs.h = 32;
+    cs.depth = true;
+    const int c = g.canvas(cs);
+    const int v = g.view_in(c, R(0, 0, 64, 32), Projection(), Pose());
+    g.show(v, true);
+    PartLook look;   /* tests and writes depth */
+    const int p = g.part(v, 1, look);
+    const float pos[9] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
+    const uint16_t idx[3] = {0, 1, 2};
+    Geometry geo;
+    geo.vertices = 3;
+    geo.indices = 3;
+    geo.position = pos;
+    geo.index = idx;
+    const FakeView &fv = g.pending.views[v];
+    ok("depth clear refused: a part without geometry: no clear, none asked for", c && v && p && !fv.clear.on &&
+                                                                                 g.clear_calls == 0);
+    /* the first turning on, refused */
+    g.fail_clear_flags = 1;
+    const bool made = g.geometry(p, geo);
+    ok("depth clear refused: the part keeps its geometry", made && g.pending.parts[p].geometry && g.clear_calls == 1);
+    ok("depth clear refused: the pass is not taken to clear: still wanted, not on",
+       fv.clear.want && !fv.clear.on && fv.clear.due() && fv.clear.blocks());
+    /* refused again at the flush: nothing drawn that would test depth nobody cleared */
+    g.fail_clear_flags = 1;
+    const uint64_t flushes = g.flushes;
+    ok("depth clear refused: tried again at the flush, which is held while it is refused",
+       !g.flush(1) && g.clear_calls == 2 && g.flushes == flushes && !fv.clear.on);
+    ok("depth clear refused: taken at the next flush, which goes out",
+       g.flush(2) && g.clear_calls == 3 && g.flushes == flushes + 1 && fv.clear.on && !fv.clear.due());
+    ok("depth clear refused: and not set again while it is on", g.flush(3) && g.clear_calls == 3);
+    /* turning it off refused: only its cost, the flush goes out and it is tried again */
+    g.fail_clear_flags = 2;
+    const bool hidden = g.part_draw(p, false, 1);
+    ok("depth clear refused: turning it off refused: the part hidden, the pass still taken to clear",
+       hidden && fv.clear.on && !fv.clear.want && !fv.clear.blocks());
+    ok("depth clear refused: a clear left on holds no flush", g.flush(4) && fv.clear.on && g.clear_calls == 5);
+    ok("depth clear refused: off at the next", g.flush(5) && !fv.clear.on && g.clear_calls == 6);
+    /* back on at once when nothing refuses */
+    ok("depth clear refused: on again with the part drawn", g.part_draw(p, true, 1) && fv.clear.on &&
+                                                               g.clear_calls == 7);
+    /* the state alone (graph.h) */
+    DepthClear d;
+    int calls = 0;
+    d.want = true;
+    ok("depth clear state: a refused call changes nothing", !d.apply([&](bool) { return calls++, false; }) && !d.on &&
+                                                               d.due() && d.blocks());
+    ok("depth clear state: a call taken is kept, and not made twice",
+       d.apply([&](bool on) { return calls++, on; }) && d.on && d.apply([&](bool) { return calls++, false; }) &&
+           calls == 2);
 }
 
 /* An effect layer's shaders are counted against the display's uniform
@@ -4753,6 +4815,7 @@ int main()
     unchanged_uniforms();
     paced_canvas_held();
     canvas_rest();
+    depth_clear_refused();
     /* a mesh layer's depth clear (graph.h): on the target whenever a part
      * tests depth; in a canvas only while such a part is drawn */
     ok("depth clear: on the target with a depth part, drawn or not",

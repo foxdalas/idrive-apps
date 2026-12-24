@@ -1053,7 +1053,10 @@ it never reads a picture not drawn yet.
   A canvas without `once` is drawn each frame only while a layer drawn on
   screen samples it, directly or through layers drawn in other canvases;
   the rest of the time the display skips it, keeping its last picture.
-- **At rest:** a canvas without `once` shows at every frame what its
+- **At rest** (experimental, off by default: `canvas_rest_ms` 0 in
+  cluster-render.conf, and every canvas without `once` is drawn every
+  frame; what follows is with it above 0)**:** a canvas without `once`
+  shows at every frame what its
   layers are then, animations included, and the service has the display
   draw it only when that can differ from the frame before. While nothing
   in it moves by itself, it rests: drawn in the flushes that change
@@ -1063,9 +1066,12 @@ it never reads a picture not drawn yet.
   of a value such a layer follows, while a layer drawn in it has `time` 1
   or a looping animation, while an animation waits for its keys, and
   while a canvas its layers sample is drawn every frame; it rests again
-  `canvas_rest_ms` (cluster-render.conf, 1000) after the last key of the
+  `canvas_rest_ms` after the last key of the
   last of them, by the head unit's clock, and is drawn once more 2 s
-  later (the display plays animations on its own clock). Nothing changes
+  later (the display plays animations on its own clock and does not
+  report their end: a display further behind than that, or one that
+  stood still, can be left on an earlier frame until the next change,
+  which is why this is off until tried on a car). Nothing changes
   for a client: the picture is the one drawn every frame, and `once`
   still means that animations and `time` do not move the canvas. With
   `canvas_rest_ms` 0, and on iDrive 8, no canvas rests.

@@ -248,7 +248,7 @@ async function arbitration(h, ctx, host, states, other) {
     assert.notStrictEqual(maps.state[old], 'shown');
     app.c.drop(second);
     await until(() => h.drawn(), 'position after other app', 5000);
-    clearInterval(h.tickTimer); // deliberate producer freeze with the socket still open
+    clearTimeout(h.tickTimer); // deliberate producer freeze with the socket still open
     h.client.once('disconnected', () => { h.client.close(); });
     await until(() => !h.client.ready, 'heartbeat withdrawal', 4000);
     assert(host.log().includes('G65 HUD heartbeat expired'));
@@ -429,7 +429,7 @@ async function context030(h, ctx, host) {
         await until(() => h.programme.road && h.pictures.has('turn'), 'traffic resumes');
         const row = h.pictures.get('row').ref;
         clearInterval(interval);
-        clearInterval(h.tickTimer);
+        clearTimeout(h.tickTimer);
         // The 3D road has no renderer lease of its own yet (a renderer
         // feature the scene needs): a stalled producer keeps it until the
         // full heartbeat expiry below.

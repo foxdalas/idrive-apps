@@ -420,6 +420,6 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
         s.recordGeometry(false);
         assert.strictEqual(s.geometry, null);
         s.stop();
-        console.log('PASS road recording v2: Legacy pairs, exact mask counts, RoadOutput offer, map curvature, speed limit, form, rate and subscriptions');
+        console.log('PASS road recording v3: Legacy pairs, clothoids, exact mask counts, RoadOutput offer, map curvature, speed limit, form, rate and subscriptions');
     });
 }

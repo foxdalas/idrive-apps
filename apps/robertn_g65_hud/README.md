@@ -293,7 +293,7 @@ curve16 record every 900 ms cannot carry them. With an older renderer
 none are sent and the rest of the recording is unchanged. Everything here
 is collected and logged; nothing of it is drawn or decided on. A record
 is integers separated by commas, the first its type, at most 24 of them
-and 128 bytes. -1 means "not there". No coordinates, link or object IDs,
+and 128 bytes. -1 means "not there". No geographic coordinates, link or object IDs,
 offsets or names are read into a record.
 
 | Type | What | Fields after the type |

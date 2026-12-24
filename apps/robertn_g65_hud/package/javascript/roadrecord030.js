@@ -8,7 +8,7 @@
 // commas, the first its type, at most 24 of them and 128 bytes, one
 // record every GEO_MS at the soonest (the renderer takes one per 140 ms
 // and checks the same form). Numbers only, as the car sent them or
-// counted here: no coordinates, link or object IDs, offsets or names.
+// counted here: no geographic coordinates, link or object IDs, offsets or names.
 // -1 is "not there" wherever a raw value or code is expected.
 //
 //  1  LaneBoundariesLegacy, the ego lane's left and right boundary of one

@@ -16,7 +16,11 @@ controller both work. mgu-render stays optional: the page needs
 mgu-render with its wide page layout, touch routing and images, and
 without them, or whenever the renderer stops, reports an error or does
 not confirm the page, the app opens the familiar settings list, which
-stays under About → Classic list.
+stays under About → Classic list. The page is light on the head unit:
+its picture of the head-up display redraws and sends only the part a
+change touches (a tenth to a fifth of it for one setting or a new
+distance), and each frame of its motion takes a quarter of the work to
+build.
 
 ## 0.4.0
 

@@ -11,7 +11,7 @@ const os = require('os');
 const { setup, wait, until, toFront } = require('./settings_harness');
 const { CAPS } = require('./settings_fake');
 const View = require('../package/javascript/settings/view');
-const { TILT } = require('../package/javascript/settings/page');
+const { TILT, PIX } = require('../package/javascript/settings/page');
 
 const center = (hit) => [hit.x + hit.w / 2, hit.y + hit.h / 2];
 const tap = async (h, x, y) => {
@@ -325,7 +325,7 @@ async function confirmation() {
         const h = await setup({ confirmMs: 150 });
         h.server.opts.silentShow = true;
         h.page.visible(true);
-        await until(() => h.server.client.shown, 'shown');
+        await until(() => h.server.clients[0].shown, 'shown');  // the first connection: a late poll may find the page reconnected
         assert.strictEqual(h.events.fallback.length, 0);
         await until(() => h.events.fallback.length === 1, 'confirmation timeout', 1000);
         assert(!h.page.available && !h.page.shown, 'the tile opens the list until offered again');
@@ -333,12 +333,13 @@ async function confirmation() {
     }
     // Confirmed but covered (on screen, not in front): no timeout.
     {
-        const h = await setup({ confirmMs: 150 });
+        // A window long enough that a loaded host still answers within it.
+        const h = await setup({ confirmMs: 600 });
         h.server.opts.silentShow = true;
         h.page.visible(true);
-        await until(() => h.server.client.shown, 'shown');
+        await until(() => h.server.clients[0].shown, 'shown');
         h.server.state(null, { onScreen: 1, front: 0 });
-        await wait(400);
+        await wait(900);
         assert.strictEqual(h.events.fallback.length, 0, 'covered is no timeout');
         assert(h.page.available && h.page.shown && !h.page.grabbed);
         await h.close();
@@ -364,7 +365,67 @@ async function confirmation() {
     console.log('PASS settings page: offered only after X_STATE confirms the wide layout; a showing the renderer never confirms falls back, a covered one does not');
 }
 
+// The preview is uploaded in parts: a pixmap's first picture whole, then
+// only the rectangles whose content changed, and nothing when the pixmap
+// already holds the picture. Whatever was sent, the pixmap shown holds
+// exactly the whole picture drawn afresh.
+async function previewParts() {
+    const Preview = require('../package/javascript/settings/preview');
+    const { Art030 } = require('../package/javascript/art030');
+    const art = new Art030();
+    const h = await setup();
+    const c = h.server.client, page = h.page, whole = Preview.W * Preview.H * 4;
+    page.visible(true);
+    await toFront(h);
+    await until(() => c.frames > 0 && page.front, 'shown');
+    const check = async (what) => {
+        await h.still();
+        const slot = page.previewState.slot;
+        const want = Preview.render(art, Preview.model((k) => h.settings.get(k), null, page.demoCall));
+        assert(Buffer.from(c.res.pixmaps.get(PIX.PREVIEW[slot]).d).equals(Buffer.from(want.buffer)), what + ': the shown pixmap is the whole picture');
+        return slot;
+    };
+    const step = async (what, change) => {
+        const n = c.pixels.length;
+        change();
+        const slot = await check(what);
+        return c.pixels.slice(n).map((s) => { assert.strictEqual(s.id, PIX.PREVIEW[slot], what + ': sent to the incoming pixmap'); return s; });
+    };
+    assert.strictEqual(await check('first'), 0);
+    const first = c.pixels.filter((s) => s.id === PIX.PREVIEW[0]);
+    assert.deepStrictEqual(first.map((s) => s.rects), [[[0, 0, Preview.W, Preview.H]]], 'the first picture goes whole');
+    let sent = await step('lanes off', () => h.settings.set('lanes', false));
+    assert.deepStrictEqual(sent.map((s) => s.rects), [[[0, 0, Preview.W, Preview.H]]], 'the second pixmap\'s first picture goes whole');
+    sent = await step('lanes on', () => h.settings.set('lanes', true));
+    assert.deepStrictEqual(sent, [], 'a picture the pixmap already holds is not sent again');
+    const R = Preview.RECT, rect = (r) => [r.x, r.y, r.w, r.h];
+    sent = await step('no street name', () => h.settings.set('street', false));
+    assert.deepStrictEqual(sent.map((s) => s.rects), [[rect(R.turn), rect(R.row)]], 'only the turn card and the lane row differ from the lanes-off picture');
+    sent = await step('no bar', () => h.settings.set('laneBargraph', false));
+    assert.deepStrictEqual(sent.map((s) => s.rects), [[rect(R.turn), rect(R.row)]]);
+    sent = await step('no next junction', () => h.settings.set('laneSecondRow', false));
+    assert.deepStrictEqual(sent.map((s) => s.rects), [[rect(R.row)]], 'lane settings alone: the lane row alone');
+    assert(sent[0].bytes < whole / 10, 'a lane row is a tenth of the picture: ' + sent[0].bytes);
+    sent = await step('road view', () => h.settings.set('roadView', true));
+    assert.deepStrictEqual(sent.map((s) => s.rects), [[rect(R.context), rect(R.row)]], 'the road, and the lane row over the picture from two changes ago');
+    // The HUD off empties every part; on again, the other pixmap still holds the picture.
+    sent = await step('off', () => h.settings.set('projection', false));
+    assert.deepStrictEqual(sent.map((s) => s.rects), [[rect(R.dock), rect(R.turn), rect(R.context), rect(R.row)]], 'off clears the parts');
+    sent = await step('on', () => h.settings.set('projection', true));
+    assert.deepStrictEqual(sent, []);
+    // A new connection starts with new pixmaps: whole pictures again.
+    h.server.drop();
+    await until(() => h.server.connections === 2 && page.available, 'reconnected');
+    page.visible(true);
+    const c2 = h.server.client;
+    await until(() => c2.pixels.some((s) => s.id === PIX.PREVIEW[0]), 'preview sent anew');
+    assert.deepStrictEqual(c2.pixels.filter((s) => s.id === PIX.PREVIEW[0])[0].rects, [[0, 0, Preview.W, Preview.H]]);
+    await h.close();
+    console.log('PASS settings page: the preview is sent in parts, each only when the pixmap does not hold it, and always adds up to the whole picture');
+}
+
 (async () => {
+    await previewParts();
     await errors();
     await staleFront();
     await confirmation();

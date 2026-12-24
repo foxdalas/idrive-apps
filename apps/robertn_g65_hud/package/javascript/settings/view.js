@@ -29,7 +29,11 @@ function rowY(i) { return ROWS.y + i * (ROWS.h + ROWS.gap); }
 function navY(i) { return NAV.y + i * (NAV.item + NAV.gap); }
 
 // The segmented control of a choice row: its options' boxes.
+const segmentsOf = new WeakMap();
 function segments(faces, row) {
+    return segmentsOf.get(row) || (segmentsOf.set(row, segmentsNow(faces, row)), segmentsOf.get(row));
+}
+function segmentsNow(faces, row) {
     const face = faces.medium;
     const widths = row.options.map((o) => Math.ceil(F.measure(face, o.label)) + 2 * SEG.pad);
     const total = widths.reduce((a, b) => a + b, 0) + 2 * SEG.inner;

@@ -214,12 +214,28 @@ class ClusterRender extends EventEmitter {
             }
         }
     }
+    // Every message goes out through here, in order. What one turn of
+    // the event loop writes (a tick's heartbeat, scene updates and
+    // texture) leaves in one write to the socket when the turn ends, not
+    // one system call and one renderer wake-up a message.
+    _write(m) {
+        const sock = this.sock;
+        if (sock.cork && this.corked !== sock) {
+            sock.cork();
+            this.corked = sock;
+            process.nextTick(() => {
+                if (this.corked === sock) this.corked = null;
+                if (!sock.destroyed) sock.uncork();
+            });
+        }
+        if (!sock.write(m)) this.blocked = true;
+    }
     _send(obj) {
         if (!this.sock || this.sock.destroyed) return;
         const b = Buffer.from(JSON.stringify(obj));
         const m = header(0x4a, b.length);
         b.copy(m, 5);
-        if (!this.sock.write(m)) this.blocked = true;
+        this._write(m);
     }
     heartbeat(quiet, state, traffic, road, camera, lanes) {
         // Never skip the lease renewal behind a texture: it is a few
@@ -268,7 +284,7 @@ class ClusterRender extends EventEmitter {
                 // A heartbeat renews the lease too: none needed after one.
                 if (this.expiredEpoch !== null || !this.sock || this.sock.writableLength > 1024 * 1024 ||
                     Date.now() - this.renewed < REFRESH_MS / 2) return;
-                if (!this.sock.write(REFRESH)) this.blocked = true;
+                this._write(REFRESH);
             }, Math.min(REFRESH_MS, Math.floor(this.lease * 0.4)));
             if (this.refreshTimer.unref) this.refreshTimer.unref();
         } else if (!on && this.refreshTimer) {
@@ -354,7 +370,7 @@ class ClusterRender extends EventEmitter {
         if (this.blocked && this.backlog() > SCENE_BACKLOG) return false;
         const m = header(type, body.length);
         body.copy(m, 5);
-        if (!this.sock.write(m)) this.blocked = true;
+        this._write(m);
         return true;
     }
     /** Bytes written but not yet taken by the socket. */
@@ -397,7 +413,7 @@ class ClusterRender extends EventEmitter {
             l.pending = false;
             if (!m) continue;
             l.sent = l.image;
-            if (!this.sock.write(m)) this.blocked = true;
+            this._write(m);
         }
     }
     opacity(ref, opacity) {

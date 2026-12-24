@@ -165,4 +165,21 @@ for (const animate of [true, false]) {
     assert.strictEqual(c.heartbeat(true, 'context', true, 'vehicles', 'empty', {}), false, 'a reader that stopped is not flooded');
     c.sock = null;
 }
-console.log('PASS playout leases, bounded interpolation and dry spells, outage gate, drift and steps, heartbeat behind textures');
+// What one turn of the event loop writes leaves in one socket write, in order.
+(async () => {
+    const c = new ClusterRender('/nonexistent');
+    const log = [];
+    c.g65 = true;
+    c.sock = { destroyed: false, writableLength: 0, cork: () => log.push('cork'), uncork: () => log.push('uncork'),
+        write: (m) => { log.push(JSON.parse(m.toString('utf8', 5)).op); return true; } };
+    c.heartbeat(true, 'context', true, 'vehicles', 'empty', {});
+    c.send({ op: 'value', ref: 3, v: '1 2 3 4' });
+    c.send({ op: 'drop', ref: 4 }, true);
+    assert.deepStrictEqual(log, ['cork', 'hud_alive', 'value', 'drop']);
+    await new Promise((r) => process.nextTick(r));
+    c.send({ op: 'value', ref: 3, v: '1 2 3 5' });
+    await new Promise((r) => setImmediate(r));
+    assert.deepStrictEqual(log, ['cork', 'hud_alive', 'value', 'drop', 'uncork', 'cork', 'value', 'uncork']);
+    c.sock = null;
+    console.log('PASS playout leases, bounded interpolation and dry spells, outage gate, drift and steps, heartbeat behind textures, one write a turn');
+})().catch((e) => { console.error(e); process.exit(1); });

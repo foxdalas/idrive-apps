@@ -18,6 +18,13 @@ without them, or whenever the renderer stops, reports an error or does
 not confirm the page, the app opens the familiar settings list, which
 stays under About → Classic list.
 
+Experimental Road view can bend its road. When the car reports a valid
+lane shape, the road, the lanes, the cars and the ACC and lane cues
+follow it smoothly, and the road eases back to straight when the shape
+stops being valid. On cars that report no valid shape the road stays
+straight as before, and the app's log now names the field and the value
+the car sent instead.
+
 ## 0.4.0
 
 Experimental Road view uses fresh driver assistance signals for lane

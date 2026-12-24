@@ -9,6 +9,7 @@
 const { Scene3D } = require('./scene');
 const { SceneTypes } = require('./scenetype');
 const { DynamicRoad } = require('./dynamic');
+const { RoadBend } = require('./bend');
 const state030 = require('./state030');
 const { laneChange030, arrow } = require('./lateral');
 const { laneLayerVisible } = require('../drivingview030');
@@ -131,6 +132,7 @@ class Drive3D {
         this.scene = new Scene3D(client, log);
         this.types = new SceneTypes();
         this.road = new DynamicRoad(this.scene.gaps);
+        this.bend = new RoadBend();
         this.off = null;
         this.retryAt = 0;
         this.expired = null;
@@ -173,6 +175,8 @@ class Drive3D {
         this.streetVisible = false;
         this.laneLayer = false;
         this.road.reset();
+        this.bend.reset();
+        this.scene.unbend();
     }
     // The renderer is there (hello carries g65): the scene is built when
     // first wanted.
@@ -246,7 +250,9 @@ class Drive3D {
     // (its sample's), on
     // (the road view is wanted), turn, metres (to the turn), routing,
     // final (metres to a drive's destination, or null), projected,
-    // warning (0..100 or null), speed }. now: monotonic ms.
+    // warning (0..100 or null), speed, geometry (the newest valid lane
+    // clothoid, geometry030.js shape(), or null: the road is straight) }.
+    // now: monotonic ms.
     frame(i, now) {
         try {
             this._frame(i, now);
@@ -343,10 +349,29 @@ class Drive3D {
             dynamicActive: adas, adas, laneLayer: this.laneLayer, lateralWarning: false, guidance: !!i.routing,
             mppOnRoute: adas }, now) || this.types.tick(now);
         if (out) {
+            // A road that comes back starts straight: the bend it went
+            // out with (kept through its fade) is not this road's.
+            if (this.type === 'EMPTY' && out.type !== 'EMPTY') {
+                this.bend.reset();
+                sc.straighten(now);
+            }
             this.lastOut = out;
             this.type = out.type;
             sc.sceneType(out, now);
             if (out.type !== 'DYNAMIC') this.road.reset();
+            // The generic road is straight (sceneType set the pose).
+            if (out.type === 'STATIC' || out.type === 'BASIC') this.bend.reset();
+        }
+        // The bend of the dynamic road, from a valid lane clothoid only:
+        // filtered every tick, sent when it moved. Without one (never
+        // valid, stale, rejected) it holds briefly, then eases to straight.
+        // It moves vertices ahead of the ego and nothing else: what shows,
+        // in which colour and when the view withdraws never depends on it.
+        if (r && (this.type === 'DYNAMIC' || this.type === 'TRANSIENT')) {
+            const move = this.bend.update(i.geometry || null, now);
+            // The rows in short pieces before the first bend reaches them.
+            if (this.bend.split && !this.road.split) sc.dynamic(this.road.update(r, this.bend), now);
+            if (move) sc.bend(move.k, move.ms, now);
         }
         this.wanted = this.type !== 'EMPTY';
         // A new 030 sample (its stamp): the road, lanes, objects, states.
@@ -368,7 +393,7 @@ class Drive3D {
             this.sample = stamp;
             this.sampleDyn = this.type === 'DYNAMIC';
             this.cueKey = cueKey;
-            if (fresh && (this.type === 'DYNAMIC' || this.type === 'TRANSIENT')) sc.dynamic(this.road.update(r));
+            if (fresh && (this.type === 'DYNAMIC' || this.type === 'TRANSIENT')) sc.dynamic(this.road.update(r, this.bend), now);
             const main = who[0];
             sc.carpet.update({ keepDistance: r && r.acc ? kd0 : 'OFF', lateral: lat, scene: this.type, mask,
                 target: main ? { x: main.x, egoLane: true } : null, stopLine: null, path: null, cut }, now);

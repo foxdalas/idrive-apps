@@ -32,12 +32,30 @@ vec3 g65ViewDir(vec3 q, float b) {
     return vec3(-q.z, q.y * cb - q.x * sb, q.y * sb + q.x * cb);
 }
 `;
-// The road's place: u_pose = (ego x, −ego y, −heading°, 0) in the scene
-// plane; the road is moved by the ego point, then turned about it.
+// The road's place: u_pose = (ego x, −ego y, −heading°, bend) in the scene
+// plane; the road is moved by the ego point, bent ahead of it, then turned
+// about it. The bend (bend.js; 1/m, left positive, 0: none) takes the road
+// frame as arc length and offset along a circle through the ego: a point d
+// metres ahead and n to the left goes to the arc's point at d, n along its
+// normal. Past G65_BEND_MAX radians of turn the road runs on straight, so
+// it never curls back. Behind the ego nothing bends.
 const POSE = `
 uniform vec4 u_pose;
+const float G65_BEND_MAX = 1.0;
+float g65Sinc(float x) { return abs(x) < 0.001 ? 1.0 - x * x / 6.0 : sin(x) / x; }
+// How far the bend turns the road at road-frame x (radians, as u_pose.z turns it).
+float g65BendTurn(float x) {
+    return u_pose.w * clamp(-(x + u_pose.x), 0.0, G65_BEND_MAX / max(abs(u_pose.w), 1e-9));
+}
 vec3 roadToScene(vec3 v) {
     vec2 q = v.xz + u_pose.xy;
+    float k = u_pose.w, d = -q.x;
+    if (k != 0.0 && d > 0.0) {
+        float dc = min(d, G65_BEND_MAX / abs(k)), a = k * dc, h = g65Sinc(0.5 * a);
+        float sa = sin(a), ca = cos(a);
+        vec2 f = vec2(dc * g65Sinc(a), 0.5 * k * dc * dc * h * h) + (d - dc) * vec2(ca, sa) + q.y * vec2(-sa, ca);
+        q = vec2(-f.x, f.y);
+    }
     float r = radians(u_pose.z), c = cos(r), s = sin(r);
     return vec3(q.x * c + q.y * s, v.y, -q.x * s + q.y * c);
 }

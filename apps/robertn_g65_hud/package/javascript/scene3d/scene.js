@@ -108,7 +108,7 @@ class Scene3D {
         const a = this.adapter;
         this.sent = new Map();
         this.camVal = a.value('vec4', this.state.camera);
-        this.poseVal = a.value('vec4', [this.state.pose[0], this.state.pose[1], this.state.pose[2], 0]);
+        this.poseVal = a.value('vec4', [this.state.pose[0], this.state.pose[1], this.state.pose[2], this.state.bend || 0]);
         this.brightVal = a.value('float', [this.state.brightness]);
         // The G65 driving frame (PROTOCOL.md "Canvas passes"): R the road,
         // D what drives over it, in R's buffers.
@@ -212,9 +212,11 @@ class Scene3D {
         if (this.built) this.adapter.animate(this.camVal, 1, keys);
     }
     // Road pose in scene terms (Px, Pz, θ°), moved to over ms linearly.
+    // The road is straight again at once.
     pose(p, ms) {
         const from = this.state.pose;
         this.state.pose = p;
+        this.unbend();
         if (!this.built) return;
         if (ms > 0) this.adapter.animate(this.poseVal, 1, anim.linear(from.concat([0]), p.concat([0]), ms));
         // At once: a one-key animation replaces any running one (a stop
@@ -223,13 +225,58 @@ class Scene3D {
     }
     // A dynamic road update (dynamic.js): new rows and/or the pose,
     // interpolated by the renderer along the given keys.
-    dynamic(u) {
+    dynamic(u, now) {
         if (u.model) this.road(u.model);
         if (!u.pose) return;
         const p = u.pose;
-        if (!p.keys) return this.pose(p.pose, 0);
         this.state.pose = p.pose;
-        if (this.built) this.adapter.animate(this.poseVal, 1, p.keys.map((k) => k.concat([0])));
+        // A bent road: the pose and the bend share the value, so its keys
+        // carry both from where each is.
+        if (this.bendTrack) {
+            this.poseTrack = { keys: p.keys || [[0].concat(p.pose)], start: now };
+            return this._poseSend(now);
+        }
+        this.poseTrack = null;
+        if (!this.built) return;
+        if (!p.keys) return this.adapter.animate(this.poseVal, 1, [[0].concat(p.pose, [0])]);
+        this.adapter.animate(this.poseVal, 1, p.keys.map((k) => k.concat([0])));
+    }
+    // The road's bend (bend.js; 1/m, left positive) moved to k over ms
+    // linearly from where it is: u_pose.w, which every road-frame shader
+    // bends by (glsl.js roadToScene).
+    bend(k, ms, now) {
+        const from = this._bendAt(now);
+        this.bendTrack = { keys: anim.linear([from], [k], ms), start: now };
+        this.state.bend = k;
+        this._poseSend(now);
+    }
+    // Straight at once, where the pose is.
+    straighten(now) {
+        if (!this.bendTrack && !this.state.bend) return;
+        this.bendTrack = { keys: [[0, 0]], start: now };
+        this._poseSend(now);
+        this.unbend();
+    }
+    // Straight, with nothing sent: whoever sets the pose next sends it.
+    unbend() {
+        this.bendTrack = this.poseTrack = null;
+        this.state.bend = 0;
+    }
+    _bendAt(now) {
+        const b = this.bendTrack;
+        return b ? anim.sample(b.keys, now - b.start)[0] : this.state.bend || 0;
+    }
+    // One animation of the pose value from both tracks: a key wherever
+    // either has one left.
+    _poseSend(now) {
+        if (!this.built) return;
+        const P = this.poseTrack || { keys: [[0].concat(this.state.pose)], start: now };
+        const B = this.bendTrack, tp = now - P.start, tb = now - B.start;
+        const times = new Set([0]);
+        for (const k of P.keys) if (k[0] > tp) times.add(Math.round(k[0] - tp));
+        for (const k of B.keys) if (k[0] > tb) times.add(Math.round(k[0] - tb));
+        this.adapter.animate(this.poseVal, 1, Array.from(times).sort((a, b) => a - b)
+            .map((t) => [t].concat(anim.sample(P.keys, tp + t), anim.sample(B.keys, tb + t))));
     }
     // Road brightness (Part C §5.1) towards `to` over ms, from where it is.
     brightness(to, ms, now) {

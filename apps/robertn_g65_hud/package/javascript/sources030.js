@@ -5,7 +5,7 @@
 const fields = require('./hud/fields030.json');
 const { mono } = require('./nav');
 const VehicleState = require('./vehicle_state');
-const { Geometry } = require('./geometry030');
+const { Geometry, RoadShape } = require('./geometry030');
 const { Traffic030 } = require('./traffic030');
 const DV = require('./drivingview030');
 
@@ -108,6 +108,28 @@ class Sources030 {
             this.geometry = null;
         }
         this.street();
+        this._shape();
+    }
+    // The lane clothoid the 3D road bends by (scene3d/bend.js), watched
+    // only while the scene wants it: by the recorder's subscriptions while
+    // it records, else by RoadShape's own; never both.
+    roadShape(enabled) {
+        this.shapeWanted = !!enabled;
+        this._shape();
+    }
+    _shape() {
+        const own = !!(this.shapeWanted && !this.geometry);
+        if (own && !this.shapeWatch) this.shapeWatch = new RoadShape({ now: this.now, log: this.ctx.log,
+            watch: (name, instance, handlers, reset, periodic, up) => this.watch(name, instance, handlers, reset, periodic, up) });
+        if (!own && this.shapeWatch) {
+            this.shapeWatch.close();
+            this.shapeWatch = null;
+        }
+    }
+    // The newest valid shape, or null.
+    shape() {
+        const g = this.shapeWanted && (this.geometry || this.shapeWatch);
+        return g ? g.shape() : null;
     }
     // What the geometry recorder watches through: its roadSegmentUpdate
     // also feeds the 3D scene's street type, so the event has one
@@ -115,7 +137,7 @@ class Sources030 {
     // replaces the array.
     recorder() {
         const self = this, d = this.view030, road = DV.IFACE.road, event = DV.EVENT.street;
-        return { now: this.now, get subs() { return self.subs; }, watch: (name, instance, handlers, reset, periodic, up) => {
+        return { now: this.now, log: this.ctx && this.ctx.log, get subs() { return self.subs; }, watch: (name, instance, handlers, reset, periodic, up) => {
             if (name !== road || !handlers[event]) return this.watch(name, instance, handlers, reset, periodic, up);
             const own = handlers[event];
             return this.watch(name, instance, Object.assign({}, handlers, { [event]: (v) => { own(v); d.shared(v); } }),
@@ -235,6 +257,7 @@ class Sources030 {
         };
     }
     stop() {
+        this.shapeWanted = false;
         this.recordGeometry(false);
         this.stopped = true;
         this.vehicle.stop();

@@ -86,6 +86,15 @@ const REFRESH = (() => {
 // The reason the service gives for an update it refuses while the lease
 // has lapsed.
 const LAPSED = /^the 3D lease lapsed/;
+// hud_alive fields left out where the service reads an absent field the
+// same as this value (server.cpp on_json, 0.11.9 on): flags it compares
+// with "1", lane strings and bars with their defaults, and a counter
+// after gaps (a counter set is read once gaps is there, a missing one
+// as 0). lane_idx stays: an absent one drops the index from the log.
+const ALIVE_DEFAULT = { mirror_diff: 0, trend: 'missing', lane_pos: 'missing', bar_min: -1, bar_max: -1, lane_rows: 0,
+    jumps: 0, late: 0, switches: 0, losses: 0, withdrawals: 0, cautions: 0, rejected: 0 };
+// Kept by the app, never read by the service.
+const ALIVE_UNREAD = new Set(['holds']);
 
 class ClusterRender extends EventEmitter {
     constructor(app, path) {
@@ -218,8 +227,22 @@ class ClusterRender extends EventEmitter {
         // stopped reading altogether.
         if (!this.g65 || !this.sock || this.sock.writableLength > 1024 * 1024) return false;
         this.renewed = Date.now();
-        this._send(Object.assign({ op: 'hud_alive', quiet: quiet ? 1 : 0, state, traffic: traffic ? 1 : 0, road, camera },
-            this._over(), lanes));
+        // Only what the service reads: about half the bytes, 10 times a
+        // second while the road moves.
+        const m = { op: 'hud_alive' };
+        if (quiet) m.quiet = 1;
+        m.state = state;
+        if (traffic) m.traffic = 1;
+        m.road = road;
+        m.camera = camera;
+        Object.assign(m, this._over());
+        if (lanes) {
+            for (const k of Object.keys(lanes)) {
+                const v = lanes[k];
+                if (!ALIVE_UNREAD.has(k) && !(Object.prototype.hasOwnProperty.call(ALIVE_DEFAULT, k) && ALIVE_DEFAULT[k] === v)) m[k] = v;
+            }
+        }
+        this._send(m);
         return true;
     }
     // The 3D scene's own objects: a ref from the shared counter whose

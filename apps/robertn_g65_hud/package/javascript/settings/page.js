@@ -451,9 +451,11 @@ class SettingsPage extends EventEmitter {
             now.press = 'blocked';
         }
     }
+    // An accepted movement blocks the button until it is back at 0, also
+    // from neutral: a press starting in the same event as a turn or tilt
+    // is part of that movement, not a click.
     _ccuStray(now) {
-        if (now.press !== 'armed') return;
-        if (this.press && this.press.controller) this._cancelPress();
+        if (now.press === 'armed' && this.press && this.press.controller) this._cancelPress();
         now.press = 'blocked';
     }
     _ccuTilt(now, tilt) {

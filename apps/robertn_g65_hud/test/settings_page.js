@@ -169,6 +169,13 @@ async function controller() {
         await ev(knob, 0, 10); await ev(knob, 0, 0);
         assert.strictEqual(h.settings.get('navDirections'), was, 'exactly one option step, the release added none');
         assert.notStrictEqual(once, undefined);
+        // Press and tilt starting in the same event: only the tilt acts.
+        {
+            const m = h.settings.changes.length;
+            await ev(knob, 1, 4); await ev(knob, 1, 0); await ev(knob, 0, 0);
+            assert.strictEqual(h.settings.changes.length, m + 1, 'press starting with a tilt: one write');
+            await ev(knob, 0, 10); await ev(knob, 0, 0);
+        }
         // Release and tilt in the same event: only the tilt acts.
         const n = h.settings.changes.length;
         await ev(knob, 1, 0); await ev(knob, 0, 4); await ev(knob, 0, 0);
@@ -223,6 +230,13 @@ async function controller() {
         await ev(knob, 1, 0); await ev(knob += 1, 15, 0); await ev(knob, 0, 0);
         assert.strictEqual(h.settings.changes.length, n, 'turn and invalid while held: no change');
         await ev(knob -= 2, 0, 0);
+    }
+    // A press starting in the same event as a turn is a move, not a click.
+    {
+        const n = h.settings.changes.length;
+        await ev(knob += 1, 1, 0); await ev(knob, 0, 0);
+        assert.strictEqual(h.settings.changes.length, n, 'turn and press together: no change');
+        await ev(knob -= 1, 0, 0);
     }
     // A turn in the same event as the release is a move, not a click.
     {

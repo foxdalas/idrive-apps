@@ -315,6 +315,27 @@ assert(notes.some((n) => /drivingview: hoo arrives every \d+ ms/.test(n)), 'noti
     hs.street(road(70000));
     assert.strictEqual(s.view().street, undefined);
 }
+// A rolling window (review 1abdcaa: the guard stopped for good after its
+// first RATE_SAMPLES intervals).
+{
+    let t = 0;
+    const s = new DV.DrivingView030(() => t, log);
+    s.enable(true);
+    const hs = s.handlers();
+    for (let k = 0; k <= DV.RATE_SAMPLES; ++k) { t += 300; hs.street(road(61000 + k)); }
+    assert(!s.streetOff, 'slow enough');
+    for (let k = 0; k < 500 && !s.streetOff; ++k) { t += 10; s.handlers().street(road(62000 + k)); }
+    assert(s.streetOff, 'a faster rate later trips it');
+    // Time unsubscribed is no interval.
+    const u = new DV.DrivingView030(() => t, log);
+    u.enable(true);
+    for (let k = 0; k < 15; ++k) { t += 100; u.handlers().street(road(63000 + k)); }
+    u.enable(false);
+    t += 60000;
+    u.enable(true);
+    for (let k = 0; k < 10; ++k) { t += 100; u.handlers().street(road(64000 + k)); }
+    assert(u.streetOff, 'the long gap off does not hide the rate');
+}
 
 // The subscriptions: made while wanted, closed when not, events and
 // notifiers only.
@@ -371,6 +392,30 @@ assert(notes.some((n) => /drivingview: hoo arrives every \d+ ms/.test(n)), 'noti
     assert(!ctx.calls.slice(8).some((s) => s.iface === DV.IFACE.road), 'not again this run');
     src.stop();
     assert(ctx.calls.every((s) => s.closed));
+    // Recording road geometry and Road view: one roadSegmentUpdate
+    // subscription between them (review 1abdcaa: two, both decoding).
+    {
+        const c2 = context();
+        const s2 = new Sources030(c2, () => {}, () => t);
+        const roads = () => c2.calls.filter((s) => s.iface === DV.IFACE.road && !s.closed);
+        s2.drivingView(true);
+        await new Promise((r) => setTimeout(r, 10));
+        assert.strictEqual(roads().length, 1);
+        s2.recordGeometry(true);
+        await new Promise((r) => setTimeout(r, 10));
+        assert.strictEqual(roads().length, 1, 'shared while recording');
+        t += 100;
+        c2.emit('roadSegmentUpdate', road(90000));
+        assert.strictEqual(s2.view030.view().street.current, 17, 'the recorder feeds the street type');
+        for (let k = 0; k <= DV.RATE_SAMPLES; ++k) { t += 50; c2.emit('roadSegmentUpdate', road(90100 + k)); }
+        assert(s2.view030.streetOff && s2.view030.view().street === undefined, 'guard trips on the shared feed');
+        assert.strictEqual(roads().length, 1, 'the recorder keeps its subscription');
+        s2.recordGeometry(false);
+        await new Promise((r) => setTimeout(r, 10));
+        assert.strictEqual(roads().length, 0, 'tripped: no own subscription again');
+        s2.stop();
+        c2.cleanup();
+    }
     ctx.cleanup();
     console.log('drivingview030 ok');
 })().catch((e) => { console.error(e); process.exit(1); });

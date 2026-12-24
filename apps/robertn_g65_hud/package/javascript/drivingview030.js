@@ -301,6 +301,7 @@ class DrivingView030 {
         this.rate = Object.create(null);
         this.counts = { accepted: 0, dup: 0, rejected: 0, expired: 0 };
         this.streetOff = false;
+        this.sharing = false;
         this.reset();
     }
     reset() {
@@ -319,6 +320,8 @@ class DrivingView030 {
         this.active = on;
         this.gen++;
         this.reset();
+        // No interval spans the time unsubscribed.
+        for (const k of Object.keys(this.rate)) this.rate[k].at = null;
         this.since = on ? this.now() : null;
     }
     // The subscription handlers of this generation: { kind: fn(v) }.
@@ -350,29 +353,43 @@ class DrivingView030 {
         if (!this.log) return;
         try { this.log.info('drivingview: ' + line); } catch (e) { /* no log */ }
     }
-    // Notification spacing, logged once a run per field after RATE_SAMPLES:
-    // whether a field notifies cyclically or only on change.
+    // Notification spacing. Intervals count only while subscribed (a
+    // switch off and on starts a new one). The first RATE_SAMPLES are
+    // logged once a run per field: whether it notifies cyclically or only
+    // on change. The street guard keeps a rolling window of the last
+    // RATE_SAMPLES intervals and checks it on every arrival.
     _rate(kind, now) {
-        const r = this.rate[kind] || (this.rate[kind] = { n: 0, at: null, min: Infinity, max: 0, sum: 0, done: false });
-        if (r.done) return;
-        if (r.at !== null) {
-            const d = now - r.at;
+        const r = this.rate[kind] || (this.rate[kind] = { n: 0, at: null, min: Infinity, max: 0, sum: 0, done: false,
+            window: [], total: 0 });
+        const d = r.at !== null && now >= r.at ? now - r.at : null;
+        r.at = now;
+        r.seen = true;
+        if (d === null) return;
+        if (!r.done) {
             r.n++;
             r.sum += d;
             r.min = Math.min(r.min, d);
             r.max = Math.max(r.max, d);
-        }
-        r.at = now;
-        if (r.n >= RATE_SAMPLES) {
-            r.done = true;
-            this._info(kind + ' arrives every ' + Math.round(r.sum / r.n) + ' ms (' + Math.round(r.min) + '-' + Math.round(r.max) + ')');
-            if (kind === 'street' && r.sum / r.n < STREET_MIN_MS) {
-                this.streetOff = true;
-                this.clear('street');
-                this._info('street: too frequent to decode for the street type; unsubscribed for this run');
+            if (r.n >= RATE_SAMPLES) {
+                r.done = true;
+                this._info(kind + ' arrives every ' + Math.round(r.sum / r.n) + ' ms (' + Math.round(r.min) + '-' +
+                    Math.round(r.max) + ')');
             }
         }
+        if (kind !== 'street' || this.streetOff) return;
+        r.window.push(d);
+        r.total += d;
+        if (r.window.length > RATE_SAMPLES) r.total -= r.window.shift();
+        if (r.window.length === RATE_SAMPLES && r.total / RATE_SAMPLES < STREET_MIN_MS) {
+            this.streetOff = true;
+            this.clear('street');
+            this._info('street: arrives every ' + Math.round(r.total / RATE_SAMPLES) +
+                ' ms, too often to decode for the street type; not decoded for this run');
+        }
     }
+    // From the geometry recorder's subscription to the same event.
+    shared(v) { if (this.active && this.sharing) this.feed('street', v); }
+    unshared() { if (this.sharing) this.clear('street'); }
     feed(kind, v) {
         if (kind === 'street' && this.streetOff) return;
         const now = this.now();
@@ -540,7 +557,7 @@ class DrivingView030 {
     _silence(now) {
         if (this.since === null || now - this.since < SILENT_MS) return;
         for (const k of KINDS) {
-            if (this.silent[k] || (this.rate[k] && this.rate[k].at !== null)) continue;
+            if (this.silent[k] || (this.rate[k] && this.rate[k].seen)) continue;
             this.silent[k] = true;
             this._info(k + ': nothing received ' + Math.round(SILENT_MS / 1000) + ' s after subscribing');
         }

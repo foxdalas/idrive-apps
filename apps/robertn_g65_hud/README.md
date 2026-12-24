@@ -306,7 +306,10 @@ drive shows that these IDs are SichtAbsicht's, the two rabbits are off
 (`ID_RABBITS` in `scene3d/drive.js`) and the matches are logged as
 `3D scene ids: …` (12 lines a run). Nothing runs per
 frame: the HUD tick samples the newest values. roadSegmentUpdate is large;
-if it arrives more often than every 250 ms it is unsubscribed for the run.
+if the last 20 arrivals came more often than every 250 ms on average, it is
+no longer decoded for the street type and its own subscription goes for the
+run. While Record road geometry is on, the recorder's subscription feeds
+the street type too: one subscription between them, never two.
 
 Verified: only in tests (names, types and access from the 030
 catalogue; every mapping; expiry). Not verified, needs a drive:

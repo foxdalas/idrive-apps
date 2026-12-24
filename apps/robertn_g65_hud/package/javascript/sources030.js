@@ -102,10 +102,37 @@ class Sources030 {
         return this.fixed !== null && age >= 0 && age < 2500;
     }
     recordGeometry(enabled) {
-        if (enabled && !this.geometry) this.geometry = new Geometry(this);
+        if (enabled && !this.geometry) this.geometry = new Geometry(this.recorder());
         if (!enabled && this.geometry) {
             this.geometry.close();
             this.geometry = null;
+        }
+        this.street();
+    }
+    // What the geometry recorder watches through: its roadSegmentUpdate
+    // also feeds the 3D scene's street type, so the event has one
+    // subscription and is decoded once.
+    recorder() {
+        const d = this.view030, road = DV.IFACE.road, event = DV.EVENT.street;
+        return { now: this.now, watch: (name, instance, handlers, reset, periodic, up) => {
+            if (name !== road || !handlers[event]) return this.watch(name, instance, handlers, reset, periodic, up);
+            const own = handlers[event];
+            return this.watch(name, instance, Object.assign({}, handlers, { [event]: (v) => { own(v); d.shared(v); } }),
+                (why) => { reset(why); d.unshared(); }, periodic, up);
+        } };
+    }
+    // The street type's own subscription: while the 3D scene wants it, its
+    // rate guard has not tripped and the recorder is not watching the same
+    // event. While recording, the recorder's subscription feeds it until
+    // the guard trips; never two subscriptions.
+    street() {
+        const d = this.view030, own = d.active && !d.streetOff && !this.geometry;
+        d.sharing = !!(d.active && this.geometry);
+        if (own && !this.unwatchStreet) this.unwatchStreet = this.watch(DV.IFACE.road, '1',
+            { [DV.EVENT.street]: d.handlers().street }, () => d.clear('street'), true);
+        if (!own && this.unwatchStreet) {
+            this.unwatchStreet();
+            this.unwatchStreet = null;
         }
     }
     roadView(enabled) {
@@ -138,18 +165,14 @@ class Sources030 {
                         [DV.FIELD.markings]: h.markings, [DV.FIELD.wheel]: h.wheel },
                     () => d.clear(['arrows', 'hoo', 'markings', 'wheel']), true)
                 ];
-                if (!d.streetOff) this.unwatchStreet = this.watch(DV.IFACE.road, '1', { [DV.EVENT.street]: h.street },
-                    () => d.clear('street'), true);
             } else {
-                for (const f of (this.unwatchView || []).concat(this.unwatchStreet || [])) f();
-                this.unwatchView = this.unwatchStreet = null;
+                for (const f of this.unwatchView || []) f();
+                this.unwatchView = null;
             }
         }
-        // The street source gave up (too frequent to decode): unsubscribed.
-        if (d.streetOff && this.unwatchStreet) {
-            this.unwatchStreet();
-            this.unwatchStreet = null;
-        }
+        // The street type: its own subscription, the recorder's, or none
+        // once its rate guard tripped.
+        this.street();
     }
     // chassis.SpeedAcceleration drivingDirection, watched only while a
     // speed-cover test wants it: the car's own confirmed standstill.

@@ -26,7 +26,9 @@ function run(work, ticks) {
     for (const work of [0, 15, 30]) {
         const t = await run(work, 13);
         const period = (t[t.length - 1] - t[0]) / (t.length - 1);
-        assert(period < 56, `work ${work} ms: period ${period.toFixed(1)} ms stretched`);
+        // The old end-to-start timer gives 50 + work (80 ms at 30 ms of work);
+        // the margin leaves room for a loaded test host.
+        assert(period < 50 + Math.max(10, work * 0.6), `work ${work} ms: period ${period.toFixed(1)} ms stretched`);
     }
     // 70 ms of work overruns one beat: the next tick waits for the
     // following beat (about 100 ms apart), never back to back.

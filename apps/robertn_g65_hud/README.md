@@ -8,7 +8,8 @@ display service and have separate settings.
 ## Install from the preview source
 
 In mgu Store, refresh `foxdalas/idrive-apps` on `card-preview`. Update
-**Cluster renderer 0.11.2** and **G65 HUD 0.1.6**. The app includes the art.
+**Cluster renderer** first, then **G65 HUD**, each to its latest version
+(0.11.11 and 0.6.0 or later). The app includes the art.
 
 1. With the car parked, enable the normal BMW HUD mode. Open **G65 HUD**.
 2. Select **Show G65 HUD** and **Turn guidance → Entire route**. Enable

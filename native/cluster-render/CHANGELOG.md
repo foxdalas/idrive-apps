@@ -53,7 +53,7 @@ client had already sent, so when a pass of its own came late (busy with a
 3D scene build on a loaded head unit) it released a client whose heartbeat
 was waiting on the socket. The release is now judged after that read, as
 the 3D lease already was; moving vehicles past their 500 ms still go
-before it, as before.
+before it, as before. Tested on a computer, not yet in a car.
 
 ## 0.11.10
 

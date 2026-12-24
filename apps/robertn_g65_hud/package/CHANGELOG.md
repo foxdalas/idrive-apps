@@ -40,7 +40,8 @@ most of it; on a loaded head unit that took over 2.5 seconds, the
 renderer let the HUD go, and the app sent the scene again on
 reconnecting. On one drive this happened 11 times in a row within seven
 minutes. The app now keeps telling the renderer it is alive behind the
-scene and stops only if the renderer has stopped reading altogether.
+scene and stops only if the renderer has stopped reading altogether. Tested
+on a computer against the renderer's own tests, not yet in a car.
 
 ## 0.4.0
 

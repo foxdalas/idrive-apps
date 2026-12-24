@@ -451,7 +451,7 @@ async function context030(h, ctx, host) {
         emit('guidanceState', 'INACTIVE');
         await until(() => h.programme.road && h.drawn(), 'fresh traffic after clear', 5200);
         clearInterval(interval);
-        clearInterval(h.tickTimer);
+        clearTimeout(h.tickTimer);
         h.client.once('disconnected', () => h.client.close());
         await until(() => !h.client.ready, 'full producer expiry', 3000);
         assert(host.log().includes('G65 HUD heartbeat expired'));

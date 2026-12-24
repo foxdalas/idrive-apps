@@ -6,11 +6,11 @@ Check the settings and display with the vehicle parked.
 
 | What to install | Components from this branch |
 | --- | --- |
-| Windshield directions | G65 HUD 0.2.8 and Cluster renderer 0.11.8 |
-| Cluster card and ETA | Maps on cluster (card preview) 0.11.11, waze-on-cluster 0.20.1 and Cluster renderer 0.11.8 |
+| Windshield directions | G65 HUD 0.3.0 and Cluster renderer 0.11.9 |
+| Cluster card and ETA | Maps on cluster (card preview) 0.11.11, waze-on-cluster 0.20.1 and Cluster renderer 0.11.9 |
 | Both | All four components with one shared renderer |
 
-## Cluster renderer 0.11.8
+## Cluster renderer 0.11.9
 
 Update Cluster renderer first, then G65 HUD. **Show over BMW HUD content**
 is on by default. On High3, the app can request a turn while BMW navigation,
@@ -22,17 +22,15 @@ in front. The app does not replace BMW warning graphics.
 If KOMBI disables the HUD slot, the renderer hides the layer immediately.
 It waits for an enabled slot with its own scene mapped before resuming.
 
-## G65 HUD 0.2.8
+## G65 HUD 0.3.0
 
-With motion enabled, turns change in a single 500 ms animation. The HUD
-can show the following manoeuvre and the distance between turns. Larger
-lane arrows shrink to fit seven lanes. During BMW route recalculation
-the last turn stays for up to three seconds, then clears.
+This release removes the ADAS proxy that caused installation errors in
+0.2.8. The new layout includes G65 turn panels and lane arrows.
+**Calls on the HUD** starts on. Turn it off to disable the call card.
 
-Road view uses a 400 ms buffer to smooth traffic updates. During BMW
-guidance, bend chevrons can appear within 200 m and stay for up to
-three seconds without a distance. Cameras take priority. Bend speed
-estimates are logged for calibration only. No speed warning is drawn.
+The experimental 3D road view requires fresh driving data. If the
+renderer stops receiving updates for 500 ms, it hides the 3D scene.
+The app discards the old layers before rebuilding from fresh data.
 
 For iDrive 7 with High3 and firmware 030.016.002. Art and glyphs are
 included. No separate graphics pack is required. Maps is optional.
@@ -40,9 +38,8 @@ included. No separate graphics pack is required. Maps is optional.
 1. Choose the normal BMW HUD mode. In **G65 HUD** select **Show G65 HUD**,
    **Turn guidance → Entire route**, **Street names** and **Lane guidance**.
    A previously disabled layout can leave the master switch off.
-2. **Animate guidance and traffic** controls the entrances of the turn,
-   lane arrows, lane schematic and lead vehicle, and motion between
-   confirmed positions.
+2. Check that the turn and lane arrows remain visible after a brief
+   interruption. Leave **Hide BMW speed (test)** off during normal use.
 3. **BMW camera alerts** requires a confirmed event and an enabled signal.
    **Road view (experimental)** starts off. It indicates BMW lane searches,
    changes and confirmed ACC following. Adjacent traffic requires two
@@ -70,7 +67,7 @@ Priority BMW messages can still interrupt the display.
 ## Road replay (optional)
 
 When parked, enable **Record road data in logs** alongside Road view.
-Only the two new components, G65 HUD 0.2.8 and Cluster renderer 0.11.8,
+Only the two new components, G65 HUD 0.3.0 and Cluster renderer 0.11.9,
 are needed for recording. Switch recording off after the trip.
 The setting persists. The rotating renderer log can include relative
 positions, relative speed, selected ACC gap, anonymous track numbers,
@@ -96,4 +93,4 @@ See the [offline replay tool](https://github.com/foxdalas/idrive-apps/tree/card-
 
 ## Corresponding source
 
-Built from [the combined preview source](https://github.com/foxdalas/idrive-apps/tree/0b5bac21f7028a7a882c8e6cf8c3e79bfe435276) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud robertn_waze_cluster waze-on-cluster cluster-render` with the project build dependencies. This branch unpacks the four artifacts and points the native component manifest at the prebuilt files for the Store's repo tree format. See LICENSE and bundled third-party notices.
+[G65 HUD and Cluster renderer source](https://github.com/foxdalas/idrive-apps/tree/8fe1d960dc0d6544974eb2e254d710997306f2ff) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud cluster-render` with the project build dependencies. Maps and Waze remain at the [previous preview](https://github.com/foxdalas/idrive-apps/tree/ba6e35720f01e520e37a3c0e357f50fef5197068). The Store tree unpacks the artifacts and points the native component manifest at the prebuilt files. See LICENSE and bundled third-party notices.

@@ -12,6 +12,7 @@
  *   cr.on('layer', (ref, state, reason) => { ... });   // shown, waiting, suspended, stalled, hidden, error
  *   cr.on('target', (name, state, holder, reason, guideDisabled, disabled) => { ... });
  *   cr.on('budget', (capKb, maxKb, reason) => { ... });
+ *   cr.on('frame_cap', (target, fps, reason) => { ... });   // 0: every frame
  *   cr.on('fps_cap', (fps, app) => { ... });   // another app holds this one's videos (0: released)
  *   cr.on('quarantine', (reason) => { ... });   // kept off the display until the next ignition cycle ('': connection gone)
  *   cr.on('ready', () => cr.pixels(badge, null, rgba));   // after every (re)connect
@@ -132,9 +133,10 @@ function frameMessage(ref, id, rects, pixels) {
 
 /* A mesh message: u32 ref, part, vertices, indices, u8 mask, then the
  * float32 arrays and the u16 indices. */
+const MESH_ARRAYS = ['normals', 'texcoords', 'colors', 'texcoords1', 'texcoords2', 'colors1'];
 function meshMessage(ref, part, g) {
     const v = g.positions.length / 3;
-    const arrays = [g.positions, g.normals, g.texcoords, g.colors].filter((a) => a && a.length);
+    const arrays = [g.positions].concat(MESH_ARRAYS.map((k) => g[k])).filter((a) => a && a.length);
     const floats = arrays.reduce((n, a) => n + a.length, 0);
     const bodyLen = 17 + floats * 4 + g.indices.length * 2;
     const m = Buffer.allocUnsafe(5 + bodyLen);
@@ -144,8 +146,7 @@ function meshMessage(ref, part, g) {
     m.writeUInt32LE(part >>> 0, 9);
     m.writeUInt32LE(v, 13);
     m.writeUInt32LE(g.indices.length, 17);
-    m[21] = (g.normals && g.normals.length ? 1 : 0) | (g.texcoords && g.texcoords.length ? 2 : 0) |
-        (g.colors && g.colors.length ? 4 : 0);
+    m[21] = MESH_ARRAYS.reduce((mask, k, i) => mask | (g[k] && g[k].length ? 1 << i : 0), 0);
     let off = 22;
     arrays.forEach((a) => { for (let i = 0; i < a.length; i++, off += 4) m.writeFloatLE(a[i], off); });
     for (let i = 0; i < g.indices.length; i++, off += 2) m.writeUInt16LE(g.indices[i], off);
@@ -297,6 +298,9 @@ class ClusterRender extends EventEmitter {
                 l.hosts.forEach((m) => this._send(m));
                 l.parts.forEach((p) => {
                     this._send(p.msg);
+                    /* its count before its geometry, which is bounded by
+                     * its indices times the instances drawn */
+                    if (p.draw) this._send(p.draw);
                     if (p.geometry) this._write(p.geometry);
                     if (p.transform) this._send(p.transform);
                 });
@@ -368,6 +372,8 @@ class ClusterRender extends EventEmitter {
             this.emit('target', ev.target, ev.state, ev.holder, ev.reason, ev.guide_disabled === 1, ev.disabled === 1);
         } else if (ev.ev === 'budget') {
             this.emit('budget', ev.cap_kb_per_s, ev.max_kb_per_s, ev.reason);
+        } else if (ev.ev === 'frame_cap') {
+            this.emit('frame_cap', ev.target, ev.fps, ev.reason);
         } else if (ev.ev === 'quarantine') {
             this.quarantine = ev.reason || 'quarantined';
             this.emit('quarantine', this.quarantine);
@@ -383,6 +389,7 @@ class ClusterRender extends EventEmitter {
              * when it is the one refused (one sent since, into another target, still holds) */
             const lh = ev.op === 'host' && 'into' in ev ? this.layerHosts.get(ev.target) : null;
             if (lh && lh.into === ev.into) this.layerHosts.delete(ev.target);
+            if (ev.op === 'part_set') this._partSetRefused(ev);
             this.emit('refused', ev.op, ev.ref, ev.reason, ev.line);
         } else if (ev.ev === 'status') {
             this.emit('status', ev.text);
@@ -468,6 +475,8 @@ class ClusterRender extends EventEmitter {
             const m = { op: 'canvas', ref: ref, target: o.target, w: o.w, h: o.h };
             if (o.depth) m.depth = 1;
             if (o.once) m.once = 1;
+            if (o.samples === 4) m.samples = 4;
+            if (o.share) m.share = o.share;
             if (o.clear) m.clear = [].concat(o.clear).join(' ');
             ['sampling', 'wrap', 'wrap_u', 'wrap_v', 'anisotropy'].forEach((k) => { if (o[k] !== undefined) m[k] = o[k]; });
             return m;
@@ -594,7 +603,11 @@ class ClusterRender extends EventEmitter {
      * opts target, w, h (up to 2048), depth (a depth-stencil buffer of its
      * own), clear ([r, g, b, a], 0-1), once (drawn again only when what is
      * in it changes), sampling, wrap, wrap_u, wrap_v, anisotropy (no
-     * mipmaps). An effect or mesh layer made with canvas: its ref draws in
+     * mipmaps), to a service whose hello has canvas_samples 4: samples 4
+     * (2x2 a pixel, resolved to their average), and with canvas_share:
+     * share, the ref of a canvas made before, of the same target, w, h,
+     * samples, depth and once, whose buffers this one draws in (PROTOCOL.md
+     * "Canvas passes"). An effect or mesh layer made with canvas: its ref draws in
      * it; bind() samples it as an asset, best with blend 'premultiplied'; a
      * layer in a canvas samples only canvases made before its own. The
      * canvas, its layers and binds of it are held until a hello with canvas
@@ -603,6 +616,11 @@ class ClusterRender extends EventEmitter {
     canvas(opts) {
         const o = opts || {};
         if (!(o.w > 0 && o.h > 0 && o.w <= 2048 && o.h <= 2048)) return 0;
+        if (o.samples !== undefined && o.samples !== 1 && o.samples !== 4) return 0;
+        if (o.share) {
+            const sh = this.layers.get(o.share);
+            if (!sh || sh.kind !== 'canvas' || sh.opts.share) return 0;
+        }
         return this._add('canvas', o);
     }
 
@@ -949,13 +967,16 @@ class ClusterRender extends EventEmitter {
         LOOK_KEYS.concat(PART_LOOK_KEYS).forEach((k) => {
             if (opts[k] !== undefined && m[k] === undefined) m[k] = opts[k];
         });
-        l.parts.set(part, { msg: m, geometry: null, transform: null });
+        l.parts.set(part, { msg: m, geometry: null, transform: null,
+            instances: opts.node ? 0 : (opts.instances || 1), drawn: null, unconfirmed: [], forgotten: 0 });
         this._send(m);
         return true;
     }
 
     /* g: positions (xyz), normals (xyz), texcoords (uv), colors (rgba) per
-     * vertex, the last three optional, and indices, as many as the part's
+     * vertex, the last three optional, texcoords1 and texcoords2 (uv) and
+     * colors1 (rgba), optional, to a service whose hello has attributes 2,
+     * and indices, as many as the part's
      * draw mode takes (whole triangles by default). The service takes a
      * part's new geometry at most once a second. */
     geometry(ref, part, g) {
@@ -964,13 +985,64 @@ class ClusterRender extends EventEmitter {
         const v = g.positions.length / 3;
         const per = (a, n) => !a || !a.length || a.length === v * n;
         if (!p || !(v >= 1 && v <= 65535 && Number.isInteger(v)) || !per(g.normals, 3) || !per(g.texcoords, 2) ||
-            !per(g.colors, 4) || !(g.indices.length >= 1 && g.indices.length <= 196605)) {
+            !per(g.colors, 4) || !per(g.texcoords1, 2) || !per(g.texcoords2, 2) || !per(g.colors1, 4) ||
+            !(g.indices.length >= 1 && g.indices.length <= 196605)) {
             return false;
         }
         for (let i = 0; i < g.indices.length; i++) if (!(g.indices[i] < v)) return false;
         p.geometry = meshMessage(ref, part, g);
         if (!this._held(ref)) this._write(p.geometry);
         return true;
+    }
+
+    /* To a service whose hello has part_set: s.visible (true/false),
+     * s.count (instances drawn, 0 to the part's instances) and, with hello
+     * part_order, s.order (-1000 to 1000, its draw order in the layer).
+     * Each call merges into what was set; sent again after a reconnect,
+     * as far as the service took it: an update it refuses is taken out of
+     * what is sent again. False, nothing sent or kept, for a count past
+     * the part's instances or an order out of range. */
+    partSet(ref, part, s) {
+        const l = this.layers.get(ref);
+        const p = l && l.parts.get(part);
+        if (!p) return false;
+        if (s.count !== undefined && !(Number.isInteger(s.count) && s.count >= 0 && s.count <= p.instances)) return false;
+        if (s.order !== undefined && !(Number.isInteger(s.order) && s.order >= -1000 && s.order <= 1000)) return false;
+        const m = { op: 'part_set', ref: ref, part: part };
+        ['visible', 'count', 'order'].forEach((k) => {
+            if (s[k] !== undefined) m[k] = k === 'visible' ? flag(s[k]) : s[k];
+        });
+        this.partSeq = (this.partSeq || 0) % 4294967295 + 1;
+        p.unconfirmed.push({ seq: this.partSeq, m });
+        if (p.unconfirmed.length > 256) p.forgotten = p.unconfirmed.shift().seq;
+        p.drawn = Object.assign(p.drawn || {}, m);
+        p.draw = Object.assign({}, p.drawn);
+        this._send(Object.assign({}, m, { seq: this.partSeq }));
+        return true;
+    }
+
+    /* A part_set the service refused: its error carries the part, the
+     * update's seq and the part's drawn state as the service holds it; the
+     * replay keeps that state and the updates sent after the refused one. */
+    _partSetRefused(ev) {
+        const l = this.layers.get(ev.ref);
+        const p = l && l.parts && l.parts.get(ev.part);
+        if (!p || !(ev.seq > p.forgotten)) return;
+        const at = p.unconfirmed.findIndex((u) => u.seq === ev.seq);
+        if (at < 0) return;
+        const later = p.unconfirmed.slice(at + 1);
+        p.unconfirmed = later;
+        if (ev.visible === undefined) {   /* no drawn state there (a pivot): none to send again */
+            p.unconfirmed = [];
+            p.drawn = p.draw = null;
+            return;
+        }
+        const held = { op: 'part_set', ref: ev.ref, part: ev.part, visible: ev.visible };
+        if (ev.count !== undefined) held.count = ev.count;
+        if (ev.order !== undefined) held.order = ev.order;
+        later.forEach((u) => Object.assign(held, u.m));
+        p.drawn = held;
+        p.draw = Object.assign({}, held);
     }
 
     /* t: tx, ty, tz, rx, ry, rz (degrees, right-handed), sx, sy, sz.

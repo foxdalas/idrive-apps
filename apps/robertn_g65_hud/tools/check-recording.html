@@ -128,7 +128,7 @@ function interruptions(logs) {
 }
 const detailFields=["ok","eventDataQualifier","extendedQualifier","data","egoVehicleLaneSegmentIndex","laneSegments","centerline","egoLane","egoLane.invalidFlags","centerLine","numSegments","segments","invalid_flags","valid_length","laneBoundaryFront","front.empty","laneBoundaryInvalidFlags","parametersSegment1","commonClothoidParametersInvalidFlags","validLength","baseSegment1","commonClothoidBaseInvalidFlags","curvature.missing","curvature.type","curvature.range"];
 function analyze(logs) {
-    let last=null,frames=0,live=0,cars=0,gaps=0,bad=0,snapshots=0;
+    let last=null,frames=0,live=0,cars=0,gaps=0,bad=0,snapshots=0;const probes={};
     const feeds=sources.map(()=>({details:{},numeric:0,pos:0,neg:0,zero:0,errors:[0,0,0,0,0,0]}));
     for(const key of [...logs.keys()].sort((a,b)=>b-a)){
         for(const line of logs.get(key).split(/\r?\n/)){
@@ -144,6 +144,13 @@ function analyze(logs) {
                         const field=detailFields[id];
                         if(id&&field)f.details[field]=(f.details[field]||0)+1;
                     });
+                    continue;
+                }
+                // Road probe records (roadprobe030.js 200000,K,P): not samples.
+                if(values[0]===200000&&values[1]>=1&&values[1]<=30){
+                    const key='K'+values[1];
+                    probes[key]=probes[key]||{};
+                    probes[key][values[2]]=(probes[key][values[2]]||0)+1;
                     continue;
                 }
                 snapshots++;
@@ -167,7 +174,7 @@ function analyze(logs) {
             }
         }
     }
-    return {frames,live,cars,gaps,bad,snapshots,feeds,windows:interruptions(logs)};
+    return {frames,live,cars,gaps,bad,snapshots,feeds,probes,windows:interruptions(logs)};
 }
 function render(r){
     const root=byId('report');
@@ -201,6 +208,14 @@ function render(r){
         const detail=[fields[i],f.numeric?'плюс '+f.pos+' · ноль '+f.zero+' · минус '+f.neg:'',...issues].filter(Boolean).join(' — ');
         row(box,sources[i],detail,f.numeric+' / '+r.snapshots,!f.numeric);
     });
+    const kinds=Object.keys(r.probes||{});
+    if(kinds.length){
+        const pb=group('Road probe · roadprobe030.js');
+        for(const k of kinds){
+            const top=Object.entries(r.probes[k]).sort((a,b)=>b[1]-a[1]).slice(0,4).map(([v,c])=>v+' × '+c).join(' · ');
+            row(pb,k,top,Object.values(r.probes[k]).reduce((a,b)=>a+b,0)+'',false);
+        }
+    }
     const note=document.createElement('p');
     note.textContent='Знаки показывают распределение отсчётов относительно нуля. Направление изгиба и единицы измерения требуют проверки. Кадры описывают входные данные, а не видимость проекции.';
     root.append(note);

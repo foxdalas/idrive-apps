@@ -179,7 +179,8 @@
     "de.bmw.dass.pad.communication.RoadOutputAssistedDrivingView": {
       "instances": "1",
       "broadcasts": [
-        "roadSegmentUpdate"
+        "roadSegmentUpdate",
+        "egoVehiclePositionUpdate"
       ]
     },
     "de.bmw.environmentalmodel.DAADataServer": {
@@ -192,6 +193,18 @@
       "instances": "1",
       "broadcasts": [
         "LaneBoundaries"
+      ]
+    },
+    "de.bmw.environmentalmodel.LaneBoundariesLegacy": {
+      "instances": "1",
+      "broadcasts": [
+        "LaneMarkingEGOLeftHandGeometry"
+      ]
+    },
+    "de.bmw.environmentalmodel.LaneBoundariesLegacy2": {
+      "instances": "1",
+      "broadcasts": [
+        "laneMarkingEgoLeftHandGeometry"
       ]
     },
     "de.bmw.infotainment.connectivity.telephony.ConnectivityAggregator": {

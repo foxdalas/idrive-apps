@@ -2,6 +2,8 @@
  "de.bmw.dass.pad.communication.RoadOutputAssistedDrivingView": {},
  "de.bmw.environmentalmodel.DAADataServer": {},
  "de.bmw.environmentalmodel.LaneBoundaries": {},
+ "de.bmw.environmentalmodel.LaneBoundariesLegacy": {},
+ "de.bmw.environmentalmodel.LaneBoundariesLegacy2": {},
  "de.bmw.infotainment.KombiIF": {
   "basicConfigKombi": {
    "get": true,

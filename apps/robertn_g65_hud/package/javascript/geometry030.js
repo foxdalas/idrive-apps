@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
+const { RoadProbe } = require('./roadprobe030');
 // Read-only observations. Never feed uncalibrated geometry into the HUD.
 const feeds = [
     ['de.bmw.dass.pad.communication.RoadOutputAssistedDrivingView','roadSegmentUpdate'],
@@ -69,15 +70,38 @@ function inspect(index, v) {
     return reject(code);
 }
 function measure(index,v) { return inspect(index,v).k; }
+// Extra probe feeds (roadprobe030.js): availability index, interface,
+// event and probe handler. They never feed the measurement.
+const legacy = [
+    [3,'de.bmw.environmentalmodel.LaneBoundariesLegacy','LaneMarkingEGOLeftHandGeometry',0],
+    [4,'de.bmw.environmentalmodel.LaneBoundariesLegacy2','laneMarkingEgoLeftHandGeometry',1]
+];
 class Geometry {
     constructor(owner) {
         this.now = owner.now;
         this.values = [];
         this.samples = 0;
-        this.stop = feeds.map(([name,field],i) => owner.watch(name,'1',{
-            [field]:(v) => { this.values[i] = Object.assign({at:this.now()},inspect(i,v)); }
-        },()=>{ this.values[i]={at:this.now(),k:-4}; },true));
+        const probe = this.probe = new RoadProbe(this.now);
+        const observe = [(v)=>probe.roadSegment(v),(v)=>probe.roadModel(v),(v)=>probe.laneBoundaries(v)];
+        // reset('error') is a failed subscription, any other reset the
+        // provider going away.
+        const state = (i) => [(why)=>probe.state(i,why==='error' ? 3 : 2),()=>probe.state(i,1)];
+        this.stop = feeds.map(([name,field],i) => {
+            const [down,up] = state(i);
+            const hooks = {[field]:(v) => {
+                this.values[i] = Object.assign({at:this.now()},inspect(i,v));
+                observe[i](v);
+            }};
+            // Same eventgroup as roadSegmentUpdate: does the producer send anything?
+            if (i === 0) hooks.egoVehiclePositionUpdate = () => probe.position();
+            return owner.watch(name,'1',hooks,(why)=>{ this.values[i]={at:this.now(),k:-4}; down(why); },true,up);
+        }).concat(legacy.map(([i,name,field,n]) => {
+            const [down,up] = state(i);
+            return owner.watch(name,'1',{[field]:(v)=>probe.legacy(n,v)},down,true,up);
+        }));
     }
+    // SichtAbsicht scene, passed in by the Road view subscription.
+    scene(v) { this.probe.scene(v); }
     snapshot() {
         const now = this.now();
         const readings = feeds.map((_,i) => {
@@ -93,6 +117,12 @@ class Geometry {
                     n | ((k===-2 || k===-3 ? this.values[i].code : 0) << (5*i)),0);
                 return '200000,0,'+(160000+bits);
             }
+        }
+        // Other polls without a numeric sample carry one due probe record,
+        // once any source has answered.
+        if (readings.every(k=>k<0) && readings.some(k=>k!==-5)) {
+            const record = this.probe.next();
+            if (record) return record;
         }
         return readings.join(',');
     }

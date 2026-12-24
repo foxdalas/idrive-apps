@@ -40,7 +40,10 @@ assert.strictEqual(probe.snapshot(),'-5,-5,-5');
 const valid={eventDataQualifier:0,extendedQualifier:0};
 hooks[1]({...valid,egoLane:{invalidFlags:1}});
 hooks[2]({...valid,laneBoundaryFront:[{laneBoundaryInvalidFlags:0}]});
-for(let i=0;i<4;i++)assert.strictEqual(probe.snapshot(),'-5,-2,-2');
+// Polls without a sample may carry a road probe record (test/roadprobe030.js).
+const probeRecord=/^200000,([1-9]|[12]\d|30),\d+$/;
+const plain=()=>{ let s; do s=probe.snapshot(); while (probeRecord.test(s)); return s; };
+for(let i=0;i<4;i++){ const s=probe.snapshot(); assert.ok(s==='-5,-2,-2' || probeRecord.test(s),s); }
 const diagnostic='G65 curve16 '+probe.snapshot();
 const details=sandbox.analyze(new Map([[0,diagnostic]]));
 assert.strictEqual(details.snapshots,0);
@@ -49,7 +52,7 @@ assert.strictEqual(details.feeds[2].details.parametersSegment1,1);
 assert.strictEqual(replay(diagnostic,()=>{}).curve[2].parametersSegment1,1);
 assert.deepStrictEqual(Array.from(vm.runInNewContext('detailFields',sandbox)),reasons);
 now=300;
-assert.strictEqual(probe.snapshot(),'-5,-1,-1');
+assert.strictEqual(plain(),'-5,-1,-1');
 const edge={laneBoundaryInvalidFlags:0,parametersSegment1:{validLength:10,commonClothoidParametersInvalidFlags:0},
     baseSegment1:{commonClothoidBaseInvalidFlags:0,curvature:.001}};
 hooks[2]({...valid,laneBoundaryFront:[{...edge,baseSegment1:null},edge]});

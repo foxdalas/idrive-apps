@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.11
+
 Experimental, off by default: a canvas nothing moves in can rest
 (`canvas_rest_ms` in cluster-render.conf; 0, the default, leaves every
 canvas drawn as before). The display draws every canvas without `once` 60

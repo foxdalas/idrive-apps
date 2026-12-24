@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.0
+
 The HUD does less work on the head unit. With Road view it sends the
 Cluster renderer about 60% fewer bytes and a quarter of the socket
 writes while driving, and with nothing on the HUD it wakes about half

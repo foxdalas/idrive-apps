@@ -26,7 +26,7 @@ module.exports = (sdk) => require('./kit/mgu')(sdk).run({
         let hud = ctx.background;
         const logReady = require('./hud_log').install(ctx);
         const screen = ctx.ui.comp('MAIN');
-        let visible = false, writing = false, latest = '', rendered = null;
+        let visible = false, writing = false, latest = '', rendered = null, page = null;
         // Status is informational only. A slow HMI must never build up
         // an unbounded update queue or hold up a navigation frame.
         const update = () => {
@@ -43,18 +43,21 @@ module.exports = (sdk) => require('./kit/mgu')(sdk).run({
                 if (hud.programme.panel) latest += ' / ' + hud.cameraStatus();
                 else if (hud.programme.road) latest += ' / ' + hud.roadStatus();
             }
+            if (page) page.status(latest);
             update();
         });
         if (hud) listen();
+        // Some background launches have a full RHMI object. With
+        // automatic start disabled, wait for an actual page opening.
+        const ensure = () => {
+            if (hud) return;
+            hud = startHud(ctx);
+            if (hud) listen();
+            else latest = 'Drawing stopped';
+        };
         ctx.refresh = () => {
             visible = true;
-            // Some background launches have a full RHMI object. With
-            // automatic start disabled, wait for an actual page opening.
-            if (!hud) {
-                hud = startHud(ctx);
-                if (hud) listen();
-                else latest = 'Drawing stopped';
-            }
+            ensure();
             rendered = null;
             update();
             ctx.refreshSettings().catch((e) => ctx.log.warn('settings: ' + e));
@@ -63,6 +66,9 @@ module.exports = (sdk) => require('./kit/mgu')(sdk).run({
             visible = !!(ev && ev.visible);
             if (visible) ctx.refresh();
         });
+        // The drawn settings page (mgu-render), the list's alternative.
+        page = require('./settings/install').install(ctx, () => hud, ensure);
+        if (page && latest) page.status(latest);
         return logReady;
     }
 });

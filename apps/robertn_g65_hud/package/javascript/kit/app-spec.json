@@ -66,6 +66,12 @@
           ""
         ]
       ]
+    },
+    {
+      "name": "SETTINGS",
+      "kind": "embed",
+      "title": "G65 HUD",
+      "widget": "LT_State_A4A_StockExchange"
     }
   ],
   "settings": [
@@ -189,6 +195,7 @@
   ],
   "stateIds": {
     "MAIN": 1,
-    "HUD_LOG": 16
+    "HUD_LOG": 16,
+    "SETTINGS": 86
   }
 }

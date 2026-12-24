@@ -240,29 +240,37 @@ async function runInner(impl) {
             const ep = supplied.find((e) => e.getDescription && e.getDescription().uuid === uuid);
             if (ep && ep.init) await ep.init();
             await ui.rhmi.mapEntryState(uuid, mainState);
-            mapped[uuid] = true;
+            mapped[uuid] = mainName;
             if (ep && ep.setAvailability) await ep.setAvailability('ENABLED');
             log.info('mapped entry ' + uuid + ' -> ' + mainName);
         } catch (e) { log.error('map entry state', e); }
     }));
     let opening = null;
     // tries: right after a tap started the app the HMI can still refuse the state (INVALID_UUID /
-    // INVALID_COMPONENTID) - then it is asked again, 0.8 s apart, instead of needing a second tap
-    const openEntry = (uuid, tries) => {
+    // INVALID_COMPONENTID) - then it is asked again, 0.8 s apart, instead of needing a second tap.
+    // ctx.entryState(): the state a tap opens (the app's own drawn page
+    // while it is available, impl.start sets it); MAIN otherwise, and when
+    // opening that page failed (main).
+    const openEntry = (uuid, tries, main) => {
         if (opening) return opening;   // MainApp can send the same tap twice
-        let again = false;
-        const map = mapped[uuid] ? Promise.resolve() : ui.rhmi.mapEntryState(uuid, mainState).then(() => { mapped[uuid] = true; });
+        let again = false, list = false;
+        const wanted = !main && ctx.entryState && ctx.entryState();
+        const name = wanted && ui.rhmi.getByName(wanted) ? wanted : mainName;
+        const state = name === mainName ? mainState : ui.comp(name);
+        const map = mapped[uuid] === name ? Promise.resolve() : ui.rhmi.mapEntryState(uuid, state).then(() => { mapped[uuid] = name; });
         opening = map
-            .then(() => (mainState && mainState.updateResources ? mainState.updateResources().catch(() => {}) : null))
+            .then(() => (state && state.updateResources ? state.updateResources().catch(() => {}) : null))
             .then(() => ui.rhmi.openEntryState(uuid))
-            .then(() => { if (ctx.refresh) return ctx.refresh(); })
+            .then(() => { if (ctx.refresh && name === mainName) return ctx.refresh(); })
             .catch((e) => {
                 if ((tries || 1) > 1 && /INVALID/.test(String(e && e.message ? e.message : e) + ' ' + JSON.stringify(e || {}))) again = true;
+                else if (name !== mainName) { log.warn('open ' + name + ' failed, opening ' + mainName + ': ' + (e && e.message || e)); list = true; }
                 else log.error('open entry state', e);
             })
             .then(() => {
                 opening = null;
-                if (again) setTimeout(() => openEntry(uuid, tries - 1), 800);
+                if (again) setTimeout(() => openEntry(uuid, tries - 1, main), 800);
+                else if (list) openEntry(uuid, tries, true);
             });
         return opening;
     };

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+A new settings page on the central display, drawn by mgu-render inside
+the app's own page: the settings in six groups, switches and choices
+that move as you change them, help for the setting in focus, and a live
+picture of the head-up display with your settings (your current turn
+and lanes while a route runs, an example otherwise). Touch and the iDrive
+controller both work. It needs mgu-render with its wide page layout;
+without it, and whenever the renderer stops, the app opens the familiar
+settings list, which stays under About → Classic list.
+
 ## 0.4.0
 
 Experimental Road view uses fresh driver assistance signals for lane

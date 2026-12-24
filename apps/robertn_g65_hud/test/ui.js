@@ -10,7 +10,27 @@ const desc = require('../package/rhmiData/uiDescriptions/ID7/uiDescription.json'
 const manifest = require('../package/manifest.json');
 const xml = fs.readFileSync(path.join(app, 'rhmiData/uiDescriptions/ID7/application.xml'), 'utf8');
 const ids = Object.keys(desc.containers);
-assert.deepStrictEqual(ids, [String(spec.stateIds.MAIN), String(spec.stateIds.HUD_LOG)]);
+assert.deepStrictEqual(ids, [String(spec.stateIds.MAIN), String(spec.stateIds.HUD_LOG), String(spec.stateIds.SETTINGS)]);
+// The drawn settings page: a state naming the wide embed layout's
+// template (mgu-render PROTOCOL.md, "Embed layouts") with the title alone;
+// the app draws everything below the title bar.
+{
+    const { WIDGET, LAYOUT } = require('../package/javascript/settings/protocol');
+    const page = desc.containers[String(spec.stateIds.SETTINGS)];
+    assert.strictEqual(page.type, 'state');
+    assert.strictEqual(page.name, 'SETTINGS');
+    assert.deepStrictEqual(Object.values(page.components).map((c) => [c.type, c.name]), [['title', 'SETTINGS_TITLE']]);
+    const block = xml.split('<container id="').find((c) => c.startsWith(spec.stateIds.SETTINGS + '"'));
+    assert(block.startsWith(spec.stateIds.SETTINGS + '" type="state" widget="' + WIDGET[LAYOUT.WIDE] + '"'), block);
+    assert.deepStrictEqual([...block.matchAll(/<component id="(\d+)" type="(\w+)"/g)].map((m) => [m[1], m[2]]),
+        Object.keys(page.components).map((k) => [k, page.components[k].type]));
+    assert.strictEqual(spec.screens.find((s) => s.name === 'SETTINGS').widget, WIDGET[LAYOUT.WIDE]);
+    assert.strictEqual(spec.screens[0].name, 'MAIN', 'the list stays the first screen');
+    // Every component id is unique across the states.
+    const all = [];
+    for (const c of Object.values(desc.containers)) all.push(...Object.keys(c.components));
+    assert.strictEqual(new Set(all.concat(ids)).size, all.length + ids.length);
+}
 const detail = desc.containers[ids[1]];
 assert.strictEqual(detail.properties.ParentState.value, spec.stateIds.MAIN);
 assert.strictEqual(detail.components[detail.properties.Preview.value].name, 'LOG_PREVIEW');
@@ -31,6 +51,8 @@ assert.deepStrictEqual(names, ['STATUS'].concat(spec.settings.map((s) => 'SET_' 
 assert.strictEqual(components[0].type, 'label');
 const texts = path.join(app, 'rhmiData/variantGroups/Common/texts');
 const locales = fs.readdirSync(texts).filter((f) => f.endsWith('.json')).map((f) => require(path.join(texts, f)));
+const titleText = desc.containers[String(spec.stateIds.SETTINGS)].components['88'].rows[0].Text.value;
+for (const locale of locales) assert(locale[titleText], 'title string ' + titleText);
 for (const s of spec.settings) {
     const control = components.find((c) => c.name === 'SET_' + s.key.toUpperCase());
     if (s.type === 'choice') {
@@ -48,4 +70,4 @@ assert(!/InternalTasu|DataPowerTrain|TPMS|statusCarSpeed|statusEngine|statusTyre
 for (const f of ['hud.js', 'glass.js', 'showroom.js', 'sensors.js', 'layouts.js', 'hud/glass.json',
     'kit/readonly-diag.js', 'kit/renderd.js', 'kit/display.js', 'shaders.js', 'kit/car.js'])
     assert(!fs.existsSync(path.join(app, 'javascript', f)), f);
-console.log('PASS one native settings page and an offline log, seventeen settings, ' + locales.length + ' bundles, no instrument modules');
+console.log('PASS one native settings page, the drawn page\'s wide state and an offline log, seventeen settings, ' + locales.length + ' bundles, no instrument modules');

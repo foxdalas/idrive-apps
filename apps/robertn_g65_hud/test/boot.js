@@ -21,6 +21,7 @@ async function run(root) {
     process.chdir(data);
     process.env.HUD_CLUSTER_SOCKET = path.join(data, 'offline.sock');
     process.env.SCREEN_DIR = process.env.MGU_HUD_CLAIMS = data;
+    process.env.MGU_RENDER_SOCKET = path.join(data, 'no-mgu-render.sock');
     const desc = require(path.join(pkg, 'rhmiData/uiDescriptions/ID7/uiDescription.json'));
     const controls = {}, rhmi = new EventEmitter(), states = [], errors = [];
     let initialized = false, mapped = null, pictures = 0, latest, retired = 0;
@@ -114,7 +115,9 @@ async function run(root) {
     assert.strictEqual(mapped, 'MAIN');
     assert(enabled);
     assert(!ctx.background.client.ready);
-    assert.deepStrictEqual(Object.keys(desc.containers), ['1', '16']);
+    assert.deepStrictEqual(Object.keys(desc.containers), ['1', '16', '86']);
+    // No mgu-render here: the tile keeps opening the list.
+    assert.strictEqual(ctx.entryState(), null);
     assert.strictEqual(ctx.settings.get('hudLayout'), undefined);
     assert.strictEqual(ctx.settings.get('engineData'), undefined);
     controls.MAIN.emit('visible', { visible: true });

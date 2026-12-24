@@ -189,6 +189,30 @@ assert.ok(G.inspect(2, bounds([edge(at(1.8)), Object.assign(edge(at(-1.7)), { mo
     assert.deepStrictEqual([q.step(C(65534, 100), 0), q.step(C(65535, 150), 10), q.step(C(1, 250), 20), q.step(C(2, 250), 30),
         q.step(C(1, 300), 40), q.step(C(1, 250), 50), q.step(C(300, 400), 60), q.step(C(2, 4294967290), 70), q.step(C(3, 5), 80)],
     ['learn', 'new', 'new', 'old', 'old', 'dup', 'old', 'old', 'old']);
+    // A counter that keeps going forward over older or repeated timestamps
+    // is no restart (the counter wraps; 101 after 100 is not 65535 back):
+    // the re-stamped messages are never new, however long it goes on.
+    {
+        const r = new G.Progress();
+        let c = 1, now = 0;
+        const got = [];
+        for (const t of [4850, 4900, 4950, 5000]) got.push(r.step(C(c++, t), now += 50));
+        for (let k = 0; k < 50; ++k) for (const t of [4850, 4900, 4950, 5000]) got.push(r.step(C(c++, t), now += 50));
+        assert.deepStrictEqual(got.slice(4).filter((x) => x === 'new'), [], 'counter forward, timestamps cycling: never new');
+        const w = new G.Progress();
+        const seq = [[99, 4950], [100, 5000], [101, 4800], [102, 4850], [103, 4900]].map(([cc, tt], k) => w.step(C(cc, tt), k * 50));
+        assert.notStrictEqual(seq[4], 'new', 'older timestamps under a forward counter end not new: ' + seq);
+        assert.deepStrictEqual(seq.slice(2), ['old', 'old', 'old']);
+        // The same across the counter's wrap.
+        const x = new G.Progress();
+        const wrap = [[65534, 4950], [65535, 5000], [0, 4800], [1, 4850], [2, 4900]].map(([cc, tt], k) => x.step(C(cc, tt), k * 50));
+        assert.deepStrictEqual(wrap.slice(2), ['old', 'old', 'old'], 'across the wrap: ' + wrap);
+        // A real far restart (counter far back, new timestamps) is still taken.
+        const y = new G.Progress();
+        y.step(C(5000, 100000), 0); y.step(C(5001, 100050), 50);
+        const re = [[10, 1000], [11, 1050], [12, 1100]].map(([cc, tt], k) => y.step(C(cc, tt), 100 + k * 50));
+        assert.strictEqual(re[2], 'new', 'a far restart is taken at its third message: ' + re);
+    }
     assert.deepStrictEqual(G.stampOf(1, { timestamp: { seconds: 7, nanoseconds: 250000000, sync_state: 1 } }), { t: 7250, s: 1 });
     for (const t of [undefined, {}, { seconds: 7 }, { seconds: -1, nanoseconds: 0 }, { seconds: 7, nanoseconds: 1e9 }, { seconds: 7.5, nanoseconds: 0 },
         { seconds: 7, nanoseconds: 0, sync_state: 255 }, { seconds: 7, nanoseconds: 0, sync_state: 'KSTDTIMESTAMPSYNCSTATE_INVALID' }])

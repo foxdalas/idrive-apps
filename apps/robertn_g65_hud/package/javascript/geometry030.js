@@ -200,7 +200,10 @@ const same = (a, b) => a.c === b.c && a.t === b.t;
 function jumped(a, hi) {
     if (newer(a, hi)) return true;
     if (a.c === undefined) return a.s !== hi.s || hi.t - a.t > BACK_MS;
-    return a.t !== hi.t && (hi.c - a.c + COUNTER_MOD) % COUNTER_MOD > BACK_COUNT;
+    // How far the counter went back, modulo its wrap: past half the range
+    // it went forward (101 after 100 is 65535 "back"), which is no jump.
+    const back = (hi.c - a.c + COUNTER_MOD) % COUNTER_MOD;
+    return a.t !== hi.t && back > BACK_COUNT && back < COUNTER_MOD / 2;
 }
 const idOf = (k) => (k.c === undefined ? '' : k.c + ':') + k.t;
 class Progress {

@@ -144,6 +144,23 @@ function scene(ms) {
     assert(/could not be removed/.test(always.off), 'off after the tries: ' + always.off);
     assert.deepStrictEqual(always.events.slice(0, 2), ['scene.answered', 'scene.error']);
 }
+// dropAll after a throw: the next try drops the rest in the same order
+// (newest first, layers before canvases), each ref once.
+{
+    const { Adapter } = require('../package/javascript/scene3d/adapter');
+    const sent = [];
+    let fail = 3;
+    const client = { send: (o) => { if (o.op === 'drop' && --fail === 0) throw new Error('once'); if (o.op === 'drop') sent.push(o.ref); return true; },
+        retire() {} };
+    const a = new Adapter(client, { info() {}, warn() {} });
+    a.refs.layer = [1, 2, 3];
+    a.refs.canvas = [4, 5];
+    a.refs.asset = [6];
+    a.refs.value = [];
+    assert.throws(() => a.dropAll(), /once/);
+    a.dropAll();
+    assert.deepStrictEqual(sent, [3, 2, 1, 5, 4, 6], 'each ref once, the order kept, the failed one retried: ' + sent);
+}
 const lapses = (log) => (log.match(/3D lease lapsed after (\d+) ms/g) || []).map((l) => +/(\d+) ms/.exec(l)[1]);
 (async () => {
     {

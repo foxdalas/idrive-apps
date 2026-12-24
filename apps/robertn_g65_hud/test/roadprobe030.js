@@ -5,6 +5,7 @@
 // "200000,K,P" curve16 record on a poll without a numeric sample.
 const assert = require('assert');
 const { Geometry } = require('../package/javascript/geometry030');
+const { Sources030 } = require('../package/javascript/sources030');
 const { decodeProbe, KINDS } = require('../package/javascript/roadprobe030');
 const { replay } = require('../tools/replay-road');
 
@@ -132,4 +133,23 @@ console.log('PASS road probe: raw masks, nested flags, hidden curvature, availab
     assert.strictEqual(g.snapshot(), '-5,100100,-5', 'sample before due probe records');
     g.close();
     console.log('PASS road probe on empty polls and failed subscribe calls');
+}
+// Review 6131bca: through the real Sources030 recorder, whose subs an
+// unwatch replaces (a new array), a failed subscribe call still shows.
+{
+    let t = 0;
+    const owner = { now: () => t, subs: [], view030: { shared() {}, unshared() {} },
+        watch(name, inst, h, reset, periodic, up) {
+            up();
+            this.subs = this.subs.concat([{ iface: name,
+                failed: name.endsWith('Legacy2') ? ['laneMarkingEgoLeftHandGeometry'] : [] }]);
+            return () => {};
+        } };
+    const g = new Geometry(Sources030.prototype.recorder.call(owner));
+    owner.subs = owner.subs.filter(() => true);
+    const rec = Array.from({ length: 50 }, () => { t += 200; return g.snapshot(); }).find((r) => r.startsWith('200000,17,'));
+    assert.ok(rec, 'availability record');
+    assert.strictEqual((+rec.split(',')[2] >> 8) & 3, 3, 'Legacy2 up but subscribe failed: 3 (live subs)');
+    g.close();
+    console.log('PASS road probe failed-subscribe state through Sources030.recorder');
 }

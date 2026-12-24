@@ -111,10 +111,11 @@ class Sources030 {
     }
     // What the geometry recorder watches through: its roadSegmentUpdate
     // also feeds the 3D scene's street type, so the event has one
-    // subscription and is decoded once.
+    // subscription and is decoded once. subs is read live: an unwatch
+    // replaces the array.
     recorder() {
-        const d = this.view030, road = DV.IFACE.road, event = DV.EVENT.street;
-        return { now: this.now, watch: (name, instance, handlers, reset, periodic, up) => {
+        const self = this, d = this.view030, road = DV.IFACE.road, event = DV.EVENT.street;
+        return { now: this.now, get subs() { return self.subs; }, watch: (name, instance, handlers, reset, periodic, up) => {
             if (name !== road || !handlers[event]) return this.watch(name, instance, handlers, reset, periodic, up);
             const own = handlers[event];
             return this.watch(name, instance, Object.assign({}, handlers, { [event]: (v) => { own(v); d.shared(v); } }),

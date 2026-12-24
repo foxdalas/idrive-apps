@@ -899,6 +899,44 @@ async function main() {
     try { fs.unlinkSync(sock); } catch (e) { /* the service removed it */ }
     fs.unlinkSync(file);
     fs.rmdirSync(scenes);
+
+    /* The host service with the guarded HUD (CR_TEST_HIGH3): a leasing G65
+     * client whose lease passes with no 3D composite to hide does not make
+     * the loop wake every millisecond (the stdin wake command). */
+    {
+        const hsock = sock + '.high3';
+        let log = '';
+        const hp = spawn(bin, [hsock], { stdio: ['pipe', 'pipe', 'pipe'], env: Object.assign({}, process.env, { CR_TEST_HIGH3: '1' }) });
+        hp.stderr.on('data', (d) => { log += d.toString(); });
+        await new Promise((r) => hp.stdout.once('data', r));
+        const raw = net.connect(hsock);
+        const msg = (o) => {
+            const body = Buffer.from(JSON.stringify(o));
+            const head = Buffer.alloc(5);
+            head.writeUInt32LE(body.length + 1, 0);
+            head[4] = 0x4a;
+            raw.write(Buffer.concat([head, body]));
+        };
+        let got = '';
+        raw.on('data', (d) => { got += d.toString('latin1'); });
+        await new Promise((r) => raw.once('connect', r));
+        msg({ op: 'hello', app: 'robertn_g65_hud', proto: 1, g65_split: 1, scene_lease: 1 });
+        await until(() => got.indexOf('"scene_lease":500') >= 0, 1000);
+        msg({ op: 'hud_alive' });
+        await sleep(800);
+        const wakes = () => log.split('\n').filter((l) => /^wake /.test(l)).map((l) => +l.slice(5));
+        hp.stdin.write('wake\n');
+        await until(() => wakes().length === 1, 1000);
+        await sleep(100);
+        hp.stdin.write('wake\n');
+        await until(() => wakes().length === 2, 1000);
+        const w = wakes();
+        ok('lease past with nothing to hide: the loop sleeps (' + w.join(', ') + ' ms)',
+            w.length === 2 && w.every((ms) => ms < 0 || ms > 100));
+        raw.destroy();
+        hp.kill();
+        try { fs.unlinkSync(hsock); } catch (e) { /* removed by the service */ }
+    }
     console.log(failures ? failures + ' FAILED' : 'all ok');
     process.exit(failures ? 1 : 0);
 }

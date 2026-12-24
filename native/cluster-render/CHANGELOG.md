@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+A leasing G65 client whose lease passed with no 3D composite to hide no
+longer makes the service loop wake every millisecond until the heartbeat
+expires. The deadline is checked once and then set aside until a renewal.
+A composite made before the renewal is hidden as it comes.
+
 The guarded HUD's hand-off to the G65 turn no longer breaks when the 3D
 scene exists. Before, the first mesh, effect or canvas layer in id order
 made the turn ineligible. Making or remaking the scene beside a shown turn

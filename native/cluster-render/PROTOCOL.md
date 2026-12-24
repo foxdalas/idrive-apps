@@ -299,6 +299,11 @@ shown late. `drop` is still taken. `hud_alive` keeps the client's claim
 but does not end the hold. A `scene_refresh` without that epoch, or with
 an older one, is refused as stale.
 
+If the lease lapses while the client has no 3D composite, nothing is
+hidden and no event is sent. The service checks once and sets no timer
+for it until a renewal. A composite that the client makes before a
+renewal is hidden as soon as it comes, with `scene_expired`.
+
 `scene_refresh` with the epoch from `scene_expired` ends the hold. Each
 composite is shown again with the `visible` value it had when it was
 hidden, and updates are taken again. The client should send its current

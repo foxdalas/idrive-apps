@@ -4963,6 +4963,35 @@ static void scene_lease()
        ev.find("for the G65 HUD client whose hello has scene_lease 1") != std::string::npos);
 }
 
+/* A leasing client with no 3D composite past its lease: the deadline is
+ * checked once and the loop does not wake every millisecond for it; a
+ * composite made later, still unrenewed, is hidden as it comes, and a
+ * renewal brings the lease's timer back. */
+static void scene_lease_quiet()
+{
+    Rig r;
+    g65_rig(r);
+    Raw raw(r.path);
+    raw.send("{\"op\":\"hello\",\"app\":\"robertn_g65_hud\",\"proto\":1,\"g65_split\":1,\"scene_lease\":1}");
+    r.pump(20);
+    raw.send("{\"op\":\"hud_alive\"}");
+    r.pump(10);
+    const int renewed = r.svc->timeout_ms(r.now);
+    ok("lease quiet: renewed, woken by the lease's deadline", renewed > 400 && renewed <= 500);
+    r.pump(700);
+    const int quiet = r.svc->timeout_ms(r.now);
+    ok("lease quiet: past it with nothing to hide, no 1 ms wake", quiet < 0 || quiet > 100);
+    ok("lease quiet: nothing told", raw.events().find("scene_expired") == std::string::npos);
+    raw.send("{\"op\":\"layer\",\"ref\":3,\"target\":\"hud\",\"kind\":\"mesh\",\"y\":46,\"w\":800,\"h\":240}");
+    r.pump(10);
+    ok("lease quiet: a composite made unrenewed is hidden as it comes",
+       lease_view(r).mesh_off == 1 && raw.events().find("{\"ev\":\"scene_expired\",\"epoch\":1}") != std::string::npos);
+    raw.send("{\"op\":\"scene_refresh\",\"epoch\":1}");
+    r.pump(10);
+    const int again = r.svc->timeout_ms(r.now);
+    ok("lease quiet: renewed, shown and the lease's timer back", lease_view(r).mesh_on == 1 && again > 400 && again <= 500);
+}
+
 /* The guarded HUD's hand-off with the G65 3D scene (PROTOCOL.md "3D
  * composites and the hand-off"): the turn shown alone hands off; the
  * standalone client's mesh, effect and in-canvas layers made before or
@@ -7114,6 +7143,7 @@ int main()
     instance_arrays();
     canvas_passes();
     scene_lease();
+    scene_lease_quiet();
     hud_handoff_with_scene();
     shared_canvases_owner_gone();
     legacy_geometry_aggregate();

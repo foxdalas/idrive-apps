@@ -608,8 +608,10 @@ void Server::expire_scene(Client &c, int64_t now_ms)
         if (composite_3d(c, kv.second))
             if (Layer *l = comp_->layer(c.id, kv.second))
                 hide.push_back({kv.first, l});
-    if (hide.empty())
+    if (hide.empty()) {
+        c.scene_quiet_at = c.scene_deadline();   /* checked: nothing to wake for until renewed */
         return;
+    }
     /* hidden, not dropped: a resume shows them as they were */
     c.scene_held = true;
     c.scene_epoch++;
@@ -714,8 +716,10 @@ void Server::handle(const std::vector<pollfd> &fds, size_t first, int64_t now_ms
         const short re = fds[first + 1 + i].revents;
         if (re & POLLOUT)
             write_client(c);
-        if (re & (POLLIN | POLLHUP | POLLERR))
+        if (re & (POLLIN | POLLHUP | POLLERR)) {
             read_client(c, now_ms);
+            expire_scene(c, now_ms);   /* a composite made past the deadline */
+        }
     }
     for (size_t i = clients_.size(); i-- > 0;)
         if (clients_[i].closing)
@@ -1124,7 +1128,7 @@ int64_t Server::wake_in_ms(int64_t now_ms) const
         if (c.hud_alive_ms < 0 || c.parked || c.closing)
             continue;
         int64_t delay = std::max<int64_t>(1, c.hud_deadline() - now_ms);
-        if (c.scene_lease && !c.scene_held)
+        if (c.scene_lease && !c.scene_held && c.scene_quiet_at != c.scene_deadline())
             delay = std::min(delay, std::max<int64_t>(1, c.scene_deadline() - now_ms));
         if (c.hud_test && c.hud_test_ms >= 0)
             delay = std::min(delay, std::max<int64_t>(1, c.hud_test_ms + kHudTestLeaseMs - now_ms));

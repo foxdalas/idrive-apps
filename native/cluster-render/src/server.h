@@ -103,6 +103,10 @@ private:
         int64_t scene_ms = -1;
         uint32_t scene_epoch = 0;
         bool scene_held = false;
+        /* the deadline that passed with nothing to hide: no timer for it
+         * until a renewal moves the deadline (a composite made meanwhile
+         * is hidden as it comes, expire_scene() after each read) */
+        int64_t scene_quiet_at = -1;
         bool scene_lease = false;   /* its hello has scene_lease=1 */
         std::map<uint32_t, bool> scene_visible;   /* ref -> the visible the client set, while held */
         int64_t scene_deadline() const { return std::max(hud_alive_ms, scene_ms) + kSceneLeaseMs; }

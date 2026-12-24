@@ -167,6 +167,36 @@ assert.strictEqual(new Set(c.retired).size, made, 'refs retired');
     const dropAt = rc.ops.slice(at).filter((e) => e.o).findIndex((e) => e.o.op === 'drop' && e.o.ref === anchorRef);
     assert(after.indexOf('layer') >= 0 && dropAt > after.indexOf('layer') && !dd.anchor, 'the stand-in goes after the new scene is made');
 }
+// A lapsed lease: the old scene dropped before the answer (discard), and
+// made again only from a sample newer than the last one drawn.
+{
+    const rc = preview.recorder(() => 0);
+    const sent = [];
+    rc.sceneRefresh = (epoch, discard) => { sent.push({ epoch, discard }); rc.ops.push({ o: { op: 'scene_refresh', epoch, discard } }); return true; };
+    const dd = new Drive3D(rc, { info() {}, warn() {} });
+    dd.ready();
+    dd.frame(base, 0);
+    assert(dd.built);
+    const old = new Set(dd.scene.adapter.refs.layer);
+    let at = rc.ops.length;
+    rc.emit('scene_expired', 1);
+    assert(!dd.shown);
+    dd.frame(base, 100);
+    const after = rc.ops.slice(at).filter((e) => e.o).map((e) => e.o);
+    const answer = after.findIndex((o) => o.op === 'scene_refresh');
+    assert.deepStrictEqual(sent, [{ epoch: 1, discard: true }]);
+    assert(after.slice(0, answer).filter((o) => o.op === 'drop' && old.has(o.ref)).length === old.size, 'old layers dropped before the answer');
+    assert(!after.slice(answer).some((o) => old.has(o.ref)), 'nothing to the old scene after it');
+    assert(!dd.built, 'not made from the sample already drawn');
+    dd.frame(Object.assign({}, base, { active: false }), 150);
+    dd.frame(base, 200);
+    assert(dd.built, 'a projection that stopped and came back: made as usual');
+    rc.emit('scene_expired', 2);
+    dd.frame(base, 300);
+    assert(!dd.built);
+    dd.frame(Object.assign({}, base, { stamp: 7 }), 350);
+    assert(dd.built && dd.sample === 7, 'made from the new sample');
+}
 assert(notes.some((n) => /030 gap: rabbits/.test(n)) && notes.some((n) => /030 gap: lsa/.test(n)), 'gaps logged');
 assert.strictEqual(notes.filter((n) => /030 gap: lsa: no next/.test(n)).length, 1, 'each gap once');
 

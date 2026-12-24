@@ -60,6 +60,7 @@ class Drive3D {
         this.off = null;
         this.retryAt = 0;
         this.expired = null;
+        this.awaitFresh = null;
         this.lastOut = this.resumeOut = null;
         // The hand-off anchor's ref while the scene is made again (_park).
         this.anchor = 0;
@@ -106,6 +107,7 @@ class Drive3D {
     disconnected() {
         this.connected = false;
         this.expired = null;
+        this.awaitFresh = null;
         this.anchor = 0;
         this.scene.built = false;
         this.scene.adapter.reset();
@@ -149,6 +151,7 @@ class Drive3D {
     // (off, another app, a BMW warning): the whole scene is dropped.
     _teardown() {
         this._dropAnchor();
+        this.awaitFresh = null;
         // A resume not made: its scene type goes with it.
         if (this.resumeOut) {
             this.resumeOut = null;
@@ -173,20 +176,36 @@ class Drive3D {
             this.fail('error: ' + (e && e.message || e));
         }
     }
-    // A lapsed lease, answered once the app runs again: what the renderer
-    // holds may miss updates it refused, so after the lapse is answered
-    // (the renderer takes updates again) the scene is dropped behind the
-    // anchor and made again from the current state in this frame, at the
-    // scene type it had (no fade).
+    // A lapsed lease, answered once the app runs again. What the renderer
+    // holds may miss updates it refused, and our writes after the answer
+    // may arrive any time later, so nothing of the old scene may show
+    // again: it is dropped first (drops are taken during the hold), the
+    // lapse is answered with discard (the renderer leaves what it hid
+    // hidden), and the scene is made again only while the projection
+    // draws and from a sample newer than the last one drawn, at the scene
+    // type it had (no fade). No stand-in: a new layer is refused during
+    // the hold, and the renderer leaves our 3D composites out of the HUD
+    // hand-off anyway.
     _resume() {
         const epoch = this.expired, out = this.built ? this.lastOut : null;
-        const types = this.types;
+        const types = this.types, stale = this.sample;
         this.expired = null;
-        this.log.warn('3D scene: the renderer hid it (lease lapsed, epoch ' + epoch + '); making it again');
-        this.client.sceneRefresh(epoch);
-        this._park();
-        if (out) this.types = types;
-        this.resumeOut = out;
+        this.log.warn('3D scene: the renderer hid it (lease lapsed, epoch ' + epoch + '); making it again from new data');
+        if (this.built) {
+            this.scene.teardown();
+            this.reset();
+        }
+        this.client.sceneRefresh(epoch, true);
+        if (out) {
+            this.types = types;
+            this.resumeOut = out;
+        }
+        this.awaitFresh = { stamp: stale };
+    }
+    // After a lapse: new data, not the sample the old scene last drew.
+    _fresh(i) {
+        const a = this.awaitFresh;
+        return !a || !(i.on && i.road && a.stamp !== null && a.stamp !== undefined && i.stamp === a.stamp);
     }
     _frame(i, now) {
         if (this.expired !== null && this.expired !== undefined) this._resume();
@@ -201,7 +220,8 @@ class Drive3D {
             return;
         }
         if (!this.built) {
-            if (!i.on || now < this.retryAt) return;
+            if (!i.on || now < this.retryAt || !this._fresh(i)) return;
+            this.awaitFresh = null;
             this.reset();
             if (!this.scene.build()) return;
             this.built = true;

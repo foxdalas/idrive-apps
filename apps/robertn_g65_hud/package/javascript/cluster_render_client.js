@@ -253,12 +253,14 @@ class ClusterRender extends EventEmitter {
             this.refreshTimer = null;
         }
     }
-    // Answers a lapse: the scene's objects show again and take updates.
-    // Send it after dropping what the lapse left stale, before the
-    // scene's current state.
-    sceneRefresh(epoch) {
+    // Answers a lapse: the scene's objects take updates again.
+    // discard: the renderer leaves the expired objects hidden (hello
+    // scene_discard; an older one shows them again, so drop them first).
+    sceneRefresh(epoch, discard) {
         if (!this.lease || !this.sock) return false;
-        this._send({ op: 'scene_refresh', epoch });
+        const m = { op: 'scene_refresh', epoch };
+        if (discard && this.caps.scene_discard === 1) m.discard = 1;
+        this._send(m);
         if (this.expiredEpoch === epoch) this.expiredEpoch = null;
         return true;
     }

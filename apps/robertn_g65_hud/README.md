@@ -274,10 +274,12 @@ renews it every 200 ms (`scene_refresh`, skipped right after a heartbeat,
 which renews it too); also without a scene, since such a renderer wakes
 every millisecond once a leasing client's deadline passes with nothing
 to hide. After a lapse (`scene_expired`) the
-renderer refuses every update but drop, so the next frame drops the
-scene, answers with the lapse's epoch and makes the scene again from the
-current state, at the scene type it had. Refusals for the lapse are not
-counted as failures.
+renderer refuses every update but drop. The next frame drops the old
+scene, answers with the lapse's epoch and `discard: 1` (the renderer
+leaves what it hid hidden, so no write of ours that arrives later can
+find the old scene shown), and makes the scene again only while the
+projection draws and from a sample newer than the last one drawn, at the
+scene type it had. Refusals for the lapse are not counted as failures.
 
 The renderer counts our turn as a HUD hand-off only while the HUD holds
 no other layer of ours; a change of that, while shown, gives the HUD up to

@@ -64,8 +64,12 @@ function fake(hello) {
     ev({ ev: 'scene_expired', epoch: 3 });
     assert.strictEqual(expired, 3);
     assert.strictEqual(c.expiredEpoch, 3);
-    assert(c.sceneRefresh(3));
-    assert.deepStrictEqual(out[out.length - 1], { op: 'scene_refresh', epoch: 3 });
+    assert(c.sceneRefresh(3, true));
+    assert.deepStrictEqual(out[out.length - 1], { op: 'scene_refresh', epoch: 3 }, 'no discard to a service without it');
+    c.caps.scene_discard = 1;
+    ev({ ev: 'scene_expired', epoch: 4 });
+    assert(c.sceneRefresh(4, true));
+    assert.deepStrictEqual(out[out.length - 1], { op: 'scene_refresh', epoch: 4, discard: 1 });
     assert.strictEqual(c.expiredEpoch, null);
     c.retire(ref);
     assert(c.refreshTimer, 'still refreshed without objects (the renderer would spin)');

@@ -124,6 +124,7 @@ function guidance(turn, metres) {
 
 // After a renderer write backlog the scene is made again no sooner than this.
 const RETRY_MS = 5000, ID_LINES = 12, BEND_LOG_MS = 10000, BEND_LINES = 40;
+const CLEANUP_MS = 200, CLEANUP_TRIES = 3;
 
 class Drive3D {
     constructor(client, log) {
@@ -137,6 +138,8 @@ class Drive3D {
         this.retryAt = 0;
         this.expired = null;
         this.awaitFresh = null;
+        this.cleanup = 0;
+        this.cleanupAt = 0;
         this.lastOut = this.resumeOut = null;
         // The hand-off anchor's ref while the scene is made again (_park).
         this.anchor = 0;
@@ -197,6 +200,7 @@ class Drive3D {
         this.connected = false;
         this.expired = null;
         this.awaitFresh = null;
+        this.cleanup = 0;
         this.anchor = 0;
         this.scene.built = false;
         this.scene.adapter.reset();
@@ -289,17 +293,20 @@ class Drive3D {
         const types = this.types, stale = this.sample;
         this.expired = null;
         this.log.warn('3D scene: the renderer hid it (lease lapsed, epoch ' + epoch + '); making it again from new data');
-        // The lapse is always answered: a teardown that throws must not
-        // leave the renderer holding the scene hidden until a reconnect.
-        try {
-            if (this.built) {
+        // The lapse is always answered, and a teardown that throws is
+        // tried again (_cleanup): neither may leave the 3D road away until
+        // a reconnect. Answered is not shown: 'shown' follows once the
+        // renderer shows the scene made again.
+        if (this.built) {
+            try {
                 this.scene.teardown();
                 this.reset();
+            } catch (e) {
+                this.log.warn('3D scene: teardown after a lapse failed: ' + (e && e.message || e));
+                this.cleanup = 1;
             }
-        } finally {
-            this.client.sceneRefresh(epoch, true);
-            this._event('resumed');
         }
+        if (this.client.sceneRefresh(epoch, true)) this._event('answered');
         if (out) {
             this.types = types;
             this.resumeOut = out;
@@ -337,8 +344,29 @@ class Drive3D {
             ' 1/m, heading ' + b.h.toFixed(1) + ' deg, from ' + (shape.source === 2 ? 'LaneBoundaries' : 'RoadModel') +
             ' k ' + shape.k.toFixed(5) + ' c ' + shape.c.toFixed(7) + ' valid ' + Math.round(shape.length) + ' m');
     }
+    // A lapsed scene whose teardown threw: tried again at most
+    // CLEANUP_TRIES times, CLEANUP_MS apart; nothing of it is updated
+    // meanwhile, and the scene is made again only once it is gone. Past
+    // the tries, the scene is off as for any failure.
+    _cleanup(now) {
+        if (now < this.cleanupAt) return false;
+        try {
+            this.scene.teardown();
+            this.reset();
+            this.cleanup = 0;
+            return true;
+        } catch (e) {
+            this.cleanupAt = now + CLEANUP_MS;
+            if (++this.cleanup > CLEANUP_TRIES) {
+                this.cleanup = 0;
+                this.fail('error: the lapsed scene could not be removed: ' + (e && e.message || e));
+            }
+            return false;
+        }
+    }
     _frame(i, now) {
         if (this.expired !== null && this.expired !== undefined) this._resume();
+        if (this.cleanup && !this._cleanup(now)) return;
         if (!i.active || !this.connected) return this._teardown();
         if (this.off) return;
         // A write backlog the renderer has not taken: the scene's state on

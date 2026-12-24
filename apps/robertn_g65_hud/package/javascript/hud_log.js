@@ -19,7 +19,7 @@ const ALLOWED = {
     bend: 'shown cleared',
     road: 'expired stale timing geometry down hidden reduced warning invalid',
     layer: 'waiting shown suspended stalled hidden error removed',
-    scene: 'built shown lapsed resumed dropped refused error'
+    scene: 'built shown lapsed answered dropped refused error'
 };
 function valid(event) {
     const parts = event.split('.');

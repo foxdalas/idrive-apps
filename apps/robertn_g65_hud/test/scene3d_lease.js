@@ -109,20 +109,40 @@ function scene(ms) {
     assert.strictEqual(plain.out.filter((o) => o.op === 'scene_refresh').length, 0, 'none without a lease');
     plain.c.close();
 }
-// A lapse is always answered, even when tearing the old scene down throws,
-// and the exported HUD log names the scene's states.
+// A lapse is always answered and the scene made again, through frame():
+// a teardown that throws once is tried again, then the scene is built
+// from fresh data; one that keeps throwing turns the 3D scene off after
+// three more tries, never before the lapse is answered.
 {
     const { Drive3D } = require('../package/javascript/scene3d/drive');
-    const events = [];
-    const refreshes = [];
-    const client = { on() {}, sceneRefresh: (e, d) => { refreshes.push([e, d]); return true; } };
-    const d = new Drive3D(client, { info() {}, warn() {}, event: (e) => events.push(e) });
-    d.built = true;
-    d.scene.teardown = () => { throw new Error('boom'); };
-    d.expired = 3;
-    assert.throws(() => d._resume(), /boom/);
-    assert.deepStrictEqual(refreshes, [[3, true]], 'answered despite the throw');
-    assert.deepStrictEqual(events, ['scene.resumed']);
+    const road = { width: 3.6, offset: 0, sign: 1, sides: [], cars: [], acc: false, gap: 0, alpha: 1 };
+    const run = (throws) => {
+        const events = [], answers = [];
+        const client = { on() {}, sceneRefresh: (e, d) => { answers.push([e, d]); return true; } };
+        const d = new Drive3D(client, { info() {}, warn() {}, event: (e) => events.push(e) });
+        d.ready();
+        d.built = true;
+        d.expired = 3;
+        let tears = 0, builds = 0;
+        d.scene.teardown = () => { if (++tears <= throws) throw new Error('once'); };
+        d.scene.build = () => { ++builds; return false; };
+        let t = 1000;
+        for (let k = 0; k < 40; k++, t += 100)
+            d.frame({ active: true, on: true, road, stamp: k + 1, turn: null, metres: null, routing: false,
+                projected: false, final: null, warning: null }, t);
+        return { events, answers, tears, builds, off: d.off };
+    };
+    const once = run(1);
+    assert.deepStrictEqual(once.answers, [[3, true]], 'answered once');
+    assert.strictEqual(once.tears, 2, 'torn down again once');
+    assert(once.builds > 0, 'made again from fresh data');
+    assert.strictEqual(once.off, null, 'not off after one failed teardown');
+    assert.deepStrictEqual(once.events, ['scene.answered']);
+    const always = run(Infinity);
+    assert.deepStrictEqual(always.answers, [[3, true]]);
+    assert.strictEqual(always.builds, 0, 'nothing made while the old scene stays');
+    assert(/could not be removed/.test(always.off), 'off after the tries: ' + always.off);
+    assert.deepStrictEqual(always.events.slice(0, 2), ['scene.answered', 'scene.error']);
 }
 const lapses = (log) => (log.match(/3D lease lapsed after (\d+) ms/g) || []).map((l) => +/(\d+) ms/.exec(l)[1]);
 (async () => {

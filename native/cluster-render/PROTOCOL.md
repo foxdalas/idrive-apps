@@ -628,12 +628,20 @@ shipped: GLSL ES 3.00's least) and `fragment_uniform_vectors` (224).
 A part's shaders are counted from their declarations when the part comes,
 a `float`, `int`, `bool` or vector one vector, a `matN` N, an array its
 elements times that, samplers none, comments left out and every
-declaration counted so every `#if` branch counts. An array's size is a
-whole number of at most 32 bits, or a name `#define`d as one (the largest
-where it is defined more than once). Such a `#define` has a single literal
-after its name, with comments allowed. A name `#define`d anywhere as
-anything else, such as an expression (`2 + 1`), a function-like macro,
-an empty value or a continued line, sizes no array. A uniform the count cannot size, a struct or block type,
+declaration counted so every `#if` branch counts (`#if 0` too). An array's
+size is a whole number of at most 32 bits, a name `#define`d as one, alone
+or in parentheses (`#define N 4`, `#define N (4)`), or a `const int` or
+`const uint` of one (`const int N = 4;`, the only place the name is given a
+value, in a shader whose every `#define` is of a number); the largest
+where a name has several. `vec4[4] u_a` is counted as `vec4 u_a[4]`. A
+name `#define`d as anything else, such as an expression (`2 + 1`) or
+nothing, sizes no array. The preprocessor may declare nothing the count
+does not see, so a shader is refused for a function-like macro
+(`#define f(x)`), a `#define` of a word of the language or of a uniform's
+name, a `#define` whose text holds `uniform`, a type or another word
+declarations are made of (`struct`, `const`, `layout`, a precision, `in`,
+`out`), `#undef`, a backslash anywhere (a continued line) and a `uniform`
+inside parentheses. A uniform the count cannot size, a struct or block type,
 an array of arrays or a size of anything else, refuses the part (`a
 uniform of type S (a struct or a block) is not counted: declare its
 members as plain uniforms`), so the count never falls short. Past either

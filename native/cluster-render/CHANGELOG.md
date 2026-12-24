@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+The count of a part's uniform vectors can no longer be slipped past by the
+preprocessor. `#define U uniform` and `U vec4 u_big[5000];` was counted as
+nothing, and so were a function-like macro that declares, a `#define` of a
+type or of a uniform's name, `#undef`, a continued line, a `#define` after
+a comment and a declaration behind a line comment ended by a carriage
+return. Such shaders are refused now, with the reason
+([Instance data](PROTOCOL.md#instance-data)). Three legal forms that were
+refused are counted: `uniform vec4[4] u_a;`, `#define N (4)` and
+`const int N = 4;` as an array's size.
+
 The frame guard no longer counts time it should not. Before, a sample that
 reached back past the 5 s window was counted whole, and so was the time a
 target spent off the display (the HUD giving way to a pop-up). The G65

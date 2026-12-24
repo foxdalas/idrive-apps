@@ -4509,9 +4509,12 @@ static void part_set_replay()
 }
 
 /* uniform_vectors() never counts less than a shader declares: arrays by a
- * number or a #define (its largest), matrices by columns, every #if branch;
- * what it cannot size (a struct, a block, an array of arrays, a size of
- * anything else) is refused, and so is a part with such a shader. */
+ * number, a #define or a const int (the largest), matrices by columns,
+ * every #if branch; what it cannot size (a struct, a block, an array of
+ * arrays, a size of anything else) and what the preprocessor could turn
+ * into a declaration (a function-like #define, one of or holding a word
+ * declarations are made of, #undef, a continued line) is refused, and so
+ * is a part with such a shader. */
 static void uniform_count()
 {
     auto count = [](const std::string &src, uint32_t *n) {
@@ -4551,6 +4554,44 @@ static void uniform_count()
     ok("uniforms: the largest 32-bit sizes saturate, never wrap",
        count("uniform mat4 u_a[4294967295];uniform mat4 u_b[4294967295];", &n) && n == UINT32_MAX);
     ok("uniforms: a #define unused elsewhere does not matter", count("#define K 2 + 1\nuniform vec4 u_a[3];", &n) && n == 3);
+    /* the preprocessor declares nothing that is not counted */
+    ok("uniforms: a #define that holds uniform refused", !count("#define U uniform\nU vec4 u_a[1000];", &n));
+    ok("uniforms: a function-like #define refused",
+       !count("#define D(n) uniform vec4 n[1000];\nD(u_a)", &n) &&
+           !count("#define X(a,b) a[1000] b\nX(uniform vec4 u_a, ;)", &n) &&
+           !count("#define sq(x) ((x)*(x))\nuniform vec4 u_a;", &n));
+    ok("uniforms: a #define of a uniform's name refused", !count("#define u_a u_a[1000]\nuniform vec4 u_a;", &n));
+    ok("uniforms: a #define of a type, or holding one, refused",
+       !count("#define vec4 mat4\nuniform vec4 u_a[200];", &n) && !count("#define V mat4\nuniform vec4 u_a;", &n) &&
+           !count("#define highp\nuniform highp vec4 u_a;", &n));
+    ok("uniforms: #undef refused", !count("#define N 1\n#undef N\nconst int N = 1000;\nuniform vec4 u_a[N];", &n));
+    ok("uniforms: #if 0 is a branch as any other, counted",
+       count("#if 0\n#define N 1\n#endif\nconst int N = 1000;\nuniform vec4 u_a[N];", &n) && n == 1000 &&
+           count("#if 0\nuniform vec4 u_a[100];\n#endif\nuniform vec4 u_b;", &n) && n == 101);
+    ok("uniforms: a backslash refused, wherever it is",
+       !count("uni\\\nform vec4 u_a[1000];", &n) && !count("uniform vec4 u_a; // a \\ b\n", &n));
+    ok("uniforms: a directive after a comment is a directive",
+       count("#define N 1\n/**/#define N 1000\nuniform vec4 u_a[N];", &n) && n == 1000 &&
+           !count("#define N 1\n/* */ # undef N\nuniform vec4 u_a[N];", &n));
+    ok("uniforms: a carriage return ends a line comment",
+       count("// hidden\runiform vec4 u_a[1000];\r\nuniform vec4 u_b;", &n) && n == 1001);
+    ok("uniforms: a declaration cut short, or in parentheses, refused",
+       !count("uniform vec4 u_a[1000]", &n) && !count("uniform", &n) && !count("f(uniform vec4 u_a[9];)", &n));
+    /* the legal forms it sizes exactly */
+    ok("uniforms: type[size] name", count("uniform vec4[4] u_a, u_b;uniform mat3[2] u_m;", &n) && n == 14);
+    ok("uniforms: type[size] name[size] is an array of arrays", !count("uniform vec4[4] u_a[2];", &n));
+    ok("uniforms: a #define in parentheses", count("#define N (4)\nuniform vec4 u_a[N];", &n) && n == 4);
+    ok("uniforms: a const int as a size",
+       count("const int N = 4;\nuniform vec4 u_a[N];\nvoid main(){for(int i=0;i<N;i++){if(i==N)break;}}", &n) && n == 4 &&
+           count("const uint N = 6u;\nuniform vec4 u_a[N];", &n) && n == 6);
+    ok("uniforms: the largest of a const and a #define of one name",
+       count("#ifdef A\n#define N 1000\n#else\nconst int N = 4;\n#endif\nuniform vec4 u_a[N];", &n) && n == 1000);
+    ok("uniforms: a const not a literal's, or given a value twice in other words, refused",
+       !count("const int N = 2 * 2;\nuniform vec4 u_a[N];", &n) &&
+           !count("const int M = 1, N = 1000;\nuniform vec4 u_a[N];", &n) &&
+           !count("#if A\nconst int N = 4;\n#else\nconst highp int N = 1000;\n#endif\nuniform vec4 u_a[N];", &n));
+    ok("uniforms: a const beside a #define that is no literal refused",
+       !count("#define EQ =\nconst int N = 4;\nuniform vec4 u_a[N];", &n));
     Rig r;
     Raw raw(r.path);
     raw.send("{\"op\":\"hello\",\"app\":\"raw\",\"proto\":1}");

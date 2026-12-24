@@ -105,6 +105,8 @@ int main(int argc, char **argv)
                     port.stock_unmap(0x321, 0x01000600);
                 else if (cmd == "down" || cmd == "up")
                     port.set_up(cmd == "up");
+                else if (cmd == "wake")   /* the loop's next poll timeout, on stderr (the test's log) */
+                    std::fprintf(stderr, "wake %d\n", svc.timeout_ms(cld::now_ms()));
                 else if (cmd == "budget")
                     std::printf("budget %llu\n", (unsigned long long)(svc.compositor().governor().cap() / 1024));
                 std::fflush(stdout);

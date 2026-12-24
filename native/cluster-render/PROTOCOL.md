@@ -351,11 +351,17 @@ then is its layer at exactly (148,277) 322 x 110 accepted with
 `hud_instruction: 1` and counted as a handoff part (16) beside the turn:
 an opaque box over KOMBI's speed and limit sign, its outline and its
 label. On a guarded HUD that rectangle is reserved: any other layer
-there (another client, a plain image, a video or text, or this client
-without the flag) is refused. The cover lives on a lease: the moment a
-hello or `hud_alive` comes without the flag, when the last one with it
-is 500 ms old, or when the client's HUD heartbeat lapses, the service
-removes the client's layer at that rectangle and sends
+there (another client, a plain image, a video or text, this client
+without the flag, or a second cover) is refused. The lease must be live
+when the layer comes: a cover sent after the last flagged message is
+500 ms old, or after the HUD heartbeat lapsed, is refused with `HUD test
+not running`, never created to be expired. The cover lives on that
+lease: the moment a hello or `hud_alive` comes without the flag, when
+the last one with it is 500 ms old, or when the client's HUD heartbeat
+lapses, the test ends as a whole. The flag and its lease are cleared
+(the client must say `hud_test: 1` again), and the service removes the
+one cover layer it admitted, nothing else (another app's layers at the
+same rectangle on its own targets stay), and sends
 `{"ev":"hud_test_expired","ref":N}`. The client then forgets the ref.
 While the test runs the app sends `hud_alive` at least every 100 ms.
 

@@ -80,8 +80,68 @@ async function run() {
         await until(() => gone(b, rb), 'removed after the lease', 1500);
         const after = Date.now() - stalled;
         assert(after >= 400 && after < 1200, 'lease ~500 ms: ' + after);
+
+        // The lapsed lease is off as a whole: the flag goes with it, so a
+        // cover without a new hud_test=1 is refused, and the loop does
+        // not wake every millisecond until the heartbeat deadline.
+        const wakes = () => host.log().split('\n').filter((l) => /^wake /.test(l)).map((l) => +l.slice(5));
+        host.command('wake');
+        await until(() => wakes().length === 1, 'wake reply');
+        assert(wakes()[0] > 1, 'expired lease: the loop sleeps (' + wakes()[0] + ' ms)');
+        await wait(100);
+        host.command('wake');
+        await until(() => wakes().length === 2, 'wake reply');
+        assert(wakes()[1] > 1, 'expired lease: the loop still sleeps (' + wakes()[1] + ' ms)');
+        const rb2 = make(b);
+        await until(() => refused(b, rb2), 'a cover after the lease lapsed, without a new flag, is refused', 300);
+        assert(!gone(b, rb2), 'refused, not created and expired');
+
+        // A late cover: flagged once, then the layer 680 ms later, past the
+        // 500 ms lease but inside the heartbeat. Refused, never created.
+        const late = await connect(false);
+        late.hudTest = true;
+        beat(late);
+        await wait(680);
+        const rl = make(late);
+        await until(() => refused(late, rl), 'late cover refused', 300);
+        assert(late.events.some((e) => e[0] === 'refused' && e[1] === rl && e[2] === 'HUD test not running'),
+            JSON.stringify(late.events));
+        assert(!gone(late, rl), 'never created to be expired: ' + JSON.stringify(late.events));
+
+        // Another app's layers at the same rectangle on its own targets
+        // (the Maps panel and map) are never taken for the cover: a G65
+        // client's test ending removes only its own admitted cover.
+        const maps = new Other('maps', host.socket);
+        clients.push(maps);
+        const mapsRefused = [];
+        maps.on('refused', (op, ref, reason) => mapsRefused.push([ref, reason]));
+        maps.connect();
+        await until(() => maps.ready, 'maps client');
+        const removedBefore = host.log().split('\n').filter((l) => /speed-test cover removed/.test(l)).length;
+        const mine = [];
+        for (const target of ['panel', 'map']) {
+            const ref = maps.image(Object.assign({}, opts, { target, hud_instruction: 0 }));
+            maps.pixels(ref, Cover.picture());
+            mine.push(ref);
+        }
+        const d = await connect(true);
+        beat(d);
+        const rd = make(d);
+        await wait(150);
+        assert(!refused(d, rd), 'flagged cover accepted');
+        d.hudTest = false;
+        beat(d);
+        await until(() => gone(d, rd), 'its own cover removed', 300);
+        await wait(700);
+        const removed = host.log().split('\n').filter((l) => /speed-test cover removed/.test(l));
+        assert.strictEqual(removed.length - removedBefore, 1, 'only the G65 cover removed: ' + removed.slice(removedBefore).join(' | '));
+        // Still there: new pixels for them are taken, not "no such layer".
+        for (const ref of mine) maps.pixels(ref, Cover.picture());
+        await wait(200);
+        assert.deepStrictEqual(mapsRefused, [], 'the maps layers stand');
         console.log('PASS renderer: the speed-test cover only while flagged and refreshed (flag loss at once, a stall in ~' +
-            Math.round(after / 100) * 100 + ' ms), its rectangle refused to everyone else and to plain layers');
+            Math.round(after / 100) * 100 + ' ms), its rectangle refused to everyone else and to plain layers; a late cover ' +
+            'refused, a lapsed lease off as a whole, other apps\' layers at that rectangle untouched');
     } catch (e) {
         console.error(host.log().split('\n').slice(-20).join('\n'));
         throw e;

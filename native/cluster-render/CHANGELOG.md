@@ -35,6 +35,12 @@ and it sends `scene_expired` with an epoch. Updates that it reads before
 late. The refresh shows the composites again as they were. Nav instruction
 layers keep their own rules. The hello reply gives `scene_lease`
 (PROTOCOL.md "3D lease").
+The G65 HUD's speed-test cover ends cleanly: when its lease lapses the
+service removes only the cover it accepted, never another app's layers
+that happen to sit at the same place, clears the test so the app has to
+ask for it again, and no longer wakes every millisecond until the HUD
+heartbeat runs out. A cover that comes after its lease ran out is
+refused instead of shown for a moment.
 
 The frame guard holds canvases drawn once too: their redraws for changes
 count against the budget and come at most at the guard's rate, the changes

@@ -94,6 +94,7 @@ private:
         bool hud_moving = false, hud_split = false;
         bool hud_test = false;   /* hud_test=1: its speed-cover test runs (layer.h) */
         int64_t hud_test_ms = -1;   /* its last hello or hud_alive with hud_test=1 */
+        uint32_t hud_test_ref = 0;  /* the admitted cover's ref: the only layer expire_cover removes */
         int64_t hud_deadline() const { return hud_alive_ms + (hud_moving ? 500 : 2500); }
         /* The lease of its 3D composites (PROTOCOL.md "3D lease"): renewed
          * by hud_alive and scene_refresh; lapsed, they are hidden
@@ -105,6 +106,12 @@ private:
         bool scene_lease = false;   /* its hello has scene_lease=1 */
         std::map<uint32_t, bool> scene_visible;   /* ref -> the visible the client set, while held */
         int64_t scene_deadline() const { return std::max(hud_alive_ms, scene_ms) + kSceneLeaseMs; }
+        /* The test flag, renewed within kHudTestLeaseMs, on a live heartbeat. */
+        bool hud_test_live(int64_t now_ms) const
+        {
+            return hud_test && hud_test_ms >= 0 && now_ms - hud_test_ms < kHudTestLeaseMs && hud_alive_ms >= 0 &&
+                   !parked && !closing && now_ms < hud_deadline();
+        }
         std::string hud_state;
         std::string hud_inputs;
         int64_t hud_input_ms = -1;

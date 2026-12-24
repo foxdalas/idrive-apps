@@ -670,28 +670,35 @@ void Server::op_scene_refresh(Client &c, const cr::Json &j, int64_t now_ms)
 
 void Server::expire_cover(Client &c, int64_t now_ms)
 {
-    const bool lease = c.hud_test && c.hud_test_ms >= 0 && now_ms - c.hud_test_ms < kHudTestLeaseMs;
-    const bool alive = c.hud_alive_ms >= 0 && !c.parked && !c.closing && now_ms < c.hud_deadline();
-    if (lease && alive)
+    if (c.hud_test_live(now_ms))
         return;
-    for (auto it = c.refs.begin(); it != c.refs.end();) {
-        Layer *l = comp_->layer(c.id, it->second);
-        if (!l || !(l->params.rect == kHudTestCover)) {
-            ++it;
-            continue;
-        }
-        const uint32_t ref = it->first;
-        comp_->remove(c.id, it->second);
-        it = c.refs.erase(it);
-        c.layer_sent.erase(ref);
-        c.frame_error.erase(ref);
-        c.shm.erase(ref);
-        ++status_gen_;
-        send(c, cr::json_object({{"ev", cr::json_quote("hud_test_expired")}, {"ref", std::to_string(ref)}}));
-        log_info("G65 HUD speed-test cover removed: %s (ref %u, client %llu)",
-                 !c.hud_test ? "test flag dropped" : !alive ? "heartbeat lapsed" : "test lease expired",
-                 ref, (unsigned long long)c.id);
+    const char *why = !c.hud_test ? "test flag dropped"
+                      : c.hud_test_ms < 0 || now_ms - c.hud_test_ms >= kHudTestLeaseMs ? "test lease expired"
+                                                                                       : "heartbeat lapsed";
+    /* The flag, its lease and the compositor's part go together: a lapsed
+     * test is off until the client says hud_test=1 again. */
+    if (c.hud_test || c.hud_test_ms >= 0) {
+        c.hud_test = false;
+        c.hud_test_ms = -1;
+        comp_->hud_test(c.id, false);
     }
+    const uint32_t ref = c.hud_test_ref;
+    c.hud_test_ref = 0;
+    auto it = ref ? c.refs.find(ref) : c.refs.end();
+    if (it == c.refs.end())
+        return;
+    /* Only the admitted cover itself: never another layer at that rect. */
+    const Layer *l = comp_->layer(c.id, it->second);
+    if (!l || !(l->params.rect == kHudTestCover) || !l->params.hud_instruction)
+        return;
+    comp_->remove(c.id, it->second);
+    c.refs.erase(it);
+    c.layer_sent.erase(ref);
+    c.frame_error.erase(ref);
+    c.shm.erase(ref);
+    ++status_gen_;
+    send(c, cr::json_object({{"ev", cr::json_quote("hud_test_expired")}, {"ref", std::to_string(ref)}}));
+    log_info("G65 HUD speed-test cover removed: %s (ref %u, client %llu)", why, ref, (unsigned long long)c.id);
 }
 
 void Server::handle(const std::vector<pollfd> &fds, size_t first, int64_t now_ms)
@@ -1345,10 +1352,19 @@ void Server::op_layer(Client &c, const cr::Json &j, int64_t now_ms)
         lp.hud_source = LayerParams::HudSource::Standalone;
     // The speed-test cover rectangle is reserved on a guarded HUD: only the
     // G65 HUD's own image, as a HUD instruction while its test runs.
-    if (spec.guarded_hud() && !lp.canvas && lp.rect == kHudTestCover &&
-        (kind != "image" || str(j, "hud_instruction") != "1")) {
-        error(c, "layer", ref, "reserved HUD test rectangle");
-        return;
+    if (spec.guarded_hud() && !lp.canvas && lp.rect == kHudTestCover) {
+        if (kind != "image" || str(j, "hud_instruction") != "1" ||
+            (c.hud_test_ref && c.refs.count(c.hud_test_ref))) {
+            error(c, "layer", ref, "reserved HUD test rectangle");
+            return;
+        }
+        /* A cover that comes after its lease lapsed is refused, never
+         * created to be expired. */
+        expire_cover(c, now_ms);
+        if (!c.hud_test_live(now_ms)) {
+            error(c, "layer", ref, "HUD test not running");
+            return;
+        }
     }
     lp.lane_capable = backend_ == "id7" && c.app == "waze-on-cluster" && spec.name == "map" &&
                       kind == "image" && !lp.canvas;
@@ -1481,6 +1497,8 @@ void Server::op_layer(Client &c, const cr::Json &j, int64_t now_ms)
         return;
     }
     c.refs[ref] = id;
+    if (spec.guarded_hud() && lp.hud_instruction && lp.rect == kHudTestCover)
+        c.hud_test_ref = ref;
     log_info("client %llu (%s): %s layer %u on %s (%s, z %d)", (unsigned long long)c.id, c.app.c_str(), kind.c_str(),
              id, spec.name.c_str(), klass_name(lp.klass), lp.z);
 }

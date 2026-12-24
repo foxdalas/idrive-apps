@@ -92,7 +92,8 @@ class Sources030 {
     }
     // Everything block() and positionReady() depend on.
     signature() {
-        return this.mode + '|' + this.brake + '|' + this.emergency + '|' + this.vehicle.hold() + '|' + this.positionReady();
+        return this.mode + '|' + this.brake + '|' + this.emergency + '|' + this.vehicle.hold() + '|' + this.positionReady() +
+            '|' + this.direction;
     }
     positionReady() {
         const age = this.now() - this.fixed;
@@ -137,11 +138,12 @@ class Sources030 {
         const changed = (fn) => (v) => {
             if (closed || this.stopped) return;
             // Cyclic traffic is sampled by the regular HUD tick, except a
-            // withdrawal: a road or an ACC cue that goes ticks at once.
+            // withdrawal: a road or an ACC cue that goes, or the standstill
+            // the speed-cover test rests on, ticks at once.
             if (periodic) {
-                const had = this.traffic.road;
+                const had = this.traffic.road, stood = this.traffic.standing();
                 fn(v);
-                if (withdrawn(had, this.traffic.road)) this.changed();
+                if (withdrawn(had, this.traffic.road) || (stood && !this.traffic.standing())) this.changed();
                 return;
             }
             // A repeated notification that changes nothing the HUD decides

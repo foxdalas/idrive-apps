@@ -251,7 +251,7 @@ class Traffic030 {
         const ego = scene.egoVehicle;
         // An invalid velocity in an accepted sample drops the last one.
         this.ego = Number.isFinite(ego.absoluteVelocityX) && Math.abs(ego.absoluteVelocityX) <= 100 ?
-            { v: ego.absoluteVelocityX, at: now } : null;
+            { v: ego.absoluteVelocityX, at: now, stamp } : null;
         const continuous = !!previous;
         // Vehicles and lane edges continue only across contiguous samples.
         const near = continuous && stamp - previous.stamp < FRESH_MS ? previous : null;
@@ -329,11 +329,17 @@ class Traffic030 {
         return e && now >= e.at && now - e.at < 1000 ? e.v : null;
     }
     /** Positive evidence that the car stands: the latest accepted sample
-     *  is fresh (within FRESH_MS), its velocity valid, not negative and
-     *  below 0.3 m/s. Unknown, invalid, stale or negative: false. */
+     *  is fresh twice over, independent of the playout buffer: it arrived
+     *  within FRESH_MS AND its source time is within FRESH_MS of now on the
+     *  best observed clock offset (a sample delivered 550 ms late is old,
+     *  however recently it came). Its velocity valid, not negative and
+     *  below 0.3 m/s. Unknown, invalid, stale, late or negative: false. */
     standing() {
         const now = this.now(), e = this.ego;
-        return !!e && now >= e.at && now - e.at < FRESH_MS && e.v >= 0 && e.v < STAND_MS;
+        if (!e || !(now >= e.at && now - e.at < FRESH_MS) || this.stamp === null || !Number.isFinite(this.origin))
+            return false;
+        const age = now - this.origin - e.stamp;
+        return age >= 0 && age < FRESH_MS && e.v >= 0 && e.v < STAND_MS;
     }
     /** The renderer removed the road layer after a stall. True if the
      *  buffer still holds a picture to resume with. */

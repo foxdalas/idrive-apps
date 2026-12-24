@@ -80,7 +80,6 @@ class ClusterRender extends EventEmitter {
         // renderers ignore the field and keep giving way.
         this.overStock = false;
         // The "Hide BMW speed (test)" cover runs (hud_test, PROTOCOL.md).
-        this.hudTest = false;
         this._reset();
     }
     _reset() {
@@ -89,6 +88,9 @@ class ClusterRender extends EventEmitter {
         // The renderer takes the G65 frame's handoff rectangles, the dock and
         // the speed-test cover (hello g65_frame). Older ones: plain layers.
         this.g65Frame = false;
+        // A new connection starts without the speed-test flag: the HUD
+        // sets it again only once its gate allows the cover.
+        this.hudTest = false;
         this.layers.clear();
         this.tracked = new Set();
         this.inbuf = Buffer.alloc(0);

@@ -690,12 +690,17 @@ class Projection {
         const on = !!this.setting('hideSpeedTest');
         if (on !== !!this.speedTestOn) this.log.info('speed test: ' + (on ? 'on' : 'off'));
         this.speedTestOn = on;
+        // Motion latches the test off until the user turns it on again:
+        // every settings change ticks at once, so the off is always seen.
+        if (!on) this.speedMoved = false;
         let gate = 'off';
         if (on) {
             const t = this.sources.traffic, v = t.speed(), dir = this.sources.direction;
             if (!this.client.g65Frame || this.skipped.has('cover')) gate = 'renderer without the test';
+            else if (this.speedMoved) gate = 'moving';
             else if ((v != null && Math.abs(v) >= STANDING) || dir === 'moving') {
                 gate = 'moving';
+                this.speedMoved = true;
                 this.log.info('speed test: the car moves (' + (v != null ? Math.round(Math.abs(v) * 3.6) + ' km/h' : 'driving direction') + '), switched off');
                 this.speedTestOn = false;
                 setImmediate(() => this.ctx.settings.set('hideSpeedTest', false));

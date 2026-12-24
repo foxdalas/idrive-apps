@@ -62,17 +62,37 @@ assert.deepStrictEqual(c._over(), { over_stock: 1, hud_test: 1 });
 
 // Fresh, valid, not negative, below 0.3 m/s: standing. Anything else no.
 const { Traffic030 } = require('../package/javascript/traffic030');
-const { direction } = require('../package/javascript/sources030');
+const { direction, Sources030 } = require('../package/javascript/sources030');
+const { scene } = require('./events030');
 {
     let now = 1000;
     const t = new Traffic030(() => now);
-    t.ego = { v: 0, at: now };
+    t.enable(true);
+    const feed = (source, at, v) => {
+        now = at;
+        const obj = scene(source);
+        obj.egoVehicle.absoluteVelocityX = v === undefined ? 0 : v;
+        t.push(obj);
+    };
+    feed(0, 1000);
     assert(t.standing());
-    for (const v of [-2, -.01, .3, 2, NaN]) { t.ego = { v, at: now }; assert(!t.standing(), 'not standing at ' + v); }
-    t.ego = { v: 0, at: now - 300 };
-    assert(!t.standing(), 'stale');
+    for (const v of [-2, -.01, .3, 2, NaN]) { feed(100, 1100, v); assert(!t.standing(), 'not standing at ' + v); feed(0, 1000); t.clear('down'); feed(0, 1000); }
+    now += 300;
+    assert(!t.standing(), 'stale arrival');
     t.ego = null;
     assert(!t.standing(), 'unknown');
+    // Source times 0/100/200 arriving at 0/100/750: the last zero speed
+    // came recently but is 550 ms old on the source clock. Not standing,
+    // whatever the playout buffer would do with it.
+    const late = new Traffic030(() => now);
+    late.enable(true);
+    for (const [source, at] of [[0, 5000], [100, 5100]]) {
+        now = at; const obj = scene(source); obj.egoVehicle.absoluteVelocityX = 0; late.push(obj);
+        assert(late.standing(), 'on time at ' + at);
+    }
+    now = 5750; const obj = scene(200); obj.egoVehicle.absoluteVelocityX = 0; late.push(obj);
+    assert(late.ego && late.ego.at === 5750, 'the late sample was accepted');
+    assert(!late.standing(), 'a sample 550 ms late is no standstill');
     assert.deepStrictEqual([0, 'FAHRZEUG_STEHT', 1, 'FAHRZEUG_FAEHRT_RUECKWAERTS', 3, 14, 15, 'SIGNAL_UNBEFUELLT', undefined].map(direction),
         ['standing', 'standing', 'moving', 'moving', 'moving', null, null, null, null]);
 }
@@ -127,8 +147,9 @@ assert.deepStrictEqual(manifest.proxies['de.bmw.chassis.SpeedAcceleration'], { i
     // Moving: negative (reversing) or above 0.3 m/s or a moving direction: off at once.
     for (const [name, set] of [['reverse', () => { speed = -2; }], ['rolling', () => { speed = .4; }], ['direction', () => dir(1)]]) {
         lines.length = 0;
+        speed = 0;
         h.ctx.settings.set('hideSpeedTest', true);
-        speed = 0; h.tick(); await flush(); await flush();
+        h.tick(); await flush(); await flush();
         dir(0); h.tick(); h.tick();
         assert(cover(), name + ': on again');
         set(); h.tick();
@@ -138,6 +159,25 @@ assert.deepStrictEqual(manifest.proxies['de.bmw.chassis.SpeedAcceleration'], { i
         assert.strictEqual(h.ctx.settings.get('hideSpeedTest'), false, name + ': the setting is off');
         speed = 0; dir(0); h.tick();
         assert(!cover(), name + ': stays off when the car stops again');
+    }
+    // Motion latches: even when switching the setting off does not take,
+    // the car standing again never brings the box back on its own.
+    {
+        speed = 0;
+        h.ctx.settings.set('hideSpeedTest', true);
+        h.tick(); await flush(); await flush();
+        dir(0); h.tick(); h.tick();
+        assert(cover(), 'latch: on again');
+        const set = h.ctx.settings.set;
+        h.ctx.settings.set = (k, v) => { if (k !== 'hideSpeedTest') set(k, v); };
+        speed = .5; h.tick();
+        assert(!cover(), 'latch: moving');
+        await flush();
+        assert.strictEqual(h.ctx.settings.get('hideSpeedTest'), true, 'latch: the write did not take');
+        speed = 0; dir(0); h.tick(); h.tick(); h.tick();
+        assert(!cover() && h.client.hudTest === false, 'latch: motion holds the test off until it is turned on again');
+        h.ctx.settings.set = set;
+        set('hideSpeedTest', false); h.tick();
     }
     // +0.2 m/s with a fresh sample and a confirmed standstill: standing.
     h.ctx.settings.set('hideSpeedTest', true);
@@ -152,5 +192,48 @@ assert.deepStrictEqual(manifest.proxies['de.bmw.chassis.SpeedAcceleration'], { i
     await flush();
     assert(h.ctx.calls.filter((c) => c.iface === 'de.bmw.chassis.SpeedAcceleration').every((c) => c.closed), 'unwatched when off');
     h.ctx.cleanup();
+
+    // Event-driven revocation: a moving or unavailable driving direction,
+    // and a road sample that ends the standstill, tick the HUD at once.
+    {
+        const { context } = require('./fixture');
+        const ctx = context();
+        let now = 20000, ticks = 0;
+        const src = new Sources030(ctx, () => { ticks++; }, () => now);
+        src.start();
+        src.roadView(true);
+        src.standstill(true);
+        await flush(); await flush();
+        const edir = (d) => ctx.emit('drivingDirection', { drivingDirectionConfirmed: d }, 'SpeedAcceleration');
+        edir(0);
+        let before = ticks;
+        edir(1);
+        assert.strictEqual(src.direction, 'moving');
+        assert(ticks > before, 'a moving direction ticks at once');
+        edir(0); before = ticks;
+        const sub = ctx.calls.find((c) => c.iface === 'de.bmw.chassis.SpeedAcceleration');
+        sub.opts.availability(false);
+        assert(src.direction === null && ticks > before, 'the direction going ticks at once');
+        const road = (source, at, v) => {
+            now = at; const obj = scene(source); obj.egoVehicle.absoluteVelocityX = v; ctx.emit('cyclicSceneUpdate', obj);
+        };
+        road(0, 20000, 0); road(100, 20100, 0);
+        assert(src.traffic.standing());
+        before = ticks;
+        road(200, 20200, 0);
+        assert.strictEqual(ticks, before, 'standing samples stay on the regular tick');
+        road(300, 20300, 2);
+        assert(!src.traffic.standing() && ticks > before, 'a moving road sample ticks at once');
+        src.stop();
+        ctx.cleanup();
+    }
+    // A new renderer connection starts without the test flag.
+    {
+        const client = new ClusterRender('robertn_g65_hud', '/nonexistent');
+        client.hudTest = true;
+        client._reset();
+        assert.strictEqual(client.hudTest, false, 'reset drops hud_test');
+        assert.deepStrictEqual(client._over(), {});
+    }
     console.log('PASS speed-cover test: off by default, not saved, fails closed (fresh valid standstill AND the car\'s confirmed standstill, a visible turn), off on any motion, logged');
 })().catch((e) => { console.error(e); process.exitCode = 1; });

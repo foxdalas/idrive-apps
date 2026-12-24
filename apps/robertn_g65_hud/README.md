@@ -58,8 +58,10 @@ Cluster renderer with `over_stock` support; an older renderer ignores it.
 
 A test, not a feature. The setting is off whenever the app starts and is
 never saved. It fails closed: the box needs positive evidence that the
-car stands, both a fresh Road view ego speed (an accepted sample less
-than 300 ms old, valid, not negative, below 0.3 m/s) and the car's own
+car stands, both a fresh Road view ego speed (an accepted sample that
+arrived less than 300 ms ago and whose own source time is less than
+300 ms old, so a sample delivered late never counts; valid, not
+negative, below 0.3 m/s) and the car's own
 confirmed driving direction "standing" (`chassis.SpeedAcceleration`
 `drivingDirection`, read only while the test is on), and our turn
 actually visible (not held, not waiting for its grant). Unknown, stale,
@@ -68,8 +70,9 @@ all of that holds, the app draws an opaque black box over the place where KOMBI 
 and speed limit sign (x 157-397, y 286-377 of the 800 x 480 HUD slot,
 with a 6 px margin), a 2 px dim white outline just outside it and the
 word TEST to its right. Any evidence of motion (0.3 m/s or more either
-way, or a moving direction) removes the box at once and switches the
-setting off. The app tells the renderer the test runs only while the box
+way, or a moving direction) removes the box at once, in the same moment
+the signal arrives, and switches the setting off; the box stays off until
+the setting is turned on again, even if the car stands again. The app tells the renderer the test runs only while the box
 is allowed, at least every 100 ms; the renderer removes the box at once
 when that stops, or after 500 ms without it, and lets nothing else draw
 in its rectangle. The log has the setting going on and off,

@@ -19,8 +19,10 @@ New **Hide BMW speed (test)**, off by default and off again at every
 start: while the car stands, a black box with a TEST label covers the
 cluster's own speed on the HUD, to find out whether the app can draw
 there. It needs the car to confirm that it stands and the turn to be on
-screen, and switches itself off when the car moves. Needs the matching
-Cluster renderer.
+screen, and switches itself off when the car moves. A speed reading
+that reaches the app late never counts as standing, motion removes the
+box the moment it is reported, and once the car moved the box stays off
+until you turn the setting on again. Needs the matching Cluster renderer.
 
 Bend chevrons and the dock band now appear at once, as in the G65,
 instead of fading in. The turn panel and lanes still animate in.

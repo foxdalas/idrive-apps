@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.2
+
 Road view's 3D road no longer vanishes right after it appears. On the
 head unit the Cluster renderer takes longer to read a new 3D scene than
 the half second it waits for the app's "still alive" signal, so it hid

@@ -248,6 +248,8 @@ function scene(ms) {
             'assistance subscriptions');
         const wheel = (counter, color) => ({ counter, eventDataQualifier: 0, displayLateralWarning: 0, steeringWheelDisplay: 1,
             steeringWheelColor: color, steeringWheelAnimation: 0, handsOnSymbol: 1 });
+        // The first sample only learns the counter, the second is trusted.
+        ctx.emit('displaySteeringWheel', wheel(0, 'DISPLAY_ACTIVE_GUIDING'));
         ctx.emit('displaySteeringWheel', wheel(1, 'DISPLAY_WARNING'));
         await until(() => !h.drive3d.shown, 'takeover withdraws the 3D road', 2000);
         ctx.emit('displaySteeringWheel', wheel(2, 'DISPLAY_ACTIVE_GUIDING'));

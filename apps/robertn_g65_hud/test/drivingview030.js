@@ -157,6 +157,9 @@ assert.strictEqual(v.view().lcw, undefined, 'stale');
 
 // The Coordinated fields: qualifier, E2E counter, cutoff.
 const field = (counter, o) => Object.assign({ counter, eventDataQualifier: 'EVENT_DATA_AVAILABLE' }, o);
+// A stream is trusted from its second forward sample.
+h.hoo(field(0, { displayHooSymbolPar: 'ACTIVE' }));
+assert.strictEqual(v.view().style, undefined, 'the first sample only learns the counter');
 h.hoo(field(1, { displayHooSymbolPar: 'ACTIVE' }));
 assert.strictEqual(v.view().style, 'HOO');
 now += 600;
@@ -171,6 +174,9 @@ h.hoo(field(4, { displayHooSymbolPar: 1, eventDataQualifier: 2 }));
 assert.strictEqual(v.view().style, undefined, 'not available: unknown');
 h.hoo({ displayHooSymbolPar: 1, eventDataQualifier: 0 });
 assert.strictEqual(v.view().style, undefined, 'no counter: unknown');
+const marks = { laneMarkingDisplayLeft: 0, laneMarkingColorLeft: 0, laneMarkingCharakterLeft: 0,
+    laneMarkingDisplayRight: 0, laneMarkingColorRight: 0, laneMarkingCharakterRight: 0 };
+h.markings(field(9, marks));
 h.markings(field(10, { laneMarkingDisplayLeft: 'DISPLAY', laneMarkingColorLeft: 'REDUCED', laneMarkingCharakterLeft: 0,
     laneMarkingDisplayRight: 1, laneMarkingColorRight: 0, laneMarkingCharakterRight: 'TRAVERSABLE' }));
 assert.deepStrictEqual(v.view().markings, { left: 'STANDBY', right: 'ACTIVE' });
@@ -179,6 +185,7 @@ assert.strictEqual(v.view().markings, undefined, 'hard cutoff');
 const arrows = (counter, left, right) => field(counter, { arrowsDisplayLeft: left, arrowColorLeft: 'EMPHASIZED',
     arrowCharacterleft: 'EXPANDED', arrowAnimationLeft: 0, arrowsDisplayRight: right, arrowColorRight: 'REDUCED',
     arrowCharacterRight: 0, arrowAnimationRight: 0, preparationLaneChange: 'NO_DISPLAY' });
+h.arrows(arrows(0, 0, 0));
 h.arrows(arrows(1, 'DISPLAY', 'NO_DISPLAY'));
 assert.deepStrictEqual(v.view().arrow, { visible: true, dir: 1, colour: 'GREEN', size: 'BIG' });
 h.arrows(Object.assign(arrows(2, 1, 0), { arrowColorLeft: 9 }));
@@ -188,6 +195,7 @@ assert.strictEqual(v.view().arrow, undefined, 'an unknown colour: unknown');
 // marking withdraws the road, held WARN_HOLD_MS, ended by a fresh sample.
 const wheel = (counter, color, warn) => field(counter, { displayLateralWarning: warn || 0, steeringWheelDisplay: 1,
     steeringWheelColor: color, steeringWheelAnimation: 0, handsOnSymbol: 'DISPLAY' });
+h.wheel(wheel(0, 'DISPLAY_ACTIVE_GUIDING'));
 h.wheel(wheel(1, 'DISPLAY_ACTIVE_GUIDING'));
 assert.strictEqual(v.warning(), false, 'the hands-on symbol alone is no takeover');
 h.wheel(wheel(2, 'DISPLAY_WARNING'));
@@ -197,9 +205,12 @@ assert.strictEqual(v.warning(), true, 'held');
 now += 1;
 assert.strictEqual(v.warning(), false, 'released after the hold');
 h.wheel(wheel(3, 1, 'WARNING'));
+assert.strictEqual(v.warning(), false, 'silent for a second: the stream is learnt again');
+h.wheel(wheel(4, 1, 'WARNING'));
 assert.strictEqual(v.warning(), true, 'a lateral warning');
-h.wheel(wheel(4, 1));
+h.wheel(wheel(5, 1));
 assert.strictEqual(v.warning(), false, 'a fresh sample ends it');
+h.markings(field(10, marks));
 h.markings(field(11, { laneMarkingDisplayLeft: 1, laneMarkingColorLeft: 'EMPHASIZED', laneMarkingCharakterLeft: 0,
     laneMarkingDisplayRight: 0, laneMarkingColorRight: 0, laneMarkingCharakterRight: 0 }));
 assert.strictEqual(v.warning(), true, 'an emphasized marking');
@@ -218,7 +229,8 @@ assert.strictEqual(v.warning(), false, 'then expires');
     const hw = w.handlers();
     const wh = (counter, color) => hw.wheel(field(counter, { displayLateralWarning: 0, steeringWheelDisplay: 1,
         steeringWheelColor: color, steeringWheelAnimation: 0, handsOnSymbol: 0 }));
-    wh(42, 3);
+    wh(41, 1);
+    t++; wh(42, 3);
     assert.strictEqual(w.warning(), true);
     t++; wh(41, 1);
     assert.strictEqual(w.warning(), true, 'an older clear does not end the gate');
@@ -235,7 +247,7 @@ assert.strictEqual(v.warning(), false, 'then expires');
     assert.strictEqual(w.warning(), false, 'a confirmed newer clear does');
     // Wrap-around, range, step bound.
     const hoo = (counter) => hw.hoo(field(counter, { displayHooSymbolPar: 'ACTIVE' }));
-    t += 2000; hoo(65535);
+    t += 2000; hoo(65534); hoo(65535);
     assert.strictEqual(w.view(t).style, 'HOO');
     t += 600; hoo(0);
     t += 600;
@@ -244,11 +256,58 @@ assert.strictEqual(v.warning(), false, 'then expires');
     t += 400;
     assert.strictEqual(w.view(t).style, undefined, 'a jump beyond the step renews nothing');
     for (const bad of [65536, -1, 1.5]) {
-        t += 2000; hoo(bad);
+        t += 2000; hoo(bad); hoo(bad);
         assert.strictEqual(w.view(t).style, undefined, 'counter ' + bad);
     }
     t += 2000; hoo(500);
-    assert.strictEqual(w.view(t).style, 'HOO', 'learnt again after the lease');
+    assert.strictEqual(w.view(t).style, undefined, 'after a gap: learning');
+    t += 100; hoo(501);
+    assert.strictEqual(w.view(t).style, 'HOO', 'learnt again from the second forward sample');
+}
+// Review 6131bca: a frozen counter never renews, a late packet after a
+// gap is no stream, a provider reset relearns.
+{
+    let t = 0;
+    const w = new DV.DrivingView030(() => t, null);
+    w.enable(true);
+    const hw = w.handlers();
+    const wh = (counter, color) => hw.wheel(field(counter, { displayLateralWarning: 0, steeringWheelDisplay: 1,
+        steeringWheelColor: color, steeringWheelAnimation: 0, handsOnSymbol: 0 }));
+    const hoo = (counter) => hw.hoo(field(counter, { displayHooSymbolPar: 'ACTIVE' }));
+    // Frozen: the same counter every 100 ms over ten leases.
+    for (t = 0; t <= 10000; t += 100) {
+        wh(42, 3);
+        hoo(42);
+        assert(!w.warning() && w.view(t).style === undefined, 'frozen at ' + t);
+    }
+    assert.strictEqual(w.counts.accepted, 0);
+    // Frozen after a trusted stream: the value expires and is never renewed.
+    hoo(43);
+    assert.strictEqual(w.view(t).style, 'HOO');
+    for (let k = 0; k < 30; ++k) { t += 100; hoo(43); }
+    assert.strictEqual(w.view(t).style, undefined, 'a frozen trusted counter expires');
+    // Reordered after more than SEQ_GAP_MS: no hold from the late warning.
+    t += 2000; wh(54, 1); wh(55, 3);
+    assert.strictEqual(w.warning(), true);
+    t += 1100; wh(54, 3);
+    t += 901;
+    assert.strictEqual(w.warning(), false, 'an old packet after a gap extends nothing');
+    // A legitimate wrap.
+    t += 50; wh(55, 1); wh(65535, 1);
+    t += 2000; wh(65534, 1); t += 50; wh(65535, 3);
+    assert.strictEqual(w.warning(), true);
+    t += 50; wh(0, 1);
+    assert.strictEqual(w.warning(), false, '65535 → 0 is forward');
+    // A provider reset without an outage: the old watermark is 0, the
+    // restarted provider counts 1000, 1001, ... (not ahead); taken over
+    // after COUNTER_RELEARN forward samples, not before.
+    const resets = [];
+    for (let k = 0; k < DV.COUNTER_RELEARN; ++k) { t += 50; wh(1000 + k, 3); resets.push(w.warning()); }
+    assert.deepStrictEqual(resets, [false, false, true], 'restarted provider taken over on its third sample');
+    // Interleaved old-stream samples keep the new one from taking over.
+    t += 50; wh(1003, 1);
+    for (let k = 0; k < 6; ++k) { t += 50; if (k % 2) wh(1004 + k, 1); else wh(30000 + k, 3); }
+    assert.strictEqual(w.warning(), false, 'two interleaved streams: the trusted one wins');
 }
 
 // A new generation ignores the old subscription's handlers.
@@ -260,6 +319,7 @@ h = v.handlers();
 old.hoo(field(50, { displayHooSymbolPar: 3 }));
 assert.strictEqual(v.view().style, undefined, 'an old generation is ignored');
 h.hoo(field(51, { displayHooSymbolPar: 3 }));
+h.hoo(field(52, { displayHooSymbolPar: 3 }));
 assert.strictEqual(v.view().style, 'HOO');
 
 // Street: source-timed, STREET_MS cutoff.
@@ -371,6 +431,7 @@ assert(notes.some((n) => /drivingview: hoo arrives every \d+ ms/.test(n)), 'noti
     ctx.emit('displaySteeringWheel', wheelOf(3, 3));
     assert.strictEqual(ticks, 1, 'not every warning sample');
     t += DV.WARN_HOLD_MS;
+    ctx.emit('displayHooSymbol', field(0, { displayHooSymbolPar: 3 }));
     ctx.emit('displayHooSymbol', field(1, { displayHooSymbolPar: 3 }));
     assert.strictEqual(src.view030.view().style, 'HOO');
     // A provider that goes away: unknown.

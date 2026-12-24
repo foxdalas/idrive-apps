@@ -56,12 +56,17 @@ const RISE = 0.001;
 // after its last sample, unless a fresh sample ends it first.
 const WARN_HOLD_MS = 2000;
 // CommonCRCCounter is a UInt16 that counts up and wraps; notifications are
-// unreliable (UDP), so they may come late or out of order. A sample is new
-// only when its counter is 1 to COUNTER_STEP ahead of the newest accepted
-// one; anything else within a lease is old and ignored. The counter is
-// learnt again from the next sample once the lease ran out or the provider
-// went away (a new epoch).
-const COUNTER_MOD = 65536, COUNTER_STEP = 256;
+// unreliable (UDP), so they may come late or out of order. Each field keeps
+// a watermark: the newest counter seen and when any sample last arrived,
+// apart from when its value expires. A sample is new only when its counter
+// is 1 to COUNTER_STEP ahead of the watermark; a repeated counter never
+// renews anything (a frozen provider), an older one is ignored. After the
+// provider went away, or SEQ_GAP_MS without a sample, the stream is learnt
+// again and trusted only from its second forward sample: the first one may
+// be a late packet. A trusted stream that is replaced without an outage (a
+// provider restart) is taken over after COUNTER_RELEARN forward samples of
+// the new sequence with none of the old one between them.
+const COUNTER_MOD = 65536, COUNTER_STEP = 256, SEQ_GAP_MS = 1000, COUNTER_RELEARN = 3;
 const ahead = (c, base) => { const d = (c - base + COUNTER_MOD) % COUNTER_MOD; return d >= 1 && d <= COUNTER_STEP; };
 const LOG_LIMIT = 8, SILENT_MS = 10000, RATE_SAMPLES = 20;
 // roadSegmentUpdate is large (50 lane segments of 100 vertices): the
@@ -400,13 +405,8 @@ class DrivingView030 {
         // The lease: source time for events, the E2E counter for fields.
         let take = 'new';
         if (TIMED[kind]) take = this.clocks[kind].take(decoded ? decoded.stamp : null, now);
-        else if (decoded) {
-            const last = this.counters[kind];
-            if (last && now >= last.at && now - last.at < FIELD_MS && !ahead(decoded.counter, last.c))
-                take = decoded.counter === last.c ? 'dup' : 'old';
-            else this.counters[kind] = { c: decoded.counter, at: now };
-        }
-        if (take === 'dup') { this.counts.dup++; return; }
+        else if (decoded) take = this._sequence(kind, decoded.counter, now);
+        if (take === 'dup' || take === 'learn') { this.counts.dup++; return; }
         // Out of order: older than what is shown, so it changes nothing.
         if (take === 'old') { this.counts.rejected++; return; }
         if (take === 'bad' || !decoded) {
@@ -422,6 +422,33 @@ class DrivingView030 {
             this.warnCounter[kind] = decoded.counter;
         } else if (decoded.warning === false && this.warnUntil[kind] &&
             ahead(decoded.counter, this.warnCounter[kind])) this.warnUntil[kind] = 0;
+    }
+    // The E2E counter watermark of a field: 'new', 'dup', 'old' or 'learn'
+    // (not yet trusted).
+    _sequence(kind, c, now) {
+        const w = this.counters[kind];
+        if (!w || now < w.seen || now - w.seen >= SEQ_GAP_MS) {
+            this.counters[kind] = { c, seen: now, trusted: false, alt: null, altN: 0 };
+            return 'learn';
+        }
+        w.seen = now;
+        if (ahead(c, w.c)) {
+            w.c = c;
+            w.alt = null;
+            w.trusted = true;
+            return 'new';
+        }
+        if (c === w.c) return 'dup';
+        // Untrusted: a lower counter replaces the candidate (the first may
+        // have been a late packet, or the provider restarted).
+        if (!w.trusted) { w.c = c; return 'learn'; }
+        if (w.alt !== null && ahead(c, w.alt)) w.altN++;
+        else if (c !== w.alt) w.altN = 1;
+        w.alt = c;
+        if (w.altN < COUNTER_RELEARN) return 'old';
+        w.c = c;
+        w.alt = null;
+        return 'new';
     }
     _lateral(v) {
         if (!v || typeof v !== 'object') return null;
@@ -565,4 +592,4 @@ class DrivingView030 {
 }
 module.exports = { DrivingView030, IFACE, EVENT, FIELD, Clock, stampOf, objectId, street, laneLayerVisible, arrowDisplay,
     algState, laneChange, swaChange, emergency, lcwSide, hooStyle, keepLane, decoder, MOTORWAY, RAMP,
-    TIMED_MS, LATE_MS, FIELD_MS, COUNTER_STEP, STREET_MS, STREET_MIN_MS, WARN_HOLD_MS, LOG_LIMIT, RATE_SAMPLES, SILENT_MS };
+    TIMED_MS, LATE_MS, FIELD_MS, COUNTER_STEP, SEQ_GAP_MS, COUNTER_RELEARN, STREET_MS, STREET_MIN_MS, WARN_HOLD_MS, LOG_LIMIT, RATE_SAMPLES, SILENT_MS };

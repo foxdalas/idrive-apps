@@ -298,7 +298,11 @@ SAND DriverAssistanceLateral (`g65scene/data-map.md` §2, §4.2):
 Every value fails closed: an unknown enum, an invalid qualifier or
 timestamp, a provider that goes away, a duplicate (same source time, or
 the same E2E counter), a source time that goes back or arrives more than
-400 ms late are all unknown, and unknown draws nothing. Hard cutoffs:
+400 ms late are all unknown, and unknown draws nothing. An E2E counter
+must move forward (1 to 256 steps, modulo 65536) from the newest one
+seen; a frozen counter never renews a value, and after an outage or a
+second without samples the counter is trusted only from its second
+forward sample. Hard cutoffs:
 600 ms for the two source-timed events, 1 s for the Coordinated fields
 (which have no source time), 2 s for the street type. A takeover or an
 emphasized lane marking keeps the road withdrawn 2 s after its last

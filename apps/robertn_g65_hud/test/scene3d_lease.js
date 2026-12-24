@@ -38,7 +38,7 @@ function fake(hello) {
     const { c, out, ev } = fake({ scene_lease: 500 });
     assert.strictEqual(c.lease, 500);
     const ref = c.sceneRef();
-    assert(c.refreshTimer, 'refreshes while the scene has objects');
+    assert(c.refreshTimer, 'refreshes while connected');
     // part_set: bounded by the part's instances and the order range.
     c.send({ op: 'part', ref, part: 1, instances: 4 });
     assert.strictEqual(c.partSet(ref, 1, { count: 5 }), false);
@@ -68,8 +68,9 @@ function fake(hello) {
     assert.deepStrictEqual(out[out.length - 1], { op: 'scene_refresh', epoch: 3 });
     assert.strictEqual(c.expiredEpoch, null);
     c.retire(ref);
-    assert(!c.refreshTimer, 'no objects, no refresh');
+    assert(c.refreshTimer, 'still refreshed without objects (the renderer would spin)');
     c.close();
+    assert(!c.refreshTimer, 'closed: no refresh');
 }
 
 function scene(ms) {
@@ -84,7 +85,6 @@ const lapses = (log) => (log.match(/3D lease lapsed after (\d+) ms/g) || []).map
     {
         // The timer: a refresh about every 200 ms, none while a lapse waits.
         const { c, out, ev } = fake({ scene_lease: 500 });
-        c.sceneRef();
         await new Promise((r) => setTimeout(r, 450));
         const n = out.filter((o) => o.op === 'scene_refresh').length;
         assert(n === 2, n + ' refreshes in 450 ms');

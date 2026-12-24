@@ -269,13 +269,22 @@ A Cluster renderer without one of these features gets the older form,
 and the log says so once.
 
 A Cluster renderer that leases 3D composites (hello `scene_lease`) hides
-the scene when 500 ms pass without a renewal. While the scene has objects
-the client renews it every 200 ms (`scene_refresh`, skipped right after a
-heartbeat, which renews it too). After a lapse (`scene_expired`) the
+the scene when 500 ms pass without a renewal. While connected the client
+renews it every 200 ms (`scene_refresh`, skipped right after a heartbeat,
+which renews it too); also without a scene, since such a renderer wakes
+every millisecond once a leasing client's deadline passes with nothing
+to hide. After a lapse (`scene_expired`) the
 renderer refuses every update but drop, so the next frame drops the
 scene, answers with the lapse's epoch and makes the scene again from the
 current state, at the scene type it had. Refusals for the lapse are not
 counted as failures.
+
+The renderer counts our turn as a HUD hand-off only while the HUD holds
+no other layer of ours; a change of that, while shown, gives the HUD up to
+stock content for its quiet interval ("yielded to a pop-up"). So whenever
+the scene goes while the projection still draws (a failure, a write
+backlog, a lapsed lease), a hidden empty mesh layer stands in first, and
+goes once the scene is made again or the projection stops.
 
 Where the scene file and the G65 app's run-time settings disagree
 (colour tokens, dash pattern, the sizes of the route ribbon, lane-keeping

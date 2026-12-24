@@ -70,8 +70,12 @@ function frame(ref, l) {
 // The most the 3D scene leaves queued on a socket the renderer is not
 // draining; past it the scene's writes are refused and the scene dropped.
 const SCENE_BACKLOG = 4 * 1024 * 1024;
-// The 3D lease (PROTOCOL.md "3D lease"): while the scene has objects, a
-// scene_refresh this often, well inside the service's lease.
+// The 3D lease (PROTOCOL.md "3D lease"): a scene_refresh this often, well
+// inside the service's lease, for as long as the connection is up. Not
+// only while the scene has objects: renderer 0.12 (70503b3..e99fb84)
+// wakes its loop every millisecond while a leasing client's lease
+// deadline has passed with no 3D composite to hide, so the lease is kept
+// renewed (README.md "The 3D road scene").
 const REFRESH_MS = 200;
 const REFRESH = (() => {
     const b = Buffer.from(JSON.stringify({ op: 'scene_refresh' }));
@@ -108,9 +112,10 @@ class ClusterRender extends EventEmitter {
         // sets it again only once its gate allows the cover.
         this.hudTest = false;
         this.layers.clear();
-        // The scene's refs, each with its parts' instances and drawn
-        // state as the service holds it (part_set).
-        this.tracked = new Map();
+        // The scene's refs, and their parts' instances and drawn state as
+        // the service holds it (part_set), by ref.
+        this.tracked = new Set();
+        this.sceneParts = new Map();
         this.partSeq = 0;
         // The 3D lease in ms (0: the service has none), and the epoch of a
         // lapse not yet answered.
@@ -171,6 +176,7 @@ class ClusterRender extends EventEmitter {
                 this.g65Frame = this.g65 && ev.g65_frame === 1;
                 // Older services leave scene_lease out: no lease, as before.
                 this.lease = this.g65 && ev.scene_lease > 0 ? ev.scene_lease : 0;
+                this._refreshing(true);
                 this.ready = true;
                 this.backoff = 0;
                 this.emit('ready');
@@ -220,17 +226,17 @@ class ClusterRender extends EventEmitter {
     // events come back as scene_layer and scene_refused.
     sceneRef() {
         const ref = this.nextRef++;
-        this.tracked.set(ref, new Map());
-        this._refreshing(true);
+        this.tracked.add(ref);
+        this.sceneParts.set(ref, new Map());
         return ref;
     }
     // A scene object dropped: its events are not ours any more.
     retire(ref) {
         this.tracked.delete(ref);
-        if (!this.tracked.size) this._refreshing(false);
+        this.sceneParts.delete(ref);
     }
-    // The lease renewal: a timer, not per frame, running while the scene
-    // has objects on a service with a lease. It stops while a lapse waits
+    // The lease renewal: a timer, not per frame, running while connected
+    // to a service with a lease. It stops while a lapse waits
     // for its answer (a plain refresh would be refused as stale); if the
     // app stalls, so does the timer, and the service hides the scene.
     _refreshing(on) {
@@ -264,7 +270,7 @@ class ClusterRender extends EventEmitter {
         if (!this.g65 || !this.sock || this.sock.destroyed) return false;
         if (!force && this.blocked && this.backlog() > SCENE_BACKLOG) return false;
         // A scene part: its instances bound what part_set may draw.
-        const parts = obj.op === 'part' && this.tracked.get(obj.ref);
+        const parts = obj.op === 'part' && this.sceneParts.get(obj.ref);
         if (parts) {
             parts.set(obj.part, { instances: obj.node ? 0 : (obj.instances || 1), drawn: null, unconfirmed: [], forgotten: 0 });
         }
@@ -279,7 +285,7 @@ class ClusterRender extends EventEmitter {
     // error.
     partSet(ref, part, s) {
         if (!this.caps || this.caps.part_set !== 1) return false;
-        const parts = this.tracked.get(ref), p = parts && parts.get(part);
+        const parts = this.sceneParts.get(ref), p = parts && parts.get(part);
         if (!p) return false;
         if (s.count !== undefined && !(Number.isInteger(s.count) && s.count >= 0 && s.count <= p.instances)) return false;
         if (s.order !== undefined && !(Number.isInteger(s.order) && s.order >= -1000 && s.order <= 1000)) return false;
@@ -298,14 +304,14 @@ class ClusterRender extends EventEmitter {
     }
     // A part's drawn state as the service holds it (null: unknown).
     drawn(ref, part) {
-        const parts = this.tracked.get(ref), p = parts && parts.get(part);
+        const parts = this.sceneParts.get(ref), p = parts && parts.get(part);
         return p && p.drawn ? Object.assign({}, p.drawn) : null;
     }
     // A refused part_set: its error carries the part, the update's seq and
     // the state the service holds; what we hold becomes that state with
     // the updates sent after the refused one.
     _partSetRefused(ev) {
-        const parts = this.tracked.get(ev.ref), p = parts && parts.get(ev.part);
+        const parts = this.sceneParts.get(ev.ref), p = parts && parts.get(ev.part);
         if (!p || !(ev.seq > p.forgotten)) return;
         const at = p.unconfirmed.findIndex((u) => u.seq === ev.seq);
         if (at < 0) return;

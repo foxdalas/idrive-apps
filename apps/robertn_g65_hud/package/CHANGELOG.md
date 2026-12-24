@@ -131,6 +131,10 @@ With a Cluster renderer that leases the 3D road, the road is hidden
 within half a second if the app stops responding, instead of standing
 frozen on the HUD, and comes back by itself once the app runs again.
 
+When the 3D road is made again while a turn is on the HUD (after a
+renderer hiccup or a pause of the app), the HUD no longer gives way to
+BMW's own content for a moment and the turn stays.
+
 ## 0.2.8
 
 The turn's approach phase now follows BMW navigation's guiding step, as

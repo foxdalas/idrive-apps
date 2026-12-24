@@ -112,7 +112,9 @@ assert.strictEqual(new Set(c.retired).size, made, 'refs retired');
     dd.frame(base, 100);
     assert.strictEqual(rc.ops.length, 0, 'stays off until the renderer reconnects');
 }
-// A refusal drops the scene (refs retired) and keeps it off.
+// A refusal drops the scene (refs retired) behind a hidden stand-in layer
+// that keeps the HUD hand-off as it was, and keeps it off; the stand-in
+// goes when the projection stops.
 {
     const rc = preview.recorder(() => 0);
     const warn = [];
@@ -122,16 +124,25 @@ assert.strictEqual(new Set(c.retired).size, made, 'refs retired');
     assert(dd.built);
     rc.emit('scene_refused', 'part', dd.scene.ribbon.layer.ref, 'the part\'s vertex shader\'s uniforms take 300 vectors');
     assert(!dd.built && /3D scene off: the renderer refused part/.test(warn.join('\n')));
-    assert(rc.ops.some((e) => e.o && e.o.op === 'drop'));
+    const ops = rc.ops.filter((e) => e.o).map((e) => e.o);
+    const anchor = ops.find((o) => o.op === 'layer' && o.visible === 0);
+    assert(anchor && anchor.ref === dd.anchor, 'a hidden stand-in');
+    const firstDrop = ops.findIndex((o) => o.op === 'drop');
+    assert(firstDrop > ops.indexOf(anchor), 'the stand-in before the drops');
+    const made = ops.filter((o) => o.op === 'layer' && o !== anchor).map((o) => o.ref);
+    assert(made.every((r) => rc.retired.includes(r)) && !rc.retired.includes(anchor.ref), 'scene refs retired');
     const n = rc.ops.length;
     dd.frame(base, 100);
     assert.strictEqual(rc.ops.length, n);
+    dd.frame(Object.assign({}, base, { active: false }), 150);
+    assert(rc.ops.slice(n).some((e) => e.o && e.o.op === 'drop' && e.o.ref === anchor.ref) && !dd.anchor, 'the stand-in goes when not drawing');
     dd.disconnected();
     dd.ready();
     dd.frame(base, 200);
     assert(dd.built, 'made again on a new connection');
 }
-// A write backlog: the scene is dropped and made again after 5 s.
+// A write backlog: the scene is dropped behind its stand-in and made
+// again after 5 s; only then does the stand-in go.
 {
     const rc = preview.recorder(() => 0);
     const dd = new Drive3D(rc, { info() {}, warn() {} });
@@ -141,13 +152,20 @@ assert.strictEqual(new Set(c.retired).size, made, 'refs retired');
     rc.send = (o, force) => { if (force) rc.ops.push({ o }); return !!force; };
     dd.frame(Object.assign({}, base, { stamp: 2, turn: { uid: 1 }, metres: 100, routing: true }), 100);
     assert(dd.scene.adapter.lost);
+    let at = rc.ops.length;
     dd.frame(base, 200);
     assert(!dd.built, 'dropped');
+    assert(dd.anchor && rc.ops.slice(at).some((e) => e.o && e.o.op === 'drop'), 'dropped behind a stand-in');
+    const anchorRef = dd.anchor;
     rc.send = (o) => { rc.ops.push({ o }); return true; };
     dd.frame(base, 3000);
     assert(!dd.built, 'not before 5 s');
+    at = rc.ops.length;
     dd.frame(base, 5300);
     assert(dd.built && !dd.scene.adapter.lost, 'made again');
+    const after = rc.ops.slice(at).filter((e) => e.o).map((e) => e.o.op);
+    const dropAt = rc.ops.slice(at).filter((e) => e.o).findIndex((e) => e.o.op === 'drop' && e.o.ref === anchorRef);
+    assert(after.indexOf('layer') >= 0 && dropAt > after.indexOf('layer') && !dd.anchor, 'the stand-in goes after the new scene is made');
 }
 assert(notes.some((n) => /030 gap: rabbits/.test(n)) && notes.some((n) => /030 gap: lsa/.test(n)), 'gaps logged');
 assert.strictEqual(notes.filter((n) => /030 gap: lsa: no next/.test(n)).length, 1, 'each gap once');

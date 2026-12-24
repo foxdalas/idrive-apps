@@ -61,6 +61,8 @@ class Drive3D {
         this.retryAt = 0;
         this.expired = null;
         this.lastOut = this.resumeOut = null;
+        // The hand-off anchor's ref while the scene is made again (_park).
+        this.anchor = 0;
         this.reset();
         // What the renderer says about the scene's own objects: the frame's
         // layer shown, or anything refused (the scene goes; the 2D HUD runs on).
@@ -104,6 +106,7 @@ class Drive3D {
     disconnected() {
         this.connected = false;
         this.expired = null;
+        this.anchor = 0;
         this.scene.built = false;
         this.scene.adapter.reset();
         this.reset();
@@ -114,11 +117,38 @@ class Drive3D {
         if (this.off) return;
         this.off = why;
         this.log.warn('3D scene off: ' + why);
-        try { this._teardown(); } catch (e) { this.scene.built = false; this.reset(); }
+        try { this._park(); } catch (e) { this.scene.built = false; this.reset(); }
+    }
+    // The scene going while the projection still draws (a failure, a
+    // backlog, a lapsed lease). The renderer counts our turn as a HUD
+    // hand-off only while the HUD holds no other layer of ours, and a
+    // change of that gives the HUD up to stock content for its quiet
+    // interval ("yielded to a pop-up"). So a hidden, empty mesh layer
+    // stands in first, and goes once the scene is made again or the
+    // projection stops; the scene itself is dropped at once (two scenes'
+    // canvases do not fit the renderer's memory).
+    _park() {
+        if (!this.built) return;
+        if (!this.anchor && this.client.sceneRef) {
+            this.anchor = this.client.sceneRef();
+            this.client.send({ op: 'layer', kind: 'mesh', ref: this.anchor, target: 'hud', x: 0, y: 46, w: 8, h: 8,
+                visible: 0, class: 'content', z: -30, yield: 1, guide_hold: 0, contend: 0, exclusive: 0 }, true);
+        }
+        this.scene.teardown();
+        this.types = new SceneTypes();
+        this.lastOut = null;
+        this.reset();
+    }
+    _dropAnchor() {
+        if (!this.anchor) return;
+        this.client.send({ op: 'drop', ref: this.anchor }, true);
+        if (this.client.retire) this.client.retire(this.anchor);
+        this.anchor = 0;
     }
     // Nothing of ours may hold the HUD while the projection does not draw
     // (off, another app, a BMW warning): the whole scene is dropped.
     _teardown() {
+        this._dropAnchor();
         // A resume not made: its scene type goes with it.
         if (this.resumeOut) {
             this.resumeOut = null;
@@ -144,28 +174,29 @@ class Drive3D {
         }
     }
     // A lapsed lease, answered once the app runs again: what the renderer
-    // holds may miss updates it refused, so the scene is dropped (drops
-    // are still taken), the lapse answered, and the scene made again from
-    // the current state in this frame, at the scene type it had (no fade).
+    // holds may miss updates it refused, so after the lapse is answered
+    // (the renderer takes updates again) the scene is dropped behind the
+    // anchor and made again from the current state in this frame, at the
+    // scene type it had (no fade).
     _resume() {
         const epoch = this.expired, out = this.built ? this.lastOut : null;
+        const types = this.types;
         this.expired = null;
         this.log.warn('3D scene: the renderer hid it (lease lapsed, epoch ' + epoch + '); making it again');
-        if (this.built) {
-            this.scene.teardown();
-            this.reset();
-        }
         this.client.sceneRefresh(epoch);
+        this._park();
+        if (out) this.types = types;
         this.resumeOut = out;
     }
     _frame(i, now) {
         if (this.expired !== null && this.expired !== undefined) this._resume();
-        if (!i.active || !this.connected || this.off) return this._teardown();
+        if (!i.active || !this.connected) return this._teardown();
+        if (this.off) return;
         // A write backlog the renderer has not taken: the scene's state on
         // the renderer is unknown, so it goes and is made again later.
         if (this.scene.adapter.lost) {
             this.log.warn('3D scene dropped: the renderer is not taking writes');
-            this._teardown();
+            this._park();
             this.retryAt = now + RETRY_MS;
             return;
         }
@@ -174,6 +205,8 @@ class Drive3D {
             this.reset();
             if (!this.scene.build()) return;
             this.built = true;
+            // The new scene is up: its stand-in goes.
+            this._dropAnchor();
             const back = this.resumeOut;
             this.resumeOut = null;
             if (back) {

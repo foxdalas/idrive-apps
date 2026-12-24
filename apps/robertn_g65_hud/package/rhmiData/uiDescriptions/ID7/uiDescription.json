@@ -678,6 +678,24 @@
           "type": "UInt"
         }
       }
+    },
+    "86": {
+      "type": "state",
+      "name": "SETTINGS",
+      "components": {
+        "88": {
+          "type": "title",
+          "name": "SETTINGS_TITLE",
+          "rows": [
+            {
+              "Text": {
+                "value": "SID_ROBERTN_G65_HUD_MAIN_TITLE",
+                "type": "StringId"
+              }
+            }
+          ]
+        }
+      }
     }
   }
 }

@@ -242,6 +242,8 @@ function install(ctx) {
         });
     }
     ui.onClick('OPEN_LOG', () => refresh(true));
+    // The drawn settings page opens the log too.
+    ctx.openLog = () => refresh(true);
     ui.onClick('LOG_REFRESH', () => {
         archives.open(true);
         if (!archives.state) return refresh(false);

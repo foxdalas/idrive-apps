@@ -33,6 +33,50 @@ A HUD video selected explicitly in Maps has priority over the
 G65 HUD popup. The old Maps guidance module is off by default, including
 when its saved turn preferences used to be enabled.
 
+## Settings page
+
+With [mgu-render](https://github.com/robertnisipeanu/mgu-store/tree/main/native/mgu-render)
+installed and offering its wide page layout, the tile opens a settings
+page that the app draws itself inside its own HMI page, under BMW's
+title bar.
+
+![Settings page: Display](docs/media/settings/1-display.png)
+
+- **Left**: the groups (Display, Navigation, Lanes, Road view, Calls,
+  About). **Middle**: the selected group's settings as switches and a
+  choice (Turn guidance), the one in focus lit. Settings that depend on
+  another one (the lane extras, Cruise control) dim while it is off.
+  **Right**: the head-up display as it would look with these settings,
+  drawn with the HUD's own artwork, and help for the setting in focus.
+  While a route runs, the picture is your current turn and lanes
+  (**Live**); otherwise an example. **Calls → Preview a call** adds an
+  example call card to the picture only.
+- **Touch**: tap a group, a setting (a switch flips, a choice takes the
+  option you tapped). The HMI's back arrow stays at the left edge.
+- **iDrive controller** (where mgu-render can hold it): turn to move
+  through the settings, on into the next group; press to change; tilt
+  left or right to switch group, or, on Turn guidance, the option. BACK
+  leaves the page as usual. The controller goes back to the HMI whenever
+  anything of BMW's covers the page.
+- **About** has the version, the HUD status, the **HUD log** and the
+  **Classic list**, the same settings as a BMW list.
+
+Every change goes through the same settings as the list: it is saved at
+once and the HUD follows it. The page sends drawing only while something
+changes or moves, at most 60 frames a second for the short animations,
+and nothing at rest beyond a keep-alive once a second; the preview is
+redrawn at most a few times a second, and only when it changes.
+
+Without mgu-render, with an older one, without its wide layout (it
+needs a head-unit restart after mgu-render's install), or whenever the
+renderer stops or refuses the page, the tile opens the classic settings
+list exactly as before; a page that was open switches to it. Set
+`G65_SETTINGS_PAGE=0` in the app's environment to keep the list only.
+
+More screenshots: [docs/media/settings](docs/media/settings); the motion
+(focus, a switch, a group change, a choice) at 30 frames a second:
+[motion.gif](docs/media/settings/motion.gif).
+
 ## Show over BMW HUD content
 
 With **Show over BMW HUD content** on (the default), a G65 turn asks for
@@ -743,12 +787,23 @@ node test/boot.js
 node test/hud_log.js
 node test/controller.js
 node test/ui.js
+node test/settings_model.js
+node test/settings_page.js
+node test/settings_app.js
 node test/socket.js
 node test/over030.js
 node test/glass.js
 node tools/build.js
 node tools/gallery.js /tmp/g65-hud-preview
+node tools/settings-shots.js
+node tools/settings-motion.js
 ```
+
+`tools/settings-shots.js` draws the settings page through a fake
+mgu-render (`test/settings_fake.js`) and a host rasteriser for its draw
+list (`test/settings_raster.js`) into `docs/media/settings`.
+`tools/bake-settings-faces.py` bakes its larger faces from the donor
+set's BMW TN UI Medium.
 
 Open `index.html` in the output directory for the gallery. `motion.html`
 compares the adapted placement with reconstructed reference geometry

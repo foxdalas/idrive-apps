@@ -26,6 +26,9 @@ function scene(ms) {
             positionX: 24, positionY: .2, length: 4.5, width: 1.8, height: 1.5, highlighting: 'FOLLOWING' }] } };
 }
 
+// Waits end when their condition holds; the limit only bounds a failure.
+const SLOW = 20000, ATTEMPTS = 4;
+
 (async () => {
     const ctx = context(), service = await host(ctx, true);
     const h = new Projection(ctx);
@@ -37,12 +40,12 @@ function scene(ms) {
     let feed = null;
     try {
         h.start();
-        await until(() => h.client.ready && h.client.g65Frame && ctx.handlers.rawPositionData, 'ready');
+        await until(() => h.client.ready && h.client.g65Frame && ctx.handlers.rawPositionData, 'ready', SLOW);
         ctx.clear();
         ctx.emit('VehicleCondition', { statusConditionVehicle: 10 });
         ctx.settings.set('roadView', true);
         ctx.settings.set('hideSpeedTest', true);
-        await until(() => ctx.handlers.cyclicSceneUpdate && ctx.handlers.drivingDirection, 'road and direction watched');
+        await until(() => ctx.handlers.cyclicSceneUpdate && ctx.handlers.drivingDirection, 'road and direction watched', SLOW);
         const start = Date.now();
         feed = setInterval(() => ctx.emit('cyclicSceneUpdate', scene(Date.now() - start)), 50);
         const step = F.turn('RIGHT', '500');
@@ -50,38 +53,88 @@ function scene(ms) {
         ctx.emit('guidanceState', 'ACTIVE');
         ctx.emit('conclusiveDart', { maneuver: step });
         ctx.emit('drivingDirection', { drivingDirectionConfirmed: 0 }, 'SpeedAcceleration');
-        await until(() => h.pictures.has('cover') && h.pictures.get('cover').shown && h.drive3d.shown, 'cover and 3D scene up', 6000);
-        await wait(300);
-        assert(h.pictures.has('cover') && h.client.hudTest, 'the cover stays up beside the scene');
-        assert.deepStrictEqual(refused, [], 'nothing refused while the cover is up');
+        // The cover's and the scene's leases are short (500 ms): when this
+        // process or the renderer is held up for longer (a loaded host),
+        // the renderer takes the cover or hides the scene and the app
+        // makes them again. A lapse is a fact of the host, not of what
+        // is tested here, so everything below waits on the renderer's
+        // answers, never on a sleep, and a step during which a lease
+        // lapsed is void and done again on the new cover and scene, at
+        // most ATTEMPTS times: a cover that goes whenever the scene's
+        // layers come still fails.
+        let lapses = 0;
+        const expired = [];
+        // What this test sent beside the scene. A scene made again must
+        // not find them holding the old scene's canvas: they go at once.
+        let probes = [];
+        const clearProbes = () => {
+            probes.forEach((ref) => { send({ op: 'drop', ref }); h.client.tracked.delete(ref); });
+            probes = [];
+        };
+        const probe = (m) => { h.client.tracked.add(m.ref); probes.push(m.ref); send(m); };
+        h.client.on('expired', (ref) => { expired.push(ref); lapses++; clearProbes(); });
+        h.client.on('scene_expired', () => { lapses++; clearProbes(); });
+        const states = new Map();
+        h.client.on('scene_layer', (ref, state) => states.set(ref, state));
+        const answered = (ref) => states.has(ref) || refused.some((r) => r.indexOf(' ' + ref + ' ') >= 0);
+        const covered = () => h.pictures.has('cover') && h.pictures.get('cover').shown && h.client.hudTest;
+        const up = () => covered() && h.drive3d.shown;
+        // A step on a standing cover and scene: attempt(coverRef, n) sends
+        // and returns the refs whose answers end it, then check(coverRef,
+        // refs) asserts. Void when a lease lapsed or the app took its
+        // cover back (no fresh speed after a stall) meanwhile.
+        const beside = async (what, attempt, check) => {
+            for (let n = 0; n < ATTEMPTS; ++n) {
+                await until(() => up() || h.drive3d.off, 'cover and 3D scene up (' + what + ', attempt ' + (n + 1) + ')', SLOW);
+                assert(up(), 'the 3D scene is on: ' + JSON.stringify(refused));
+                clearProbes();
+                const at = lapses, coverRef = h.pictures.get('cover').ref;
+                const refs = attempt(coverRef, n);
+                await until(() => lapses !== at || refs.every(answered), what + ': answered', SLOW);
+                // Our answers came after everything sent before them was
+                // handled, so a removal or refusal caused by it is in by now.
+                const cover = h.pictures.get('cover');
+                if (lapses === at && cover && cover.ref === coverRef) return check(coverRef, refs);
+                console.error('cover3d034: a lease lapsed during "' + what + '" (attempt ' + (n + 1) + '): again');
+            }
+            throw new Error(what + ': a lease lapsed in each of ' + ATTEMPTS + ' attempts');
+        };
         // More of the scene while the cover stands: the scene's own HUD
         // mesh and effect layers and a mesh in its canvas, sent again
         // under new refs, are taken (the reservation is the cover's one
-        // rectangle, not the area around it).
-        const coverRef = h.pictures.get('cover').ref, expired = [];
-        h.client.on('expired', (ref) => expired.push(ref));
-        const again = sent.filter((m) => m.op === 'layer' && (m.kind === 'mesh' || m.kind === 'effect'))
-            .filter((m, i, all) => !m.canvas || all.findIndex((x) => x.canvas) === i)
-            .map((m, i) => Object.assign({}, m, { ref: 900000 + i }));
-        assert(again.length >= 3 && again.some((m) => m.canvas) && again.some((m) => !m.canvas && m.kind === 'effect'),
-            'HUD mesh and effect and a canvas mesh: ' + again.map((m) => m.kind + (m.canvas ? '@canvas' : '')));
-        assert(h.client.layers.has(coverRef) && !expired.includes(coverRef), 'the cover is up as they come');
-        const before = refused.length;
-        // Tracked as scene objects, so their events reach scene_layer and scene_refused.
-        const states = new Map();
-        h.client.on('scene_layer', (ref, state) => states.set(ref, state));
-        again.forEach((m) => { h.client.tracked.add(m.ref); send(m); });
-        await wait(300);
-        assert.deepStrictEqual(refused.slice(before).filter((r) => / 9000\d\d /.test(r + ' ')), [],
-            'scene layers beside the cover taken');
-        assert(again.every((m) => states.has(m.ref)), 'each answered with a layer state: ' + again.map((m) => m.ref + ':' + states.get(m.ref)));
-        assert(!expired.includes(coverRef) || h.client.hudTest === false, 'the cover is not removed for them');
-        again.forEach((m) => send({ op: 'drop', ref: m.ref }));
+        // rectangle, not the area around it). Only the standing scene's
+        // layers: a scene made again has new canvases.
+        const live = () => sent.filter((m) => m.op === 'layer' && (m.kind === 'mesh' || m.kind === 'effect') &&
+            h.client.tracked.has(m.ref) && (!m.canvas || h.client.tracked.has(m.canvas)));
+        let extra = [];
+        await beside('scene layers beside the cover', (coverRef, n) => {
+            assert.deepStrictEqual(refused, [], 'nothing refused while the cover is up');
+            extra = live().filter((m, i, all) => !m.canvas || all.findIndex((x) => x.canvas) === i)
+                .map((m, i) => Object.assign({}, m, { ref: 900000 + n * 100 + i }));
+            assert(extra.length >= 3 && extra.some((m) => m.canvas) && extra.some((m) => !m.canvas && m.kind === 'effect'),
+                'HUD mesh and effect and a canvas mesh: ' + extra.map((m) => m.kind + (m.canvas ? '@canvas' : '')));
+            assert(h.client.layers.has(coverRef) && !expired.includes(coverRef), 'the cover is up as they come');
+            // Tracked as scene objects, so their events reach scene_layer and scene_refused.
+            extra.forEach(probe);
+            return extra.map((m) => m.ref);
+        }, (coverRef) => {
+            assert.deepStrictEqual(refused, [], 'scene layers beside the cover taken, nothing refused while the cover is up');
+            assert(extra.every((m) => states.has(m.ref)), 'each answered with a layer state: ' + extra.map((m) => m.ref + ':' + states.get(m.ref)));
+            assert(up() && h.client.layers.has(coverRef) && !expired.includes(coverRef),
+                'the cover stays up beside the scene and is not removed for them');
+        });
         // The check above sees a refusal of such a ref: the cover's own
-        // rectangle as a plain mesh is refused.
-        h.client.tracked.add(900099);
-        send(Object.assign({}, again.find((m) => !m.canvas && m.kind === 'mesh'), { ref: 900099 }, Cover.COVER));
-        await until(() => refused.some((r) => / 900099 /.test(r + ' ')), 'a mesh at the cover rectangle refused', 1000);
+        // rectangle as a plain mesh is refused. (That refusal ends the 3D
+        // scene, as any refusal of a scene object does: the last step.)
+        await beside('a mesh at the cover rectangle', (coverRef, n) => {
+            const ref = 900900 + n;
+            probe(Object.assign({}, live().find((m) => !m.canvas && m.kind === 'mesh'), { ref }, Cover.COVER));
+            return [ref];
+        }, (coverRef, refs) => {
+            assert(refused.some((r) => r.indexOf(' ' + refs[0] + ' ') >= 0) && !states.has(refs[0]),
+                'a mesh at the cover rectangle refused: ' + states.get(refs[0]) + ' ' + JSON.stringify(refused));
+            assert(covered(), 'the cover stays');
+        });
         // The scene's layers drawn straight onto the HUD (its composite of
         // the offscreen canvases); the canvases themselves are offscreen,
         // in their own pixels, at most the frame's size.

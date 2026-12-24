@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+A canvas of 4 samples is at most 1024 a side. It is drawn in buffers of
+twice each side, and a 2048x64 one passed every check and asked the
+display for 4096-wide colour and depth buffers, past the 2048 that
+GLES 3.0 guarantees. It is refused now rather than made with fewer
+samples than asked: a client reads the error and chooses
+([Canvas samples](PROTOCOL.md#canvas-samples)). The G65 HUD's canvases
+are 800x240.
+
 Three small holes closed. A `part` refused for its `count`, `visible` or
 `order` left the part made, so the corrected op was answered `part 1
 exists`: those fields are checked before the part is made now. While the

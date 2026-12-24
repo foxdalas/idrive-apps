@@ -1135,7 +1135,10 @@ plain average of its four samples, read exactly: the box resolve of a GPU's
 4x multisampling, with each sample shaded (supersampling; a shader's
 `gl_FragCoord` is in the larger buffer's pixels, and lines and points are
 as many of those pixels wide). The display's GPU draws four times the
-pixels into it.
+pixels into it. Such a canvas is at most 1024 a side, so its buffers stay
+within the 2048 every GLES 3.0 GPU makes: a larger one is refused (`a
+canvas of 4 samples is at most 1024x1024 (it is drawn at twice each
+side)`) and nothing is made; with `samples` 1 a canvas goes to 2048.
 
 The renderer supersamples instead of multisampling: what the cluster's
 RAMSES 19 renderer takes for a multisampled render buffer cannot be read

@@ -5369,6 +5369,29 @@ static void cover_ref_reused()
            raw.events().find("\"ev\":\"hud_test_expired\",\"ref\":4") == std::string::npos);
 }
 
+/* A canvas of 4 samples is drawn at twice each side: past 1024 a side its
+ * buffers would pass the 2048 every GLES 3.0 GPU makes, so it is refused;
+ * with 1 sample it goes to 2048. */
+static void canvas_samples_side()
+{
+    Rig r;
+    Raw raw(r.path);
+    raw.send("{\"op\":\"hello\",\"app\":\"raw\",\"proto\":1}");
+    raw.send("{\"op\":\"canvas\",\"ref\":1,\"target\":\"panel\",\"w\":1025,\"h\":64,\"samples\":4}");
+    raw.send("{\"op\":\"canvas\",\"ref\":2,\"target\":\"panel\",\"w\":64,\"h\":2048,\"samples\":4}");
+    r.pump(50);
+    const std::string e = raw.events();
+    const std::string why = "a canvas of 4 samples is at most 1024x1024";
+    ok("canvas: 4 samples past 1024 a side refused, either side",
+       e.find("\"op\":\"canvas\",\"ref\":1") != std::string::npos && e.find("\"op\":\"canvas\",\"ref\":2") != std::string::npos &&
+           e.find(why) != e.rfind(why));
+    raw.in.clear();
+    raw.send("{\"op\":\"canvas\",\"ref\":3,\"target\":\"panel\",\"w\":1024,\"h\":256,\"samples\":4}");
+    raw.send("{\"op\":\"canvas\",\"ref\":4,\"target\":\"panel\",\"w\":2048,\"h\":64}");
+    r.pump(50);
+    ok("canvas: 1024 with 4 samples and 2048 with 1 taken", raw.events().find("\"ev\":\"error\"") == std::string::npos);
+}
+
 /* The guarded HUD's hand-off with the G65 3D scene (PROTOCOL.md "3D
  * composites and the hand-off"): the turn shown alone hands off; the
  * standalone client's mesh, effect and in-canvas layers made before or
@@ -7527,6 +7550,7 @@ int main()
     lease_hold_refuses_pixels();
     refused_part_leaves_nothing();
     cover_ref_reused();
+    canvas_samples_side();
     shared_canvases_owner_gone();
     legacy_geometry_aggregate();
     part_set_replay();

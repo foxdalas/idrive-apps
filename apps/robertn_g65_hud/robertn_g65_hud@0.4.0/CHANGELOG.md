@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 0.4.0
+
+Experimental Road view uses fresh driver assistance signals for lane
+markings, lane change arrows, the emergency corridor, lane change
+warning bands and the motorway lane layer. A steering takeover or lane
+departure warning temporarily hides the road. The app does not highlight
+cars by assistance object ID because the IDs have not been verified on
+the car. Road view remains off by default.
+
+Optional road recording now logs source availability, sample timing and
+the reasons for discarding lane geometry. It also checks older lane
+marking feeds. Turn recording off after the test.
+
 ## 0.3.0
 
 With the Cluster renderer that is installed now, the HUD keeps drawing

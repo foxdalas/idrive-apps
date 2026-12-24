@@ -7,6 +7,7 @@ const { mono } = require('./nav');
 const VehicleState = require('./vehicle_state');
 const { Geometry } = require('./geometry030');
 const { Traffic030 } = require('./traffic030');
+const DV = require('./drivingview030');
 
 function value(frame, name) {
     const raw = frame && frame[name];
@@ -54,6 +55,7 @@ class Sources030 {
         this.now = clock || mono;
         this.changed = changed;
         this.traffic = new Traffic030(this.now);
+        this.view030 = new DV.DrivingView030(this.now, ctx.log);
         this.vehicle = new VehicleState(ctx.log);
         this.mode = 'waiting-hud';
         this.fixed = null;
@@ -100,10 +102,38 @@ class Sources030 {
         return this.fixed !== null && age >= 0 && age < 2500;
     }
     recordGeometry(enabled) {
-        if (enabled && !this.geometry) this.geometry = new Geometry(this);
+        if (enabled && !this.geometry) this.geometry = new Geometry(this.recorder());
         if (!enabled && this.geometry) {
             this.geometry.close();
             this.geometry = null;
+        }
+        this.street();
+    }
+    // What the geometry recorder watches through: its roadSegmentUpdate
+    // also feeds the 3D scene's street type, so the event has one
+    // subscription and is decoded once. subs is read live: an unwatch
+    // replaces the array.
+    recorder() {
+        const self = this, d = this.view030, road = DV.IFACE.road, event = DV.EVENT.street;
+        return { now: this.now, get subs() { return self.subs; }, watch: (name, instance, handlers, reset, periodic, up) => {
+            if (name !== road || !handlers[event]) return this.watch(name, instance, handlers, reset, periodic, up);
+            const own = handlers[event];
+            return this.watch(name, instance, Object.assign({}, handlers, { [event]: (v) => { own(v); d.shared(v); } }),
+                (why) => { reset(why); d.unshared(); }, periodic, up);
+        } };
+    }
+    // The street type's own subscription: while the 3D scene wants it, its
+    // rate guard has not tripped and the recorder is not watching the same
+    // event. While recording, the recorder's subscription feeds it until
+    // the guard trips; never two subscriptions.
+    street() {
+        const d = this.view030, own = d.active && !d.streetOff && !this.geometry;
+        d.sharing = !!(d.active && this.geometry);
+        if (own && !this.unwatchStreet) this.unwatchStreet = this.watch(DV.IFACE.road, '1',
+            { [DV.EVENT.street]: d.handlers().street }, () => d.clear('street'), true);
+        if (!own && this.unwatchStreet) {
+            this.unwatchStreet();
+            this.unwatchStreet = null;
         }
     }
     roadView(enabled) {
@@ -112,12 +142,38 @@ class Sources030 {
         t.enable(enabled);
         if (enabled) {
             this.unwatchRoad = this.watch('navigation.sichtabsicht.SichtAbsicht', 'Main_Instance', {
-                cyclicSceneUpdate: (v) => t.push(v)
+                cyclicSceneUpdate: (v) => { t.push(v); if (this.geometry) this.geometry.scene(v); }
             }, () => t.clear('down'), true);
         } else if (this.unwatchRoad) {
             this.unwatchRoad();
             this.unwatchRoad = null;
         }
+    }
+    // The assistance display state of the 3D scene (drivingview030.js),
+    // subscribed only while the scene wants it. Cyclic like the road: the
+    // HUD tick samples it, nothing here ticks.
+    drivingView(enabled) {
+        const d = this.view030;
+        enabled = !!enabled;
+        if (enabled !== d.active) {
+            d.enable(enabled);
+            if (enabled) {
+                const h = d.handlers();
+                this.unwatchView = [
+                    this.watch(DV.IFACE.lateral, '1', { [DV.EVENT.lateral]: h.lateral }, () => d.clear('lateral'), true),
+                    this.watch(DV.IFACE.lca, '1', { [DV.EVENT.lca]: h.lca }, () => d.clear('lca'), true),
+                    this.watch(DV.IFACE.coordinated, '1', { [DV.FIELD.arrows]: h.arrows, [DV.FIELD.hoo]: h.hoo,
+                        [DV.FIELD.markings]: h.markings, [DV.FIELD.wheel]: h.wheel },
+                    () => d.clear(['arrows', 'hoo', 'markings', 'wheel']), true)
+                ];
+            } else {
+                for (const f of this.unwatchView || []) f();
+                this.unwatchView = null;
+            }
+        }
+        // The street type: its own subscription, the recorder's, or none
+        // once its rate guard tripped.
+        this.street();
     }
     // chassis.SpeedAcceleration drivingDirection, watched only while a
     // speed-cover test wants it: the car's own confirmed standstill.
@@ -133,17 +189,21 @@ class Sources030 {
             this.unwatchDirection = null;
         }
     }
-    watch(name, instance, handlers, reset, periodic) {
+    // up: optional, called when the provider becomes available. reset gets
+    // 'error' for a failed subscription, 'down' when the provider goes.
+    watch(name, instance, handlers, reset, periodic, up) {
         let closed = false, subscription;
         const changed = (fn) => (v) => {
             if (closed || this.stopped) return;
             // Cyclic traffic is sampled by the regular HUD tick, except a
-            // withdrawal: a road or an ACC cue that goes, or the standstill
-            // the speed-cover test rests on, ticks at once.
+            // withdrawal: a road or an ACC cue that goes, the standstill
+            // the speed-cover test rests on, or an assistant's takeover
+            // warning that begins, ticks at once.
             if (periodic) {
-                const had = this.traffic.road, stood = this.traffic.standing();
+                const had = this.traffic.road, stood = this.traffic.standing(), warned = this.view030.warning();
                 fn(v);
-                if (withdrawn(had, this.traffic.road) || (stood && !this.traffic.standing())) this.changed();
+                if (withdrawn(had, this.traffic.road) || (stood && !this.traffic.standing()) ||
+                    (!warned && this.view030.warning())) this.changed();
                 return;
             }
             // A repeated notification that changes nothing the HUD decides
@@ -157,9 +217,9 @@ class Sources030 {
         const hooks = {};
         Object.keys(handlers).forEach((key) => { hooks[key] = changed(handlers[key]); });
         const down = changed(reset);
-        const opts = { availability: (up) => { if (!up) down(); } };
+        const opts = { availability: (a) => { if (!a) down('down'); else if (up) changed(up)(); } };
         const { signals, log } = this.ctx;
-        const fail = () => { if (!closed && !this.stopped) { down(); log.warn('HUD signal unavailable: ' + name); } };
+        const fail = () => { if (!closed && !this.stopped) { down('error'); log.warn('HUD signal unavailable: ' + name); } };
         Promise.resolve().then(() => signals.watch(name.startsWith('de.bmw.') ? name : 'de.bmw.infotainment.' + name, instance, hooks, log, opts)).then((sub) => {
             if (closed || this.stopped) return sub.shutdown();
             subscription = sub;
@@ -180,6 +240,8 @@ class Sources030 {
         this.vehicle.stop();
         this.unwatchDirection = null;
         this.direction = null;
+        this.unwatchView = this.unwatchStreet = null;
+        this.view030.enable(false);
         this.subs.splice(0).forEach((s) => s.shutdown());
     }
 }

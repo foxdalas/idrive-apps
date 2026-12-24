@@ -51,7 +51,8 @@ function loadConfig(iface) {
  * fields a car may not notify (BMW's x_call only ever reads TPMS, it never subscribes).
  */
 async function watch(iface, instance, handlers, log, opts) {
-    const res = { iface, available: false, proxy: null, error: null, shutdown: () => Promise.resolve() };
+    // failed: the fields whose subscribe call threw (the rest still work).
+    const res = { iface, available: false, proxy: null, error: null, failed: [], shutdown: () => Promise.resolve() };
     if (!someip) { res.error = 'someip native module not available'; return res; }
     try {
         const cfg = loadConfig(iface);
@@ -93,6 +94,7 @@ async function watch(iface, instance, handlers, log, opts) {
             try {
                 await nativeTick(() => p.subscribe({ name: f, onReceive: (v) => receive(f, v) }));
             } catch (e) {
+                res.failed.push(f);
                 if (log) log.warn('subscribe ' + iface + '.' + f + ': ' + e);
             }
         }

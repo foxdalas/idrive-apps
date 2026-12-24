@@ -3,7 +3,8 @@
 // What the 030 feed lacks for a G65 scene element (g65scene/data-map.md),
 // logged once per run when the element first meets it. Nothing invented
 // is drawn in its place: the element shows what the data supports, or
-// nothing.
+// nothing. What 030 does carry (drivingview030.js) is no gap: its source
+// logs its own raw values, and its silence, instead.
 const GAPS = {
     'pad.coordinate': 'road: RoadOutputAssistedDrivingView Coordinate (UInt16) has no known scale or origin; its boundary geometry and ego position are logged raw and not drawn',
     'pad.absent': 'road: RoadOutputAssistedDrivingView sends no road; lanes come from SichtAbsicht (straight, lane-relative)',
@@ -20,18 +21,18 @@ const GAPS = {
     'acc.hoo': 'acc: hands-off (HOO/CP60) state only approximate from SichtAbsicht',
     'rabbit.heading': 'rabbits: SichtAbsicht gives no object heading; rabbits face along the lane',
     'rabbit.class': 'rabbits: 030 has no pedestrian, animal, K-car, tuk-tuk or SUV class',
-    'rabbit.roles': 'rabbits: 030 names no ACC auxiliary target or lane-guiding object ahead; those two roles stay empty',
+    'rabbit.roles': 'rabbits: 030 names no ACC auxiliary target; that role stays empty',
+    'rabbit.ids': 'rabbits: no lane-guiding or lane change warning rabbit until a drive shows that the 030 object IDs are SichtAbsicht\'s; their matches are logged as "3D scene ids"',
     'rabbit.target': 'rabbits: 030 has no ACC main-target id; the main target is the object SichtAbsicht marks FOLLOWING',
     'rabbit.height': 'rabbits: object position has no height; rabbits stand on the road',
     'ribbon.trajectory': 'ribbon: no ManeuverDescription trajectory in 030; the lane-change ribbon follows lane centres',
     'ribbon.spline': 'ribbon: navigation gives no spline points; the ribbon follows the road model centre line',
     'camera.highway': 'camera: no HIGHWAY_CAM request in 030 guidance',
     'lsa.nextLanes': 'lsa: no next-left/right lane states in 030',
+    'lsa.cp60': 'lsa: no CP60 lane-keeping style in 030 (displayHooSymbol gives HOO and HOO_AVAILABLE only)',
+    'alc.target': 'alc: no lane-change target object or progression in 030; the big arrow stays on the next lane centre 20 m ahead',
+    'street.distance': 'road: the ego position in its lane segment is unknown (Coordinate has no scale), so the distance to the next street type counts from the ego segment start',
     'lcw.nonAcute': 'lcw: the non-acute lane change warning has no G65 counterpart; not drawn',
-    'alc.state': 'alc: ALC states only approximate from SichtAbsicht lsaManeuver (no blocked state, no ALG state, no lane-change target or progression); the big arrow stays on the next lane centre 20 m ahead',
-    'rga.state': 'rga: the emergency-corridor state (AssistedDrivingViewLateralFunctionInput lsaState 21/22) is not read; the RGA band and its offsets are not drawn',
-    'lsa.style': 'lsa: no keepLaneStyle (HOO, CP60) source read; lines take the NORMAL style and no hands-off wall is drawn',
-    'lcw.source': 'lcw: the lane change warning (AssistedDrivingViewLateralCollisionAvoidance) is not read; no LCW band is drawn',
     'stopline': 'stop line and UCC: no stop line or traffic-light phase in 030'
 };
 class Gaps {

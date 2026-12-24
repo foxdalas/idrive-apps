@@ -10,7 +10,8 @@ const { Scene3D } = require('./scene');
 const { SceneTypes } = require('./scenetype');
 const { DynamicRoad } = require('./dynamic');
 const state030 = require('./state030');
-const { laneChange030 } = require('./lateral');
+const { laneChange030, arrow } = require('./lateral');
+const { laneLayerVisible } = require('../drivingview030');
 
 const KIND = { car: 'CAR_WITHOUT_TRAILER', van: 'VAN', large: 'TRUCK', bus: 'BUS', trailer: 'CAR_WITH_TRAILER',
     motorbike: 'MOTORBIKE', cycle: 'CYCLIST' };
@@ -23,20 +24,93 @@ const EMPTY_LAT = { left: 'INACTIVE', right: 'INACTIVE', nextLeft: 'INACTIVE', n
 // reaches the road view).
 const ASSIST = { active: 'ACTIVE', override: 'OVERRIDE', standby: 'STANDBY' };
 function keepDistance(r) { return r ? ASSIST[r.assist] || 'OFF' : 'OFF'; }
-function lateralOf(r) {
-    return r ? state030.lateral({ left: r.left, right: r.right, change: r.change }) : EMPTY_LAT;
+// v: the fresh assistance state (drivingview030.js view()), or null; a
+// missing key is unknown and draws nothing.
+// The G65 LaneChangeState: the assistant's swaPhase when it reports a
+// lane change, else SichtAbsicht's lsaManeuver.
+function laneChangeOf(r, v) {
+    const own = laneChange030(r ? r.change : 0);
+    return r && v && v.laneChange && v.laneChange !== 'OFF' ? v.laneChange : own;
+}
+// The lane states: the assistant's displayLaneMarkings when fresh, else
+// SichtAbsicht's; a running lane change makes its side LANE_CHANGE_ACTIVE.
+function lateralOf(r, v) {
+    if (!r) return EMPTY_LAT;
+    const lat = v && v.markings ? { left: v.markings.left, right: v.markings.right, nextLeft: 'INACTIVE', nextRight: 'INACTIVE' } :
+        state030.lateral({ left: r.left, right: r.right, change: r.change });
+    const change = laneChangeOf(r, v);
+    if (change === 'ACTIVE_LEFT') lat.left = 'LANE_CHANGE_ACTIVE';
+    if (change === 'ACTIVE_RIGHT') lat.right = 'LANE_CHANGE_ACTIVE';
+    return lat;
+}
+// The ALC arrow: displayArrows when fresh decides whether and to which
+// side it shows; colour and size are the G65 rule's when that rule points
+// the same way, else displayArrows' own (≈). Without displayArrows: the
+// G65 rule (undefined: Lateral applies it).
+function arrowOf(change, alg, v) {
+    const d = v && v.arrow;
+    if (!d) return undefined;
+    if (!d.visible) return { visible: false, colour: 'TRANSPARENT', dir: 0, size: 'BIG' };
+    const g = arrow(change, alg);
+    return g.visible && g.dir === d.dir ? g : { visible: true, colour: d.colour, dir: d.dir, size: d.size };
+}
+// A car's lane in the G65 lane model: EGO, LEFT, RIGHT (left positive
+// once the lateral sign is known), or null.
+function laneOf(r, c) {
+    const side = (r.sides || []).find((l) => l.id === c.lane);
+    if (!side) return 'EGO';
+    const y = (r.sign || 0) * side.center;
+    return y > 0 ? 'LEFT' : y < 0 ? 'RIGHT' : null;
+}
+const rabbit = (r, c, state) => ({ x: c.x, y: 0, lane: laneOf(r, c), classification: KIND[c.kind] || 'CAR_WITHOUT_TRAILER', state });
+// Rabbits for the lane-guiding and lane change warning objects need the
+// 030 object IDs to be SichtAbsicht's objectId. No drive has shown that
+// yet, so they are off: the LCW band and the ALC arrow still show, and
+// the matches are logged for calibration (Drive3D._ids).
+const ID_RABBITS = false;
+// The car ACC follows: FOLLOWING, in the ego lane, not faded out.
+function mainCar(r) {
+    const side = (c) => (r.sides || []).some((l) => l.id === c.lane);
+    return (r.cars || []).find((c) => c.following && !side(c) && !(c.alpha <= 0));
+}
+// The side a lane-guiding state points to.
+const algSide = (s) => /_LEFT$/.test(s) ? 'LEFT' : /_RIGHT$/.test(s) ? 'RIGHT' : null;
+// The cars found for the lane-guiding object ahead and the LCW objects:
+// [{ role, id, car (or null), lane, side, ok }], ok when found, live,
+// not the main target and on the side its state names.
+function idMatches(r, v, main) {
+    const out = [];
+    if (!r || !v) return out;
+    const find = (id) => (r.cars || []).find((c) => c.id === id && !(c.alpha <= 0)) || null;
+    const add = (role, id, side) => {
+        const car = find(id), lane = car ? laneOf(r, car) : null;
+        out.push({ role, id, car, lane, side, ok: !!(car && car !== main && side && lane === side) });
+    };
+    const g = v.alg;
+    if (g && g.state !== 'OFF' && g.ahead !== null && g.ahead !== undefined) add('alg', g.ahead, algSide(g.state));
+    const w = v.lcw;
+    if (w && w.side !== 'NONE') for (const id of w.ids) add('lcw', id, w.side);
+    return out;
 }
 // The rabbit roles (main, aux, alg, lcw) from the view: the main target
 // is the car SichtAbsicht marks FOLLOWING in the ego lane (not one of the
 // side lanes); a car Traffic030 has faded to nothing (its lease ran out)
-// is gone.
-function roles(r) {
+// is gone. With ids (ID_RABBITS): the lane-guiding object ahead and the
+// lane change warning object, found by ID among the same cars (a car not
+// there is no rabbit), each only in the lane its state names (ALG: its
+// guiding side; LCW: the warning side), never the main target; ALG only
+// while the ACC marks targets (MarkedState not OFF).
+function roles(r, v, ids) {
     if (!r) return [null, null, null, null];
-    const side = (c) => (r.sides || []).some((l) => l.id === c.lane);
-    const main = (r.cars || []).find((c) => c.following && !side(c) && !(c.alpha <= 0));
+    const main = mainCar(r);
     const out = [null, null, null, null];
     if (main) out[0] = { x: main.x, y: 0, lane: 'EGO', classification: KIND[main.kind] || 'CAR_WITHOUT_TRAILER',
         state: r.assist === 'override' ? 'OVERRIDE' : 'ACTIVE' };
+    if (!(ids === undefined ? ID_RABBITS : ids)) return out;
+    const kd = keepDistance(r), found = idMatches(r, v, main).filter((m) => m.ok);
+    const alg = found.find((m) => m.role === 'alg'), lcw = found.find((m) => m.role === 'lcw');
+    if (alg && kd !== 'OFF') out[2] = rabbit(r, alg.car, kd);
+    if (lcw) out[3] = rabbit(r, lcw.car, 'ACTIVE');
     return out;
 }
 // Our derived guidance camera request (data-map §5: no HighGuiding
@@ -48,7 +122,7 @@ function guidance(turn, metres) {
 }
 
 // After a renderer write backlog the scene is made again no sooner than this.
-const RETRY_MS = 5000;
+const RETRY_MS = 5000, ID_LINES = 12;
 
 class Drive3D {
     constructor(client, log) {
@@ -64,6 +138,8 @@ class Drive3D {
         this.lastOut = this.resumeOut = null;
         // The hand-off anchor's ref while the scene is made again (_park).
         this.anchor = 0;
+        this.idRabbits = ID_RABBITS;
+        this.idLines = 0;
         this.reset();
         // What the renderer says about the scene's own objects: the frame's
         // layer shown, or anything refused (the scene goes; the 2D HUD runs on).
@@ -93,7 +169,9 @@ class Drive3D {
         this.sampleDyn = false;
         this.cueKey = null;
         this.last = null;
-        this.iconKey = this.ribKey = this.camKey = null;
+        this.iconKey = this.ribKey = this.camKey = this.idKey = null;
+        this.streetVisible = false;
+        this.laneLayer = false;
         this.road.reset();
     }
     // The renderer is there (hello carries g65): the scene is built when
@@ -164,7 +242,7 @@ class Drive3D {
         this.reset();
     }
     // i: { active (the projection draws), road (Traffic030 view without
-    // interpolation, or null), stamp
+    // interpolation, or null), assist (drivingview030 view(), or null), stamp
     // (its sample's), on
     // (the road view is wanted), turn, metres (to the turn), routing,
     // final (metres to a drive's destination, or null), projected,
@@ -207,6 +285,21 @@ class Drive3D {
         const a = this.awaitFresh;
         return !a || !(i.on && i.road && a.stamp !== null && a.stamp !== undefined && i.stamp === a.stamp);
     }
+    // The lane-guiding and LCW object IDs against the SichtAbsicht objects,
+    // logged on change, ID_LINES lines a run: whether the ID spaces agree.
+    _ids(r, v) {
+        const m = idMatches(r, v, mainCar(r));
+        if (!m.length) return;
+        this.scene.gaps.hit('rabbit.ids');
+        const key = JSON.stringify(m.map((x) => [x.role, x.id, x.side, !!x.car, x.lane, x.ok]));
+        if (key === this.idKey) return;
+        this.idKey = key;
+        if (this.idLines >= ID_LINES) return;
+        this.idLines++;
+        this.log.info('3D scene ids: ' + m.map((x) => x.role + ' ' + x.id + ' ' + (x.side || '-') + ': ' +
+            (x.car ? 'found in ' + (x.lane || 'unknown lane') + (x.ok ? '' : ' (no match)') : 'not among ' +
+                (r.cars || []).map((c) => c.id).join(',') || 'no objects')).join('; '));
+    }
     _frame(i, now) {
         if (this.expired !== null && this.expired !== undefined) this._resume();
         if (!i.active || !this.connected) return this._teardown();
@@ -236,10 +329,18 @@ class Drive3D {
             }
         }
         const sc = this.scene, gaps = sc.gaps, r = i.on ? i.road : null;
-        const lat = lateralOf(r);
+        const v = r ? i.assist || null : null;
+        const lat = lateralOf(r, v);
         const adas = !!r;
+        // The lane layer (G65 calculateLaneLayerVisibility) on the street
+        // type, only where it arrives, and only with lanes beside the ego
+        // lane to show (the lateral sign known).
+        const st = v && v.street;
+        this.streetVisible = st ? laneLayerVisible(this.streetVisible, st, adas) : false;
+        if (st && st.next !== null) gaps.hit('street.distance');
+        this.laneLayer = !!(r && this.streetVisible && r.sign && (r.sides || []).length);
         const out = this.types.update({ roadVisible: !!i.on && (adas || !!i.routing), living: false,
-            dynamicActive: adas, adas, laneLayer: false, lateralWarning: false, guidance: !!i.routing,
+            dynamicActive: adas, adas, laneLayer: this.laneLayer, lateralWarning: false, guidance: !!i.routing,
             mppOnRoute: adas }, now) || this.types.tick(now);
         if (out) {
             this.lastOut = out;
@@ -254,8 +355,13 @@ class Drive3D {
         // taken at once, with no fade, whatever the stamp.
         const stamp = r ? i.stamp : null;
         const kd0 = keepDistance(r);
-        const who = roles(r);
-        const cueKey = JSON.stringify([who, !!(r && r.acc), kd0, r ? r.assist : null]);
+        const who = roles(r, v, this.idRabbits);
+        if (r && v) this._ids(r, v);
+        const change = laneChangeOf(r, v), alg = v && v.alg ? v.alg.state : 'OFF';
+        const mask = this.lastOut ? this.lastOut.mask : 'NO_MASK';
+        const latIn = { lateral: lat, style: v && v.style || 'NORMAL', lcw: v && v.lcw ? v.lcw.side : 'NONE',
+            emergency: v && v.emergency || 'NONE', laneChange: change, alg, arrow: arrowOf(change, alg, v) };
+        const cueKey = JSON.stringify([who, !!(r && r.acc), kd0, r ? r.assist : null, latIn, mask]);
         const fresh = stamp !== this.sample || (this.type === 'DYNAMIC') !== this.sampleDyn;
         if (fresh || cueKey !== this.cueKey) {
             const cut = !fresh;
@@ -264,13 +370,12 @@ class Drive3D {
             this.cueKey = cueKey;
             if (fresh && (this.type === 'DYNAMIC' || this.type === 'TRANSIENT')) sc.dynamic(this.road.update(r));
             const main = who[0];
-            const mask = 'NO_MASK';
             sc.carpet.update({ keepDistance: r && r.acc ? kd0 : 'OFF', lateral: lat, scene: this.type, mask,
                 target: main ? { x: main.x, egoLane: true } : null, stopLine: null, path: null, cut }, now);
             sc.rabbits.update(who, this.type, now);
-            sc.lateral.update({ lateral: lat, style: 'NORMAL', lcw: 'NONE', emergency: 'NONE',
-                laneChange: laneChange030(r ? r.change : 0), alg: 'OFF', scene: this.type, mask, path: null }, now);
-            if (r) for (const g of ['lsa.style', 'lcw.source', 'rga.state', 'alc.state', 'lsa.nextLanes']) gaps.hit(g);
+            sc.lateral.update(Object.assign({ scene: this.type, mask, path: null }, latIn), now);
+            if (r) for (const g of ['lsa.nextLanes', 'lsa.cp60', 'alc.target']) gaps.hit(g);
+            if (v && v.lcw && v.lcw.nonAcute) gaps.hit('lcw.nonAcute');
         }
         // The icon: tint from the assistance, the bend warning (our formula).
         const w = i.warning === null || i.warning === undefined ? 0 : i.warning;
@@ -299,14 +404,14 @@ class Drive3D {
         if (!g) gaps.hit('camera.highway');
         let travel = 0;
         if (g && this.last && this.last.uid === g.uid) travel = Math.max(0, this.last.remaining - g.remaining);
-        const camKey = g ? g.uid + ':' + Math.round(g.remaining) : 'none:' + this.type;
+        const camKey = (g ? g.uid + ':' + Math.round(g.remaining) : 'none:' + this.type) + ':' + this.laneLayer;
         if (camKey !== this.camKey) {
             this.camKey = camKey;
             sc.cameraInput({ guidance: g, projected: !!i.projected, scene: this.type === 'DYNAMIC' ? 'DYNAMIC' : this.type,
-                laneLayer: false, joyRoadbook: false, living: false }, travel, now);
+                laneLayer: this.laneLayer, joyRoadbook: false, living: false }, travel, now);
         }
         this.last = g;
         sc.tick(now);
     }
 }
-module.exports = { Drive3D, roles, guidance, keepDistance, lateralOf, KIND };
+module.exports = { Drive3D, roles, idMatches, ID_RABBITS, guidance, keepDistance, lateralOf, laneChangeOf, arrowOf, laneOf, KIND };

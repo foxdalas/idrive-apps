@@ -80,7 +80,7 @@ function inspect(index, v) {
     // Inspect each of the four 030 entries. An invalid first base must
     // not mask a later usable boundary. Report the furthest valid step.
     let code = 15, value, first = null;
-    const shapes = [];
+    const edges = [];
     const worse = (c, x) => { if (c > code) { code = c; value = x; } };
     for (const edge of v.laneBoundaryFront.slice(0,4)) {
         const params = edge && edge.parametersSegment1, base = edge && edge.baseSegment1;
@@ -95,24 +95,108 @@ function inspect(index, v) {
             const result = sample(base.curvature);
             if (result.code) { worse(result.code); continue; }
             if (!first) first = result;
-            // The shape only from a boundary whose own model qualifier and
-            // parameter mask say available outright.
-            const s = MODEL_OK.includes(edge.modelQualifier) && params.commonClothoidParametersInvalidFlags === 0 ?
+            // A shape only from a boundary whose own model qualifier and
+            // parameter mask say available outright, and whose start point
+            // (valid, near the ego) says where it runs.
+            const pt = edge.pointSegment1;
+            const y = pt && pt.commonPoint2DInvalidFlags === 0 && fin(pt.x, PAIR.reach) !== null ? fin(pt.y, PAIR.reach) : null;
+            const s = MODEL_OK.includes(edge.modelQualifier) && params.commonClothoidParametersInvalidFlags === 0 && y !== null && y !== 0 ?
                 shapeOf(base.curvature, params.curvatureChange, base.angle, params.validLength, null) : null;
-            if (s) shapes.push(s);
+            if (s) edges.push({ y, s });
         }
     }
     if (!first) return reject(code, value);
-    // Every valid boundary runs along the same road: their mean, and the
-    // shortest valid length.
-    if (shapes.length) {
-        const mean = (f) => shapes.reduce((n, s) => n + f(s), 0) / shapes.length;
-        const heads = shapes.filter((s) => s.heading !== null);
-        first.shape = { k: mean((s) => s.k), c: mean((s) => s.c),
-            heading: heads.length ? heads.reduce((n, s) => n + s.heading, 0) / heads.length : null,
-            length: Math.min.apply(null, shapes.map((s) => s.length)), offset: null };
-    }
+    const pair = egoPair(edges);
+    if (pair.shape) first.shape = pair.shape;
+    else first.why = pair.why;
     return first;
+}
+// The ego lane's shape from LaneBoundaries: its two boundaries only, and
+// only while they agree. The entries carry no lane assignment, only where
+// each starts beside the ego (pointSegment1.y): the nearest one on each
+// side is the ego lane's, if the two are a lane apart. A boundary of
+// another lane, a lone one, or two that bend differently (a split, an
+// exit, a misdetection) give no shape: their mean would be a road that is
+// not there, and two opposite curves would cancel to a straight one.
+const PAIR = { reach: 20, minWidth: 2, maxWidth: 6, curvature: 0.0015, heading: 0.035 };
+function egoPair(edges) {
+    const side = (sign) => edges.filter((e) => e.y * sign > 0).sort((a, b) => Math.abs(a.y) - Math.abs(b.y))[0];
+    const a = side(1), b = side(-1);
+    if (!a || !b) return { why: 'no boundary on both sides of the ego' };
+    const width = a.y - b.y;
+    if (width < PAIR.minWidth || width > PAIR.maxWidth) return { why: 'the nearest boundaries are no lane apart' };
+    if (Math.abs(a.s.k - b.s.k) > PAIR.curvature) return { why: 'the ego boundaries disagree in curvature' };
+    const both = a.s.heading !== null && b.s.heading !== null;
+    if (both && Math.abs(a.s.heading - b.s.heading) > PAIR.heading) return { why: 'the ego boundaries disagree in heading' };
+    return { shape: { k: (a.s.k + b.s.k) / 2, c: (a.s.c + b.s.c) / 2, heading: both ? (a.s.heading + b.s.heading) / 2 : null,
+        length: Math.min(a.s.length, b.s.length), offset: (a.y + b.y) / 2 } };
+}
+// A source's own progression, so that only a new measurement renews a
+// shape: RoadModel's StdTimestamp (seconds, nanoseconds; not with
+// sync_state INVALID), LaneBoundaries' E2E counter (UInt16, wraps) with
+// its UInt32 timestamp. Events are unreliable (UDP) and a provider or the
+// binding may deliver a cached message again, so, as drivingview030.js
+// does for its counters: a message is new only when it is ahead of the
+// watermark (a timestamp by up to STAMP_STEP_MS; a counter by 1 to
+// COUNTER_STEP with its timestamp ahead too); the same stamp again renews
+// nothing, however often it arrives; an older one is ignored. After the
+// provider went away, or SEQ_GAP_MS without a message, the sequence is
+// learnt again and trusted only from its second forward message (the
+// first may be a late or cached one). A sequence that goes back without
+// an outage (a restart) is taken over after RELEARN forward messages of
+// the new one with none of the old between them. The watermark lives
+// apart from the shape, so it outlasts the shape's expiry.
+const STAMP_STEP_MS = 2000, COUNTER_MOD = 65536, COUNTER_STEP = 256, STAMP_MOD = 4294967296, SEQ_GAP_MS = 1000, RELEARN = 3;
+const SYNC_INVALID = [255, 'KSTDTIMESTAMPSYNCSTATE_INVALID'];
+const whole = (x, most) => Number.isInteger(x) && x >= 0 && x <= most;
+function stampOf(index, v) {
+    if (!v || typeof v !== 'object') return null;
+    if (index === 1) {
+        const t = v.timestamp;
+        if (!t || typeof t !== 'object' || !whole(t.seconds, STAMP_MOD - 1) || !whole(t.nanoseconds, 999999999) ||
+            SYNC_INVALID.includes(t.sync_state)) return null;
+        return { t: t.seconds * 1000 + t.nanoseconds / 1000000 };
+    }
+    if (index === 2) return whole(v.counter, COUNTER_MOD - 1) && whole(v.timestamp, STAMP_MOD - 1) ? { c: v.counter, t: v.timestamp } : null;
+    return null;
+}
+function ahead(a, base) {
+    if (a.c === undefined) return a.t > base.t && a.t - base.t <= STAMP_STEP_MS;
+    const dc = (a.c - base.c + COUNTER_MOD) % COUNTER_MOD, dt = (a.t - base.t + STAMP_MOD) % STAMP_MOD;
+    return dc >= 1 && dc <= COUNTER_STEP && dt >= 1 && dt < STAMP_MOD / 2;
+}
+const same = (a, b) => a.c === b.c && a.t === b.t;
+class Progress {
+    constructor() { this.w = null; }
+    // The provider went away: learn the sequence again.
+    gap() { this.w = null; }
+    // 'new', 'dup', 'old', 'learn' (not yet trusted) or 'none' (no stamp).
+    step(key, now) {
+        if (!key) return 'none';
+        const w = this.w;
+        if (!w || now < w.seen || now - w.seen >= SEQ_GAP_MS) {
+            this.w = { key, seen: now, trusted: false, alt: null, altN: 0 };
+            return 'learn';
+        }
+        w.seen = now;
+        if (ahead(key, w.key)) {
+            w.key = key;
+            w.alt = null;
+            w.trusted = true;
+            return 'new';
+        }
+        if (same(key, w.key)) return 'dup';
+        // Untrusted: another stamp replaces the candidate (the first may
+        // have been late or cached, or the provider restarted).
+        if (!w.trusted) { w.key = key; return 'learn'; }
+        if (w.alt && ahead(key, w.alt)) w.altN++;
+        else if (!w.alt || !same(key, w.alt)) w.altN = 1;
+        w.alt = key;
+        if (w.altN < RELEARN) return 'old';
+        w.key = key;
+        w.alt = null;
+        return 'new';
+    }
 }
 // What a message carried where the check looks, for the log: qualifiers
 // and masks only, each a small integer, an enum name or '?'. No
@@ -130,7 +214,8 @@ function describe(index, v) {
         const segs = Array.isArray(line.segments) ? line.segments.slice(0, 5).map((s) => raw(s && s.invalid_flags)).join('/') : '-';
         return head + ' egoLane.invalidFlags=' + lane(v.egoLane) + ' left=' + lane(v.leftLane) + ' right=' + lane(v.rightLane) +
             ' numSegments=' + raw(line.numSegments) + ' segments.invalid_flags=' + segs +
-            ' startPoint=' + raw(line.startPoint && line.startPoint.commonPoint2DInvalidFlags);
+            ' startPoint=' + raw(line.startPoint && line.startPoint.commonPoint2DInvalidFlags) +
+            ' sync_state=' + raw(v.timestamp && v.timestamp.sync_state);
     }
     if (index === 2) {
         const list = Array.isArray(v.laneBoundaryFront) ? v.laneBoundaryFront.slice(0, 4) : [];
@@ -139,6 +224,7 @@ function describe(index, v) {
             ' modelQualifier=' + each((e) => e.modelQualifier) +
             ' base=' + each((e) => (e.baseSegment1 || {}).commonClothoidBaseInvalidFlags) +
             ' parameters=' + each((e) => (e.parametersSegment1 || {}).commonClothoidParametersInvalidFlags) +
+            ' point=' + each((e) => (e.pointSegment1 || {}).commonPoint2DInvalidFlags) +
             ' recognition=' + raw((v.laneRecognitionFront || {}).laneRecognitionInvalidFlags);
     }
     return head;
@@ -147,9 +233,11 @@ function describe(index, v) {
 // the app log, so a drive shows what the car really sends:
 //   road geometry RoadModel rejected at egoLane.invalidFlags=4: event=0 …
 //   road geometry RoadModel accepted: event=0 …
+//   road geometry RoadModel valid but not taken (the same timestamp again): event=0 …
 // A line when a source's picture changes, at most one per source in
 // LOG_MS, an unchanged one again after LOG_REPEAT_MS, LOG_LINES a run.
 const LOG_MS = 10000, LOG_REPEAT_MS = 300000, LOG_LINES = 60;
+const STALE = { dup: 'the same timestamp again', old: 'out of order, or the sequence went back', none: 'no usable timestamp' };
 class RejectLog {
     constructor(now, log) {
         this.now = now;
@@ -157,13 +245,16 @@ class RejectLog {
         this.last = [];
         this.lines = 0;
     }
-    note(index, v, result) {
-        if (!this.log || this.lines >= LOG_LINES) return;
+    // seq: the source's progression for this message (Progress.step).
+    note(index, v, result, seq) {
+        // A sequence being learnt is over in a message or two: not a picture.
+        if (!this.log || this.lines >= LOG_LINES || (result.shape && seq === 'learn')) return;
         const now = this.now(), last = this.last[index];
         if (last && now - last.at < LOG_MS) return;
         // Cheap first: the same verdict at the same field with the same
         // value is the same picture until the repeat is due.
-        const verdict = result.code ? result.code + ':' + raw(result.value) : result.shape ? 'shape' : result.k === -4 ? 'none' : 'sample';
+        const verdict = result.code ? result.code + ':' + raw(result.value) : result.shape ? 'shape:' + seq :
+            result.k === -4 ? 'none' : 'sample:' + (result.why || '');
         if (last && last.verdict === verdict && now - last.at < LOG_REPEAT_MS) return;
         const text = describe(index, v);
         if (last && last.verdict === verdict && last.text === text && now - last.at < LOG_REPEAT_MS) return;
@@ -171,7 +262,8 @@ class RejectLog {
         this.lines++;
         const name = feeds[index][1];
         const what = result.code ? 'rejected at ' + reasons[result.code] + (result.value === undefined ? '' : '=' + raw(result.value)) :
-            result.shape ? 'accepted' : result.k === -4 ? 'unreadable' : 'accepted for recording only (no drawable shape)';
+            result.shape ? (seq === 'new' ? 'accepted' : 'valid but not taken (' + STALE[seq] + ')') :
+            result.k === -4 ? 'unreadable' : 'no drawable shape (' + (result.why || 'its clothoid is out of bounds') + ')';
         this.log.info('road geometry ' + name + ' ' + what + ': ' + text + (this.lines === LOG_LINES ? ' (last line this run)' : ''));
     }
 }
@@ -183,15 +275,33 @@ class Shapes {
         this.now = now;
         this.rejects = new RejectLog(now, log);
         this.held = [];
+        this.progress = [null, new Progress(), new Progress()];
     }
+    // One message of source `index` with its verdict. Returns whether it
+    // renewed the shape: only a valid message that is new by the source's
+    // own timestamp does, stamped with its arrival. A valid one that is
+    // not new (repeated, older, unstamped, still being learnt) changes
+    // nothing: what is held runs out by its own age. An invalid message
+    // withdraws the shape unless it is itself a repeat or an old one.
     take(index, v, result) {
-        this.rejects.note(index, v, result);
-        if (index === 0) return;
-        const at = this.now();
-        if (result.shape) { this.held[index] = Object.assign({ at, source: index }, result.shape); }
-        else this.held[index] = null;
+        if (index === 0) { this.rejects.note(index, v, result, 'new'); return false; }
+        const now = this.now(), seq = this.progress[index].step(stampOf(index, v), now);
+        // A repeat or a late message beside a live stream is no news for the log.
+        const held = this.held[index], live = !!(held && now >= held.at && now - held.at < SHAPE_FRESH_MS);
+        if (!(result.shape && seq !== 'new' && live)) this.rejects.note(index, v, result, seq);
+        if (result.shape) {
+            if (seq !== 'new') return false;
+            this.held[index] = Object.assign({ at: this.now(), source: index }, result.shape);
+            return true;
+        }
+        if (seq !== 'dup' && seq !== 'old') this.held[index] = null;
+        return false;
     }
-    lost(index) { this.held[index] = null; }
+    // The provider went away: nothing held, its sequence learnt again.
+    lost(index) {
+        this.held[index] = null;
+        if (this.progress[index]) this.progress[index].gap();
+    }
     // { k, c, heading, length, offset, at, source } or null.
     shape() {
         const now = this.now();
@@ -298,15 +408,17 @@ class RoadShape {
             () => this.shapes.lost(i), true);
     }
     _take(i, v) {
-        const result = inspect(i, v);
-        this.shapes.take(i, v, result);
+        const result = inspect(i, v), renewed = this.shapes.take(i, v, result);
         if (i !== 1) return;
         const now = this.now();
-        if (result.shape) { this.lastGood = now; if (this.goodSince === null) this.goodSince = now; }
-        else this.goodSince = null;
+        if (renewed) { this.lastGood = now; if (this.goodSince === null) this.goodSince = now; }
+        // A repeat of a valid message neither renews nor breaks the run;
+        // one that runs out without a new message does (shape()).
+        else if (!result.shape) this.goodSince = null;
     }
     shape() {
         const now = this.now(), last = this.lastGood === undefined ? this.since : this.lastGood;
+        if (this.goodSince !== null && now - this.lastGood >= SHAPE_FRESH_MS) this.goodSince = null;
         if (!this.stops[2] && now - last >= FALLBACK_MS) this._watch(2);
         else if (this.stops[2] && this.goodSince !== null && now - this.goodSince >= FALLBACK_MS && now - this.lastGood < SHAPE_FRESH_MS) {
             this.stops[2]();
@@ -317,4 +429,4 @@ class RoadShape {
     }
     close() { this.stops.forEach((f) => f && f()); this.stops = []; }
 }
-module.exports = { Geometry, RoadShape, Shapes, RejectLog, measure, inspect, describe, feeds, reasons, SHAPE_FRESH_MS, FALLBACK_MS, LOG_MS, LOG_REPEAT_MS, LOG_LINES };
+module.exports = { Geometry, RoadShape, Shapes, RejectLog, Progress, stampOf, egoPair, PAIR, STAMP_STEP_MS, SEQ_GAP_MS, RELEARN, measure, inspect, describe, feeds, reasons, SHAPE_FRESH_MS, FALLBACK_MS, LOG_MS, LOG_REPEAT_MS, LOG_LINES };

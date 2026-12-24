@@ -458,7 +458,7 @@ class Projection {
         const t = p.state === 'turn' ? p.turn : null;
         const metres = t ? Nav.metres(t) : null;
         this.drive3d.frame({ active: !QUIET.has(p.state), on, road, stamp: on ? traffic.stamp : null, turn: t, metres,
-            assist: on ? this.sources.view030.view(now) : null, geometry: on ? this.sources.shape() : null,
+            assist: on ? this.sources.view030.view(now) : null, geometry: on ? this.sources.shape() : null, bendRoad: !!this.setting('roadBend'),
             routing: !!t, projected: !!(t && t.projected),
             final: t && t.kind === 'destination' && t.flag !== false ? metres : null,
             warning: this.bendWarning === undefined ? null : this.bendWarning }, now);

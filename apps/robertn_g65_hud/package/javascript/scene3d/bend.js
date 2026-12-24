@@ -10,9 +10,12 @@
 // together, and a change is one animated number for the renderer. This
 // module makes that number:
 //
-//  - the clothoid k + c·s as the arc that meets it LOOK metres ahead
-//    (k + c·L/3 has the clothoid's lateral offset at L), L no further
-//    than the clothoid is valid;
+//  - the clothoid k + c·s as the arc that meets it LOOK metres ahead, L
+//    no further than the clothoid is valid: k + c·L/3 has the clothoid's
+//    lateral offset at L in the small-angle approximation (y = k·x²/2 +
+//    c·x³/6). That is a choice of one number for one arc, not a
+//    calibration: nearer and further than L the arc is off the clothoid,
+//    and nothing has been fitted against a car;
 //  - weighed down for a short valid length (nothing below MIN_LENGTH,
 //    all from FULL_LENGTH), clamped to ±K_MAX;
 //  - low-passed (TAU_MS) and slew-limited (SLEW a second), so a jump in
@@ -24,6 +27,9 @@
 //
 // The lane heading turns the road about the ego the same way (the pose's
 // own heading, dynamic.js), filtered alike and clamped to ±HEADING_MAX.
+//
+// Drawn only with the "Bend the road (experimental)" setting on (off by
+// default, drive.js); otherwise the number is telemetry for the log.
 //
 // CAL: what no drive has confirmed. The catalogue gives the members no
 // unit or sign; ISO 8855 (left positive, radians, 1/m) is assumed, as the

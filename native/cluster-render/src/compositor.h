@@ -332,7 +332,8 @@ public:
                   std::string *err);
     /* Whether a mesh layer's part draws and how many of its instances
      * (MeshLayer::set_draw()); false with *err. */
-    bool part_draw(uint64_t owner, uint32_t layer, uint32_t part, bool visible, uint32_t count, std::string *err);
+    bool part_draw(uint64_t owner, uint32_t layer, uint32_t part, bool visible, uint32_t count, std::string *err,
+                   const int32_t *order = nullptr);
     /* A client's mesh layers' parts together, at most (beside each layer's
      * MeshLayer::kMaxParts). */
     static const uint32_t kClientParts = 1024;

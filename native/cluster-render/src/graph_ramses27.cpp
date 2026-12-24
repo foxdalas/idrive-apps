@@ -1213,16 +1213,31 @@ public:
         if (it == canvases_.end() || it->second.once)
             return false;
         Surface &sf = it->second;
-        if (sf.paced == paced)
+        if (sf.paced == paced && !sf.pace_mixed)
             return true;
-        sf.paced = paced;
-        bool good = ok(sf.copy_pass->setRenderOnce(paced));
-        for (Segment &seg : sf.segments)
-            good = ok(seg.pass->setRenderOnce(paced)) && good;
-        for (auto &kv : views_)
-            if (kv.second.surface == canvas)
-                good = ok(kv.second.pass->setRenderOnce(paced)) && good;
-        return good;
+        /* every pass of the canvas, or none: sf.paced says what all of
+         * them are only once each took it (passes made later follow it,
+         * in_canvas()) */
+        auto all = [&](bool on) {
+            bool good = ok(sf.copy_pass->setRenderOnce(on));
+            for (Segment &seg : sf.segments)
+                good = ok(seg.pass->setRenderOnce(on)) && good;
+            for (auto &kv : views_)
+                if (kv.second.surface == canvas)
+                    good = ok(kv.second.pass->setRenderOnce(on)) && good;
+            return good;
+        };
+        if (all(paced)) {
+            sf.paced = paced;
+            sf.pace_mixed = false;
+            return true;
+        }
+        /* back to what it was; where that fails too its passes are mixed,
+         * drawn as paced (redraw() retriggers them) until a call takes */
+        sf.pace_mixed = !all(sf.paced);
+        log_error("ramses: canvas %d: its passes not %s%s", canvas, paced ? "paced" : "drawn every frame",
+                  sf.pace_mixed ? ", nor back as they were" : "");
+        return false;
     }
 
     bool read_canvas(int canvas, CanvasReadback *out) const override
@@ -1338,7 +1353,7 @@ public:
         auto it = canvases_.find(canvas);
         if (it == canvases_.end())
             return false;
-        if (!it->second.once && !it->second.paced)
+        if (!it->second.once && !it->second.paced && !it->second.pace_mixed)
             return true;
         bool good = true;
         for (Segment &seg : it->second.segments)
@@ -1428,7 +1443,8 @@ private:
         bool enabled = true;   /* enable_canvas() */
         uint32_t scale = 1;    /* what it draws in is scale times its sides (4 samples: 2) */
         bool borrowed = false; /* rt, color and depth another canvas's (CanvasSpec::share) */
-        bool paced = false;    /* pace_canvas() */
+        bool paced = false;    /* pace_canvas(), taken by every pass */
+        bool pace_mixed = false; /* a pace_canvas() failed half way, and its undoing too */
         /* The copy: color turned over into shown, which layers sample. */
         ramses::RenderBuffer *shown = nullptr;
         ramses::RenderTarget *shown_rt = nullptr;
@@ -1670,7 +1686,7 @@ private:
         if (!canvas)
             return true;
         const Surface &sf = canvases_.at(canvas);
-        return ok(pass->setRenderTarget(sf.rt)) && (!(sf.once || sf.paced) || ok(pass->setRenderOnce(true))) &&
+        return ok(pass->setRenderTarget(sf.rt)) && (!(sf.once || sf.paced || sf.pace_mixed) || ok(pass->setRenderOnce(true))) &&
                (sf.enabled || ok(pass->setEnabled(false)));
     }
 

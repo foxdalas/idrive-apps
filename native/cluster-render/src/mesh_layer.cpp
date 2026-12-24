@@ -40,10 +40,34 @@ MeshLayer::MeshLayer(uint32_t id, int target, uint64_t seq, crk::UploadPacer &pa
 {
 }
 
-uint32_t uniform_vectors(const std::string &src, const std::map<std::string, uint32_t> &sizes)
+namespace {
+
+/* A whole number as GLSL writes one (decimal, 0x hex, a u suffix); false
+ * for anything else. */
+bool literal(const std::string &t, uint64_t *v)
 {
-    /* words, with [ ] ; as words of their own; comments and # lines gone */
+    std::string d = t;
+    if (!d.empty() && (d.back() == 'u' || d.back() == 'U'))
+        d.pop_back();
+    if (d.empty())
+        return false;
+    char *end = nullptr;
+    const unsigned long long n = std::strtoull(d.c_str(), &end, 0);
+    if (!end || *end)
+        return false;
+    *v = n;
+    return true;
+}
+
+}  // namespace
+
+bool uniform_vectors(const std::string &src, uint32_t *out, std::string *why)
+{
+    /* words, with punctuation as words of their own; comments gone; the
+     * whole-number #defines kept (the largest where one is defined twice,
+     * so every #if branch counts at its most) */
     std::vector<std::string> w;
+    std::map<std::string, uint64_t> defines;
     std::string cur;
     auto flush = [&]() {
         if (!cur.empty())
@@ -52,7 +76,7 @@ uint32_t uniform_vectors(const std::string &src, const std::map<std::string, uin
     };
     for (size_t i = 0; i < src.size(); i++) {
         const char c = src[i];
-        if (src.compare(i, 2, "//") == 0 || (c == '#' && (i == 0 || src[i - 1] == '\n'))) {
+        if (src.compare(i, 2, "//") == 0) {
             flush();
             const size_t nl = src.find('\n', i);
             i = nl == std::string::npos ? src.size() : nl;
@@ -60,11 +84,25 @@ uint32_t uniform_vectors(const std::string &src, const std::map<std::string, uin
             flush();
             const size_t end = src.find("*/", i + 2);
             i = end == std::string::npos ? src.size() : end + 1;
+        } else if (c == '#' && (i == 0 || src[i - 1] == '\n' || src[i - 1] == ' ' || src[i - 1] == '\t')) {
+            flush();
+            size_t nl = src.find('\n', i);
+            if (nl == std::string::npos)
+                nl = src.size();
+            char name[128] = {}, value[128] = {};
+            const std::string line = src.substr(i, nl - i);
+            uint64_t v = 0;
+            if (std::sscanf(line.c_str(), "# define %127s %127s", name, value) == 2 ||
+                std::sscanf(line.c_str(), "#define %127s %127s", name, value) == 2) {
+                if (literal(value, &v) && (!defines.count(name) || defines[name] < v))
+                    defines[name] = v;
+            }
+            i = nl;
         } else if (std::isalnum((unsigned char)c) || c == '_') {
             cur += c;
         } else {
             flush();
-            if (c == '[' || c == ']' || c == ';' || c == ',')
+            if (!std::isspace((unsigned char)c))
                 w.push_back(std::string(1, c));
         }
     }
@@ -78,7 +116,9 @@ uint32_t uniform_vectors(const std::string &src, const std::map<std::string, uin
         for (const auto &x : types)
             if (t == x.name)
                 return x.vectors;
-        return t.compare(0, 7, "sampler") == 0 ? 0 : -1;
+        if (t.compare(0, 7, "sampler") == 0 || t.compare(0, 8, "isampler") == 0 || t.compare(0, 8, "usampler") == 0)
+            return 0;
+        return -1;
     };
     uint64_t n = 0;
     for (size_t i = 0; i < w.size(); i++) {
@@ -90,27 +130,46 @@ uint32_t uniform_vectors(const std::string &src, const std::map<std::string, uin
         if (k >= w.size())
             break;
         const int each = width(w[k]);
-        if (each < 0)
-            continue;   /* a struct or a block: the effect's own (none here) */
-        /* name [N] , name [N] ... ; */
+        if (each < 0) {
+            *why = "a uniform of type " + w[k] +
+                   " (a struct or a block) is not counted: declare its members as plain uniforms";
+            return false;
+        }
+        /* name [size] , name [size] ... ; */
         for (k++; k < w.size() && w[k] != ";";) {
             const std::string name = w[k++];
+            if (width(name) >= 0 || !(std::isalpha((unsigned char)name[0]) || name[0] == '_')) {
+                *why = "a uniform declaration not counted near " + name;
+                return false;
+            }
             uint64_t elements = 1;
-            if (k + 2 < w.size() && w[k] == "[") {
-                const std::string &size = w[k + 1];
-                char *end = nullptr;
-                const unsigned long v = std::strtoul(size.c_str(), &end, 10);
-                auto it = sizes.find(name);
-                elements = end && *end == 0 && !size.empty() ? v : it != sizes.end() ? it->second : 1024;
+            if (k < w.size() && w[k] == "[") {
+                const std::string size = k + 1 < w.size() ? w[k + 1] : "";
+                uint64_t v = 0;
+                auto d = defines.find(size);
+                if (k + 2 >= w.size() || w[k + 2] != "]" || !(literal(size, &v) || d != defines.end())) {
+                    *why = "uniform " + name + "'s array size is not a number or a #define of one";
+                    return false;
+                }
+                elements = d != defines.end() ? d->second : v;
                 k += 3;
+                if (k < w.size() && w[k] == "[") {
+                    *why = "uniform " + name + " is an array of arrays, not counted";
+                    return false;
+                }
             }
             n += elements * (uint64_t)each;
             if (k < w.size() && w[k] == ",")
                 k++;
+            else if (k < w.size() && w[k] != ";") {
+                *why = "a uniform declaration not counted near " + name;
+                return false;
+            }
         }
         i = k;
     }
-    return n > UINT32_MAX ? UINT32_MAX : (uint32_t)n;
+    *out = n > UINT32_MAX ? UINT32_MAX : (uint32_t)n;
+    return true;
 }
 
 bool MeshLayer::create(uint32_t number, Part &p)
@@ -195,7 +254,8 @@ bool MeshLayer::within(uint32_t part, uint64_t drawn, std::string *err, uint64_t
     return true;
 }
 
-bool MeshLayer::set_draw(uint32_t part, bool visible, uint32_t count, std::string *err, uint64_t target_room)
+bool MeshLayer::set_draw(uint32_t part, bool visible, uint32_t count, std::string *err, uint64_t target_room,
+                         const int32_t *order)
 {
     auto it = parts_.find(part);
     if (it == parts_.end()) {
@@ -211,10 +271,16 @@ bool MeshLayer::set_draw(uint32_t part, bool visible, uint32_t count, std::strin
         *err = "count is 0 to the part's instances (" + std::to_string(p.look.instances) + ")";
         return false;
     }
-    if (p.visible == visible && p.count == count)
-        return true;
-    if (!within(part, p.have && visible ? (uint64_t)p.data.index.size() * count : 0, err, target_room))
+    const bool same = p.visible == visible && p.count == count;
+    if (!same && !within(part, p.have && visible ? (uint64_t)p.data.index.size() * count : 0, err, target_room))
         return false;
+    /* all of it valid: now changed, the order with the rest */
+    if (order && p.order != *order) {
+        p.order = *order;
+        rerank();
+    }
+    if (same)
+        return true;
     p.visible = visible;
     p.count = count;
     if (g_ && p.handle && !g_->part_draw(p.handle, visible, count)) {

@@ -1303,14 +1303,30 @@ bool Client::part_set(uint32_t ref, uint32_t part, const PartSet &ps)
     auto it = layers_.find(ref);
     if (it == layers_.end() || !it->second.parts.count(part) || ps.count < -1 || ps.count > 256)
         return false;
+    /* sent as given; kept merged, what was set before and not now kept, so
+     * a reconnect makes the part's whole state again */
+    Part &p = it->second.parts[part];
     std::vector<std::pair<std::string, std::string>> kv = {
         {"op", json_quote("part_set")}, {"ref", num(ref)}, {"part", num(part)}, {"visible", flag(ps.visible)}};
     if (ps.count >= 0)
         kv.push_back({"count", num((uint32_t)ps.count)});
     if (ps.order != INT32_MIN)
         kv.push_back({"order", num(ps.order)});
-    std::string &m = it->second.parts[part].draw;
-    m = json_object(kv);
+    p.drawn.visible = ps.visible;
+    if (ps.count >= 0)
+        p.drawn.count = ps.count;
+    if (ps.order != INT32_MIN)
+        p.drawn.order = ps.order;
+    std::vector<std::pair<std::string, std::string>> all = {{"op", json_quote("part_set")},
+                                                            {"ref", num(ref)},
+                                                            {"part", num(part)},
+                                                            {"visible", flag(p.drawn.visible)}};
+    if (p.drawn.count >= 0)
+        all.push_back({"count", num((uint32_t)p.drawn.count)});
+    if (p.drawn.order != INT32_MIN)
+        all.push_back({"order", num(p.drawn.order)});
+    p.draw = json_object(all);
+    const std::string m = json_object(kv);
     queue_for(ref, m);
     send_now();
     return true;

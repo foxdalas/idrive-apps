@@ -41,14 +41,16 @@ struct MeshData {
 
 /* The uniform vectors (vec4 registers) a shader stage's declarations take
  * (GLSL's packing at its plainest: float, int, bool and their vectors one a
- * vector, a matN N, an array its elements' times its size; samplers none),
- * comments and preprocessor lines skipped, so every #if branch counts: an
- * upper bound of what the GPU links. An array whose size is not a number
- * takes its size from sizes (the compiled effect's, by name), else counts
- * 1024. The GLSL ES 3.00 minimums the display is held to by default are
+ * vector, a matN N, an array its elements times that; samplers none),
+ * comments skipped and every declaration counted, so every #if branch
+ * counts: never less than what the GPU links. An array's size is a whole
+ * number or a name #defined as one (the largest where it is defined more
+ * than once). False with *why for what it cannot size: a struct or a block,
+ * an array of arrays, a size of anything else; such a shader is refused.
+ * The GLSL ES 3.00 minimums the display is held to by default are
  * kVertexUniformVectors and kFragmentUniformVectors (GL_MAX_VERTEX_ and
  * GL_MAX_FRAGMENT_UNIFORM_VECTORS of every GLES 3.0 GPU). */
-uint32_t uniform_vectors(const std::string &src, const std::map<std::string, uint32_t> &sizes);
+bool uniform_vectors(const std::string &src, uint32_t *vectors, std::string *why);
 const uint32_t kVertexUniformVectors = 256, kFragmentUniformVectors = 224;
 
 class MeshLayer : public Layer {
@@ -92,7 +94,8 @@ public:
      * look's instances): false with *err when it is a pivot, the count is
      * past its instances, or (target_room as set_geometry()'s) what it
      * would draw goes past a bound. */
-    bool set_draw(uint32_t part, bool visible, uint32_t count, std::string *err, uint64_t target_room);
+    bool set_draw(uint32_t part, bool visible, uint32_t count, std::string *err, uint64_t target_room,
+                  const int32_t *order = nullptr);
     /* The part's draw order in the layer (-1000 to 1000, 0 as made): parts
      * are drawn by it, then by their numbers. False with *err for a pivot
      * or no such part. */

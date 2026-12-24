@@ -75,10 +75,23 @@ public:
     /* Drawn in the next flush: every frame while enabled, or once and
      * touched since it was last drawn. */
     bool due() const { return handle_ && (spec_.once ? dirty_ : enabled_); }
-    /* Not drawn once: drawn at most fps times a second while enabled (the
-     * frame guard), drawn once and redrawn on stage(); 0: every frame. */
+    /* Drawn at most fps times a second (the frame guard; 0: no limit): not
+     * drawn once, paced (drawn once and redrawn on stage()) while enabled;
+     * drawn once, its redraws for a change held to that rate, the changes
+     * in between drawn together at the next. */
     void pace(uint32_t fps);
     uint32_t paced() const { return fps_; }
+    /* What pace() asked, and whether the renderer has yet to take it (it
+     * is asked again at each stage(), kPaceRetryMs apart at most). */
+    uint32_t pace_asked() const { return want_; }
+    bool pace_pending() const;
+    static const int64_t kPaceRetryMs = 100;
+    /* Whether it is drawn in a flush now: every frame while enabled; paced,
+     * enabled and its time come; drawn once, changed and (held to a rate
+     * by pace()) its time come. */
+    bool draws_at(int64_t now_ms) const;
+    /* The last stage() drew it (a redraw, not only a pace taken). */
+    bool drew() const { return drew_; }
     /* What the display's GPU draws each time it is drawn: what its passes
      * draw and its copy. */
     uint64_t draw_pixels() const { return pixels() + (uint64_t)spec_.w * spec_.h; }
@@ -102,8 +115,13 @@ private:
     std::unique_ptr<Adapter> adapter_;
     std::string refused_;
     bool dirty_ = false, staged_ = false, enabled_ = true;
-    uint32_t fps_ = 0;
+    /* want_: the rate pace() asked (0: every frame); applied_: whether the
+     * renderer has its passes paced (Graph::pace_canvas() taken); fps_:
+     * the rate it is drawn at by that */
+    uint32_t want_ = 0, fps_ = 0;
+    bool applied_ = false, pace_logged_ = false, drew_ = false;
     int64_t drawn_ms_ = -1;   /* its last paced redraw */
+    void apply_pace();
 };
 
 }  // namespace crs

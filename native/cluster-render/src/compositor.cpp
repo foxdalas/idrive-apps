@@ -771,14 +771,15 @@ bool Compositor::add_part(uint64_t owner, uint32_t layer, uint32_t part, const s
         if (!(fx = compile(vs, fs, err)))
             return false;
         /* Within what every GPU links (uniform_vectors()): a stage past it
-         * would fail on the display, holding up the target's scene. An
-         * array sized by a define takes its size as compiled. */
-        std::map<std::string, uint32_t> sizes;
-        std::vector<EffectInput> compiled;
-        if (gpu_->inputs(fx, &compiled))
-            for (const EffectInput &in : compiled)
-                sizes[in.name] = in.elements;
-        const uint32_t v = uniform_vectors(vs, sizes), f = uniform_vectors(fs, sizes);
+         * would fail on the display, holding up the target's scene; one it
+         * cannot count is refused, never let through uncounted. */
+        uint32_t v = 0, f = 0;
+        std::string why;
+        if (!uniform_vectors(vs, &v, &why) || !uniform_vectors(fs, &f, &why)) {
+            drop_effect(fx);
+            *err = why;
+            return false;
+        }
         if (v > vertex_vectors_ || f > fragment_vectors_) {
             drop_effect(fx);
             const bool vert = v > vertex_vectors_;
@@ -854,10 +855,11 @@ void Compositor::guard_frames(int ti, Target &t, int64_t now_ms, uint64_t cpu_us
     bool any = false;
     for (const auto &ck : canvases_) {
         const Canvas &cv = *ck.second.canvas;
-        if (cv.target() != ti || !cv.attached() || cv.spec().once)
+        if (cv.target() != ti || !cv.attached())
             continue;
+        /* drawn once too: its redraws count (drawn_px) and are held */
         any = true;
-        if (!cv.paced() && cv.due())
+        if (!cv.spec().once && !cv.paced() && cv.due())
             every += cv.draw_pixels();
     }
     /* only the service's own canvases slow down: none, nothing to guard */
@@ -889,7 +891,7 @@ uint64_t Compositor::target_room(const MeshLayer *m) const
 }
 
 bool Compositor::part_draw(uint64_t owner, uint32_t layer, uint32_t part, bool visible, uint32_t count,
-                           std::string *err)
+                           std::string *err, const int32_t *order)
 {
     Entry *en = find(layer);
     if (!en || en->owner != owner) {
@@ -901,7 +903,7 @@ bool Compositor::part_draw(uint64_t owner, uint32_t layer, uint32_t part, bool v
         return false;
     }
     MeshLayer *m = static_cast<MeshLayer *>(en->layer.get());
-    if (!m->set_draw(part, visible, count, err, target_room(m)))
+    if (!m->set_draw(part, visible, count, err, target_room(m), order))
         return false;
     touch(m);
     return true;
@@ -2349,15 +2351,20 @@ void Compositor::remove_owner(uint64_t owner)
     for (const auto &kv : assets_)
         if (kv.second.owner == owner)
             ids.push_back(kv.first);
-    for (const auto &kv : canvases_)
-        if (kv.second.owner == owner)
-            ids.push_back(kv.first);
+    /* the newest canvas first: one sharing another's buffers is always
+     * newer than it, and the canvas shared goes only after it */
+    for (auto it = canvases_.rbegin(); it != canvases_.rend(); ++it)
+        if (it->second.owner == owner)
+            ids.push_back(it->first);
     for (const auto &kv : values_)
         if (kv.second.owner == owner)
             ids.push_back(kv.first);
-    std::string err;
-    for (uint32_t id : ids)
-        remove_asset(owner, id, &err);
+    for (uint32_t id : ids) {
+        std::string err;
+        if (!remove_asset(owner, id, &err))
+            log_error("compositor: client %llu gone, its %u not dropped: %s", (unsigned long long)owner, id,
+                      err.c_str());
+    }
     for (auto it = scenes_.begin(); it != scenes_.end();) {
         if (it->second.owner != owner) {
             ++it;
@@ -3032,7 +3039,8 @@ void Compositor::render_target(int ti, Target &t, int64_t now_ms)
                 wrote = wrote || s == Stage::Wrote;
                 failed = failed || s == Stage::Failed;
             }
-            if (cv.due())
+            /* what samples it draws again only when it is drawn now */
+            if (cv.draws_at(now_ms))
                 changed.insert(ck.first);
         }
         for (auto &ck : canvases_) {
@@ -3042,7 +3050,8 @@ void Compositor::render_target(int ti, Target &t, int64_t now_ms)
             const Stage s = cv.stage(now_ms);
             if (s == Stage::Idle)
                 continue;
-            t.drawn_px += cv.draw_pixels();
+            if (cv.drew())
+                t.drawn_px += cv.draw_pixels();
             staged_canvases.push_back(&cv);
             wrote = wrote || s == Stage::Wrote;
             failed = failed || s == Stage::Failed;

@@ -4274,7 +4274,7 @@ static void frame_guard_over_socket()
     g = r.gpu.graph("panel");
     const FakeCanvas *fc = find(false);
     ok("frame guard: past the budget, the canvas paced, the client told 30 a second and why",
-       fc && fc->paced && cap_target == "panel" && cap_fps == 30 && cap_reason.find("the display's GPU") != std::string::npos);
+       fc && fc->paced && cap_target == "panel" && cap_fps == 30 && cap_reason.find("canvas area") != std::string::npos);
     ok("frame guard: the canvas drawn once not paced", find(true) && !find(true)->paced);
     const int before = fc ? fc->redraws : 0;
     r.pump(2000);
@@ -4288,6 +4288,390 @@ static void frame_guard_over_socket()
     ok("frame guard: the status says so",
        st.find("frames panel: canvases drawn 30 a second") != std::string::npos);
     ok("frame guard: no error", e.errors.empty());
+}
+
+/* cr::Geometry as an aggregate of its first five members, as written
+ * before the extra attributes came, still means positions, normals,
+ * texcoords, colors and indices: drawn as such. */
+static void legacy_geometry_aggregate()
+{
+    const cr::Geometry g{{0, 0, 0, 1, 0, 0, 0, 1, 0}, {}, {}, {}, {0, 1, 2}};
+    ok("geometry: the five-member aggregate's fifth is the indices",
+       g.indices.size() == 3 && g.texcoords1.empty() && g.texcoords2.empty() && g.colors1.empty());
+    Rig r;
+    cr::Client c("legacy", r.path);
+    Events e;
+    e.wire(c);
+    r.clients = {&c};
+    r.pump(50);
+    cr::LayerOptions lo;
+    lo.target = "panel";
+    lo.w = 100;
+    lo.h = 100;
+    const uint32_t m = c.mesh(lo, cr::MeshOptions());
+    cr::PartOptions po;
+    po.vs = "#version 100\nattribute vec3 a_position;uniform mat4 u_mvp;void main(){gl_Position=u_mvp*vec4(a_position,1.0);}";
+    po.fs = "#version 100\nprecision mediump float;void main(){gl_FragColor=vec4(1.0);}";
+    ok("geometry: the legacy aggregate taken by the client", c.part(m, 1, po) && c.geometry(m, 1, g));
+    r.pump(300);
+    FakeGraph *fg = r.gpu.graph("panel");
+    bool drawn = false;
+    if (fg)
+        for (const auto &kv : fg->shown.parts)
+            drawn = drawn || kv.second.indices == 3;
+    ok("geometry: drawn as one triangle", drawn && e.errors.empty());
+}
+
+/* part_set kept whole: a count and an order, then visibility alone, come
+ * back together after a service restart; an update the service refuses
+ * (a count past the part's instances) changes nothing, its order neither. */
+static void part_set_replay()
+{
+    Rig r;
+    cr::Client c("g65", r.path);
+    Events e;
+    e.wire(c);
+    r.clients = {&c};
+    r.pump(50);
+    cr::LayerOptions lo;
+    lo.target = "panel";
+    lo.w = 100;
+    lo.h = 100;
+    const uint32_t m = c.mesh(lo, cr::MeshOptions());
+    cr::PartOptions po;
+    po.vs = "#version 300 es\nin vec3 a_position;uniform mat4 u_mvp;void main(){gl_Position=u_mvp*vec4(a_position,1.0);}";
+    po.fs = "#version 300 es\nprecision mediump float;out vec4 o;void main(){o=vec4(1.0);}";
+    cr::RenderState look;
+    look.instances = 8;
+    c.part(m, 1, po, look) && c.geometry(m, 1, cube());
+    c.part(m, 2, po, look) && c.geometry(m, 2, cube());
+    cr::PartSet a;
+    a.count = 5;
+    a.order = -3;
+    c.part_set(m, 2, a);
+    cr::PartSet hide;
+    hide.visible = false;
+    c.part_set(m, 2, hide);
+    r.pump(300);
+    auto part2 = [&]() -> const FakePart * {
+        FakeGraph *g = r.gpu.graph("panel");
+        const FakePart *last = nullptr;
+        if (g)
+            for (const auto &kv : g->shown.parts)
+                last = &kv.second;   /* made second: the higher handle */
+        return last;
+    };
+    const FakePart *p = part2();
+    ok("part_set replay: hidden, at 5, first in the order", p && !p->visible && p->count == 5 && p->rank == 0);
+    r.svc.reset();
+    r.start();
+    r.pump(3000);
+    p = part2();
+    ok("part_set replay: after a restart the count and order come back with the visibility",
+       p && !p->visible && p->count == 5 && p->rank == 0);
+    Raw raw(r.path);
+    raw.send("{\"op\":\"hello\",\"app\":\"raw\",\"proto\":1}");
+    raw.send("{\"op\":\"layer\",\"ref\":1,\"target\":\"panel\",\"kind\":\"mesh\"}");
+    std::string vs;
+    for (char ch : po.vs)
+        vs += ch == '\n' ? std::string("\\n") : std::string(1, ch);
+    std::string fs;
+    for (char ch : po.fs)
+        fs += ch == '\n' ? std::string("\\n") : std::string(1, ch);
+    for (int k = 1; k <= 2; k++)
+        raw.send("{\"op\":\"part\",\"ref\":1,\"part\":" + std::to_string(k) + ",\"vs\":\"" + vs + "\",\"fs\":\"" + fs +
+                 "\",\"instances\":4}");
+    raw.send("{\"op\":\"part_set\",\"ref\":1,\"part\":2,\"order\":-9,\"count\":5}");
+    r.pump(200);
+    const std::string ev = raw.events();
+    Compositor &comp = r.svc->compositor();
+    (void)comp;
+    ok("part_set replay: an update with a count past the instances refused",
+       ev.find("count is 0 to the part's instances (4)") != std::string::npos);
+    /* its order unchanged: a later valid update's rank shows it */
+    bool same_order = true;
+    FakeGraph *g = r.gpu.graph("panel");
+    if (g)
+        for (const auto &kv : g->shown.parts)
+            if (kv.second.look.instances == 4 && kv.second.rank == 0 && kv.first == std::prev(g->shown.parts.end())->first)
+                same_order = false;
+    ok("part_set replay: the refused update changed no order", same_order);
+}
+
+/* uniform_vectors() never counts less than a shader declares: arrays by a
+ * number or a #define (its largest), matrices by columns, every #if branch;
+ * what it cannot size (a struct, a block, an array of arrays, a size of
+ * anything else) is refused, and so is a part with such a shader. */
+static void uniform_count()
+{
+    auto count = [](const std::string &src, uint32_t *n) {
+        std::string why;
+        return crs::uniform_vectors(src, n, &why);
+    };
+    uint32_t n = 0;
+    ok("uniforms: vec4[42], mat4, float[3], a sampler: 49",
+       count("uniform vec4 u_a[42];\nuniform highp mat4 u_m;\nuniform float u_f[3];uniform sampler2D u_s;", &n) && n == 49);
+    ok("uniforms: a #define size, the largest of two branches",
+       count("#if A\n#define N 10\n#else\n#define N 40\n#endif\nuniform vec4 u_a[N];", &n) && n == 40);
+    ok("uniforms: both #if branches counted",
+       count("#ifdef A\nuniform vec4 u_a[100];\n#else\nuniform vec4 u_b[100];\n#endif\n", &n) && n == 200);
+    ok("uniforms: two names in one declaration", count("uniform mat3 u_a, u_b[2];", &n) && n == 9);
+    ok("uniforms: hex and u sizes", count("uniform vec4 u_a[0x10];uniform vec4 u_b[4u];", &n) && n == 20);
+    ok("uniforms: a struct refused", !count("struct S { vec4 a[200]; };\nuniform S u_s;", &n));
+    ok("uniforms: a block refused", !count("layout(std140) uniform B { vec4 a[200]; };", &n));
+    ok("uniforms: a size by expression refused", !count("#define N 4\nuniform vec4 u_a[N*2];", &n));
+    ok("uniforms: a size by an undefined name refused", !count("uniform vec4 u_a[M];", &n));
+    ok("uniforms: an array of arrays refused", !count("uniform vec4 u_a[2][3];", &n));
+    Rig r;
+    Raw raw(r.path);
+    raw.send("{\"op\":\"hello\",\"app\":\"raw\",\"proto\":1}");
+    raw.send("{\"op\":\"layer\",\"ref\":1,\"target\":\"panel\",\"kind\":\"mesh\"}");
+    raw.send("{\"op\":\"part\",\"ref\":1,\"part\":1,\"vs\":\"#version 300 es\\nin vec3 a_position;struct S{vec4 a[300];};"
+             "uniform S u_s;void main(){gl_Position=vec4(a_position,1.0)+u_s.a[0];}\",\"fs\":\"#version 300 es\\n"
+             "precision mediump float;out vec4 o;void main(){o=vec4(1.0);}\"}");
+    r.pump(200);
+    ok("uniforms: a part whose shader declares a struct uniform refused",
+       raw.events().find("a uniform of type S (a struct or a block) is not counted") != std::string::npos);
+}
+
+/* The renderer refusing to pace a canvas (its passes not all taking
+ * render-once, put back as they were): the canvas goes on drawn every
+ * frame, counted so, and is asked again until it takes; then it is drawn
+ * paced. */
+static void frame_guard_pace_refused()
+{
+    Rig r;
+    r.sc.frame_guard.gpu_px = 1000000;
+    r.start();
+    cr::Client c("g65", r.path);
+    Events e;
+    e.wire(c);
+    r.clients = {&c};
+    r.pump(50);
+    cr::CanvasOptions co;
+    co.target = "panel";
+    co.w = 320;
+    co.h = 160;
+    const uint32_t cv = c.canvas(co);
+    cr::LayerOptions lo;
+    lo.target = "panel";
+    lo.klass = "overlay";
+    lo.w = 320;
+    lo.h = 160;
+    const uint32_t shown = c.effect(lo, cr::EffectOptions{"#version 100\nprecision mediump float;\n"
+                                                          "uniform sampler2D u_a;\nvarying vec2 v_uv;\n"
+                                                          "void main(){gl_FragColor=texture2D(u_a,v_uv);}",
+                                                          "", 0});
+    c.bind(shown, "u_a", cv);
+    r.pump(500);
+    FakeGraph *g = r.gpu.graph("panel");
+    if (g)
+        g->refuse_pace = 3;
+    r.pump(5600);
+    auto canvas = [&]() -> const FakeCanvas * {
+        FakeGraph *fg = r.gpu.graph("panel");
+        return fg && !fg->shown.canvases.empty() ? &fg->shown.canvases.begin()->second : nullptr;
+    };
+    const FakeCanvas *fc = canvas();
+    const Canvas *own = nullptr;
+    for (const Canvas *x : r.svc->compositor().canvases())
+        own = x;
+    ok("pace refused: the guard stepped down, the canvas asked again and paced once it took",
+       fc && fc->paced && fc->pace_calls == 4 && own && own->paced() == 30 && !own->pace_pending());
+    const int before = fc ? fc->redraws : 0;
+    r.pump(1000);
+    fc = canvas();
+    const int drawn = fc ? fc->redraws - before : 0;
+    ok("pace refused: then drawn about 30 a second", drawn >= 27 && drawn <= 31);
+    if (g)
+        g->refuse_pace = 1000;
+    r.svc->compositor().set_frame_guard(FrameGuardConfig());   /* no budget held: the guard may go back up */
+    for (const Canvas *x : r.svc->compositor().canvases())
+        const_cast<Canvas *>(x)->pace(0);
+    r.pump(500);
+    own = nullptr;
+    for (const Canvas *x : r.svc->compositor().canvases())
+        own = x;
+    fc = canvas();
+    ok("pace refused: a return to every frame refused keeps it paced at its last rate, asked again",
+       own && own->paced() == 30 && own->pace_pending() && fc && fc->paced && fc->pace_calls > 5);
+    if (g)
+        g->refuse_pace = 0;
+    r.pump(300);
+    own = nullptr;
+    for (const Canvas *x : r.svc->compositor().canvases())
+        own = x;
+    ok("pace refused: once taken, drawn every frame", own && own->paced() == 0 && !own->pace_pending() &&
+                                                         canvas() && !canvas()->paced);
+}
+
+/* The frame guard holds canvases drawn once too: one redrawn for each
+ * change of its layer, changes every 10 ms past a budget of 1 Mpx/s, is
+ * redrawn at most 30 times a second once the guard steps (the changes in
+ * between drawn together), on a target with no other canvas; and one
+ * sampling a paced canvas is drawn again only when that one is drawn,
+ * not at every flush between. */
+static void frame_guard_once_canvases()
+{
+    Rig r;
+    r.sc.frame_guard.gpu_px = 1000000;
+    r.start();
+    cr::Client c("g65", r.path);
+    Events e;
+    e.wire(c);
+    r.clients = {&c};
+    r.pump(50);
+    cr::CanvasOptions co;
+    co.target = "panel";
+    co.w = 320;
+    co.h = 160;
+    co.once = true;
+    const uint32_t cv = c.canvas(co);
+    cr::LayerOptions in;
+    in.w = 320;
+    in.h = 160;
+    const uint32_t art = c.effect_in(cv, in, cr::EffectOptions{"#version 100\nprecision mediump float;\nuniform float u_t;\n"
+                                                               "void main(){gl_FragColor=vec4(u_t);}",
+                                                               "", 0});
+    cr::LayerOptions lo;
+    lo.target = "panel";
+    lo.klass = "overlay";
+    lo.w = 320;
+    lo.h = 160;
+    const uint32_t shown = c.effect(lo, cr::EffectOptions{"#version 100\nprecision mediump float;\n"
+                                                          "uniform sampler2D u_a;\nvarying vec2 v_uv;\n"
+                                                          "void main(){gl_FragColor=texture2D(u_a,v_uv);}",
+                                                          "", 0});
+    c.bind(shown, "u_a", cv);
+    auto run = [&](int ms) {
+        for (int t = 0; t < ms; t += 10) {
+            c.uniform(art, "u_t", {(float)(t % 1000) / 1000.0f});
+            r.pump(10);
+        }
+    };
+    auto redraws = [&]() {
+        FakeGraph *g = r.gpu.graph("panel");
+        return g && !g->shown.canvases.empty() ? g->shown.canvases.begin()->second.redraws : -1;
+    };
+    run(1000);
+    const int a0 = redraws();
+    run(1000);
+    const int fast = redraws() - a0;
+    run(5000);
+    const int b0 = redraws();
+    run(2000);
+    const int held = redraws() - b0;
+    const FrameGuard *fg = r.svc->compositor().frame_guard(1);
+    ok("once: a canvas drawn once, changed every 10 ms, past the budget: the guard steps",
+       fg && fg->fps() == 30 && fast > 60);
+    ok("once: then redrawn at most 30 times a second, its changes drawn together", held >= 50 && held <= 62);
+    if (fast <= 60 || held < 50 || held > 62)
+        std::printf("     %d redraws a second before, %d in 2 s after\n", fast, held);
+
+    /* a paced canvas P, a canvas Q drawn once sampling it, flushes every
+     * 10 ms from a layer on screen */
+    Rig r2;
+    r2.sc.frame_guard.gpu_px = 1000000;
+    r2.start();
+    cr::Client c2("g65", r2.path);
+    r2.clients = {&c2};
+    r2.pump(50);
+    cr::CanvasOptions pc;
+    pc.target = "panel";
+    pc.w = 320;
+    pc.h = 160;
+    const uint32_t P = c2.canvas(pc);
+    pc.once = true;
+    const uint32_t Q = c2.canvas(pc);
+    c2.effect_in(P, in, cr::EffectOptions{"#version 100\nprecision mediump float;\nvoid main(){gl_FragColor=vec4(1.0);}",
+                                          "", 0});
+    const uint32_t q = c2.effect_in(Q, in, cr::EffectOptions{"#version 100\nprecision mediump float;\n"
+                                                             "uniform sampler2D u_p;\nvarying vec2 v_uv;\n"
+                                                             "void main(){gl_FragColor=texture2D(u_p,v_uv);}",
+                                                             "", 0});
+    c2.bind(q, "u_p", P);
+    const uint32_t s2 = c2.effect(lo, cr::EffectOptions{"#version 100\nprecision mediump float;\n"
+                                                         "uniform sampler2D u_a;\nuniform float u_t;\nvarying vec2 v_uv;\n"
+                                                         "void main(){gl_FragColor=texture2D(u_a,v_uv)*u_t;}",
+                                                         "", 0});
+    c2.bind(s2, "u_a", Q);
+    auto run2 = [&](int ms) {
+        for (int t = 0; t < ms; t += 10) {
+            c2.uniform(s2, "u_t", {(float)(t % 1000) / 1000.0f});
+            r2.pump(10);
+        }
+    };
+    auto counts = [&](int *p, int *qq) {
+        FakeGraph *g = r2.gpu.graph("panel");
+        *p = *qq = -1;
+        if (g)
+            for (const auto &kv : g->shown.canvases)
+                (kv.second.spec.once ? *qq : *p) = kv.second.redraws;
+    };
+    run2(7000);
+    int p0, q0, p1, q1;
+    counts(&p0, &q0);
+    run2(2000);
+    counts(&p1, &q1);
+    ok("once: a canvas drawn once sampling a paced one drawn again only with it",
+       p1 - p0 >= 50 && p1 - p0 <= 62 && q1 - q0 <= p1 - p0 && q1 - q0 >= (p1 - p0) / 2);
+    if (!(p1 - p0 >= 50 && p1 - p0 <= 62 && q1 - q0 <= p1 - p0))
+        std::printf("     P %d, Q %d redraws in 2 s\n", p1 - p0, q1 - q0);
+}
+
+/* A client gone takes its canvases, the ones sharing another's buffers
+ * before the one they share: ten owners in a row, each with a shared pair
+ * of 4 samples, leave no canvas and no pixel memory behind, and the next
+ * owner has its whole share; over the socket, ten clients in a row
+ * disconnecting with such a pair leave the next one room for its own. */
+static void shared_canvases_owner_gone()
+{
+    Rig r;
+    Compositor &comp = r.svc->compositor();
+    CanvasSpec spec;
+    spec.w = 320;
+    spec.h = 160;
+    spec.samples = 4;
+    bool all = true;
+    for (uint64_t owner = 1001; owner <= 1010; owner++) {
+        std::string err;
+        const uint32_t base = comp.add_canvas(owner, 1, spec, &err);
+        const uint32_t child = base ? comp.add_canvas(owner, 1, spec, &err, base) : 0;
+        comp.remove_owner(owner);
+        all = all && base && child && !comp.canvas(base) && !comp.canvas(child);
+    }
+    ok("owner gone: each shared pair dropped, the shared one after the one sharing it",
+       all && comp.canvases().empty());
+    std::string err;
+    bool four = true;
+    for (int k = 0; k < 4; k++)
+        four = comp.add_canvas(2000, 1, spec, &err) != 0 && four;
+    ok("owner gone: the next owner makes its four canvases", four && err.empty());
+    comp.remove_owner(2000);
+
+    bool clean = true;
+    for (int k = 0; k < 10; k++) {
+        cr::Client c("g65", r.path);
+        Events e;
+        e.wire(c);
+        r.clients = {&c};
+        r.pump(50);
+        cr::CanvasOptions co;
+        co.target = "panel";
+        co.w = 800;
+        co.h = 240;
+        co.depth = true;
+        co.samples = 4;
+        const uint32_t rc = c.canvas(co);
+        co.share = rc;
+        c.canvas(co);
+        r.pump(100);
+        clean = clean && e.errors.empty();
+        r.clients.clear();
+    }
+    r.pump(200);
+    ok("owner gone: ten clients in a row with a shared pair, each taken in full",
+       clean && comp.canvases().empty());
 }
 
 /* The G65 passes (PROTOCOL.md "Canvas passes"): the road canvas, 800x240
@@ -6338,6 +6722,12 @@ int main()
     extra_attributes();
     instance_arrays();
     canvas_passes();
+    shared_canvases_owner_gone();
+    legacy_geometry_aggregate();
+    part_set_replay();
+    uniform_count();
+    frame_guard_pace_refused();
+    frame_guard_once_canvases();
     frame_guard_over_socket();
     animations_after_a_reconnect();
     values_over_socket();

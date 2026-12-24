@@ -60,7 +60,7 @@ int main()
         ok("over budget, nothing before the window is full", r.g.fps() == 0);
         r.run(200, kG65, 0, 0);
         ok("a full window over the GPU budget: 30 a second", r.g.fps() == 30 && r.changes == 1);
-        ok("the reason names the GPU", r.g.reason().find("the display's GPU") != std::string::npos);
+        ok("the reason names the GPU", r.g.reason().find("canvas area") != std::string::npos);
         /* paced at 30: what is drawn is counted as drawn */
         r.run(30000, 0, kG65 * 30 / 30, 0);
         ok("drawn 30 a second (57.6 Mpx/s), it stays: 60 would be over", r.g.fps() == 30 && r.changes == 1);
@@ -91,7 +91,7 @@ int main()
         ok("a budget of 0 holds nothing of that cost", r.g.fps() == 0);
         r.run(6000, kG65, 0, 5000);
         ok("the head unit's CPU over its budget: a step",
-           r.g.fps() == 30 && r.g.reason().find("the head unit's CPU") != std::string::npos);
+           r.g.fps() == 30 && r.g.reason().find("render wall time") != std::string::npos);
     }
     {
         FrameGuardConfig c;

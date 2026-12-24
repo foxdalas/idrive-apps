@@ -79,12 +79,12 @@ bool FrameGuard::sample(int64_t now_ms, uint64_t cpu_us, uint64_t every_frame_px
     char why[160];
     if (full && level_ + 1 < kLevels && (step_down_ms_ < 0 || now_ms - step_down_ms_ >= kCooldownMs)) {
         if (cfg_.gpu_px && gpu > cfg_.gpu_px) {
-            std::snprintf(why, sizeof why, "the display's GPU %.1f Mpx/s over %.1f", gpu / 1e6, cfg_.gpu_px / 1e6);
+            std::snprintf(why, sizeof why, "canvas area (the GPU's proxy) %.1f Mpx/s over %.1f", gpu / 1e6, cfg_.gpu_px / 1e6);
             set(level_ + 1, now_ms, why);
             return true;
         }
         if (cfg_.cpu_us && cpu > cfg_.cpu_us) {
-            std::snprintf(why, sizeof why, "the head unit's CPU %llu ms/s over %llu", (unsigned long long)(cpu / 1000),
+            std::snprintf(why, sizeof why, "render wall time %llu ms/s over %llu", (unsigned long long)(cpu / 1000),
                           (unsigned long long)(cfg_.cpu_us / 1000));
             set(level_ + 1, now_ms, why);
             return true;
@@ -96,7 +96,7 @@ bool FrameGuard::sample(int64_t now_ms, uint64_t cpu_us, uint64_t every_frame_px
         const bool gpu_ok = !cfg_.gpu_px || gpu * up <= cfg_.gpu_px * kHeadroom;
         const bool cpu_ok = !cfg_.cpu_us || cpu * up <= cfg_.cpu_us * kHeadroom;
         if (gpu_ok && cpu_ok) {
-            std::snprintf(why, sizeof why, "back within budget (GPU %.1f Mpx/s, CPU %llu ms/s)", gpu / 1e6,
+            std::snprintf(why, sizeof why, "back within budget (canvas area %.1f Mpx/s, render %llu ms/s)", gpu / 1e6,
                           (unsigned long long)(cpu / 1000));
             set(level_ - 1, now_ms, why);
             return true;

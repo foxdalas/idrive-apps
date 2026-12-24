@@ -80,6 +80,7 @@ struct FakeCanvas {
     int redraws = 0;   /* redraw() calls */
     bool enabled = true;   /* enable_canvas() */
     bool paced = false;    /* pace_canvas() */
+    int pace_calls = 0;
 };
 
 struct FakePart {
@@ -140,6 +141,7 @@ public:
     bool fail_flush = false;
     bool refuse_textures = false;  /* immutable_texture() refused, as a backend without the format */
     bool refuse_canvases = false;  /* canvas() refused */
+    int refuse_pace = 0;           /* pace_canvas() calls refused, from the next */
     bool refuse_glyphs = false;    /* glyph_buffer() refused, as a backend without glyph runs */
     bool refuse_glyph_writes = false;   /* glyphs() refused */
     int glyph_refusals = 0;             /* glyphs() calls refused for it */
@@ -588,6 +590,11 @@ public:
         auto it = pending.canvases.find(c);
         if (it == pending.canvases.end() || it->second.spec.once)
             return false;
+        it->second.pace_calls++;
+        if (refuse_pace > 0) {   /* as a backend whose passes did not all take it, put back */
+            refuse_pace--;
+            return false;
+        }
         it->second.paced = paced;
         return true;
     }

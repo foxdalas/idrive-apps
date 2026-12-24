@@ -2,6 +2,8 @@
  * Copyright (C) 2026 Robert Nisipeanu */
 /* The frame guard: what a target's canvases cost a second, held to a
  * budget by lowering how often they are drawn (README.md "Frame guard").
+ * Both costs are proxies, not caps on the hardware: gpu an area count
+ * (overdraw, pass and shader cost left out), cpu wall time.
  * Only the service's own canvases slow down; nothing of the stock
  * cluster's and nothing drawn on the target itself is touched, and the
  * service's own priority never changes.
@@ -39,8 +41,8 @@ struct FrameGuardConfig {
     /* What a canvas drawn every frame is drawn at, a second. */
     uint32_t display_fps = 60;
     /* The budgets, a second; 0: that cost not held. */
-    uint64_t gpu_px = 125829120;   /* the most a target's canvases draw (2048x2048) at 30 a second */
-    uint64_t cpu_us = 150000;      /* 15% of one of the head unit's cores */
+    uint64_t gpu_px = 125829120;   /* area: a target's whole canvas area (2048x2048) 30 times a second */
+    uint64_t cpu_us = 150000;      /* wall time of the target's render, a second */
     int64_t recover_ms = 60000;
 };
 

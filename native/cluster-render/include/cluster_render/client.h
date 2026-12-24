@@ -236,10 +236,12 @@ struct PartOptions {
  * empty), up to 65535 vertices and 196605 indices. */
 struct Geometry {
     std::vector<float> positions, normals, texcoords, colors;
-    /* a_texcoord1, a_texcoord2 (uv) and a_color1 (rgba): to a service
-     * whose hello has attributes 2 */
-    std::vector<float> texcoords1, texcoords2, colors1;
     std::vector<uint16_t> indices;
+    /* a_texcoord1, a_texcoord2 (uv) and a_color1 (rgba): to a service
+     * whose hello has attributes 2. After indices, so an aggregate of the
+     * first five ({positions, normals, texcoords, colors, indices}) means
+     * what it did before they came. */
+    std::vector<float> texcoords1{}, texcoords2{}, colors1{};
 };
 
 /* A part's drawn state (Client::part_set()). */
@@ -598,7 +600,8 @@ private:
         std::string json;        /* its part message */
         std::string geometry;    /* its M message; empty: none yet */
         std::string transform;   /* its transform message; empty: none */
-        std::string draw;        /* its part_set message; empty: none */
+        std::string draw;        /* its part_set state merged, as a message; empty: none */
+        PartSet drawn;           /* that state */
         uint64_t made = 0;       /* the order parts were made in */
     };
     struct Layer {

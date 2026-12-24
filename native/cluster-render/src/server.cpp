@@ -2566,9 +2566,9 @@ bool Server::part_set(Client &c, Layer *l, uint32_t part, const cr::Json &j, std
         *err = "count and order are whole numbers";
         return false;
     }
-    if (j.count("order") && !m->set_order(part, (int32_t)order, err))
-        return false;
-    return comp_->part_draw(c.id, l->id(), part, vis != 0, (uint32_t)n, err);
+    /* checked whole before anything changes: a refused update changes nothing */
+    const int32_t o = (int32_t)order;
+    return comp_->part_draw(c.id, l->id(), part, vis != 0, (uint32_t)n, err, j.count("order") ? &o : nullptr);
 }
 
 void Server::op_uniform(Client &c, uint32_t ref, Layer *l, const cr::Json &j)
@@ -2987,7 +2987,7 @@ std::string Server::format_status(int64_t now_ms, bool live) const
         const FrameGuard *fg = comp_->frame_guard((int)t);
         if (!fg || !fg->generation())
             continue;
-        std::snprintf(line, sizeof line, "frames %s: canvases drawn %s (GPU %.1f Mpx/s, CPU %llu ms/s): %s\n",
+        std::snprintf(line, sizeof line, "frames %s: canvases drawn %s (canvas area %.1f Mpx/s, render %llu ms/s): %s\n",
                       slots_->targets()[t].name.c_str(),
                       fg->fps() ? (std::to_string(fg->fps()) + " a second").c_str() : "every frame",
                       fg->gpu_px_per_s() / 1e6, (unsigned long long)(fg->cpu_us_per_s() / 1000), fg->reason().c_str());

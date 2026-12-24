@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+The frame guard holds canvases drawn once too: their redraws for changes
+count against the budget and come at most at the guard's rate, the changes
+in between drawn together, and a canvas sampling a paced one is drawn again
+only when that one is. Its documentation says what its two figures are: an
+area proxy for the GPU and the wall time of the target's render, neither a
+hard cap.
+
+A canvas the renderer does not let the frame guard pace (or stop pacing)
+goes on drawn as it was, counted so, and is asked again until it takes;
+before, it was counted as paced while still drawn every frame, or left
+with some passes paced and some not.
+
+A mesh part's uniform count never falls short of what its shaders
+declare: array sizes are numbers or `#define`s of them, and a shader with
+a struct or block uniform, an array of arrays or a size it cannot read is
+refused instead of passed uncounted.
+
+A part's `count`, `order` and `visible` come back together after a
+reconnect, however they were sent (the C++ client kept only the last
+`part_set`), and a `part_set` the service refuses changes nothing of the
+part (its order did change before).
+
+The C++ client's `cr::Geometry` keeps `indices` fifth: the new
+`texcoords1`, `texcoords2` and `colors1` come after it, so code that fills
+it as a five-member aggregate sends its indices as before.
+
+A client gone with a canvas sharing another's buffers now takes both: the
+one shared stayed behind before, holding its memory and a canvas slot for
+the run.
+
 For a test in the G65 HUD, its box over the cluster's own speed can stand
 beside its turn over BMW content, only while the app says the test runs.
 The box goes at once when the app stops saying so, stops answering, or

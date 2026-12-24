@@ -1,0 +1,291 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+'use strict';
+// The 3D scene's assistance state from 030 (drivingview030.js): each
+// mapping, the leases (source time, arrival, E2E counter) and that every
+// value fails closed; the bounded raw log; the subscriptions' lifecycle.
+const assert = require('assert');
+const DV = require('../package/javascript/drivingview030');
+const { Sources030 } = require('../package/javascript/sources030');
+const { context } = require('./fixture');
+
+// Mappings (data-map §4.2).
+assert.deepStrictEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map(DV.algState),
+    ['OFF', 'OFF', 'OFF', 'OFF', 'OFF', 'UPCOMING_LEFT', 'UPCOMING_RIGHT', 'UPCOMING_LEFT', 'UPCOMING_RIGHT',
+        'SELECTED_LEFT', 'SELECTED_RIGHT', 'SELECTED_LEFT', 'SELECTED_RIGHT', 'SELECTED_LEFT', 'SELECTED_RIGHT']);
+assert.strictEqual(DV.algState(-1), null);
+assert.deepStrictEqual([0, 1, 2, 3, 4, 5, 6, 7, 8].map(DV.laneChange),
+    ['OFF', 'SEARCH_LEFT', 'SEARCH_RIGHT', 'ACTIVE_LEFT', 'ACTIVE_RIGHT', 'BLOCKED_LEFT', 'BLOCKED_RIGHT', 'OFF', 'OFF']);
+assert.strictEqual(DV.laneChange(-1), null);
+assert.deepStrictEqual([22, 21, 13, 255, -1].map(DV.emergency), ['LEFT', 'RIGHT', 'NONE', 'NONE', null]);
+// LCW: acute only, one side, only while the function is active.
+assert.strictEqual(DV.lcwSide(9, 2, 0), 'LEFT');
+assert.strictEqual(DV.lcwSide(11, 0, 3), 'RIGHT');
+assert.strictEqual(DV.lcwSide(9, 1, 0), 'NONE', 'non-acute: no band');
+assert.strictEqual(DV.lcwSide(9, 2, 2), 'NONE', 'both sides: no G65 counterpart');
+assert.strictEqual(DV.lcwSide(1, 2, 0), 'NONE', 'available, not active');
+assert.strictEqual(DV.lcwSide(-1, 2, 0), 'NONE');
+assert.deepStrictEqual([0, 1, 2, 3, -1].map(DV.hooStyle), ['NORMAL', 'HOO_AVAILABLE', 'NORMAL', 'HOO', null]);
+assert.deepStrictEqual([[0, 2], [1, 0], [1, 1], [1, 2], [1, -1], [-1, 0]].map((p) => DV.keepLane(p[0], p[1])),
+    ['INACTIVE', 'ACTIVE', 'STANDBY', 'WARNING', null, null]);
+assert.deepStrictEqual(DV.arrowDisplay({ left: 1, right: 0, colorLeft: 0, characterLeft: 1 }),
+    { visible: true, dir: 1, colour: 'GREEN', size: 'BIG' });
+assert.deepStrictEqual(DV.arrowDisplay({ left: 0, right: 1, colorRight: 1, characterRight: 0 }),
+    { visible: true, dir: -1, colour: 'GREY', size: 'SMALL' });
+assert.deepStrictEqual(DV.arrowDisplay({ left: 1, right: 1 }), { visible: false, both: true });
+assert.deepStrictEqual(DV.arrowDisplay({ left: 0, right: 0 }), { visible: false });
+// Names and numbers both decode; anything else is unknown.
+const lsa = DV.decoder({ A: 0, B: 21 });
+assert.deepStrictEqual(['A', 'B', 21, 0, 5, 'C', null, 1.5].map(lsa), [0, 21, 21, 0, -1, -1, -1, -1]);
+assert.deepStrictEqual([0, 1, 0xffffffff, -1, 2.5, 'x'].map(DV.objectId), [null, 1, null, null, null, null]);
+assert.strictEqual(DV.stampOf({ seconds: 2, nanoseconds: 5e8, sync_state: 0 }), 2500);
+assert.strictEqual(DV.stampOf({ seconds: 2, nanoseconds: 0, sync_state: 'KSTDTIMESTAMPSYNCSTATE_NOTINSYNC' }), 2000);
+for (const t of [{ seconds: 2, nanoseconds: 0, sync_state: 255 }, { seconds: 2, nanoseconds: 1e9, sync_state: 0 },
+    { seconds: 0, nanoseconds: 0, sync_state: 0 }, { seconds: -1, nanoseconds: 0, sync_state: 0 }, null])
+    assert.strictEqual(DV.stampOf(t), null, JSON.stringify(t));
+
+// Street type along the MPP and the G65 lane-layer rule.
+const seg = (roadType, length, next, mpp) => ({ roadType, segmentLength: length, successorLaneSegmentIndices: next || [],
+    isPartOfMpp: mpp !== false });
+assert.deepStrictEqual(DV.street({ egoVehicleLaneSegmentIndex: 0, laneSegments: [seg('MOTORWAY_ENTRANCE', 80, [1]),
+    seg(18, 40, [2, 3]), seg('MOTORWAY', 500, [], true), seg('RURAL_ROAD', 500, [], false)] }),
+{ current: 18, next: 17, distance: 120 });
+assert.deepStrictEqual(DV.street({ egoVehicleLaneSegmentIndex: 0, laneSegments: [seg(17, 50, [0])] }),
+    { current: 17, next: null, distance: null }, 'a loop ends the walk');
+assert.deepStrictEqual(DV.street({ egoVehicleLaneSegmentIndex: 0, laneSegments: [seg(19, 50, [1, 2]),
+    seg(10, 50, [], false), seg(5, 50, [], false)] }), { current: 19, next: null, distance: null }, 'no MPP successor: unknown');
+assert.strictEqual(DV.street({ egoVehicleLaneSegmentIndex: 3, laneSegments: [seg(17, 50)] }), null);
+assert.strictEqual(DV.street({ egoVehicleLaneSegmentIndex: 0, laneSegments: [seg(99, 50)] }), null);
+const LL = DV.laneLayerVisible;
+assert.strictEqual(LL(false, { current: 17, next: null, distance: null }, true), true, 'motorway');
+assert.strictEqual(LL(false, { current: 8, next: 10, distance: 50 }, true), true, 'city motorway');
+assert.strictEqual(LL(true, { current: 10, next: 17, distance: 50 }, true), false, 'not an entry or exit');
+assert.strictEqual(LL(false, { current: 18, next: 17, distance: 90 }, true), true, 'entry within 100 m');
+assert.strictEqual(LL(false, { current: 18, next: 17, distance: 250 }, true), false, '250 m: only without the dynamic scene');
+assert.strictEqual(LL(false, { current: 18, next: 17, distance: 250 }, false), true);
+assert.strictEqual(LL(true, { current: 19, next: 10, distance: 140 }, true), false, 'exit within 150 m');
+assert.strictEqual(LL(true, { current: 19, next: 10, distance: 400 }, true), true, 'otherwise kept');
+assert.strictEqual(LL(false, { current: 19, next: 10, distance: 400 }, true), false);
+assert.strictEqual(LL(true, null, true), false, 'unknown: hidden');
+
+// The leases.
+let now = 1000;
+const notes = [];
+const log = { info: (m) => notes.push(m), warn: (m) => notes.push(m) };
+const v = new DV.DrivingView030(() => now, log);
+assert.strictEqual(v.view(), null, 'off: nothing');
+v.enable(true);
+let h = v.handlers();
+const ts = (ms, sync) => ({ seconds: Math.floor(ms / 1000), nanoseconds: (ms % 1000) * 1e6, sync_state: sync === undefined ? 0 : sync });
+const lateral = (ms, o) => Object.assign({ stdTimestamp: ts(ms), lsaFunctionStates: { lsaState: 'RGA_LANEBOUNDARY_LEFT' },
+    swaFunctionStates: { swaPhase: 0 }, algFunctionStates: { algState: 'ALG_GAPSYNC_REQUEST_RIGHT', algObjectIDAhead1: 41,
+        algObjectIDBehind1: 0 } }, o);
+h.lateral(lateral(500));
+assert.deepStrictEqual(v.view(), { emergency: 'LEFT', laneChange: 'OFF', alg: { state: 'UPCOMING_RIGHT', ahead: 41, behind: null } });
+// Hard cutoff on arrival: TIMED_MS after the newest sample, gone.
+now += DV.TIMED_MS - 1;
+assert(v.view().emergency);
+now += 1;
+assert.deepStrictEqual(v.view(), {}, 'stale: unknown');
+// A duplicate source time renews nothing.
+h.lateral(lateral(1200));
+now += 300;
+h.lateral(lateral(1200));
+now += 300;
+assert.deepStrictEqual(v.view(), {}, 'a duplicate never renews');
+// A source time that goes back: dropped, and the clock starts again.
+h.lateral(lateral(2000));
+assert(v.view().emergency);
+h.lateral(lateral(1900));
+assert.deepStrictEqual(v.view(), {}, 'backwards: dropped');
+h.lateral(lateral(1950));
+assert(v.view().emergency, 'a new history from the next sample');
+// A sample later than LATE_MS behind the best delay is dropped with what
+// came before it.
+now += 50;
+h.lateral(lateral(2000));
+assert(v.view().emergency);
+now += DV.LATE_MS + 100;
+h.lateral(lateral(2050));
+assert.deepStrictEqual(v.view(), {}, 'late: dropped');
+// An invalid timestamp, unknown enums.
+now += 100;
+h.lateral(lateral(9000, { stdTimestamp: ts(9000, 255) }));
+assert.deepStrictEqual(v.view(), {});
+h.lateral(lateral(9100, { lsaFunctionStates: { lsaState: 99 }, swaFunctionStates: { swaPhase: 'SWA_LANECHANGE_LEFT' },
+    algFunctionStates: { algState: 'NOPE' } }));
+assert.deepStrictEqual(v.view(), { laneChange: 'ACTIVE_LEFT' }, 'only what decodes');
+// The provider goes away: unknown at once.
+v.clear('lateral');
+assert.deepStrictEqual(v.view(), {});
+
+// LCA.
+const lca = (ms, left, right, o) => Object.assign({ stdTimestamp: ts(ms), statusLaneChangeWarning: {
+    qualifierLaneChangeWarning: 'FUNCTION_ACTIVE', statusLaneChangeWarningLeft: left, statusLaneChangeWarningRight: right,
+    objectId1LaneChangeWarningLeft: 7, objectId2LaneChangeWarningLeft: 0, objectId3LaneChangeWarningLeft: 8,
+    objectId1LaneChangeWarningRight: 9 } }, o);
+now += 100;
+h.lca(lca(20000, 'ACUTE_WARNING_LEFT', 0));
+assert.deepStrictEqual(v.view().lcw, { side: 'LEFT', ids: [7, 8], nonAcute: false });
+now += 50;
+h.lca(lca(20050, 0, 'WARNING_RIGHT'));
+assert.deepStrictEqual(v.view().lcw, { side: 'NONE', ids: [], nonAcute: true });
+now += 50;
+h.lca(lca(20100, 'ACUTE_WARNING_LEFT', 0, { statusLaneChangeWarning: { qualifierLaneChangeWarning: 'FUNCTION_AVAILABLE',
+    statusLaneChangeWarningLeft: 2, statusLaneChangeWarningRight: 0 } }));
+assert.strictEqual(v.view().lcw.side, 'NONE', 'not active: no warning');
+now += DV.TIMED_MS;
+assert.strictEqual(v.view().lcw, undefined, 'stale');
+
+// The Coordinated fields: qualifier, E2E counter, cutoff.
+const field = (counter, o) => Object.assign({ counter, eventDataQualifier: 'EVENT_DATA_AVAILABLE' }, o);
+h.hoo(field(1, { displayHooSymbolPar: 'ACTIVE' }));
+assert.strictEqual(v.view().style, 'HOO');
+now += 600;
+h.hoo(field(1, { displayHooSymbolPar: 'ACTIVE' }));
+now += 500;
+assert.strictEqual(v.view().style, undefined, 'the same counter renews nothing');
+h.hoo(field(2, { displayHooSymbolPar: 1 }));
+assert.strictEqual(v.view().style, 'HOO_AVAILABLE');
+h.hoo(field(3, { displayHooSymbolPar: 1, eventDataQualifier: 'EVENT_DATA_INVALID_OR_TIMEOUT' }));
+assert.strictEqual(v.view().style, undefined, 'an invalid qualifier: unknown');
+h.hoo(field(4, { displayHooSymbolPar: 1, eventDataQualifier: 2 }));
+assert.strictEqual(v.view().style, undefined, 'not available: unknown');
+h.hoo({ displayHooSymbolPar: 1, eventDataQualifier: 0 });
+assert.strictEqual(v.view().style, undefined, 'no counter: unknown');
+h.markings(field(10, { laneMarkingDisplayLeft: 'DISPLAY', laneMarkingColorLeft: 'REDUCED', laneMarkingCharakterLeft: 0,
+    laneMarkingDisplayRight: 1, laneMarkingColorRight: 0, laneMarkingCharakterRight: 'TRAVERSABLE' }));
+assert.deepStrictEqual(v.view().markings, { left: 'STANDBY', right: 'ACTIVE' });
+now += DV.FIELD_MS;
+assert.strictEqual(v.view().markings, undefined, 'hard cutoff');
+const arrows = (counter, left, right) => field(counter, { arrowsDisplayLeft: left, arrowColorLeft: 'EMPHASIZED',
+    arrowCharacterleft: 'EXPANDED', arrowAnimationLeft: 0, arrowsDisplayRight: right, arrowColorRight: 'REDUCED',
+    arrowCharacterRight: 0, arrowAnimationRight: 0, preparationLaneChange: 'NO_DISPLAY' });
+h.arrows(arrows(1, 'DISPLAY', 'NO_DISPLAY'));
+assert.deepStrictEqual(v.view().arrow, { visible: true, dir: 1, colour: 'GREEN', size: 'BIG' });
+h.arrows(Object.assign(arrows(2, 1, 0), { arrowColorLeft: 9 }));
+assert.strictEqual(v.view().arrow, undefined, 'an unknown colour: unknown');
+
+// The warning gate: a takeover from the steering wheel or an emphasized
+// marking withdraws the road, held WARN_HOLD_MS, ended by a fresh sample.
+const wheel = (counter, color, warn) => field(counter, { displayLateralWarning: warn || 0, steeringWheelDisplay: 1,
+    steeringWheelColor: color, steeringWheelAnimation: 0, handsOnSymbol: 'DISPLAY' });
+h.wheel(wheel(1, 'DISPLAY_ACTIVE_GUIDING'));
+assert.strictEqual(v.warning(), false, 'the hands-on symbol alone is no takeover');
+h.wheel(wheel(2, 'DISPLAY_WARNING'));
+assert.strictEqual(v.warning(), true);
+now += DV.WARN_HOLD_MS - 1;
+assert.strictEqual(v.warning(), true, 'held');
+now += 1;
+assert.strictEqual(v.warning(), false, 'released after the hold');
+h.wheel(wheel(3, 1, 'WARNING'));
+assert.strictEqual(v.warning(), true, 'a lateral warning');
+h.wheel(wheel(4, 1));
+assert.strictEqual(v.warning(), false, 'a fresh sample ends it');
+h.markings(field(11, { laneMarkingDisplayLeft: 1, laneMarkingColorLeft: 'EMPHASIZED', laneMarkingCharakterLeft: 0,
+    laneMarkingDisplayRight: 0, laneMarkingColorRight: 0, laneMarkingCharakterRight: 0 }));
+assert.strictEqual(v.warning(), true, 'an emphasized marking');
+v.clear('markings');
+assert.strictEqual(v.warning(), false);
+
+// A new generation ignores the old subscription's handlers.
+const old = h;
+v.enable(false);
+assert.strictEqual(v.view(), null);
+v.enable(true);
+h = v.handlers();
+old.hoo(field(50, { displayHooSymbolPar: 3 }));
+assert.strictEqual(v.view().style, undefined, 'an old generation is ignored');
+h.hoo(field(51, { displayHooSymbolPar: 3 }));
+assert.strictEqual(v.view().style, 'HOO');
+
+// Street: source-timed, STREET_MS cutoff.
+const road = (ms, o) => Object.assign({ eventDataQualifier: 0, roadExtendedQualifier: 0, stdTimestamp: ts(ms),
+    data: { egoVehicleLaneSegmentIndex: 0, laneSegments: [seg('MOTORWAY', 300)] } }, o);
+h.street(road(50000));
+assert.deepStrictEqual(v.view().street, { current: 17, next: null, distance: null });
+h.street(road(50100, { eventDataQualifier: 'EVENT_DATA_NOT_AVAILABLE' }));
+assert.strictEqual(v.view().street, undefined, 'not available: unknown');
+h.street(road(50200));
+now += DV.STREET_MS;
+assert.strictEqual(v.view().street, undefined, 'hard cutoff');
+
+// The raw log: on change only, LOG_LIMIT lines a kind a run.
+const rawLines = () => notes.filter((n) => /^drivingview hoo raw/.test(n)).length;
+const before = rawLines();
+h.hoo(field(60, { displayHooSymbolPar: 3 }));
+h.hoo(field(61, { displayHooSymbolPar: 3 }));
+assert.strictEqual(rawLines(), before, 'unchanged raw values: no line');
+for (let k = 0; k < 40; ++k) h.hoo(field(100 + k, { displayHooSymbolPar: k % 4 }));
+assert.strictEqual(rawLines(), DV.LOG_LIMIT, 'bounded');
+// A source silent for SILENT_MS after subscribing: logged once.
+now += DV.SILENT_MS;
+v.view();
+v.view();
+assert.strictEqual(notes.filter((n) => /drivingview: lca: nothing received/.test(n)).length, 0, 'lca did send');
+assert.strictEqual(notes.filter((n) => /drivingview: arrows: nothing received/.test(n)).length, 0);
+const fresh = new DV.DrivingView030(() => now, log);
+fresh.enable(true);
+now += DV.SILENT_MS;
+fresh.view();
+fresh.view();
+assert.strictEqual(notes.filter((n) => /drivingview: street: nothing received/.test(n)).length, 1, 'silence once');
+// The spacing of notifications, logged once a field.
+assert(notes.some((n) => /drivingview: hoo arrives every \d+ ms/.test(n)), 'notification spacing');
+// A street source faster than STREET_MIN_MS gives up for the run.
+{
+    let t = 0;
+    const s = new DV.DrivingView030(() => t, log);
+    s.enable(true);
+    const hs = s.handlers();
+    for (let k = 0; k <= DV.RATE_SAMPLES; ++k) { t += 100; hs.street(road(60000 + t)); }
+    assert(s.streetOff && s.view().street === undefined, 'too frequent: off');
+    hs.street(road(70000));
+    assert.strictEqual(s.view().street, undefined);
+}
+
+// The subscriptions: made while wanted, closed when not, events and
+// notifiers only.
+(async () => {
+    const ctx = context();
+    let t = 0;
+    const src = new Sources030(ctx, () => {}, () => t);
+    src.drivingView(true);
+    await new Promise((r) => setTimeout(r, 10));
+    const subs = ctx.calls.slice();
+    assert.deepStrictEqual(subs.map((s) => s.iface + ':' + s.instance + ':' + Object.keys(s.fields).join(',')).sort(), [
+        DV.IFACE.lca + ':1:assistedDrivingViewLcaInput',
+        DV.IFACE.coordinated + ':1:displayArrows,displayHooSymbol,displayLaneMarkings,displaySteeringWheel',
+        DV.IFACE.lateral + ':1:lateralFunctionInputAssistedDrivingView',
+        DV.IFACE.road + ':1:roadSegmentUpdate'].sort());
+    const manifest = require('../package/manifest.json');
+    for (const s of subs) for (const f of Object.keys(s.fields)) {
+        const g = manifest.proxies[s.iface];
+        assert(g.broadcasts && g.broadcasts.includes(f) || g.attributes && g.attributes[f] === 's', s.iface + '.' + f);
+        assert(!(s.opts && s.opts.pollMs), 'no polling');
+    }
+    src.drivingView(true);
+    assert.strictEqual(ctx.calls.length, 4, 'no second subscription');
+    ctx.emit('displayHooSymbol', field(1, { displayHooSymbolPar: 3 }));
+    assert.strictEqual(src.view030.view().style, 'HOO');
+    // A provider that goes away: unknown.
+    subs.find((s) => s.iface === DV.IFACE.coordinated).opts.availability(false);
+    assert.strictEqual(src.view030.view().style, undefined);
+    src.drivingView(false);
+    assert(subs.every((s) => s.closed), 'all closed');
+    assert.strictEqual(src.view030.view(), null);
+    // Too frequent a street source: its subscription goes, the rest stay.
+    src.drivingView(true);
+    await new Promise((r) => setTimeout(r, 10));
+    const second = ctx.calls.slice(4);
+    for (let k = 0; k <= DV.RATE_SAMPLES; ++k) { t += 50; ctx.emit('roadSegmentUpdate', road(80000 + t)); }
+    src.drivingView(true);
+    assert(second.find((s) => s.iface === DV.IFACE.road).closed && second.filter((s) => !s.closed).length === 3);
+    src.drivingView(false);
+    src.drivingView(true);
+    await new Promise((r) => setTimeout(r, 10));
+    assert(!ctx.calls.slice(8).some((s) => s.iface === DV.IFACE.road), 'not again this run');
+    src.stop();
+    assert(ctx.calls.every((s) => s.closed));
+    ctx.cleanup();
+    console.log('drivingview030 ok');
+})().catch((e) => { console.error(e); process.exit(1); });

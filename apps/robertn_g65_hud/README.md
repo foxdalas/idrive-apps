@@ -247,10 +247,9 @@ once per run as `3D scene 030 gap: …`:
   UNKNOWN boundary type (lane surfaces and edge bands, no painted lines),
   and no ramps or most probable path.
 - Objects have no heading, height or G65 class beyond car, van, truck,
-  bus, motorbike and bicycle; only the car ACC follows is drawn (the
-  G65's other roles have no 030 source).
-- No hands-off or CP60 style, lane change warning, emergency corridor or
-  lane-guiding state is read: those G65 elements are ready but hidden.
+  bus, motorbike and bicycle. The G65 ACC auxiliary target has no 030
+  source.
+- No CP60 style and no next-left/right lane states.
 - The lane change arrow knows no target car or progress: it points at the
   next lane 20 m ahead.
 - No route spline or camera request: the route ribbon runs straight along
@@ -259,6 +258,56 @@ once per run as `3D scene 030 gap: …`:
 - The bend warning tinting the icon is our formula from the navigation's
   estimated bend speed: 200 x (speed - estimate) / estimate, 0 to 100, in
   steps of 5. The G65 gets it from its navigation.
+
+### Assistance state from 030
+
+While Road view is on (and only then), `drivingview030.js` subscribes,
+read-only, to four 030 sources, and the scene maps them as the G65 maps
+SAND DriverAssistanceLateral (`g65scene/data-map.md` §2, §4.2):
+
+| 030 source | G65 input | Scene element |
+|---|---|---|
+| AssistedDrivingViewLateralFunctionInput `algFunctionStates` | activeLaneGuidingState: STANDBY / GAPSYNC_REQUEST → UPCOMING, SELECTED / COMPLETED (+ LATERALOFFSET) → SELECTED; `algObjectIDAhead1` | ALC arrow colour, side and size; lane-guiding rabbit (slot 2) |
+| same, `lsaFunctionStates.lsaState` 22 / 21 | emergencyLaneState LEFT / RIGHT | RGA band and the 0.25 m offset |
+| same, `swaFunctionStates.swaPhase` | laneChangeState: PREPARATION → SEARCH, LANECHANGE → ACTIVE, CANCELLATION → BLOCKED (used when it reports a change; else SichtAbsicht) | ALC arrow, LSA LANE_CHANGE_ACTIVE |
+| AssistedDrivingViewLateralCollisionAvoidance `statusLaneChangeWarning` | neighborLaneWarning: ACUTE on one side, function active; its first object found | LCW band, LCW rabbit (slot 3) |
+| DisplayDriverAssistanceLateralCoordinated `displayArrows` | which side the arrow shows (none or both: hidden) | ALC arrow |
+| same, `displayHooSymbol` | keepLaneStyle: ACTIVE → HOO, READY → HOO_AVAILABLE | hands-off walls |
+| same, `displayLaneMarkings` | KeepLaneState: STANDARD → ACTIVE, REDUCED → STANDBY, EMPHASIZED → WARNING | LSA lines |
+| same, `displaySteeringWheel` | takeoverRequestState (wheel in warning colour, or a lateral warning) | the road view withdraws (BMW's warning stays) |
+| RoadOutputAssistedDrivingView `roadSegmentUpdate` `roadType` | street type along the MPP | lane layer: motorway, entry ≤ 100 m, exit within 150 m hides (G65 rule) |
+
+Every value fails closed: an unknown enum, an invalid qualifier or
+timestamp, a provider that goes away, a duplicate (same source time, or
+the same E2E counter), a source time that goes back or arrives more than
+400 ms late are all unknown, and unknown draws nothing. Hard cutoffs:
+600 ms for the two source-timed events, 1 s for the Coordinated fields
+(which have no source time), 2 s for the street type. A takeover or an
+emphasized lane marking keeps the road withdrawn 2 s after its last
+sample unless a fresh one ends it. Rabbits are found by ID among the
+SichtAbsicht objects; an ID not there draws no rabbit. Nothing runs per
+frame: the HUD tick samples the newest values. roadSegmentUpdate is large;
+if it arrives more often than every 250 ms it is unsubscribed for the run.
+
+Verified: only in tests (names, types and access from the 030
+catalogue; every mapping; expiry). Not verified, needs a drive:
+
+- whether each source reaches the MGU and our app may subscribe (the log
+  says `drivingview: <source>: nothing received` after 10 s otherwise);
+- enum meanings beyond their names, especially the arrow colour and size,
+  the ALG mapping and the CANCELLATION → BLOCKED guess;
+- that the ALG and LCW object IDs are SichtAbsicht's objectId;
+- whether the Coordinated fields notify cyclically (logged as
+  `drivingview: <field> arrives every N ms`); if they notify only on
+  change, their cues will go after 1 s;
+- whether roadSegmentUpdate arrives at all (it never did on earlier
+  drives), and its rate.
+
+Each source logs its raw values when they change, up to 8 lines a run.
+`DisplayDataServer2.ldmIconState` is not read: under this app's rules
+every state it adds draws the same as now (GO_REQUEST draws nothing, a
+takeover withdraws the view, BRAKE_ONLY tints the icon as OFF does), and
+it is a large, frequent notifier.
 
 The renderer draws the scene through one adapter
 (`scene3d/adapter.js`), in the G65 driving frame the Cluster renderer

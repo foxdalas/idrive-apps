@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+Road view now reads the driver assistance's own display state while it
+is on: the lane change arrow follows the active lane guidance and the
+arrows the car asks for, the emergency corridor band, the lane change
+warning band with the car it warns about, the hands-off walls, the
+lane-guiding car ahead, the lane-keeping lines' state, and on motorways
+the lane layer. Each element shows only while its data is fresh and
+goes within a second when the data stops. A takeover or lane departure
+warning from the steering assistant clears the road view so the BMW
+warning stays alone. These sources are not yet verified in a car; the
+log records their raw values for calibration.
+
 With the Cluster renderer that is installed now, the HUD keeps drawing
 the turn and lanes in the new layout instead of stopping; standing over
 BMW's own HUD content, the dock band and the speed test need the

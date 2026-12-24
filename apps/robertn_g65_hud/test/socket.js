@@ -315,13 +315,17 @@ async function context030(h, ctx, host) {
         assert(!/objectId|positionX|sourceTimeStamp/.test(host.log()));
         assert(!host.log().includes('First Street'));
         assert(!host.log().includes('G65 road16'));
-        assert(!ctx.handlers.roadSegmentUpdate);
+        // The 3D scene's street type (drivingview030.js) is the only
+        // roadSegmentUpdate subscription until recording starts.
+        assert(!h.sources.geometry);
+        await until(() => ctx.handlers.roadSegmentUpdate, 'street type subscription');
+        assert.strictEqual(ctx.handlers.roadSegmentUpdate.length, 1);
         settings.set('recordRoad',true);
-        await until(() => ctx.handlers.roadSegmentUpdate,'geometry diagnostics');
+        await until(() => ctx.handlers.roadSegmentUpdate.length === 2,'geometry diagnostics');
         await until(() => host.log().includes('G65 road16 '),'numeric replay stream');
         await until(() => host.log().includes('G65 curve16 -5,-5,-5'),'optional geometry sources absent');
         settings.set('recordRoad',false);
-        assert(ctx.handlers.roadSegmentUpdate[0].closed);
+        assert(ctx.handlers.roadSegmentUpdate[1].closed && !ctx.handlers.roadSegmentUpdate[0].closed);
         assert(!h.sources.traffic.trace);
         clearInterval(interval);
         emit('cyclicSceneUpdate', { scene: Object.assign(scene(stamp), { displayState: 2 }) });

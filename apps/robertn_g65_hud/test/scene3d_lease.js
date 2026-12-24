@@ -97,6 +97,19 @@ const lapses = (log) => (log.match(/3D lease lapsed after (\d+) ms/g) || []).map
         assert.strictEqual(out.filter((o) => o.op === 'scene_refresh').length, n);
         c.close();
     }
+    {
+        // Behind a scene build the renewal still goes into the queue; only
+        // a reader that stopped (8 MB untaken) gets none.
+        const { c, out } = fake({ scene_lease: 500 });
+        c.sock.writableLength = 4 * 1024 * 1024;
+        await new Promise((r) => setTimeout(r, 450));
+        const n = out.filter((o) => o.op === 'scene_refresh').length;
+        assert(n === 2, n + ' refreshes in 450 ms behind 4 MB');
+        c.sock.writableLength = 8 * 1024 * 1024 + 1;
+        await new Promise((r) => setTimeout(r, 450));
+        assert.strictEqual(out.filter((o) => o.op === 'scene_refresh').length, n, 'none to a stopped reader');
+        c.close();
+    }
     const ctx = context(), service = await host(ctx, true);
     const h = new Projection(ctx);
     const refused = [], expired = [], states = new Map();

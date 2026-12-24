@@ -33,6 +33,15 @@ wrong way. With it off the road stays straight as before. Either way the
 app's log now names the field and the value the car sent when a shape is
 rejected, and the bend it would draw.
 
+The HUD no longer drops out and comes back over and over on a busy head
+unit. When the 3D road scene was sent (about a megabyte), the app stopped
+telling the Cluster renderer it was alive until the renderer had taken
+most of it; on a loaded head unit that took over 2.5 seconds, the
+renderer let the HUD go, and the app sent the scene again on
+reconnecting. On one drive this happened 11 times in a row within seven
+minutes. The app now keeps telling the renderer it is alive behind the
+scene and stops only if the renderer has stopped reading altogether.
+
 ## 0.4.0
 
 Experimental Road view uses fresh driver assistance signals for lane

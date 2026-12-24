@@ -558,12 +558,14 @@ void Server::poll_fds(std::vector<pollfd> *fds) const
         fds->push_back(pollfd{c.fd, (short)(POLLIN | (c.out_off < c.out.size() ? POLLOUT : 0)), 0});
 }
 
-void Server::expire_hud(Client &c, int64_t now_ms)
+void Server::expire_hud(Client &c, int64_t now_ms, bool release)
 {
     if (c.hud_alive_ms < 0 || c.parked || c.closing || now_ms < c.hud_deadline())
         return;
     const int64_t elapsed = now_ms - c.hud_alive_ms;
     if (!c.hud_split || !c.hud_moving || elapsed >= 2500) {
+        if (!release)
+            return;
         log_warn("G65 HUD heartbeat expired after %lld ms, releasing client %llu",
                  (long long)elapsed, (unsigned long long)c.id);
         c.closing = true;
@@ -717,10 +719,16 @@ void Server::handle(const std::vector<pollfd> &fds, size_t first, int64_t now_ms
     const size_t n = clients_.size();
     for (size_t i = 0; i < n && first + 1 + i < fds.size(); i++) {
         Client &c = clients_[i];
-        expire_hud(c, now_ms);
-        expire_cover(c, now_ms);
         const short re = fds[first + 1 + i].revents;
         const bool readable = re & (POLLIN | POLLHUP | POLLERR);
+        /* Moving vehicles past their 500 ms go before queued writes are
+         * read, as ever; the release is judged as the lease below, after
+         * what the client has already sent is read. A pass that comes
+         * late (this service busy with a scene build on a loaded MGU)
+         * must not release a client whose hud_alive waits unread on its
+         * socket (the drive of 24 Dec 2026: 11 releases in a row). */
+        expire_hud(c, now_ms, !readable);
+        expire_cover(c, now_ms);
         /* The 3D lease is the client's: what it has already sent is read
          * before a lapse is declared, so a pass that comes late (the
          * service's own stall) is not charged to a client that renewed in
@@ -735,9 +743,11 @@ void Server::handle(const std::vector<pollfd> &fds, size_t first, int64_t now_ms
             write_client(c);
         if (readable) {
             read_client(c, now_ms);
+            expire_hud(c, now_ms, true);
             /* no renewal among what was read, or a composite made past
              * the deadline */
-            expire_scene(c, now_ms);
+            if (!c.closing)
+                expire_scene(c, now_ms);
         }
     }
     for (size_t i = clients_.size(); i-- > 0;)

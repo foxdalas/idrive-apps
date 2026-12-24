@@ -181,7 +181,7 @@ private:
     void handle_slot(Client &c, uint32_t ref, Layer *l, unsigned k, int64_t now_ms);
 
     void accept_client(int64_t now_ms);
-    void expire_hud(Client &c, int64_t now_ms);
+    void expire_hud(Client &c, int64_t now_ms, bool release);
     /* The speed-test cover (layer.h kHudTestCover) lives only while its client
      * keeps saying hud_test=1, at least every kHudTestLeaseMs, and its HUD
      * heartbeat holds: otherwise it is removed at once. */

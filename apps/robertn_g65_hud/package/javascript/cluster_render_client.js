@@ -70,6 +70,14 @@ function frame(ref, l) {
 // The most the 3D scene leaves queued on a socket the renderer is not
 // draining; past it the scene's writes are refused and the scene dropped.
 const SCENE_BACKLOG = 4 * 1024 * 1024;
+// The most queued before hud_alive and the lease renewal stop: a renderer
+// that has not taken this much has stopped reading. Above SCENE_BACKLOG,
+// so a heartbeat always follows a scene build in the queue. The renderer
+// reads the queue in order and meets a renewal every 500 ms of it; at
+// the old 1 MB cut a 1 MB build on a loaded MGU left none in the queue
+// for 2.5 s and the renderer released the HUD, which built the scene
+// again on reconnect (the drive of 24 Dec 2026: 11 releases in a row).
+const ALIVE_BACKLOG = 2 * SCENE_BACKLOG;
 // The 3D lease (PROTOCOL.md "3D lease"): a scene_refresh this often, well
 // inside the service's lease, for as long as the connection is up. Not
 // only while the scene has objects: renderer 0.12 (70503b3..e99fb84)
@@ -241,7 +249,7 @@ class ClusterRender extends EventEmitter {
         // Never skip the lease renewal behind a texture: it is a few
         // hundred bytes queued in order. Stop only if the renderer has
         // stopped reading altogether.
-        if (!this.g65 || !this.sock || this.sock.writableLength > 1024 * 1024) return false;
+        if (!this.g65 || !this.sock || this.sock.writableLength > ALIVE_BACKLOG) return false;
         this.renewed = Date.now();
         // Only what the service reads: about half the bytes, 10 times a
         // second while the road moves.
@@ -282,7 +290,7 @@ class ClusterRender extends EventEmitter {
         if (on && this.lease > 0 && !this.refreshTimer) {
             this.refreshTimer = setInterval(() => {
                 // A heartbeat renews the lease too: none needed after one.
-                if (this.expiredEpoch !== null || !this.sock || this.sock.writableLength > 1024 * 1024 ||
+                if (this.expiredEpoch !== null || !this.sock || this.sock.writableLength > ALIVE_BACKLOG ||
                     Date.now() - this.renewed < REFRESH_MS / 2) return;
                 this._write(REFRESH);
             }, Math.min(REFRESH_MS, Math.floor(this.lease * 0.4)));

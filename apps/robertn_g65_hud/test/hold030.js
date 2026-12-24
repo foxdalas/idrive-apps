@@ -161,7 +161,12 @@ for (const animate of [true, false]) {
     assert.strictEqual(c.heartbeat(true, 'context', true, 'vehicles', 'empty', {}), true);
     assert.strictEqual(writes.length, 1);
     assert(writes[0].toString('utf8', 5).includes('"op":"hud_alive"'));
-    c.sock.writableLength = 2 * 1024 * 1024;
+    // Behind a whole scene build (up to the 4 MB scene backlog) it still
+    // goes: the renderer meets it as it reads the build.
+    c.sock.writableLength = 4 * 1024 * 1024;
+    assert.strictEqual(c.heartbeat(true, 'context', true, 'vehicles', 'empty', {}), true, 'heartbeat behind a scene build');
+    assert.strictEqual(writes.length, 2);
+    c.sock.writableLength = 8 * 1024 * 1024 + 1;
     assert.strictEqual(c.heartbeat(true, 'context', true, 'vehicles', 'empty', {}), false, 'a reader that stopped is not flooded');
     c.sock = null;
 }

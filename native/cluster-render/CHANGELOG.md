@@ -47,6 +47,14 @@ The service's render pass takes less from the heap with canvases on a
 target: under the G65 HUD's load 1,252 allocations a second for 1,576, and
 187 for 345 with the car standing (`make bench`).
 
+A G65 HUD client is no longer released for a heartbeat the service had
+not yet read. The service judged the heartbeat before reading what the
+client had already sent, so when a pass of its own came late (busy with a
+3D scene build on a loaded head unit) it released a client whose heartbeat
+was waiting on the socket. The release is now judged after that read, as
+the 3D lease already was; moving vehicles past their 500 ms still go
+before it, as before.
+
 ## 0.11.10
 
 A canvas of 4 samples is at most 1024 a side. It is drawn in buffers of

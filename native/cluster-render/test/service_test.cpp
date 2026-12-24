@@ -5202,6 +5202,45 @@ static void hud_turn_beside_shown_scene()
     }
 }
 
+/* The heartbeat is judged after what the client already sent is read,
+ * like the 3D lease: a pass that comes late (the service busy with a
+ * scene build) finds the hud_alive queued and does not release the
+ * client. A client that sent none is released at that pass, and one
+ * that then stays silent 2500 ms after it. */
+static void heartbeat_after_stall()
+{
+    const char *hello = "{\"op\":\"hello\",\"app\":\"robertn_g65_hud\",\"proto\":1,\"g65_split\":1}";
+    const char *mesh = "{\"op\":\"layer\",\"ref\":3,\"target\":\"hud\",\"kind\":\"mesh\",\"y\":46,\"w\":800,\"h\":240}";
+    for (int queued = 0; queued < 2; queued++) {
+        Rig r;
+        g65_rig(r);
+        Raw raw(r.path);
+        raw.send(hello);
+        raw.send(mesh);
+        r.pump(20);
+        raw.send("{\"op\":\"hud_alive\"}");
+        r.pump(100);
+        const size_t made = r.svc->compositor().layers().size();
+        if (queued)
+            raw.send("{\"op\":\"hud_alive\"}");   /* in time: 100 ms after the last one read */
+        usleep(20000);
+        r.now += 2600;   /* the service itself away 2600 ms */
+        r.pump(10);
+        if (queued) {
+            ok("heartbeat after a stall: the hud_alive queued in time is read first, no release",
+               made == 1 && r.svc->compositor().layers().size() == 1);
+            r.pump(2300);
+            ok("heartbeat after a stall: still held 2300 ms on", r.svc->compositor().layers().size() == 1);
+            r.pump(400);
+            ok("heartbeat after a stall: a client then silent is released 2500 ms after the pass",
+               r.svc->compositor().layers().empty());
+        } else {
+            ok("heartbeat after a stall: none queued, released at that pass",
+               made == 1 && r.svc->compositor().layers().empty());
+        }
+    }
+}
+
 /* The 3D lease is judged after what the client already sent is read: a
  * pass that comes late (the service's own stall) finds the renewal queued
  * and declares no lapse. A client that sent none still lapses, at that
@@ -7551,6 +7590,7 @@ int main()
     hud_handoff_with_scene();
     hud_turn_beside_shown_scene();
     lease_after_stall();
+    heartbeat_after_stall();
     lease_hold_refuses_pixels();
     refused_part_leaves_nothing();
     cover_ref_reused();

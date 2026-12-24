@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.9
+
 `scene_refresh` takes `discard: 1` (hello `scene_discard: 1`). It ends a
 lapsed 3D lease's hold but leaves the expired composites hidden. Before,
 a refresh always showed them again at once, so a client that remakes its

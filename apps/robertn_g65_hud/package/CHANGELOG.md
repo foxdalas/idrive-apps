@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.0
+
 With the Cluster renderer that is installed now, the HUD keeps drawing
 the turn and lanes in the new layout instead of stopping; standing over
 BMW's own HUD content, the dock band and the speed test need the

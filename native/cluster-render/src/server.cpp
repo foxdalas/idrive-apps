@@ -654,20 +654,25 @@ void Server::op_scene_refresh(Client &c, const cr::Json &j, int64_t now_ms)
         error(c, "scene_refresh", 0, "stale: the lease lapsed at epoch " + std::to_string(c.scene_epoch));
         return;
     }
+    /* discard 1: the client makes its scene again from fresh input and
+     * drops the old one; the expired composites stay hidden, so no write
+     * of its that arrives after this one can find them shown again */
+    const bool discard = str(j, "discard") == "1";
     c.scene_held = false;
     c.scene_ms = now_ms;
-    for (const auto &kv : c.scene_visible) {
-        auto it = c.refs.find(kv.first);
-        Layer *l = it == c.refs.end() ? nullptr : comp_->layer(c.id, it->second);
-        if (!l)
-            continue;
-        l->params.visible = kv.second;
-        comp_->changed(l);
-    }
+    if (!discard)
+        for (const auto &kv : c.scene_visible) {
+            auto it = c.refs.find(kv.first);
+            Layer *l = it == c.refs.end() ? nullptr : comp_->layer(c.id, it->second);
+            if (!l)
+                continue;
+            l->params.visible = kv.second;
+            comp_->changed(l);
+        }
     c.scene_visible.clear();
     ++status_gen_;
-    log_info("G65 HUD 3D lease renewed at epoch %u: client %llu's composites shown again", c.scene_epoch,
-             (unsigned long long)c.id);
+    log_info("G65 HUD 3D lease renewed at epoch %u: client %llu's composites %s", c.scene_epoch,
+             (unsigned long long)c.id, discard ? "left hidden (discard)" : "shown again");
 }
 
 void Server::expire_cover(Client &c, int64_t now_ms)
@@ -1731,6 +1736,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
                                  {"g65_hud", c.hud_alive_ms >= 0 ? "1" : "0"},
                                  {"g65_context", c.hud_alive_ms >= 0 ? "1" : "0"},
                                  {"scene_lease", c.hud_alive_ms >= 0 ? std::to_string(kSceneLeaseMs) : "0"},
+                                 {"scene_discard", c.hud_alive_ms >= 0 ? "1" : "0"},
                                  {"g65_split", c.hud_split ? "1" : "0"},
                                  {"trip_large", targets.find("guide_auto:") != std::string::npos ? "1" : "0"},
                                  {"repeat", "1"},

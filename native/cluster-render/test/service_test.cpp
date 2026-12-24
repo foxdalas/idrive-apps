@@ -4870,6 +4870,7 @@ static void scene_lease()
     raw.send("{\"op\":\"hello\",\"app\":\"robertn_g65_hud\",\"proto\":1,\"g65_split\":1,\"scene_lease\":1}");
     r.pump(20);
     ok("lease: the hello reply gives scene_lease 500", raw.events().find("\"scene_lease\":500") != std::string::npos);
+    ok("lease: and scene_discard 1", raw.events().find("\"scene_discard\":1") != std::string::npos);
     raw.send("{\"op\":\"canvas\",\"ref\":1,\"target\":\"hud\",\"w\":800,\"h\":240}");
     raw.send("{\"op\":\"layer\",\"ref\":2,\"target\":\"hud\",\"kind\":\"mesh\",\"canvas\":1,\"w\":800,\"h\":240}");
     raw.send("{\"op\":\"layer\",\"ref\":3,\"target\":\"hud\",\"kind\":\"mesh\",\"y\":46,\"w\":800,\"h\":240}");
@@ -4946,6 +4947,26 @@ static void scene_lease()
     r.pump(1000);
     ok("lease: hidden, the client is not released before its heartbeat expiry",
        r.svc->compositor().layers().size() == 4 && lease_view(r).nav_on == 1);
+
+    /* answered with discard: the hold ends, the composites stay hidden
+     * whatever comes later, updates and drops are taken */
+    raw.in.clear();
+    raw.send("{\"op\":\"scene_refresh\",\"epoch\":2,\"discard\":1}");
+    r.pump(20);
+    v = lease_view(r);
+    ok("lease: a discard refresh leaves them hidden", v.mesh_on == 0 && v.mesh_off == 3 && v.nav_on == 1);
+    for (int i = 0; i < 3; i++) {
+        raw.send("{\"op\":\"scene_refresh\"}");
+        r.pump(100);
+    }
+    ok("lease: still hidden after more refreshes", lease_view(r).mesh_on == 0);
+    raw.send("{\"op\":\"set\",\"ref\":3,\"opacity\":0.5}");
+    raw.send("{\"op\":\"drop\",\"ref\":3}");
+    raw.send("{\"op\":\"layer\",\"ref\":8,\"target\":\"hud\",\"kind\":\"mesh\",\"y\":46,\"w\":800,\"h\":240}");
+    r.pump(20);
+    v = lease_view(r);
+    ok("lease: after discard, updates and drops taken, a new composite shown",
+       raw.events().find("\"ev\":\"error\"") == std::string::npos && v.mesh_on == 1 && v.mesh_off == 2);
 
     /* a client without scene_lease in its hello keeps the old rules: its
      * composites stay through a 600 ms stall */

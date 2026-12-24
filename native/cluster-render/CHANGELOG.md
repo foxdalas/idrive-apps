@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+`scene_refresh` takes `discard: 1` (hello `scene_discard: 1`). It ends a
+lapsed 3D lease's hold but leaves the expired composites hidden. Before,
+a refresh always showed them again at once, so a client that remakes its
+scene showed the old one, as it was when the lease lapsed, until its next
+writes arrived (60 ms and more when its socket was slow).
+
 A leasing G65 client whose lease passed with no 3D composite to hide no
 longer makes the service loop wake every millisecond until the heartbeat
 expires. The deadline is checked once and then set aside until a renewal.

@@ -39,7 +39,7 @@ lacks.
 |---|---|
 | `hello` | `app` (a name for the logs), `proto` 1 |
 | `hud_alive` | For the standalone HUD app when its hello reply includes `g65_hud: 1`. See [High3 HUD](#high3-hud). |
-| `scene_refresh` | optional `epoch`. For the standalone HUD app whose hello has `scene_lease: 1`. See [3D lease](#3d-lease). |
+| `scene_refresh` | optional `epoch`, optional `discard` (1: the expired composites stay hidden; to a service whose hello has `scene_discard` 1). For the standalone HUD app whose hello has `scene_lease: 1`. See [3D lease](#3d-lease). |
 | `layer` | `ref`, `target`, `kind` (`video`, `image`, `effect`, `mesh`, `text`), the layer fields, and the kind's fields |
 | `asset` | `ref`, `target`, `format` (`rgba8` default, `r8`, `etc2rgba`, `etc2rgb`: below), `w`, `h` (1-2048, within one frame message), `sampling` (`nearest` default, `bilinear`; with mipmaps `nearest_mips`, `bilinear_mips`, `trilinear`, and `min_linear_mag_nearest`, `min_nearest_mag_linear`: [below](#mipmaps-and-samplers)), `wrap` (`clamp` default, `repeat`, `mirror`), `wrap_u`, `wrap_v` (each axis in place of `wrap`), `anisotropy` (1 default, to 16), `cube` (1: a [cube map](#cube-maps)) |
 | `set` | `ref` and any layer field; for a mesh layer also its camera and projection fields (not `projection` itself) |
@@ -306,8 +306,19 @@ renewal is hidden as soon as it comes, with `scene_expired`.
 
 `scene_refresh` with the epoch from `scene_expired` ends the hold. Each
 composite is shown again with the `visible` value it had when it was
-hidden, and updates are taken again. The client should send its current
-state for the scene first.
+hidden, and updates are taken again. Only `drop` is taken before it, so
+the composites show what they held when the lease lapsed until the
+client's next writes arrive, and a client's separate writes are not read
+together.
+
+`scene_refresh` with the epoch and `discard: 1` ends the hold too, but
+leaves every expired composite hidden (`visible` 0); updates are taken
+again. A client that makes its scene again from fresh input uses it: it
+drops the old composites (before the refresh or after it) and nothing of
+the old scene is ever shown again, however its later writes are split.
+The hello reply carries `scene_discard: 1` where the service takes it;
+an older service ignores the field and shows the composites again, so
+such a client drops them before the refresh.
 
 The client's nav instruction layers (`hud_instruction`), its other image
 layers and the 224×80 context layer keep their own rules. The 2500 ms

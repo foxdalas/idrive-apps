@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.6.1
+
+Stopping road recording now closes each map subscription only once,
+even if the HUD already stopped that feed because updates arrived too
+quickly. Tested on a computer. Still to be checked in a car.
+
 ## 0.6.0
 
 The HUD does less work on the head unit. With Road view it sends the

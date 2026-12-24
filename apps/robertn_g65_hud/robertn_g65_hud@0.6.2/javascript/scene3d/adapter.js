@@ -235,9 +235,17 @@ class Adapter {
     }
     // Everything this scene made, gone: layers, then canvases, assets and
     // values (each only once nothing uses it).
+    // Newest first, each kind in turn, without reordering the lists: a ref
+    // leaves its list once its drop is sent, so a drop that throws leaves
+    // the rest, in their order, for the next try (Drive3D._cleanup).
     dropAll() {
-        for (const kind of ['layer', 'canvas', 'asset', 'value'])
-            for (const ref of this.refs[kind].reverse()) this._drop(ref);
+        for (const kind of ['layer', 'canvas', 'asset', 'value']) {
+            const list = this.refs[kind];
+            while (list.length) {
+                this._drop(list[list.length - 1]);
+                list.pop();
+            }
+        }
         this.reset();
     }
     asset(o, pixels) {

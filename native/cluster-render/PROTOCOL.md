@@ -352,7 +352,10 @@ then is its layer at exactly (148,277) 322 x 110 accepted with
 an opaque box over KOMBI's speed and limit sign, its outline and its
 label. On a guarded HUD that rectangle is reserved: any other layer
 there (another client, a plain image, a video or text, this client
-without the flag, or a second cover) is refused. The lease must be live
+without the flag, or a second cover) is refused. The reservation is that
+exact rectangle, not the area around it: layers that only overlap it,
+such as the G65 3D scene's composite at (0,46) 800 x 240 and its canvas
+layers, are taken while the cover is up. The lease must be live
 when the layer comes: a cover sent after the last flagged message is
 500 ms old, or after the HUD heartbeat lapsed, is refused with `HUD test
 not running`, never created to be expired. The cover lives on that

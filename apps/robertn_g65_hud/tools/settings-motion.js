@@ -12,7 +12,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const cp = require('child_process');
-const { setup } = require('../test/settings_harness');
+const { setup, toFront } = require('../test/settings_harness');
 
 const out = path.resolve(process.argv[2] || path.join(__dirname, '..', 'docs', 'media', 'settings', 'motion.gif'));
 const STEP = 33;
@@ -22,7 +22,7 @@ async function main() {
     const h = await setup();
     const { page, server } = h;
     page.visible(true);
-    server.state(null, { front: 1 });
+    await toFront(h);
     await h.until(() => server.client.frames > 0 && page.front, 'shown');
     let n = 0;
     const frame = async () => {

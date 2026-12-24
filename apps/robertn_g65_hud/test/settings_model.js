@@ -135,9 +135,10 @@ Preview.render(art, base);
 // The fastest of five (a loaded host only slows some down).
 let px, ms = Infinity;
 for (let i = 0; i < 5; ++i) {
-    const t0 = process.hrtime.bigint();
+    const t0 = process.hrtime();
     px = Preview.render(art, live);
-    ms = Math.min(ms, Number(process.hrtime.bigint() - t0) / 1e6);
+    const dt = process.hrtime(t0);
+    ms = Math.min(ms, dt[0] * 1e3 + dt[1] / 1e6);
 }
 assert.strictEqual(px.length, Preview.W * Preview.H * 4);
 let ink = 0;

@@ -33,7 +33,7 @@ async function setup(opts) {
     const notes = [];
     const log = { info: (m) => notes.push(m), warn: (m) => notes.push(m), error: (m) => notes.push(m) };
     const page = new SettingsPage({ settings, spec, log, hud: opts.hud || (() => null), clock: () => clock.now,
-        path: opts.path || server.path, retry: opts.retry });
+        path: opts.path || server.path, retry: opts.retry, grantMs: opts.grantMs, confirmMs: opts.confirmMs });
     const events = { fallback: [], available: [], action: [] };
     page.on('fallback', (w) => events.fallback.push(w));
     page.on('available', (v) => events.available.push(v));
@@ -67,4 +67,12 @@ async function setup(opts) {
     return h;
 }
 
-module.exports = { setup, fakeSettings, wait, until };
+// Bring a shown page to the front, once the renderer has answered its SHOW
+// (on screen, not yet in front): a state sent before that would be
+// overtaken by the answer.
+async function toFront(h, extra) {
+    await until(() => h.page.confirmed, 'the renderer confirms the page');
+    h.server.state(null, Object.assign({ front: 1 }, extra || {}));
+}
+
+module.exports = { setup, fakeSettings, wait, until, toFront };

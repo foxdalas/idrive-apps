@@ -12,7 +12,7 @@ const path = require('path');
 const { Canvas } = require('../package/javascript/kit/canvas');
 const Faces = require('../package/javascript/settings/faces');
 const { Ops } = require('../package/javascript/settings/ops');
-const { setup } = require('../test/settings_harness');
+const { setup, toFront } = require('../test/settings_harness');
 const { rasterise } = require('../test/settings_raster');
 
 const out = path.resolve(process.argv[2] || path.join(__dirname, '..', 'docs', 'media', 'settings'));
@@ -45,7 +45,7 @@ async function main() {
     const { page, server } = h;
     page.visible(true);
     await h.until(() => server.client.frames > 0, 'first frame');
-    server.state(null, { front: 1 });
+    await toFront(h);
     const save = async (name) => {
         const frame = await h.still();
         const cv = chrome(h.shot(frame), server.client.res);

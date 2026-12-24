@@ -11,7 +11,7 @@ const os = require('os');
 const path = require('path');
 const assert = require('assert');
 const EventEmitter = require('events');
-const { FakeRender } = require('./settings_fake');
+const { FakeRender, rmrf } = require('./settings_fake');
 const { until, wait } = require('./settings_harness');
 
 async function run() {
@@ -103,7 +103,7 @@ async function run() {
         if (ctx.background) ctx.background.stop();
         await server.close();
         process.chdir(cwd);
-        fs.rmSync(dir, { recursive: true, force: true });
+        rmrf(dir);
     }
 }
 run().then(() => process.exit(0), (e) => { console.error(e); process.exit(1); });

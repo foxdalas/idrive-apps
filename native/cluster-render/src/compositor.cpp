@@ -2435,7 +2435,8 @@ bool Compositor::uses(uint64_t owner, int target) const
 
 // Set only for an accepted 030 turn image by the server. Recheck mutable properties
 // after edits. HUD maps, markers, scene files and mixed clients always
-// keep the ordinary wait-for-clear policy.
+// keep the ordinary wait-for-clear policy; only the standalone G65
+// client's own 3D composites are left out of that decision (arrange()).
 static int hud_part(const LayerParams &p)
 {
     if (!p.hud_instruction || p.klass != Klass::Content || !p.visible || p.opacity <= 0 ||
@@ -2600,6 +2601,15 @@ void Compositor::arrange(int64_t now_ms)
                     it.prewarm = it.preload = false;
                     continue;
                 }
+                // The standalone owner's 3D composites (its mesh and effect
+                // layers here; its in-canvas layers are not in this stack)
+                // are neither instruction parts nor disqualifying: the
+                // hand-off is decided by the instruction parts alone, in
+                // any id order, and they follow it (PROTOCOL.md "3D
+                // composites and the hand-off").
+                if (source == LayerParams::HudSource::Standalone &&
+                    (e.layer->layer_kind() == LayerKind::Mesh || e.layer->layer_kind() == LayerKind::Effect))
+                    continue;
                 if (!eligible) continue;
                 const int part = hud_test_part(e.arr_snap.hud_part, hud_test_.count(e.owner) != 0);
                 eligible = part && !(parts & part) && e.layer->layer_kind() == LayerKind::Image &&

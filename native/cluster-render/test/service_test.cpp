@@ -4963,6 +4963,109 @@ static void scene_lease()
        ev.find("for the G65 HUD client whose hello has scene_lease 1") != std::string::npos);
 }
 
+/* The guarded HUD's hand-off with the G65 3D scene (PROTOCOL.md "3D
+ * composites and the hand-off"): the turn shown alone hands off; the
+ * standalone client's mesh, effect and in-canvas layers made before or
+ * after it, in either id order, and made again, leave the hand-off as it
+ * was, with no settle and no release ("yielded to a pop-up"); an ordinary
+ * client's mesh on the HUD still disqualifies it. */
+static void hud_handoff_with_scene()
+{
+    for (int order = 0; order < 2; order++) {
+        Rig r;
+        g65_rig(r);
+        std::vector<SlotInfo> rows;
+        for (uint64_t slot : {0x300, 0x301, 0x302, 0x321, 0x322, 0x323}) {
+            SlotInfo si;
+            si.slot = slot;
+            si.status = 1;
+            rows.push_back(si);
+        }
+        r.port.has_table = true;
+        r.svc->slots().on_slots(rows, r.now);
+        const int hud = r.svc->slots().index("hud");
+        Raw raw(r.path);
+        raw.send("{\"op\":\"hello\",\"app\":\"robertn_g65_hud\",\"proto\":1,\"g65_split\":1}");
+        uint64_t owner_was = 0;
+        int flips = 0;   /* changes of the hand-off owner seen */
+        auto alive = [&](int ms) {
+            for (int t = 0; t < ms; t += 100) {
+                raw.send("{\"op\":\"hud_alive\"}");
+                r.pump(100);
+                const uint64_t o = r.svc->slots().hud_instruction_owner(hud);
+                if (o != owner_was)
+                    flips++;
+                owner_was = o;
+            }
+        };
+        auto scene = [&](int base) {
+            raw.send("{\"op\":\"canvas\",\"ref\":" + std::to_string(base) + ",\"target\":\"hud\",\"w\":800,\"h\":240}");
+            raw.send("{\"op\":\"layer\",\"ref\":" + std::to_string(base + 1) +
+                     ",\"target\":\"hud\",\"kind\":\"mesh\",\"canvas\":" + std::to_string(base) + ",\"w\":800,\"h\":240}");
+            raw.send("{\"op\":\"layer\",\"ref\":" + std::to_string(base + 2) +
+                     ",\"target\":\"hud\",\"kind\":\"mesh\",\"y\":46,\"w\":800,\"h\":240}");
+            raw.send("{\"op\":\"layer\",\"ref\":" + std::to_string(base + 3) +
+                     ",\"target\":\"hud\",\"kind\":\"effect\",\"y\":46,\"w\":800,\"h\":240,\"fs\":\"#version 100\\n"
+                     "precision mediump float;uniform sampler2D u_road;varying vec2 v_uv;void main(){gl_FragColor="
+                     "texture2D(u_road,v_uv);}\"}");
+            raw.send("{\"op\":\"bind\",\"ref\":" + std::to_string(base + 3) + ",\"sampler\":\"u_road\",\"asset\":" +
+                     std::to_string(base) + "}");
+        };
+        auto drop_scene = [&](int base) {
+            for (int k = 3; k >= 0; k--)
+                raw.send("{\"op\":\"drop\",\"ref\":" + std::to_string(base + k) + "}");
+        };
+        /* order 1: the scene first, so its layers have the lower ids */
+        if (order == 1)
+            scene(10);
+        raw.send("{\"op\":\"layer\",\"ref\":1,\"target\":\"hud\",\"kind\":\"image\",\"hud_instruction\":1,"
+                 "\"guide_hold\":0,\"x\":465,\"y\":117,\"w\":310,\"h\":110}");
+        const std::string px(310 * 110 * 4, '\x7f');
+        {
+            /* more than the socket holds: written as the service reads it */
+            const std::string m = cr::frame_head(1, 1, {cr::FrameRect{0, 0, 310, 110}}, px.size()) + px;
+            fcntl(raw.fd, F_SETFL, fcntl(raw.fd, F_GETFL) | O_NONBLOCK);
+            for (size_t at = 0; at < m.size();) {
+                const ssize_t n = write(raw.fd, m.data() + at, m.size() - at);
+                if (n > 0)
+                    at += (size_t)n;
+                r.pump(5);
+            }
+            fcntl(raw.fd, F_SETFL, fcntl(raw.fd, F_GETFL) & ~O_NONBLOCK);
+        }
+        alive(3000);
+        const std::string tag = order ? "scene first: " : "turn first: ";
+        if (order == 0) {
+            ok(("handoff: " + tag + "the turn alone hands off").c_str(),
+               r.svc->slots().hud_instruction_owner(hud) != 0 &&
+                   r.svc->slots().status(hud).state == TargetState::Shown);
+            scene(10);
+        }
+        const int releases = r.port.releases;
+        alive(2500);
+        ok(("handoff: " + tag + "the turn beside the scene still hands off").c_str(),
+           r.svc->slots().hud_instruction_owner(hud) != 0 && r.svc->slots().status(hud).state == TargetState::Shown);
+        /* the scene made again */
+        drop_scene(10);
+        scene(20);
+        alive(2500);
+        ok(("handoff: " + tag + "the scene made again: still a hand-off, never released").c_str(),
+           r.svc->slots().hud_instruction_owner(hud) != 0 &&
+               r.svc->slots().status(hud).state == TargetState::Shown && r.port.releases == releases);
+        ok(("handoff: " + tag + "no error").c_str(), raw.events().find("\"ev\":\"error\"") == std::string::npos);
+        ok(("handoff: " + tag + "the owner set once, never changed by the scene (no settle)").c_str(), flips == 1);
+        if (order == 1) {
+            /* another client's mesh on the HUD: no hand-off */
+            Raw other(r.path);
+            other.send("{\"op\":\"hello\",\"app\":\"raw\",\"proto\":1}");
+            other.send("{\"op\":\"layer\",\"ref\":1,\"target\":\"hud\",\"kind\":\"mesh\",\"w\":100,\"h\":100}");
+            alive(300);
+            ok("handoff: an ordinary client's mesh on the HUD still disqualifies it",
+               r.svc->slots().hud_instruction_owner(hud) == 0);
+        }
+    }
+}
+
 /* The G65 passes (PROTOCOL.md "Canvas passes"): the road canvas, 800x240
  * with depth and 4 samples, and the driving canvas sharing its buffers fit
  * a client's half of the pixel memory together (7,680,000 bytes) where two
@@ -7011,6 +7114,7 @@ int main()
     instance_arrays();
     canvas_passes();
     scene_lease();
+    hud_handoff_with_scene();
     shared_canvases_owner_gone();
     legacy_geometry_aggregate();
     part_set_replay();

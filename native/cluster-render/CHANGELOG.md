@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+The guarded HUD's hand-off to the G65 turn no longer breaks when the 3D
+scene exists. Before, the first mesh, effect or canvas layer in id order
+made the turn ineligible. Making or remaking the scene beside a shown turn
+then changed the hand-off owner, which started a settle and a "yielded to
+a pop-up" release. Now the client's own 3D composites are left out of the
+decision and follow the target's state. Another client's mesh still
+disqualifies the hand-off (PROTOCOL.md "3D composites and the hand-off").
+
 A canvas whose pace change failed on one pass, and whose putting back
 failed too, no longer stops drawing. Before, a canvas going from every
 frame to paced was never redrawn while its retries failed. When the guard

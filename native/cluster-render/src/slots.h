@@ -682,6 +682,9 @@ public:
     void hud_instruction(int i, uint64_t owner, bool standalone = false, bool over = false);
     const char *hud_window() const;
     bool hud_hidden(int i) const;
+    /* The owner whose HUD instructions hand off the guarded HUD now
+     * (hud_instruction()); 0: none. */
+    uint64_t hud_instruction_owner(int i) const { return t_[i].hud_owner; }
     // KOMBI reports the HUD slot 0x323 disabled (status 0): any layer of
     // a target on it is revoked at once (hud_hidden), and stays so until a
     // tick sees the slot enabled with the target's own row mapped.

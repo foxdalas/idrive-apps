@@ -309,6 +309,29 @@ layers and the 224×80 context layer keep their own rules. The 2500 ms
 heartbeat expiry still releases the whole client. Without `scene_lease: 1`
 in hello, nothing is hidden and `scene_refresh` is refused.
 
+#### 3D composites and the hand-off
+
+The guarded HUD hands off to the standalone client's turn when that
+client's HUD instruction images are its only instruction layers there
+(the turn at least). The client's own 3D composites on the HUD do not
+change this decision. These are its mesh and effect layers, and the layers
+it draws in canvases. They neither count as instruction parts nor
+disqualify the hand-off. The decision depends only on the instruction
+parts, so it does not depend on the order in which layers were made. A
+scene made, dropped or made again beside a turn that is shown does not
+change the hand-off owner. It therefore starts no settle and no
+"yielded to a pop-up" release.
+
+The composites are on the same target, so they follow its state. They
+are shown with the turn while it hands off, over stock content too when
+the owner stands over it. They are hidden whenever the target is hidden,
+for example during a KOMBI warning or a refused attempt. With no turn,
+the HUD is not a hand-off and keeps the ordinary wait-for-clear policy,
+giving way to pop-ups. A mesh or effect layer of any other client on the
+guarded HUD still disqualifies the hand-off. So does the standalone
+client's own non-instruction image. The cover and instruction rules are
+unchanged.
+
 #### Standing over stock HUD content
 
 The standalone app sends `over_stock: 1` in its hello and in every

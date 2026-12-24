@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+Three small holes closed. A `part` refused for its `count`, `visible` or
+`order` left the part made, so the corrected op was answered `part 1
+exists`: those fields are checked before the part is made now. While the
+3D lease is held, a frame for an asset a composite samples was still
+written, so a resumed scene showed held geometry with newer textures: it
+is refused as the composites' other updates are. And the speed-test
+cover's ref stayed reserved after its client dropped the cover and used
+the ref for another layer, refusing the next cover (`reserved HUD test
+rectangle`): the ref is released on the drop and on reuse.
+
 The 3D lease is judged after the client's queued messages are read. When
 the service itself was held up for more than the lease, the renewals the
 client had sent in time sat unread in the socket while the lapse was

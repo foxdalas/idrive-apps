@@ -909,6 +909,26 @@ bool Compositor::composite_3d(uint64_t owner, uint32_t id) const
     return false;
 }
 
+bool Compositor::composite_asset(uint64_t owner, uint32_t asset) const
+{
+    auto samples = [&](const std::map<uint32_t, Entry> &in, bool canvas) {
+        for (const auto &kv : in) {
+            if (kv.second.owner != owner)
+                continue;
+            for (const auto &b : kv.second.binds)
+                if (b.second == asset && (canvas || composite_3d(owner, kv.first)))
+                    return true;
+        }
+        return false;
+    };
+    if (samples(layers_, false))
+        return true;
+    for (const auto &ck : canvases_)
+        if (samples(ck.second.layers, true))
+            return true;
+    return false;
+}
+
 uint64_t Compositor::target_room(const MeshLayer *m) const
 {
     /* what the target's other mesh layers draw, on screen or in a canvas */

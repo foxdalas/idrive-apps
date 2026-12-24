@@ -5239,6 +5239,136 @@ static void lease_after_stall()
     }
 }
 
+/* While the 3D lease is held, pixels a composite would show are refused
+ * as its other updates are: a frame for an asset a composite samples (the
+ * composites themselves take no frames). An asset no composite samples
+ * keeps taking its own. One error a ref, as frames'. */
+static void lease_hold_refuses_pixels()
+{
+    Rig r;
+    g65_rig(r);
+    Raw raw(r.path);
+    raw.send("{\"op\":\"hello\",\"app\":\"robertn_g65_hud\",\"proto\":1,\"g65_split\":1,\"scene_lease\":1}");
+    raw.send("{\"op\":\"asset\",\"ref\":2,\"target\":\"hud\",\"w\":4,\"h\":4}");
+    raw.send("{\"op\":\"asset\",\"ref\":7,\"target\":\"hud\",\"w\":4,\"h\":4}");
+    raw.send("{\"op\":\"canvas\",\"ref\":5,\"target\":\"hud\",\"w\":64,\"h\":64}");
+    raw.send("{\"op\":\"layer\",\"ref\":6,\"target\":\"hud\",\"kind\":\"effect\",\"canvas\":5,\"w\":64,\"h\":64,\"fs\":\"#version 100\\n"
+             "precision mediump float;uniform sampler2D u_a;varying vec2 v_uv;void main(){gl_FragColor=texture2D(u_a,v_uv);}\"}");
+    raw.send("{\"op\":\"bind\",\"ref\":6,\"sampler\":\"u_a\",\"asset\":2}");
+    const std::string px(4 * 4 * 4, '\x7f');
+    auto frame = [&](uint32_t ref) {
+        raw.send_message(cr::frame_head(ref, 1, {cr::FrameRect{0, 0, 4, 4}}, px.size()) + px);
+    };
+    r.pump(50);
+    frame(2);
+    frame(7);
+    r.pump(50);
+    ok("lease hold: before the lapse the frames are taken", raw.events().find("\"ev\":\"error\"") == std::string::npos);
+    for (int k = 0; k < 7; k++) {   /* the heartbeat kept, the lease not: hud_alive renews both, so none */
+        r.pump(100);
+    }
+    ok("lease hold: lapsed", raw.events().find("scene_expired") != std::string::npos);
+    raw.in.clear();
+    frame(2);
+    frame(2);
+    r.pump(20);
+    const std::string a = raw.events();
+    const std::string stale = "the 3D lease lapsed: refused until scene_refresh with epoch 1";
+    ok("lease hold: a frame for an asset a composite samples is refused, once",
+       a.find("\"op\":\"frame\",\"ref\":2") != std::string::npos && a.find(stale) != std::string::npos &&
+           a.find(stale) == a.rfind(stale));
+    raw.in.clear();
+    frame(7);
+    r.pump(20);
+    ok("lease hold: an asset no composite samples takes its frame",
+       raw.events().find("\"ev\":\"error\"") == std::string::npos);
+    raw.send("{\"op\":\"scene_refresh\",\"epoch\":1}");
+    frame(2);
+    r.pump(20);
+    ok("lease hold: after scene_refresh the frames are taken again",
+       raw.events().find("\"ev\":\"error\"") == std::string::npos);
+}
+
+/* A part op refused for its count, visible or order leaves no part: the
+ * same op without the fault is taken, not answered with "exists". */
+static void refused_part_leaves_nothing()
+{
+    Rig r;
+    Raw raw(r.path);
+    raw.send("{\"op\":\"hello\",\"app\":\"raw\",\"proto\":1}");
+    raw.send("{\"op\":\"layer\",\"ref\":1,\"target\":\"panel\",\"kind\":\"mesh\"}");
+    const std::string part = "{\"op\":\"part\",\"ref\":1,\"part\":1,\"vs\":\"#version 300 es\\nin vec3 a_position;\\n"
+                             "void main(){gl_Position=vec4(a_position,1.0);}\",\"fs\":\"#version 300 es\\n"
+                             "precision mediump float;out vec4 o;void main(){o=vec4(1.0);}\"";
+    raw.send(part + ",\"count\":5}");
+    r.pump(50);
+    ok("part: a count past its instances refused",
+       raw.events().find("count is 0 to the part's instances (1)") != std::string::npos);
+    raw.send(part + ",\"instances\":4,\"count\":2.5}");
+    raw.send(part + ",\"order\":5000}");
+    raw.send(part + ",\"visible\":7}");
+    r.pump(50);
+    ok("part: a count not whole, an order and a visible out of range refused",
+       raw.events().find("count and order are whole numbers") != std::string::npos &&
+           raw.events().find("order must be a number") != std::string::npos &&
+           raw.events().find("visible must be a number") != std::string::npos);
+    raw.in.clear();
+    raw.send(part + ",\"instances\":4,\"count\":2,\"order\":3,\"visible\":0}");
+    r.pump(50);
+    bool made = false;
+    for (const crs::Layer *l : r.svc->compositor().layers())
+        if (std::string(l->kind()) == "mesh")
+            made = static_cast<const crs::MeshLayer *>(l)->has_part(1);
+    ok("part: the refused ops left no part: made now, no error",
+       made && raw.events().find("\"ev\":\"error\"") == std::string::npos);
+}
+
+/* The speed-test cover's ref is the cover's only while it is: dropped by
+ * its client, or made again as another layer, it reserves nothing, and a
+ * new cover under another ref is taken. */
+static void cover_ref_reused()
+{
+    Rig r;
+    g65_rig(r);
+    Raw raw(r.path);
+    raw.send("{\"op\":\"hello\",\"app\":\"robertn_g65_hud\",\"proto\":1,\"g65_split\":1}");
+    auto alive = [&](int ms) {
+        for (int t = 0; t < ms; t += 100) {
+            raw.send("{\"op\":\"hud_alive\",\"hud_test\":1}");
+            r.pump(100);
+        }
+    };
+    auto cover = [&](int ref) {
+        raw.send("{\"op\":\"layer\",\"ref\":" + std::to_string(ref) +
+                 ",\"target\":\"hud\",\"kind\":\"image\",\"hud_instruction\":1,\"guide_hold\":0,"
+                 "\"x\":148,\"y\":277,\"w\":322,\"h\":110}");
+    };
+    alive(200);
+    cover(4);
+    alive(100);
+    ok("cover: made while the test runs", raw.events().find("\"ev\":\"error\"") == std::string::npos);
+    cover(5);
+    alive(100);
+    ok("cover: a second one beside it refused", raw.events().find("reserved HUD test rectangle") != std::string::npos);
+    raw.in.clear();
+    raw.send("{\"op\":\"drop\",\"ref\":4}");
+    /* the ref another layer's now */
+    raw.send("{\"op\":\"layer\",\"ref\":4,\"target\":\"hud\",\"kind\":\"image\",\"hud_instruction\":1,"
+             "\"guide_hold\":0,\"x\":465,\"y\":117,\"w\":310,\"h\":110}");
+    alive(100);
+    cover(5);
+    alive(100);
+    ok("cover: its ref dropped and reused, a new cover is taken", raw.events().find("\"ev\":\"error\"") == std::string::npos);
+    /* and it is the new one that the lapse removes */
+    for (int t = 0; t < 4000; t += 100) {
+        raw.send("{\"op\":\"hud_alive\"}");
+        r.pump(100);
+    }
+    ok("cover: the lapse removes the new cover, not the layer that took the old ref",
+       raw.events().find("\"ev\":\"hud_test_expired\",\"ref\":5") != std::string::npos &&
+           raw.events().find("\"ev\":\"hud_test_expired\",\"ref\":4") == std::string::npos);
+}
+
 /* The guarded HUD's hand-off with the G65 3D scene (PROTOCOL.md "3D
  * composites and the hand-off"): the turn shown alone hands off; the
  * standalone client's mesh, effect and in-canvas layers made before or
@@ -7394,6 +7524,9 @@ int main()
     hud_handoff_with_scene();
     hud_turn_beside_shown_scene();
     lease_after_stall();
+    lease_hold_refuses_pixels();
+    refused_part_leaves_nothing();
+    cover_ref_reused();
     shared_canvases_owner_gone();
     legacy_geometry_aggregate();
     part_set_replay();

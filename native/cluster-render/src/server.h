@@ -191,6 +191,12 @@ private:
     void expire_scene(Client &c, int64_t now_ms);
     /* The client's layer is one of its 3D composites (Compositor::composite_3d()). */
     bool composite_3d(const Client &c, uint32_t id) const;
+    /* The refusal an update gets while the 3D lease is held. */
+    std::string scene_stale_text(const Client &c) const;
+    /* A new part's count, visible and order, checked before the part is
+     * made (instances: its look's), as part_set() would refuse them: a
+     * part op refused for them leaves no part. */
+    static bool draw_fields(const cr::Json &j, uint32_t instances, std::string *err);
     /* scene_refresh: renews the lease, or with the epoch given shows what
      * it hid again. */
     void op_scene_refresh(Client &c, const cr::Json &j, int64_t now_ms);

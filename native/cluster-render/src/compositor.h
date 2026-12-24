@@ -1085,6 +1085,8 @@ public:
     /* A 3D composite of the owner's: a mesh layer, a layer drawn in a
      * canvas, or a layer that samples a canvas (PROTOCOL.md "3D lease"). */
     bool composite_3d(uint64_t owner, uint32_t id) const;
+    /* The owner's asset is sampled by one of its 3D composites. */
+    bool composite_asset(uint64_t owner, uint32_t asset) const;
 
 private:
     /* The client's canvas on target for a layer made in it; null with *err. */

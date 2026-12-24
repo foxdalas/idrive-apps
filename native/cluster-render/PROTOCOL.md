@@ -293,7 +293,9 @@ is held, the service refuses each update to a 3D composite that it reads,
 including `set`, `uniform`, `part`, `part_set`, `transform`, `bind`,
 `animate`, `stop`, `link`, `text`, a mesh message, a new mesh layer or a
 layer in a canvas, a `canvas`, a `value`, and a value's `animate` or
-`stop`. Each refusal is an error that names the epoch. Updates that the
+`stop`, and the pixels of an asset that one of the composites samples
+(a frame for it; an asset no composite samples takes its frames). Each
+refusal is an error that names the epoch. Updates that the
 client queued before it saw the event are therefore rejected rather than
 shown late. `drop` is still taken. `hud_alive` keeps the client's claim
 but does not end the hold. A `scene_refresh` without that epoch, or with
@@ -424,7 +426,9 @@ then is its layer at exactly (148,277) 322 x 110 accepted with
 an opaque box over KOMBI's speed and limit sign, its outline and its
 label. On a guarded HUD that rectangle is reserved: any other layer
 there (another client, a plain image, a video or text, this client
-without the flag, or a second cover) is refused. The reservation is that
+without the flag, or a second cover) is refused. A cover its client
+drops, or whose ref the client makes again as another layer, is no cover
+any more: the next one is taken under any ref. The reservation is that
 exact rectangle, not the area around it: layers that only overlap it,
 such as the G65 3D scene's composite at (0,46) 800 x 240 and its canvas
 layers, are taken while the cover is up. The lease must be live
@@ -639,7 +643,9 @@ it costs the GPU nothing and what follows it ([below](#part-hierarchies))
 still draws. The [index bounds](#draw-modes-and-instances) count what is
 drawn, a part's indices times its `count` while visible: geometry may be
 sent at `count` 0, and a `part_set` that would draw past a bound is refused
-with the bound's reason, nothing changed.
+with the bound's reason, nothing changed. A `part` whose `count`,
+`visible` or `order` is refused makes no part: the fields are checked
+before it is made, so the op sent again without the fault is taken.
 
 The error for a refused `part_set` also carries `part`, the update's `seq`
 when it had one, and the part's state as the service still holds it:

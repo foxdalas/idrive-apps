@@ -596,6 +596,78 @@ void Server::expire_hud(Client &c, int64_t now_ms)
     }
 }
 
+bool Server::composite_3d(const Client &c, uint32_t id) const { return comp_->composite_3d(c.id, id); }
+
+void Server::expire_scene(Client &c, int64_t now_ms)
+{
+    if (!c.scene_lease || c.hud_alive_ms < 0 || c.parked || c.closing || c.scene_held ||
+        now_ms < c.scene_deadline())
+        return;
+    std::vector<std::pair<uint32_t, Layer *>> hide;
+    for (const auto &kv : c.refs)
+        if (composite_3d(c, kv.second))
+            if (Layer *l = comp_->layer(c.id, kv.second))
+                hide.push_back({kv.first, l});
+    if (hide.empty())
+        return;
+    /* hidden, not dropped: a resume shows them as they were */
+    c.scene_held = true;
+    c.scene_epoch++;
+    c.scene_visible.clear();
+    for (const auto &h : hide) {
+        c.scene_visible[h.first] = h.second->params.visible;
+        h.second->params.visible = false;
+        comp_->changed(h.second);
+    }
+    ++status_gen_;
+    send(c, cr::json_object({{"ev", cr::json_quote("scene_expired")}, {"epoch", std::to_string(c.scene_epoch)}}));
+    log_warn("G65 HUD 3D lease lapsed after %lld ms: %zu composites of client %llu hidden (epoch %u)",
+             (long long)(now_ms - std::max(c.hud_alive_ms, c.scene_ms)), hide.size(), (unsigned long long)c.id,
+             c.scene_epoch);
+}
+
+bool Server::scene_stale(Client &c, const std::string &op, uint32_t ref)
+{
+    if (!c.scene_held)
+        return false;
+    error(c, op, ref,
+          "the 3D lease lapsed: refused until scene_refresh with epoch " + std::to_string(c.scene_epoch));
+    return true;
+}
+
+void Server::op_scene_refresh(Client &c, const cr::Json &j, int64_t now_ms)
+{
+    if (!c.scene_lease) {
+        error(c, "scene_refresh", 0, "for the G65 HUD client whose hello has scene_lease 1");
+        return;
+    }
+    if (!c.scene_held) {
+        c.scene_ms = now_ms;
+        return;
+    }
+    double epoch = 0;
+    std::string err;
+    if (!num(j, "epoch", 0, 4294967295.0, &epoch, &err) || (uint32_t)epoch != c.scene_epoch) {
+        /* a refresh from before the lapse, read late: still held */
+        error(c, "scene_refresh", 0, "stale: the lease lapsed at epoch " + std::to_string(c.scene_epoch));
+        return;
+    }
+    c.scene_held = false;
+    c.scene_ms = now_ms;
+    for (const auto &kv : c.scene_visible) {
+        auto it = c.refs.find(kv.first);
+        Layer *l = it == c.refs.end() ? nullptr : comp_->layer(c.id, it->second);
+        if (!l)
+            continue;
+        l->params.visible = kv.second;
+        comp_->changed(l);
+    }
+    c.scene_visible.clear();
+    ++status_gen_;
+    log_info("G65 HUD 3D lease renewed at epoch %u: client %llu's composites shown again", c.scene_epoch,
+             (unsigned long long)c.id);
+}
+
 void Server::expire_cover(Client &c, int64_t now_ms)
 {
     const bool lease = c.hud_test && c.hud_test_ms >= 0 && now_ms - c.hud_test_ms < kHudTestLeaseMs;
@@ -629,6 +701,7 @@ void Server::handle(const std::vector<pollfd> &fds, size_t first, int64_t now_ms
         Client &c = clients_[i];
         expire_hud(c, now_ms);
         expire_cover(c, now_ms);
+        expire_scene(c, now_ms);
         if (c.closing)
             continue;
         const short re = fds[first + 1 + i].revents;
@@ -1044,6 +1117,8 @@ int64_t Server::wake_in_ms(int64_t now_ms) const
         if (c.hud_alive_ms < 0 || c.parked || c.closing)
             continue;
         int64_t delay = std::max<int64_t>(1, c.hud_deadline() - now_ms);
+        if (c.scene_lease && !c.scene_held)
+            delay = std::min(delay, std::max<int64_t>(1, c.scene_deadline() - now_ms));
         if (c.hud_test && c.hud_test_ms >= 0)
             delay = std::min(delay, std::max<int64_t>(1, c.hud_test_ms + kHudTestLeaseMs - now_ms));
         if (next < 0 || delay < next) next = delay;
@@ -1618,6 +1693,8 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
             c.hud_test_ms = c.hud_test ? now_ms : -1;
             comp_->hud_test(c.id, c.hud_test);
             expire_cover(c, now_ms);
+            c.scene_lease = str(j, "scene_lease") == "1";
+            c.scene_ms = now_ms;
         }
         for (const TargetSpec &t : slots_->targets())
             if (t.follows.empty() || trip_guide(t, backend_, c.app))
@@ -1631,6 +1708,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
                                  {"guarded_hud", guarded_hud ? "2" : "0"},
                                  {"g65_hud", c.hud_alive_ms >= 0 ? "1" : "0"},
                                  {"g65_context", c.hud_alive_ms >= 0 ? "1" : "0"},
+                                 {"scene_lease", c.hud_alive_ms >= 0 ? std::to_string(kSceneLeaseMs) : "0"},
                                  {"g65_split", c.hud_split ? "1" : "0"},
                                  {"trip_large", targets.find("guide_auto:") != std::string::npos ? "1" : "0"},
                                  {"repeat", "1"},
@@ -1677,7 +1755,16 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
         log_info("client %llu: %s", (unsigned long long)c.id, c.app.c_str());
         return;
     }
+    if (op == "scene_refresh") {
+        op_scene_refresh(c, j, now_ms);
+        return;
+    }
     if (op == "layer") {
+        /* a 3D composite made while the lease is held is as stale as an update */
+        if (c.scene_held && (str(j, "kind") == "mesh" || j.count("canvas"))) {
+            scene_stale(c, "layer", (uint32_t)std::strtoul(str(j, "ref").c_str(), nullptr, 10));
+            return;
+        }
         op_layer(c, j, now_ms);
         return;
     }
@@ -1689,6 +1776,9 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
         op_asset(c, j);
         return;
     }
+    if ((op == "canvas" || op == "value") &&
+        scene_stale(c, op, (uint32_t)std::strtoul(str(j, "ref").c_str(), nullptr, 10)))
+        return;
     if (op == "canvas") {
         op_canvas(c, j);
         return;
@@ -1744,6 +1834,8 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
     }
     auto va = c.assets.find(ref);
     if ((op == "animate" || op == "stop") && va != c.assets.end() && comp_->value(c.id, va->second)) {
+        if (scene_stale(c, op, ref))
+            return;
         double anim_d = 0;
         Animation a;
         if (op == "stop") {
@@ -1790,7 +1882,10 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
         error(c, op, ref, "no such layer");
         return;
     }
+    if (op != "drop" && (op == "bind" || composite_3d(c, it->second)) && scene_stale(c, op, ref))
+        return;
     if (op == "drop") {
+        c.scene_visible.erase(ref);
         comp_->remove(c.id, it->second);
         c.refs.erase(it);
         c.layer_sent.erase(ref);
@@ -2721,6 +2816,8 @@ void Server::on_mesh(Client &c, const char *body, size_t n, int64_t now_ms)
         error(c, "mesh", h.ref, "no such layer");
         return;
     }
+    if (scene_stale(c, "mesh", h.ref))
+        return;
     MeshData d;
     d.vertices = h.vertices;
     floats_le(h.position, (size_t)h.vertices * 3, &d.position);

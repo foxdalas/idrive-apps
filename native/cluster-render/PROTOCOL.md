@@ -39,6 +39,7 @@ lacks.
 |---|---|
 | `hello` | `app` (a name for the logs), `proto` 1 |
 | `hud_alive` | For the standalone HUD app when its hello reply includes `g65_hud: 1`. See [High3 HUD](#high3-hud). |
+| `scene_refresh` | optional `epoch`. For the standalone HUD app whose hello has `scene_lease: 1`. See [3D lease](#3d-lease). |
 | `layer` | `ref`, `target`, `kind` (`video`, `image`, `effect`, `mesh`, `text`), the layer fields, and the kind's fields |
 | `asset` | `ref`, `target`, `format` (`rgba8` default, `r8`, `etc2rgba`, `etc2rgb`: below), `w`, `h` (1-2048, within one frame message), `sampling` (`nearest` default, `bilinear`; with mipmaps `nearest_mips`, `bilinear_mips`, `trilinear`, and `min_linear_mag_nearest`, `min_nearest_mag_linear`: [below](#mipmaps-and-samplers)), `wrap` (`clamp` default, `repeat`, `mirror`), `wrap_u`, `wrap_v` (each axis in place of `wrap`), `anisotropy` (1 default, to 16), `cube` (1: a [cube map](#cube-maps)) |
 | `set` | `ref` and any layer field; for a mesh layer also its camera and projection fields (not `projection` itself) |
@@ -271,6 +272,42 @@ A normal foreground lane row (0x311) delays the ETA image while the
 renderer parks it. A priority instruction suspends the ETA and prevents
 the normal lane hold. The ordinary row can remain parked between turns
 as long as the dedicated ETA image is ready and its target is granted.
+
+#### 3D lease
+
+A standalone HUD client can lease its 3D composites separately from its
+heartbeat by sending `scene_lease: 1` in hello. The reply then carries
+`scene_lease: 500`, the lease in ms; it is 0 for other clients. Older
+services leave the field out.
+
+The client's 3D composites are its mesh layers, its layers drawn in a
+canvas, and its layers that bind a canvas. Each `scene_refresh` or
+`hud_alive` renews their lease. A client that is still producing sends one
+of these well inside 500 ms, for example every 100 to 250 ms while its 3D
+scene is shown.
+
+When 500 ms pass with no renewal, the service hides every 3D composite of
+the client. It does not drop them, so their objects, geometry and canvases
+stay ready. It sends `scene_expired` with a new `epoch`. While the lease
+is held, the service refuses each update to a 3D composite that it reads,
+including `set`, `uniform`, `part`, `part_set`, `transform`, `bind`,
+`animate`, `stop`, `link`, `text`, a mesh message, a new mesh layer or a
+layer in a canvas, a `canvas`, a `value`, and a value's `animate` or
+`stop`. Each refusal is an error that names the epoch. Updates that the
+client queued before it saw the event are therefore rejected rather than
+shown late. `drop` is still taken. `hud_alive` keeps the client's claim
+but does not end the hold. A `scene_refresh` without that epoch, or with
+an older one, is refused as stale.
+
+`scene_refresh` with the epoch from `scene_expired` ends the hold. Each
+composite is shown again with the `visible` value it had when it was
+hidden, and updates are taken again. The client should send its current
+state for the scene first.
+
+The client's nav instruction layers (`hud_instruction`), its other image
+layers and the 224×80 context layer keep their own rules. The 2500 ms
+heartbeat expiry still releases the whole client. Without `scene_lease: 1`
+in hello, nothing is hidden and `scene_refresh` is refused.
 
 #### Standing over stock HUD content
 
@@ -1536,6 +1573,7 @@ Every JSON message has `ev`.
 | `layer` | `ref`, `state`, `reason` | the layer's state changed |
 | `target` | `target`, `state`, `holder`, `reason`, `retry_in_ms`, `rendering`, `guide_disabled`, `disabled`, optional `hud_wait`, `hud_over` (1, only while shown over stock HUD content, [High3 HUD](#high3-hud); absent otherwise and from older services) | a target's state, guarded HUD wait or `hud_over` changed |
 | `hud_context_expired` | `ref` | the standalone HUD's moving road layer expired, with separate timeouts negotiated |
+| `scene_expired` | `epoch` | the standalone HUD's [3D lease](#3d-lease) lapsed: its 3D composites are hidden until `scene_refresh` with this epoch |
 | `budget` | `cap_kb_per_s`, `max_kb_per_s`, `floor_kb_per_s`, `reason` | the upload cap changed |
 | `frame_cap` | `target`, `fps` (0: every frame again), `reason` | the [frame guard](#frame-guard) draws the target's canvases at most `fps` times a second |
 | `quarantine` | `reason` | in place of the hello, to an app the [loss guard](README.md#loss-guard) keeps off the display until the next ignition cycle; nothing the client sends on that connection reaches the display. A client may stop sending until it reconnects |

@@ -1070,6 +1070,13 @@ private:
      * null when none. */
     Entry *find(uint32_t id, CanvasEntry **in = nullptr);
     const Entry *find(uint32_t id, const CanvasEntry **in = nullptr) const;
+
+public:
+    /* A 3D composite of the owner's: a mesh layer, a layer drawn in a
+     * canvas, or a layer that samples a canvas (PROTOCOL.md "3D lease"). */
+    bool composite_3d(uint64_t owner, uint32_t id) const;
+
+private:
     /* The client's canvas on target for a layer made in it; null with *err. */
     CanvasEntry *canvas_for(uint64_t owner, int target, uint32_t canvas, std::string *err);
     void attach_in(Entry &e, CanvasEntry &c);

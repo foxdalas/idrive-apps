@@ -4674,6 +4674,150 @@ static void shared_canvases_owner_gone()
        clean && comp.canvases().empty());
 }
 
+/* A G65 HUD rig: the guarded HUD target on id7 (TargetSpec::guarded_hud). */
+static void g65_rig(Rig &r)
+{
+    TargetSpec h;
+    h.name = "hud"; h.slot = 0x323; h.scene_id = 0x01000400; h.width = 800; h.height = 480; h.linger_ms = 3000;
+    h.yield_slots = {0x300, 0x321, 0x322};
+    r.sc.targets.push_back(h);
+    r.sc.backend = "id7";
+    r.start();
+}
+
+/* The client's 3D composites (mesh layers) and nav instruction images, by
+ * whether each is visible. */
+struct LeaseView {
+    int mesh_on = 0, mesh_off = 0, nav_on = 0, nav_off = 0;
+};
+static LeaseView lease_view(Rig &r)
+{
+    LeaseView v;
+    for (const crs::Layer *l : r.svc->compositor().layers()) {
+        if (std::string(l->kind()) == "mesh")
+            (l->params.visible ? v.mesh_on : v.mesh_off)++;
+        else if (l->params.hud_instruction)
+            (l->params.visible ? v.nav_on : v.nav_off)++;
+    }
+    return v;
+}
+
+static size_t count_of(const std::string &s, const std::string &what)
+{
+    size_t n = 0;
+    for (size_t at = s.find(what); at != std::string::npos; at = s.find(what, at + 1))
+        n++;
+    return n;
+}
+
+/* The 3D lease (PROTOCOL.md "3D lease"): a G65 HUD client whose hello has
+ * scene_lease 1 and that renews neither by scene_refresh nor by hud_alive
+ * for 500 ms has its 3D composites hidden, not dropped, and is told
+ * (scene_expired with an epoch); updates to them read after that, its
+ * heartbeat and a refresh without the epoch included, are refused and
+ * show nothing; scene_refresh with the epoch shows them as they were. Its
+ * nav instruction layers keep their own rules throughout. */
+static void scene_lease()
+{
+    Rig r;
+    g65_rig(r);
+    Raw raw(r.path);
+    raw.send("{\"op\":\"hello\",\"app\":\"robertn_g65_hud\",\"proto\":1,\"g65_split\":1,\"scene_lease\":1}");
+    r.pump(20);
+    ok("lease: the hello reply gives scene_lease 500", raw.events().find("\"scene_lease\":500") != std::string::npos);
+    raw.send("{\"op\":\"canvas\",\"ref\":1,\"target\":\"hud\",\"w\":800,\"h\":240}");
+    raw.send("{\"op\":\"layer\",\"ref\":2,\"target\":\"hud\",\"kind\":\"mesh\",\"canvas\":1,\"w\":800,\"h\":240}");
+    raw.send("{\"op\":\"layer\",\"ref\":3,\"target\":\"hud\",\"kind\":\"mesh\",\"y\":46,\"w\":800,\"h\":240}");
+    raw.send("{\"op\":\"layer\",\"ref\":4,\"target\":\"hud\",\"kind\":\"image\",\"hud_instruction\":1,"
+             "\"x\":465,\"y\":117,\"w\":310,\"h\":110}");
+    raw.send("{\"op\":\"layer\",\"ref\":5,\"target\":\"hud\",\"kind\":\"mesh\",\"visible\":0,\"y\":46,\"w\":800,"
+             "\"h\":240}");
+    for (int i = 0; i < 4; i++) {
+        raw.send("{\"op\":\"scene_refresh\"}");
+        r.pump(100);
+    }
+    LeaseView v = lease_view(r);
+    ok("lease: renewed, the composites and the nav layer shown", v.mesh_on == 2 && v.mesh_off == 1 && v.nav_on == 1);
+    ok("lease: no error so far", raw.events().find("\"ev\":\"error\"") == std::string::npos);
+
+    /* the producer stalls after a last refresh: still shown just short of
+     * 500 ms, hidden by about 500 ms */
+    raw.send("{\"op\":\"scene_refresh\"}");
+    r.pump(5);
+    r.pump(460);
+    v = lease_view(r);
+    ok("lease: shown 460 ms into a stall", v.mesh_on == 2 && raw.events().find("scene_expired") == std::string::npos);
+    r.pump(45);
+    v = lease_view(r);
+    ok("lease: hidden by 510 ms into the stall", v.mesh_on == 0 && v.mesh_off == 3);
+    ok("lease: hidden, not dropped", r.svc->compositor().layers().size() == 4);
+    ok("lease: the client told, with the epoch",
+       raw.events().find("{\"ev\":\"scene_expired\",\"epoch\":1}") != std::string::npos);
+    ok("lease: the nav instruction layer is left as it was", v.nav_on == 1 && v.nav_off == 0);
+
+    /* what the producer had queued before it saw the event, read late */
+    raw.in.clear();
+    raw.send("{\"op\":\"set\",\"ref\":3,\"visible\":1}");
+    raw.send("{\"op\":\"uniform\",\"ref\":3,\"part\":1,\"name\":\"u_k\",\"type\":\"float\",\"v\":\"1\"}");
+    raw.send("{\"op\":\"transform\",\"ref\":2,\"part\":1}");
+    raw.send("{\"op\":\"layer\",\"ref\":6,\"target\":\"hud\",\"kind\":\"mesh\",\"w\":800,\"h\":240}");
+    raw.send("{\"op\":\"canvas\",\"ref\":7,\"target\":\"hud\",\"w\":100,\"h\":100}");
+    raw.send_message(mesh_body(3, 1, 3, 3, 0, std::string(36 + 6, '\0')));
+    raw.send("{\"op\":\"hud_alive\"}");
+    raw.send("{\"op\":\"scene_refresh\"}");
+    raw.send("{\"op\":\"scene_refresh\",\"epoch\":0}");
+    raw.send("{\"op\":\"set\",\"ref\":4,\"opacity\":0.5}");
+    r.pump(100);
+    std::string ev = raw.events();
+    v = lease_view(r);
+    ok("lease: stale updates refused, each told",
+       count_of(ev, "the 3D lease lapsed: refused until scene_refresh with epoch 1") == 6);
+    ok("lease: a refresh without the epoch, or an older one, refused",
+       count_of(ev, "\"op\":\"scene_refresh\",\"ref\":0,\"reason\":\"stale: the lease lapsed at epoch 1") == 2);
+    ok("lease: nothing stale shown or made", v.mesh_on == 0 && v.mesh_off == 3 &&
+                                               r.svc->compositor().layers().size() == 4);
+    ok("lease: the nav instruction layer still takes its updates",
+       ev.find("\"ref\":4,") == std::string::npos && v.nav_on == 1);
+
+    /* the producer answers the event: shown as before, the hidden one hidden */
+    raw.in.clear();
+    raw.send("{\"op\":\"scene_refresh\",\"epoch\":1}");
+    r.pump(20);
+    v = lease_view(r);
+    ok("lease: a fresh refresh shows them again", v.mesh_on == 2 && v.mesh_off == 1);
+    raw.send("{\"op\":\"set\",\"ref\":3,\"opacity\":0.5}");
+    r.pump(20);
+    ok("lease: updates taken again", raw.events().find("\"ev\":\"error\"") == std::string::npos);
+    /* hud_alive alone renews it too */
+    for (int i = 0; i < 6; i++) {
+        raw.send("{\"op\":\"hud_alive\"}");
+        r.pump(100);
+    }
+    v = lease_view(r);
+    ok("lease: hud_alive renews it", v.mesh_on == 2 && raw.events().find("scene_expired") == std::string::npos);
+    r.pump(520);
+    ok("lease: a second stall, a new epoch",
+       lease_view(r).mesh_on == 0 && raw.events().find("{\"ev\":\"scene_expired\",\"epoch\":2}") != std::string::npos);
+    r.pump(1000);
+    ok("lease: hidden, the client is not released before its heartbeat expiry",
+       r.svc->compositor().layers().size() == 4 && lease_view(r).nav_on == 1);
+
+    /* a client without scene_lease in its hello keeps the old rules: its
+     * composites stay through a 600 ms stall */
+    Rig r2;
+    g65_rig(r2);
+    Raw old(r2.path);
+    old.send("{\"op\":\"hello\",\"app\":\"robertn_g65_hud\",\"proto\":1,\"g65_split\":1}");
+    old.send("{\"op\":\"layer\",\"ref\":3,\"target\":\"hud\",\"kind\":\"mesh\",\"y\":46,\"w\":800,\"h\":240}");
+    old.send("{\"op\":\"scene_refresh\"}");
+    r2.pump(700);
+    ev = old.events();
+    ok("lease: without scene_lease nothing is hidden",
+       lease_view(r2).mesh_on == 1 && ev.find("scene_expired") == std::string::npos);
+    ok("lease: and scene_refresh is refused",
+       ev.find("for the G65 HUD client whose hello has scene_lease 1") != std::string::npos);
+}
+
 /* The G65 passes (PROTOCOL.md "Canvas passes"): the road canvas, 800x240
  * with depth and 4 samples, and the driving canvas sharing its buffers fit
  * a client's half of the pixel memory together (7,680,000 bytes) where two
@@ -6722,6 +6866,7 @@ int main()
     extra_attributes();
     instance_arrays();
     canvas_passes();
+    scene_lease();
     shared_canvases_owner_gone();
     legacy_geometry_aggregate();
     part_set_replay();

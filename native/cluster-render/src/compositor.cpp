@@ -874,6 +874,20 @@ void Compositor::guard_frames(int ti, Target &t, int64_t now_ms, uint64_t cpu_us
     t.dirty = true;
 }
 
+bool Compositor::composite_3d(uint64_t owner, uint32_t id) const
+{
+    const CanvasEntry *in = nullptr;
+    const Entry *e = find(id, &in);
+    if (!e || e->owner != owner)
+        return false;
+    if (in || e->layer->layer_kind() == LayerKind::Mesh)
+        return true;
+    for (const auto &b : e->binds)
+        if (canvases_.count(b.second))
+            return true;
+    return false;
+}
+
 uint64_t Compositor::target_room(const MeshLayer *m) const
 {
     /* what the target's other mesh layers draw, on screen or in a canvas */

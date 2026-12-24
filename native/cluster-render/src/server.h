@@ -16,6 +16,7 @@
 
 #include <functional>
 #include <deque>
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <string>
@@ -94,6 +95,16 @@ private:
         bool hud_test = false;   /* hud_test=1: its speed-cover test runs (layer.h) */
         int64_t hud_test_ms = -1;   /* its last hello or hud_alive with hud_test=1 */
         int64_t hud_deadline() const { return hud_alive_ms + (hud_moving ? 500 : 2500); }
+        /* The lease of its 3D composites (PROTOCOL.md "3D lease"): renewed
+         * by hud_alive and scene_refresh; lapsed, they are hidden
+         * (scene_held) and their updates refused until a scene_refresh
+         * of the epoch the scene_expired event gave. */
+        int64_t scene_ms = -1;
+        uint32_t scene_epoch = 0;
+        bool scene_held = false;
+        bool scene_lease = false;   /* its hello has scene_lease=1 */
+        std::map<uint32_t, bool> scene_visible;   /* ref -> the visible the client set, while held */
+        int64_t scene_deadline() const { return std::max(hud_alive_ms, scene_ms) + kSceneLeaseMs; }
         std::string hud_state;
         std::string hud_inputs;
         int64_t hud_input_ms = -1;
@@ -164,6 +175,16 @@ private:
      * keeps saying hud_test=1, at least every kHudTestLeaseMs, and its HUD
      * heartbeat holds: otherwise it is removed at once. */
     void expire_cover(Client &c, int64_t now_ms);
+    static const int64_t kSceneLeaseMs = 500;
+    /* Hides a G65 HUD client's 3D composites once their lease lapses. */
+    void expire_scene(Client &c, int64_t now_ms);
+    /* The client's layer is one of its 3D composites (Compositor::composite_3d()). */
+    bool composite_3d(const Client &c, uint32_t id) const;
+    /* scene_refresh: renews the lease, or with the epoch given shows what
+     * it hid again. */
+    void op_scene_refresh(Client &c, const cr::Json &j, int64_t now_ms);
+    /* Refused while the lease is held; true, with the error sent, when so. */
+    bool scene_stale(Client &c, const std::string &op, uint32_t ref);
     void read_client(Client &c, int64_t now_ms);
     void write_client(Client &c);
     void drop_client(size_t i);

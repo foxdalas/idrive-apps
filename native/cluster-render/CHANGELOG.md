@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+A G65 HUD client whose hello has `scene_lease: 1` holds a 500 ms lease on
+its 3D composites: its mesh layers and the layers it draws in or from a
+canvas. The lease is renewed by `scene_refresh` or `hud_alive`. If the
+producer stalls, the service hides them within about 500 ms instead of
+leaving them until the 2500 ms heartbeat expiry. It does not drop them,
+and it sends `scene_expired` with an epoch. Updates that it reads before
+`scene_refresh` with that epoch are refused, so a stale queue is not shown
+late. The refresh shows the composites again as they were. Nav instruction
+layers keep their own rules. The hello reply gives `scene_lease`
+(PROTOCOL.md "3D lease").
+
 The frame guard holds canvases drawn once too: their redraws for changes
 count against the budget and come at most at the guard's rate, the changes
 in between drawn together, and a canvas sampling a paced one is drawn again

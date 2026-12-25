@@ -13,7 +13,8 @@ fell by about half. Nothing looks different.
 **Record road data** now also records the turn the HUD shows (its kind,
 direction, distance and lanes, never a street name), so that a drive can
 be played back with its route, and once a minute what the app costs the
-head unit: time, processor load and memory. Neither is measured or kept
+head unit: time, processor load and memory. The turns and distances
+together can show which way you drove, so share such a log only privately. Neither is measured or kept
 with the recording off. Not yet tested on a car.
 
 ## 0.6.6

@@ -284,7 +284,8 @@ This separate setting starts off and persists until switched off. It only
 records with Road view active. Turn it off after a run. Recent frames
 rotate with the renderer logs. Use **Maps → Logs → Save logs** soon after
 stopping. Maps is optional for display. Only share the archive privately.
-It can include vehicle diagnostics outside this app. Recording increases
+It can include vehicle diagnostics outside this app, and the recorded
+turns and distances together can show the route driven. Recording increases
 log volume and shortens the time retained.
 
 For a quick offline check, open [check-recording.html](tools/check-recording.html)

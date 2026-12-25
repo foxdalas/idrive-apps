@@ -6,23 +6,24 @@ Check the settings and display with the vehicle parked.
 
 | What to install | Components from this branch |
 | --- | --- |
-| Windshield directions | G65 HUD 0.6.12 and Cluster renderer 0.11.16 |
-| Cluster card and ETA | Maps on cluster (card preview) 0.11.11, waze-on-cluster 0.20.1 and Cluster renderer 0.11.16 |
+| Windshield directions | G65 HUD 0.6.12 and Cluster renderer 0.11.17 |
+| Cluster card and ETA | Maps on cluster (card preview) 0.11.11, waze-on-cluster 0.20.1 and Cluster renderer 0.11.17 |
 | Both | All four components with one shared renderer |
 
-## Cluster renderer 0.11.16
+## Cluster renderer 0.11.17
 
-Update Cluster renderer first, then G65 HUD. With this pair, the renderer
-keeps the 3D scene hidden during a stall. It accepts updates while hidden
-so the HUD can resume without rebuilding the scene. The renderer waits
-up to a second for slot confirmation and spaces out retries after a refusal.
-These changes have only been tested on computers.
+G65 HUD remains at 0.6.12. Update only Cluster renderer if you already
+have this HUD version. During a brief app stall the last 3D frame can
+stay visible for up to 1.2 seconds without a renewal. When the scene
+returns while the HUD slot is still held, the renderer can reuse the
+slot. Existing rules for BMW warnings and pop-ups still apply.
+Tested on computers only.
 
 For other rendering failures the HUD retries after 5 and 10 seconds.
 Moving turn panels switch back from still images at a new step.
 The renderer log now reports scene and panel status.
 
-Version 0.11.16 supports
+Version 0.11.17 supports
 **Lighter drawing (test)** in the classic HUD settings. It changes how the
 3D scene smooths edges and lets idle canvases rest. It starts off each time.
 This preview has only been tested on computers.
@@ -91,7 +92,7 @@ These fixes were tested offline.
 
 The app sends fewer updates while driving. The renderer now checks for
 a waiting heartbeat before disconnecting a delayed HUD client. The
-500 ms limit for moving vehicle graphics still applies. These changes
+speed-cover test still expires after 500 ms without renewal. These changes
 have passed offline tests. Recovery under load still needs a car test.
 
 The new settings page on the central screen needs an optional mgu-render
@@ -109,7 +110,7 @@ remains granted without competing BMW content. It checks queued
 renewals before hiding the road and skips unchanged shader values.
 
 The experimental 3D road view requires fresh driving data. If the
-renderer stops receiving updates for 500 ms, it hides the 3D scene.
+renderer stops receiving updates for 1200 ms, it hides the 3D scene.
 The HUD updates the hidden scene before requesting its return.
 
 For iDrive 7 with High3 and firmware 030.016.002. Art and glyphs are
@@ -160,7 +161,7 @@ With BMW camera alerts enabled, version 10 also records counts of nearby
 navigation events when BMW content appears. Use the journal for replay.
 The renderer no longer writes road samples to its rotating log file.
 
-Only G65 HUD 0.6.12 and Cluster renderer 0.11.16
+Only G65 HUD 0.6.12 and Cluster renderer 0.11.17
 are needed for recording. Switch recording off after the trip.
 The setting persists. The diagnostic journal can include relative
 positions, relative speed, selected ACC gap, anonymous track numbers,
@@ -187,4 +188,4 @@ See the [offline replay tool](https://github.com/foxdalas/idrive-apps/tree/card-
 
 ## Corresponding source
 
-[G65 HUD source](https://github.com/foxdalas/idrive-apps/tree/06bec0c32bbce0a241cf8eb1bcd3394d898102a5) and [Cluster renderer source](https://github.com/foxdalas/idrive-apps/tree/edb9a5cc8743c025803b0404b683ecd44bad37b5) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud` or `node release/release.js build cluster-render` at the respective commit with the project build dependencies. Maps and Waze remain at the [previous preview](https://github.com/foxdalas/idrive-apps/tree/ba6e35720f01e520e37a3c0e357f50fef5197068). The Store tree unpacks the artifacts and points the native component manifest at the prebuilt files. See LICENSE and bundled third-party notices.
+[G65 HUD source](https://github.com/foxdalas/idrive-apps/tree/06bec0c32bbce0a241cf8eb1bcd3394d898102a5) and [Cluster renderer source](https://github.com/foxdalas/idrive-apps/tree/efe9a48eb68d6ff7cb429e5120aa9a80ba75bc16) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud` or `node release/release.js build cluster-render` at the respective commit with the project build dependencies. Maps and Waze remain at the [previous preview](https://github.com/foxdalas/idrive-apps/tree/ba6e35720f01e520e37a3c0e357f50fef5197068). The Store tree unpacks the artifacts and points the native component manifest at the prebuilt files. See LICENSE and bundled third-party notices.

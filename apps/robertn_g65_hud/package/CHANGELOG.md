@@ -117,6 +117,8 @@ route panel came forward. The logs of 25 Dec 2026 show that panel appear
 0.1 seconds after the app let go; they do not record what it said. Not
 yet tested on a car.
 
+## 0.6.5
+
 The app no longer stands still while it makes the 3D road view. It read
 and checked all of the view's data and sent the whole view in one go, and
 again after every interruption; meanwhile it could not tell the renderer

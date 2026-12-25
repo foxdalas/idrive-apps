@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.4
+
 The 3D road view now shows what was missing on the car: the own-position
 icon, the lane keeping lines, the route ribbon, the ACC carpet and the car
 ahead. Up to 0.6.3 only the road itself appeared. The head-up display

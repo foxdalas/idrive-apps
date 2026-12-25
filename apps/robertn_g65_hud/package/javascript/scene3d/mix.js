@@ -10,7 +10,7 @@ const lerp = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
 // Value of `script:path` as the scene would see it with no app writes
 // other than the colour tokens.
 function input(pack, script, path) {
-    const d = pack.data(), target = script + ':' + path;
+    const d = pack.used(), target = script + ':' + path;
     const link = d.links.find((l) => l[1] === target);
     if (link && link[0].indexOf('sHUD_Driving.Interface_ColorTokens:') === 0)
         return tokens.token(pack, link[0].slice('sHUD_Driving.Interface_ColorTokens:'.length));

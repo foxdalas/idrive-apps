@@ -125,7 +125,7 @@ function scene(ms) {
         d.expired = 3;
         let tears = 0, builds = 0;
         d.scene.teardown = () => { if (++tears <= throws) throw new Error('once'); };
-        d.scene.build = () => { ++builds; return false; };
+        d.scene.able = () => { ++builds; return false; };   // asked before each making
         let t = 1000;
         for (let k = 0; k < 40; k++, t += 100)
             d.frame({ active: true, on: true, road, stamp: k + 1, turn: null, metres: null, routing: false,

@@ -228,7 +228,7 @@ class Rabbits {
     // The baked model of a Vehicle_ID: { body, wheels, shadow, texture }.
     model(id) {
         if (this.models.has(id)) return this.models.get(id);
-        const pack = this.s.pack, d = pack.data(), name = MODELS[id];
+        const pack = this.s.pack, d = pack.used(), name = MODELS[id];
         const prefix = 'Rabbits/Rabbit_1/Pivot/Scale/' + name + '/';
         const body = [], wheels = [];
         let shadow = null, texture = null;
@@ -251,6 +251,15 @@ class Rabbits {
         const out = { body: body.length ? bake.merge(body) : null, wheels: wheels.length ? bake.merge(wheels) : null, shadow, texture };
         this.models.set(id, out);
         return out;
+    }
+    // The models of what most often drives ahead, baked before they are
+    // needed, one a step: a car first seen does not hold the app up.
+    * baking() {
+        for (const id of [1, 3, 2, 4]) {
+            if (this.models.has(id)) continue;
+            this.model(id);
+            yield;
+        }
     }
     build() {
         const s = this.s, a = s.adapter, pack = s.pack;

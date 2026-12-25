@@ -51,6 +51,27 @@ assert.ok(d.links.some((l) => l[0] === 'sHUD_Driving.ColorMixer:Road.RoadSurface
 assert.deepStrictEqual(d.scripts['sHUD_Driving.ColorMixer'].SceneStateColorization.BasicPlus.RoadSurface, [0, 0, 0, 0]);
 assert.strictEqual(d.bindings.Mesh_LaneSegments_AppearanceBinding.kind, 'AppearanceBinding');
 
+// The extract the head unit reads in place of all the data (tools/
+// slim-g65-scene.js) is this package's, up to date, and small.
+{
+    const { USED } = require('../package/javascript/scene3d/pack');
+    const text = fs.readFileSync(USED, 'utf8');
+    assert.ok(text === JSON.stringify(require('../tools/slim-g65-scene').slim()) + '\n',
+        'g65scene-used.json is out of date: node tools/slim-g65-scene.js');
+    assert.ok(text.length < 400000, String(text.length));
+    // The whole data is never read for the scene or a car's model.
+    const { Scene3D } = require('../package/javascript/scene3d/scene');
+    const sc = new Scene3D(require('../tools/preview3d').recorder(() => 0), { info() {}, warn(m) { throw new Error(m); } });
+    sc.build();
+    for (const id of Object.keys(require('../package/javascript/scene3d/rabbits').MODELS)) assert.ok(sc.rabbits.model(+id).body || +id === 5, id);
+    assert.strictEqual(sc.pack._data, undefined);
+    // Another package: its own data.
+    const other = new Pack(buf);
+    other.manifest.data.sha256 = 'x';
+    other._data = { mine: 1 };
+    assert.strictEqual(other.used().mine, 1);
+}
+
 // Damage is refused: a flipped byte in a blob fails its hash when used,
 // stray bytes and wrong counts fail at once.
 const damaged = Buffer.from(buf);

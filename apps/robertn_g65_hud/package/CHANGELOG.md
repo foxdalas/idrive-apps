@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+The app no longer stands still while it makes the 3D road view. It read
+and checked all of the view's data and sent the whole view in one go, and
+again after every interruption; meanwhile it could not tell the renderer
+that it was still there. It now reads only the data it uses, prepares it
+before the first road appears, and makes the view in short steps. In a
+test on a computer the longest single piece of work fell from about 145 ms
+to about 25 ms of processor time. What is drawn is unchanged.
+
+The logs of the drive of 25 Dec 2026 show the app silent for 2.5 seconds
+twice, once right after the view was made again. That this work was the
+cause is likely but not proven. Not yet tested on a car.
+
 ## 0.6.4
 
 The 3D road view now shows what was missing on the car: the own-position

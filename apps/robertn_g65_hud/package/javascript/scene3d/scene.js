@@ -49,6 +49,8 @@ class Scene3D {
         this.state = { wscale: WSCALE.DEFAULT.concat([0]), camState: 'DEFAULT', camera: camera.params(camera.STATES.DEFAULT), pose: [0, 0, 0], brightness: 0, scene: 'EMPTY',
             colorize: [0, 0, 0], mask: 'NO_MASK', road: null, roadFading: 'dynamic', vignette: 1, maskAll: 0, screenMask: SETTINGS.screenMask.visible };
         this.built = false;
+        // Being made: some of it is on the renderer.
+        this.partial = false;
         this.gaps = new (require('./gaps').Gaps)(this.log);
         const { Icon } = require('./icon');
         const { Carpet } = require('./acc');
@@ -83,28 +85,58 @@ class Scene3D {
         this.textures.set(name, ref);
         return ref;
     }
-    // A new connection: make everything again from the state we hold.
+    // Whether the renderer offers what the scene needs at all.
+    able() {
+        const missing = this.adapter.missing();
+        if (missing.length) this.adapter.note('protocol', '3D scene off: the renderer lacks ' + missing.join(', '));
+        return !missing.length;
+    }
+    // A new connection: make everything again from the state we hold, at
+    // once. The app makes it a step at a time (making()).
     build() {
-        const a = this.adapter;
-        a.reset();
+        this.adapter.reset();
         this.built = false;
-        const missing = a.missing();
-        if (missing.length) {
-            a.note('protocol', '3D scene off: the renderer lacks ' + missing.join(', '));
-            return false;
-        }
-        // Preflight: the whole scene made against the hello's limits with
-        // nothing sent, so a part the display would refuse stops the scene
-        // before any canvas or layer exists.
-        a.dry = [];
-        a.dryRef = 0;
-        try { this._make(); } finally { a.dry = null; a.reset(); }
-        this._make();
-        this.built = true;
-        this._applyRoad(true);
+        if (!this.able()) return false;
+        for (const s = this.making(); !s.next().done;);
         return true;
     }
-    _make() {
+    // The same in steps, one a next(), so that the app's timers (its
+    // heartbeat, the 3D lease) run between them. Nothing else of the scene
+    // may be used until it is done. Left part way: teardown() drops what
+    // was sent.
+    * making() {
+        this.built = false;
+        yield* this.checking();
+        this.adapter.reset();
+        this.partial = true;
+        yield* this._make();
+        this.partial = false;
+        this.built = true;
+        this._applyRoad(true);
+    }
+    // Preflight: the whole scene made against the hello's limits with
+    // nothing sent, so a part the display would refuse stops the scene
+    // before any canvas or layer exists. Once for a renderer's limits:
+    // made again, the scene is the same.
+    * checking() {
+        const a = this.adapter;
+        a.reset();
+        const limits = JSON.stringify(a.caps);
+        if (this.passed === limits) return;
+        a.dry = [];
+        a.dryRef = 0;
+        try {
+            this.pack.used();
+            yield;
+            yield* this._make();
+        } finally {
+            a.dry = null;
+            a.reset();
+        }
+        this.passed = limits;
+        yield;
+    }
+    * _make() {
         const a = this.adapter;
         this.sent = new Map();
         this.camVal = a.value('vec4', this.state.camera);
@@ -117,15 +149,20 @@ class Scene3D {
         this.roadLayers = new Map();
         this.textures = new Map();
         this._buildComposites();
-        for (const e of this.elements) e.build();
+        yield;
+        for (const e of this.elements) {
+            e.build();
+            yield;
+        }
         this._buildVignette();
         // The road's parts come with the road; the preflight makes one of each.
         if (a.dry) for (const e of road.ELEMENTS) this._roadPart(e, this._roadLayer(e), 0);
+        yield;
     }
     // Everything on the renderer dropped; build() makes it again.
     teardown() {
-        if (this.built) this.adapter.dropAll();
-        this.built = false;
+        if (this.built || this.partial) this.adapter.dropAll();
+        this.built = this.partial = false;
     }
     _buildComposites() {
         const a = this.adapter, F = compose.FRAME;

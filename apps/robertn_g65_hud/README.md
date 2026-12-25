@@ -203,7 +203,9 @@ pop-up, and the card's legibility.
 
 **Road view (experimental)** is the G65's 3D driving scene, drawn by the
 Cluster renderer from the G65 scene's own models, textures and settings
-(`hud/g65scene.bin`, made by `tools/convert-g65-scene.js`), with our own
+(`hud/g65scene.bin`, made by `tools/convert-g65-scene.js`; what the scene
+reads of its data is repeated in `hud/g65scene-used.json`, made by
+`tools/slim-g65-scene.js`, so the app need not parse 4.7 MB), with our own
 shaders and logic: the road and lanes in perspective, the ego icon, the
 ACC carpet, the car ACC follows, the lane-keeping lines, the lane-change
 arrow, the route ribbon and the G65 camera moves. See "The 3D road scene"
@@ -604,6 +606,15 @@ the instances drawn set per part, and every part's shaders within the
 display's uniform vectors (large instance sets are split across parts).
 A Cluster renderer without one of these features gets the older form,
 and the log says so once.
+
+The scene is made in steps, one a turn of the event loop (`Drive3D._work`,
+`Scene3D.making`), so the heartbeat and the lease renewal below go out in
+between. Before that it is made once with nothing sent, against the limits
+in the renderer's hello; that check is repeated only for other limits. With
+Road view on, the check and the models of the usual vehicles are done as
+soon as the renderer is there, before the first road (`warm`). If the
+projection stops, the renderer goes, or the lease lapses part way, no step
+follows and what was made is dropped.
 
 A Cluster renderer that leases 3D composites (hello `scene_lease`) hides
 the scene when 500 ms pass without a renewal. While connected the client

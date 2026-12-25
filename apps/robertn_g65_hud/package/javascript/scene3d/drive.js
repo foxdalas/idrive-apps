@@ -127,8 +127,18 @@ const RETRY_MS = 5000, ID_LINES = 12, BEND_LOG_MS = 10000, BEND_LINES = 40;
 const CLEANUP_MS = 200, CLEANUP_TRIES = 3;
 
 class Drive3D {
-    constructor(client, log) {
+    // later: runs a function on a later turn of the event loop. The scene
+    // is then made a step a turn, and the app's timers run in between;
+    // without it, all within the frame that wants it.
+    constructor(client, log, later) {
         this.log = log;
+        this.later = later || null;
+        // What is being done in steps: the scene checked, made, or the
+        // cars' models baked (_work).
+        this.job = null;
+        this.stepping = false;
+        // The job may be left for the scene, and taken up again later.
+        this.spare = false;
         this.client = client;
         this.scene = new Scene3D(client, log);
         this.types = new SceneTypes();
@@ -153,7 +163,8 @@ class Drive3D {
         // layer shown, or anything refused (the scene goes; the 2D HUD runs on).
         if (typeof client.on === 'function') {
             client.on('scene_layer', (ref, state) => {
-                if (!this.built || ref !== this.scene.driveLayer) return;
+                // It may show before the last of the scene is made.
+                if (!this._made() || ref !== this.scene.driveLayer) return;
                 const was = this.accepted;
                 this.accepted = state === 'shown';
                 if (this.accepted && !was) this._event('shown');
@@ -165,6 +176,8 @@ class Drive3D {
             client.on('scene_expired', (epoch) => {
                 this.accepted = false;
                 this.expired = epoch;
+                // Nothing more of a scene being made would be taken.
+                if (this.scene.partial) this._stop();
                 this._event('lapsed');
             });
         }
@@ -188,21 +201,69 @@ class Drive3D {
         this.bend.reset();
         this.scene.unbend();
     }
+    // Some of the scene is on the renderer.
+    _made() { return this.built || this.scene.built || this.scene.partial; }
+    // steps: a generator, run to its end, one step a turn of the event loop
+    // (later). An error in it stops the scene as one in a frame does.
+    _work(steps) {
+        this._stop();
+        this.spare = false;
+        this.job = steps;
+        this._step(steps);
+    }
+    _step(job) {
+        while (this.job === job) {
+            let done = true;
+            this.stepping = true;
+            try {
+                done = job.next().done;
+            } catch (e) {
+                this.stepping = false;
+                if (this.job === job) this.job = null;
+                this.fail('error: ' + (e && e.message || e));
+                return;
+            }
+            this.stepping = false;
+            if (this.job !== job) job.return();   // stopped from within
+            else if (done) this.job = null;
+            else if (this.later) return void this.later(() => this._step(job));
+        }
+    }
+    _stop() {
+        const job = this.job;
+        this.job = null;
+        if (job && !this.stepping) job.return();
+    }
+    // The road is wanted, none may be there yet: what the scene needs is
+    // read and checked, and the cars' models baked, ahead of the first one.
+    warm() {
+        if (this.job || this.off || !this.connected || this.warmed) return;
+        if (!this._made() && !this.scene.able()) return;
+        this._work(this._warming(!this._made()));
+    }
+    * _warming(check) {
+        if (check) yield* this.scene.checking();
+        this.spare = true;
+        yield* this.scene.rabbits.baking();
+        this.warmed = true;
+    }
     // The renderer is there (hello carries g65): the scene is built when
     // first wanted.
     ready() {
         this.connected = true;
+        this.warmed = false;
         this.off = null;
         this.retryAt = 0;
     }
     // Renderer gone: its objects went with the connection.
     disconnected() {
         this.connected = false;
+        this._stop();
         this.expired = null;
         this.awaitFresh = null;
         this.cleanup = 0;
         this.anchor = 0;
-        this.scene.built = false;
+        this.scene.built = this.scene.partial = false;
         this.scene.adapter.reset();
         this.reset();
     }
@@ -218,7 +279,8 @@ class Drive3D {
         this.off = why;
         this.log.warn('3D scene off: ' + why);
         this._event(/^the renderer refused/.test(why) ? 'refused' : 'error');
-        try { this._park(); } catch (e) { this.scene.built = false; this.reset(); }
+        this._stop();
+        try { this._park(); } catch (e) { this.scene.built = this.scene.partial = false; this.reset(); }
     }
     // The scene going while the projection still draws (a failure, a
     // backlog, a lapsed lease). The renderer counts our turn as a HUD
@@ -229,7 +291,8 @@ class Drive3D {
     // projection stops; the scene itself is dropped at once (two scenes'
     // canvases do not fit the renderer's memory).
     _park() {
-        if (!this.built) return;
+        if (!this._made()) return;
+        this._stop();
         if (!this.anchor && this.client.sceneRef) {
             this.anchor = this.client.sceneRef();
             this.client.send({ op: 'layer', kind: 'mesh', ref: this.anchor, target: 'hud', x: 0, y: 46, w: 8, h: 8,
@@ -256,7 +319,8 @@ class Drive3D {
             this.resumeOut = null;
             this.types = new SceneTypes();
         }
-        if (!this.built) return;
+        if (!this._made()) return;
+        this._stop();
         this.scene.teardown();
         this.types = new SceneTypes();
         this.lastOut = null;
@@ -297,7 +361,8 @@ class Drive3D {
         // tried again (_cleanup): neither may leave the 3D road away until
         // a reconnect. Answered is not shown: 'shown' follows once the
         // renderer shows the scene made again.
-        if (this.built) {
+        if (this._made()) {
+            this._stop();
             try {
                 this.scene.teardown();
                 this.reset();
@@ -379,10 +444,16 @@ class Drive3D {
             return;
         }
         if (!this.built) {
-            if (!i.on || now < this.retryAt || !this._fresh(i)) return;
-            this.awaitFresh = null;
-            this.reset();
-            if (!this.scene.build()) return;
+            if (!this._made()) {
+                if (!i.on || now < this.retryAt || !this._fresh(i)) return;
+                // Being checked already: made once that is done.
+                if (this.job && !this.spare) return;
+                if (!this.scene.able()) return;
+                this.awaitFresh = null;
+                this.reset();
+                this._work(this.scene.making());
+            }
+            if (!this.scene.built) return;   // made in steps: a later frame goes on
             this.built = true;
             this._event('built');
             // The new scene is up: its stand-in goes.

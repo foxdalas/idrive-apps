@@ -16,6 +16,10 @@ const crypto = require('crypto');
 
 const MAGIC = 'G65S', VERSION = 1;
 const FILE = path.join(__dirname, '..', 'hud', 'g65scene.bin');
+// What the scene reads of the package's data, by tools/slim-g65-scene.js:
+// the data is 4.7 MB of JSON, and parsing it held the app up when the scene
+// was first built.
+const USED = path.join(__dirname, '..', 'hud', 'g65scene-used.json');
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 const ATTRS = { Position: 3, Normal: 3, TextureCoordinate: 2, TextureCoordinate1: 2, TextureCoordinate2: 2,
     Color: 4, Color1: 4 };
@@ -30,6 +34,7 @@ class Pack {
         this.manifest = JSON.parse(buf.toString('utf8', 12, 12 + n));
         this.body = buf.slice(12 + n);
         this.cache = new Map();
+        this.found = new Map();
         this.counts = this.manifest.counts;
         this._check();
     }
@@ -84,6 +89,15 @@ class Pack {
         }
         return this._data;
     }
+    // The part of data() the scene uses; all of it where the file is not
+    // this package's.
+    used() {
+        if (this._used) return this._used;
+        let u = null;
+        try { u = JSON.parse(fs.readFileSync(USED, 'utf8')); } catch (e) { /* all of it */ }
+        this._used = u && u.data === this.manifest.data.sha256 ? u : this.data();
+        return this._used;
+    }
     has(name) { return !!this.manifest.meshes[name]; }
     // A mesh's arrays as typed arrays (little-endian host: the MGU and
     // build hosts are). Floats per vertex in .comps.
@@ -114,8 +128,12 @@ class Pack {
         return true;
     }
     element(pathSuffix) {
-        const e = this.data().elements.filter((x) => x.path === pathSuffix || x.path.endsWith('/' + pathSuffix));
+        if (this.found.has(pathSuffix)) return this.found.get(pathSuffix);
+        const at = (d) => d.elements.filter((x) => x.path === pathSuffix || x.path.endsWith('/' + pathSuffix));
+        let e = at(this.used());
+        if (!e.length) e = at(this.data());
         if (e.length !== 1) throw new Error(this.name + ': ' + e.length + ' elements ' + pathSuffix);
+        this.found.set(pathSuffix, e[0]);
         return e[0];
     }
 }
@@ -124,4 +142,4 @@ function open(file) {
     const f = file || FILE;
     return new Pack(fs.readFileSync(f), path.basename(f));
 }
-module.exports = { Pack, open, MAGIC, VERSION, FILE, sha };
+module.exports = { Pack, open, MAGIC, VERSION, FILE, USED, sha };

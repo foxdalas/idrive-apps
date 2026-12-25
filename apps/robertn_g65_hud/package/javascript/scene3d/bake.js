@@ -51,10 +51,21 @@ function merge(items) {
     let v = 0, k = 0;
     for (const it of items) {
         const m = it.mesh, P = m.attrs.Position.data, N = m.attrs.Normal && m.attrs.Normal.data, C = m.attrs.Color;
+        // apply() and turn() written out: some 20,000 vertices, no array each.
+        const M = it.x.m, t = it.x.t;
         for (let i = 0; i < m.vertices; ++i) {
-            const p = apply(it.x, [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]);
-            pos.set(p, (v + i) * 3);
-            if (N) nrm.set(turn(it.x, [N[i * 3], N[i * 3 + 1], N[i * 3 + 2]]), (v + i) * 3);
+            const a = P[i * 3], b = P[i * 3 + 1], c = P[i * 3 + 2], o = (v + i) * 3;
+            pos[o] = M[0] * a + M[1] * b + M[2] * c + t[0];
+            pos[o + 1] = M[3] * a + M[4] * b + M[5] * c + t[1];
+            pos[o + 2] = M[6] * a + M[7] * b + M[8] * c + t[2];
+            if (N) {
+                const e = N[i * 3], f = N[i * 3 + 1], g = N[i * 3 + 2];
+                const nx = M[0] * e + M[1] * f + M[2] * g, ny = M[3] * e + M[4] * f + M[5] * g, nz = M[6] * e + M[7] * f + M[8] * g;
+                const l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+                nrm[o] = nx / l;
+                nrm[o + 1] = ny / l;
+                nrm[o + 2] = nz / l;
+            }
             if (C) for (let c = 0; c < 4; ++c) col[(v + i) * 4 + c] = c < C.comps ? C.data[i * C.comps + c] : 1;
             else col[(v + i) * 4 + 3] = 1;
         }

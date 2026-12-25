@@ -389,28 +389,24 @@ static bool reduced_layout(const SlotInfo &r)
     return r.klass == 1024 && ((r.slot == 0x101 && r.content == 0x01000312) || (r.slot == 0x105 && r.content == kGuideWarning));
 }
 
-/* A callback says one of the two stands in front, and no row names it as
- * the layout known to leave the HUD alone: which, or 0. */
-int SlotManager::hud_unnamed_warning() const
+/* A callback says the seat-belt layout stands in front, and no row in front
+ * names it as the one known to leave the HUD alone (a parked or unmapped
+ * row says nothing of what is shown now). Our turn is hidden meanwhile;
+ * for how long is hud_unknown_warning's. */
+bool SlotManager::hud_unnamed_warning() const
 {
-    for (uint64_t content : {(uint64_t)0x01000312, (uint64_t)kGuideWarning}) {
-        if (!visible_turns_.count(content))
-            continue;
-        bool named = false;
-        for (uint64_t id : {0x101, 0x105}) {
-            const auto rows = slots_.find(id);
-            if (rows != slots_.end())
-                for (const auto &r : rows->second)
-                    named |= r.content == content && reduced_layout(r);
-        }
-        if (!named)
-            return (int)content;
-    }
-    return 0;
+    if (!visible_turns_.count(kGuideWarning))
+        return false;
+    const auto rows = slots_.find(0x105);
+    if (rows != slots_.end())
+        for (const auto &r : rows->second)
+            if (r.content == kGuideWarning && reduced_layout(r) && (r.map_status == 1 || r.map_status == 2))
+                return false;
+    return true;
 }
 
 /* One of the two contents shown in any other way: in another slot, with
- * another class, or for kHudConfirmMs with no row to tell (the row follows
+ * another class, or, the seat-belt layout, for kHudConfirmMs with no row to tell (the row follows
  * the callback by up to 600 ms; popup_blocks() keeps the time). */
 bool SlotManager::hud_unknown_warning(int i) const
 {
@@ -561,7 +557,7 @@ bool SlotManager::hud_hidden(int i) const
     if (hud_over_pending(i) && (!t.hud_over_granted || !hud_over_on(i) || t.hud_owner != t.hud_over_owner ||
                                 hud_warning(i) || !hud_over_evidence(i)))
         return true;
-    return t.hud_recheck_ms >= 0 || (t.hud_owner && (!hud_roadbooks_.empty() || hud_unknown_warning(i) || slot_status(0x300) == 2));
+    return t.hud_recheck_ms >= 0 || (t.hud_owner && (!hud_roadbooks_.empty() || hud_unnamed_warning() || hud_unknown_warning(i) || slot_status(0x300) == 2));
 }
 
 /* hud_over: the standalone G65 HUD stands over stock HUD content instead
@@ -1132,7 +1128,7 @@ bool SlotManager::popup_blocks(int i, int64_t now_ms)
         // A refresh still did not confirm the own row. Never start a
         // second flashing loop when the display enables 300 on release:
         // the next request waits, longer each time.
-        t.hud_bank_try = false;
+        t.hud_bank_try = t.hud_bank_asked = false;
         hud_missed(i, now_ms);
     }
     if (t.hud_unconfirmed && !t.requested && now_ms >= t.hud_retry_ms)

@@ -6575,6 +6575,7 @@ static void hud_compact_030()
         ok("compact: confirmed grant and parked stock", m.requested(0) && !m.hud_hidden(0));
         if (n == 11) {
             m.on_turn_visibility(0x01000314, 1);
+            m.on_slots({{0x105, 2, 0x01000314, 1024, 1}}, now);
             run(500);
             ok("compact: kept beside the cluster's seat-belt layout", m.requested(0) && !m.hud_hidden(0));
             m.on_slots({{0x323, 0, kPanelScene, 0, 1}}, now);
@@ -6721,7 +6722,8 @@ static void hud_unknown_cluster_warning()
     struct Case { uint64_t slot, content; unsigned klass; int kind; };
     for (const Case &c : {Case{0x105, 0x01000314, 0, 0}, Case{0x103, 0x01000314, 1024, 0}, Case{0x101, 0x01000312, 0, 0},
                           Case{0x105, 0x01000314, 1024, 1}, Case{0x101, 0x01000312, 1024, 1}, Case{0, 0x01000314, 0, 2},
-                          Case{0x105, 0x01000314, 1024, 3}}) {
+                          Case{0x105, 0x01000314, 1024, 3},
+                          Case{0x105, 0x01000314, 1024, 4}, Case{0x105, 0x01000314, 1024, 5}}) {
         DriveRig r;
         r.m.want(0, true, false, false, true);
         r.free();
@@ -6733,13 +6735,16 @@ static void hud_unknown_cluster_warning()
         r.run(1500);
         ok("cluster warning: our turn is up", r.m.requested(0) && !r.m.hud_hidden(0));
         if (c.kind >= 2) {
+            // 4, 5: its row from before, parked or unmapped, proves nothing.
+            if (c.kind >= 4)
+                r.m.on_slots({{c.slot, 2, c.content, c.klass, c.kind == 4 ? 3u : 0u}}, r.now);
             r.m.on_turn_visibility(c.content, 1);
             r.run(600);
-            ok("cluster warning: a callback waits for its row", r.m.requested(0) && !r.m.hud_hidden(0));
+            ok("cluster warning: a callback hides our turn and waits for its row", r.m.requested(0) && r.m.hud_hidden(0));
             if (c.kind == 3)
                 r.m.on_slots({{c.slot, 2, c.content, c.klass, 1}}, r.now);
             r.run(600);
-            if (c.kind == 2)
+            if (c.kind != 3)
                 ok("cluster warning: no row to name it: hidden and released", r.m.hud_hidden(0) && !r.m.requested(0));
             else
                 ok("cluster warning: the known layout, its row late: kept", r.m.requested(0) && !r.m.hud_hidden(0));

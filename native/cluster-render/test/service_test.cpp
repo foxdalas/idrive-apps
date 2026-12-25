@@ -5149,6 +5149,11 @@ static void scene_keep()
     ok("keep: the updates are taken while hidden", opacity == 1);
     r.pump(1500);
     ok("keep: still hidden without an answer", lease_view(r).mesh_on == 0);
+    /* a refused set changes nothing, nor what the refresh brings back */
+    raw.in.clear();
+    raw.send("{\"op\":\"set\",\"ref\":2,\"visible\":1,\"opacity\":99}");
+    r.pump(20);
+    ok("keep: a bad set is refused", count_of(raw.events(), "\"ev\":\"error\"") == 1);
     raw.in.clear();
     /* one write: made visible, answered, and made hidden after it */
     raw.send("{\"op\":\"scene_refresh\",\"epoch\":1}");

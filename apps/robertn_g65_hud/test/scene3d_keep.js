@@ -59,6 +59,29 @@ function rig() {
     d.answer(6000);
     assert.strictEqual(answers.length, 4, 'gone with the connection');
 }
+// The road feed ended while the app stood still: the road drawn before it is
+// gone when the scene shows again, not faded out in view, whether it was
+// there, already fading, or has a generic road to follow.
+for (const kind of ['icon', 'fading', 'generic', 'changing']) {
+    const { c, d, answers, go } = rig(), none = { road: null, stamp: null };
+    const after = kind === 'generic' || kind === 'changing' ? Object.assign({ routing: true, generic: true }, none) : Object.assign({ on: false }, none);
+    go(0);
+    c.emit('scene_layer', d.scene.driveLayer, 'shown');
+    go(1000, { stamp: 2 }); go(2000, { stamp: 3 }); go(2500, { stamp: 4 });
+    assert(d.shown && d.scene._brightAt(2500) > 0.9);
+    // The tick that runs before the lapse is known starts the ordinary way out.
+    if (kind === 'fading' || kind === 'changing') { go(3100, after); assert(d.scene._brightAt(3110) > 0.5); }
+    c.emit('scene_expired', 1);
+    const rows = [], road3d = d.scene.road.bind(d.scene);
+    d.scene.road = (m) => { rows.push(m.lanes.length); return road3d(m); };
+    go(3120, after);
+    assert.strictEqual(answers.length, 1, kind);
+    assert.strictEqual(d.type, 'EMPTY', kind);
+    assert.strictEqual(d.scene._brightAt(3120), 0, kind + ': dark as it shows again');
+    assert.strictEqual(rows[rows.length - 1], 0, kind + ': and its lanes gone');
+    go(3170, after);
+    assert.strictEqual(d.type, kind === 'generic' || kind === 'changing' ? 'STATIC' : 'EMPTY', kind);
+}
 {
     // A lapse while the scene is made: the making goes on.
     const { c, d, answers } = rig(), turns = [];

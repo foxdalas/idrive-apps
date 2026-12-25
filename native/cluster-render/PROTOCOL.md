@@ -284,8 +284,9 @@ Control message such as the seat-belt reminder, do not: KOMBI keeps 0x323
 granted meanwhile, and disables it itself when it wants the HUD, which
 hides the turn at once. This holds for exactly 0x01000312 in 0x101 and
 0x01000314 in 0x105, both class 1024. Either content in another slot or
-with another class hides and releases the HUD, as does its callback when
-no such row follows within 1 s.
+with another class hides and releases the HUD. A callback that 0x01000314
+is in front hides the turn until such a row in front follows, and releases
+the HUD when none does within 1 s.
 
 When the client's turn ends and the stock roadbook is gone from the HUD
 and the cluster alike, 0x323 is kept and the client's scene stays shown,

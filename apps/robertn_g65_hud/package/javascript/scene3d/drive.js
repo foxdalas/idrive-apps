@@ -633,7 +633,12 @@ class Drive3D {
         this.streetVisible = st ? laneLayerVisible(this.streetVisible, st, adas) : false;
         if (st && st.next !== null) gaps.hit('street.distance');
         this.laneLayer = !!(r && this.streetVisible && r.sign && (r.sides || []).length);
-        const out = this.types.update({ roadVisible: !!i.on && (adas || !!i.routing), living: false,
+        // A kept lapse with no road since: the scene still has the one drawn
+        // before the app stood still, and answer() would show it fading. It
+        // goes at once; a generic road comes in after the answer.
+        const lapsed = this.expired !== null && !r, cut = !!i.cut || lapsed;
+        const old = lapsed && (this.type === 'DYNAMIC' || this.type === 'TRANSIENT');
+        const out = this.types.update({ roadVisible: !old && !!i.on && (adas || !!i.routing), living: false,
             generic: !!i.generic, dynamicActive: adas, adas, laneLayer: this.laneLayer, lateralWarning: false, guidance: !!i.routing,
             mppOnRoute: adas }, now) || this.types.tick(now);
         if (out) {
@@ -644,7 +649,7 @@ class Drive3D {
                 sc.straighten(now);
             }
             // A warning takes the road away, whatever it was fading to.
-            if (i.cut && out.type === 'EMPTY') out.ms = 0;
+            if (cut && out.type === 'EMPTY') out.ms = 0;
             this.lastOut = out;
             // The generic road fades out as it is, not as the next one.
             this.generic = this.type === 'STATIC' && out.type === 'TRANSIENT';
@@ -655,7 +660,7 @@ class Drive3D {
             // The generic road is straight (sceneType set the pose).
             if (out.type === 'STATIC' || out.type === 'BASIC') this.bend.reset();
         }
-        if (i.cut && this.type === 'EMPTY' && sc.clearAt !== null && sc.clearAt !== undefined && sc.clearAt > now) sc.sceneType(Object.assign({}, this.lastOut, { ms: 0 }), now);
+        if (cut && this.type === 'EMPTY' && sc.clearAt !== null && sc.clearAt !== undefined && sc.clearAt > now) sc.sceneType(Object.assign({}, this.lastOut, { ms: 0 }), now);
         // The bend of the dynamic road, from a valid lane clothoid only:
         // filtered every tick. Without one (never valid, stale, rejected)
         // it holds briefly, then eases to straight. It is drawn with "Bend
@@ -697,7 +702,6 @@ class Drive3D {
         const cueKey = JSON.stringify([who, !!(r && r.acc), kd0, r ? r.assist : null, latIn, mask]);
         const fresh = stamp !== this.sample || (this.type === 'DYNAMIC') !== this.sampleDyn;
         if (fresh || cueKey !== this.cueKey) {
-            const cut = !fresh;
             if (stamp !== this.sample) this.sampleAt = now;
             this.sample = stamp;
             this.sampleDyn = this.type === 'DYNAMIC';
@@ -705,7 +709,7 @@ class Drive3D {
             if (fresh && drawn) this._road(r, draw ? this.bend : null, lines, now);
             const main = who[0];
             sc.carpet.update({ keepDistance: r && (r.acc || r.go) ? kd0 : 'OFF', lateral: lat, scene: this.type, mask,
-                target: main ? { x: main.x, egoLane: true } : null, stopLine: null, path: null, cut }, now);
+                target: main ? { x: main.x, egoLane: true } : null, stopLine: null, path: null, cut: !fresh || lapsed }, now);
             sc.rabbits.update(who, this.type, now);
             sc.lateral.update(Object.assign({ scene: this.type, mask, path: null }, latIn), now);
             if (r) for (const g of ['lsa.nextLanes', 'lsa.cp60', 'alc.target']) gaps.hit(g);

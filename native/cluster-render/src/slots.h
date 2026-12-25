@@ -1072,7 +1072,7 @@ private:
     bool hud_normal(int i) const;
     bool hud_warning(int i) const;
     bool hud_unknown_warning(int i) const;
-    int hud_unnamed_warning() const;
+    bool hud_unnamed_warning() const;
     void hud_missed(int i, int64_t now_ms);
     bool hud_route_ended(int i) const;
     bool hud_bank_idle(int i) const;

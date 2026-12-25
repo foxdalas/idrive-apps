@@ -2740,7 +2740,7 @@ void Server::op_on_layer(Client &c, const std::string &op, uint32_t ref, Layer *
     }
     if (op == "set") {
         const bool taken = apply(l, j, &err);
-        if (c.scene_held && c.scene_keep && j.count("visible") && composite_3d(c, l->id()))
+        if (taken && c.scene_held && c.scene_keep && j.count("visible") && composite_3d(c, l->id()))
             c.scene_visible[ref] = l->params.visible;   /* for the refresh; hold_scene() hides it meanwhile */
         if (!taken)
             error(c, op, ref, err);

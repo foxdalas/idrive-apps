@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.11
+
 Changed: the app writes its log in the background. Three times on one day
 the app stood still for 4 to 6 seconds, once just after its start, and the
 projection went dark until it was back. Twice it had just written to that

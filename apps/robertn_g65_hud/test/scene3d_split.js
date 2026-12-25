@@ -6,6 +6,7 @@
 // write after the answer (scene_refresh with the epoch) reaches it only
 // 60 or 140 ms later. No layer of the old scene may show again, and the
 // new scene shows only from a sample newer than the last one drawn.
+// A renderer without scene_keep; with it nothing is dropped (scene3d_keep.js).
 // Also: the projection not drawing when the lapse is answered, and no
 // new sample after it.
 const assert = require('assert');
@@ -30,6 +31,7 @@ const yields = (log) => (log.match(/INCIDENT target hud lost: yielded to a pop-u
 async function run(mode, delay) {
     const ctx = context(), service = await host(ctx, true);
     const h = new Projection(ctx);
+    F.older(h.client);
     const targets = [];
     h.client.on('target', (t, s) => { if (t === 'hud') targets.push(s); });
     let feed = null, start = 0;

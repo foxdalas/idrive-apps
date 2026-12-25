@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
 // A lapse whose teardown is interrupted (Codex's probe, HUD 0.6.2): with
-// the real host_service, the app stalls 900 ms, the service hides the 3D
+// the real host_service, as a renderer without scene_keep, the app stalls 900 ms, the service hides the 3D
 // scene, and the teardown that answers it throws once at the first
 // canvas. The app must try again, drop the canvases in order, and show
 // the scene made again, without turning 3D off.
 const assert = require('assert');
 const Projection = require('../package/javascript/projection');
-const { context, host, until } = require('./fixture');
+const { context, host, until, older } = require('./fixture');
 
 function scene(ms) {
     return { scene: { sourceTimeStamp: { seconds: 17 + Math.floor(ms / 1000), nanoSeconds: (ms % 1000) * 1e6 }, displayState: 1,
@@ -20,6 +20,7 @@ const lapses = (log) => (log.match(/3D lease lapsed after (\d+) ms/g) || []).map
 (async () => {
     const ctx = context(), service = await host(ctx, true);
     const h = new Projection(ctx);
+    older(h.client);
     const refused = [], expired = [], states = new Map();
     h.client.on('scene_refused', (op, ref, reason) => refused.push(op + ' ' + ref + ' ' + reason));
     h.client.on('scene_expired', (e) => expired.push(e));

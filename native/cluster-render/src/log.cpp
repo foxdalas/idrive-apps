@@ -306,6 +306,17 @@ int64_t now_ms()
     return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
+/* To stderr and the lines kept for the control socket's owner. */
+static void keep(char level, const char *line)
+{
+    std::fprintf(stderr, "%c %s: %s\n", level, log_name, line);
+    std::lock_guard<std::mutex> lock(lines_mutex);
+    lines.push_back(line);
+    if (lines.size() > BACKLOG)
+        lines.pop_front();
+    lines_total++;
+}
+
 void log(char level, const char *fmt, ...)
 {
     if (level == 'E')
@@ -315,15 +326,18 @@ void log(char level, const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(line, sizeof line, fmt, ap);
     va_end(ap);
-    std::fprintf(stderr, "%c %s: %s\n", level, log_name, line);
-    {
-        std::lock_guard<std::mutex> lock(lines_mutex);
-        lines.push_back(line);
-        if (lines.size() > BACKLOG)
-            lines.pop_front();
-        lines_total++;
-    }
+    keep(level, line);
     file_writer().enqueue(level, line);
+}
+
+void log_record(const char *fmt, ...)
+{
+    char line[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    keep('I', line);
 }
 
 size_t log_file_cap(long kb)

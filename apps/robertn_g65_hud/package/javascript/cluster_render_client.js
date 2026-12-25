@@ -159,6 +159,10 @@ class ClusterRender extends EventEmitter {
         // lapse not yet answered.
         this.lease = 0;
         this.expiredEpoch = null;
+        // The renderer takes every update to the 3D scene through a lapse
+        // and only keeps it hidden (hello scene_keep): nothing is refused,
+        // nothing has to be made again.
+        this.keep = false;
         this.renewed = 0;
         this.unrenewed = 0;
         // Sheet binds refused while a lapse waited for its answer, by ref.
@@ -182,7 +186,7 @@ class ClusterRender extends EventEmitter {
         if (this.closed || this.sock) return;
         const sock = this.sock = net.connect(this.path);
         sock.on('connect', () => {
-            if (this.sock === sock) this._send(Object.assign({ op: 'hello', app: this.app, proto: 1, g65_split: 1, scene_lease: 1 }, this._over()));
+            if (this.sock === sock) this._send(Object.assign({ op: 'hello', app: this.app, proto: 1, g65_split: 1, scene_lease: 1, scene_keep: 1 }, this._over()));
         });
         sock.on('data', (d) => { if (this.sock === sock) this._data(d); });
         sock.on('drain', () => { if (this.sock === sock) { this.blocked = false; this._pump(); this.emit('drained'); } });
@@ -219,6 +223,7 @@ class ClusterRender extends EventEmitter {
                 this.geo16 = this.g65 && ev.geo16 === 1;
                 // Older services leave scene_lease out: no lease, as before.
                 this.lease = this.g65 && ev.scene_lease > 0 ? ev.scene_lease : 0;
+                this.keep = this.lease > 0 && ev.scene_keep === 1;
                 this._refreshing(true);
                 this.ready = true;
                 this.backoff = 0;
@@ -227,7 +232,8 @@ class ClusterRender extends EventEmitter {
                 this.emit('target', ev.target, ev.state, ev.hud_wait, ev.hud_over === 1);
             } else if (ev && ev.ev === 'scene_expired') {
                 // Our 3D objects are hidden until scene_refresh with this
-                // epoch; until then every update to them is refused.
+                // epoch; until then an older service refuses every update
+                // to them (keep).
                 this.expiredEpoch = ev.epoch;
                 this.emit('scene_expired', ev.epoch);
             } else if (ev && this.tracked.has(ev.ref)) {
@@ -241,7 +247,7 @@ class ClusterRender extends EventEmitter {
                     // for the lapse leaves the rest of what was sent for it
                     // "no such layer" on a renderer before 0.11.15 (the drive
                     // of 25 Dec 2026, 16:20:48).
-                    if (this.expiredEpoch === null && !LAPSED.test(ev.reason || '')) this.emit(owner + '_refused', ev.op, ev.ref, ev.reason);
+                    if ((this.keep || this.expiredEpoch === null) && !LAPSED.test(ev.reason || '')) this.emit(owner + '_refused', ev.op, ev.ref, ev.reason);
                 }
             } else if (ev && this.layers.has(ev.ref)) {
                 if (ev.ev === 'layer') this.emit('layer', ev.ref, ev.state, ev.reason);
@@ -360,7 +366,8 @@ class ClusterRender extends EventEmitter {
             this.refreshTimer = null;
         }
     }
-    // Answers a lapse: the scene's objects take updates again.
+    // Answers a lapse: the scene's objects take updates again, or with
+    // keep, show as they were last set.
     // discard: the renderer leaves the expired objects hidden (hello
     // scene_discard; an older one shows them again, so drop them first).
     sceneRefresh(epoch, discard) {

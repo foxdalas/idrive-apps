@@ -552,6 +552,16 @@ public:
      * by the time the display shows the scene (it subscribes at the fetch);
      * the margin covers the console pipe and the loop's tick. */
     static const int64_t kVerifyMs = 1500;
+    /* The guarded HUD's grant: 323's row enabled with our scene, and stock
+     * content parked, at most this long after the request and after our
+     * scene was mapped. Most take 40 to 150 ms; on a loaded head unit the
+     * rows came 600 ms after the map (25 Dec 2026). The turn is transparent
+     * meanwhile. */
+    static const int64_t kHudGrantMs = 2000, kHudConfirmMs = 1000;
+    /* A navigation bank left disabled blocks no longer after this; also the
+     * first wait after a grant that was not confirmed, doubled up to 16
+     * times. */
+    static const int64_t kHudBankMs = 5000;
     static const int64_t kFreshSceneMs = 2000;
     static const int64_t kFreshRetryMs = 250;
     static const int kFreshRetries = 3;
@@ -886,6 +896,13 @@ private:
         // transport failures across those publications, per roadbook.
         int hud_fetch_retries = 0;
         bool hud_confirmed = false, hud_declined = false, hud_refreshed = false, hud_unconfirmed = false;
+        /* hud_unconfirmed ends then; the grants missed in a row. */
+        int64_t hud_retry_ms = -1;
+        int hud_misses = 0;
+        /* The navigation bank stands disabled and empty since then
+         * (hud_bank_idle), and the target is asked for regardless. */
+        int64_t hud_bank_ms = -1;
+        bool hud_bank_try = false;
         /* Standing over stock HUD content (hud_over): one episode a slot of
          * kOverSlots. An episode is the period one stock occupant stays in
          * its slot; it allows one attempt, latched before the request and
@@ -1049,6 +1066,8 @@ private:
     bool hud_owns_navigation(int i, int64_t now_ms, bool handoff = false, bool recheck = false) const;
     bool hud_normal(int i) const;
     bool hud_warning(int i) const;
+    bool hud_route_ended(int i) const;
+    bool hud_bank_idle(int i) const;
     bool hud_parked_card(int i, const SlotInfo &row) const;
     bool hud_handoff(int i, int64_t now_ms);
     bool hud_normal_rows(int i, bool over, bool disabled) const;

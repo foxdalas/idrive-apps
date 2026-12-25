@@ -201,7 +201,7 @@ class DockRow {
             if (this.accepted && !was) this.event('shown');
         });
         client.on('dock_refused', (op, ref, reason) => this.fail('the renderer refused ' + op + ': ' + reason, 'refused'));
-        client.on('scene_expired', () => { if (this.layer) this.lapsed = true; });
+        client.on('scene_expired', () => { if (this.layer && !client.keep) this.lapsed = true; });
     }
     _reset() {
         this.layer = null;
@@ -239,7 +239,9 @@ class DockRow {
         this._reset();
     }
     // Before the 3D scene answers a lapsed lease: an older renderer shows
-    // again what it hid, and an old speed must not come back.
+    // again what it hid, and an old speed must not come back. One that takes
+    // updates through the lapse (client.keep) keeps the row: the answer
+    // follows this tick's speed.
     settle() {
         if (!this.lapsed) return;
         this.lapsed = false;
@@ -272,7 +274,7 @@ class DockRow {
         }
         if (!i.active || this.unable()) return this.drop();
         // A lapsed lease not yet answered: every update would be refused.
-        if (this.client.expiredEpoch !== null && this.client.expiredEpoch !== undefined) return;
+        if (!this.client.keep && this.client.expiredEpoch !== null && this.client.expiredEpoch !== undefined) return;
         const v = i.view, shows = !!(v.speed || (v.cruise && v.cruise.state !== 'none') || (v.limit && !v.limit.none));
         if (!this.layer) {
             if (!shows || now < this.retryAt) return;

@@ -320,6 +320,15 @@ int main()
     log_info("next");
     cld::log_flush_file();
     l = read_lines(flood_path);
+    for (int i = 0; i < 200; i++)
+        cld::log_record("G65 road16 %d %s", i, kb.c_str());
+    fake_ms += 1000;
+    log_info("beside a recording");
+    cld::log_flush_file();
+    l = read_lines(flood_path);
+    ok("  a recording's lines stay out of the file and take nothing from the others",
+       l.back().substr(26) == "beside a recording" && l[l.size() - 2].substr(26) == "next");
+    l.pop_back();
     ok("  and no such line again while nothing is left out", l.back().substr(26) == "next" &&
                                                                  l[l.size() - 2].substr(26) == "after the flood");
     cld::log_flush_file();

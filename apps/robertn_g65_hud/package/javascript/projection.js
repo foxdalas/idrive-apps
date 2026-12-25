@@ -26,6 +26,8 @@ const turnId = (m) => [m.routeEpoch,m.src,m.projected,m.uid,motion.step(m),m.dir
 // or unreliable reply). Keep the turn and lane layers, transparent, so
 // the same route's step returns without a new layer or an entrance.
 const HOLD_MS = 2000;
+// A BMW pop-up that goes and comes back within this is the same one.
+const POPUP_GAP_MS = 3000;
 const SOFT = ['no-turn', 'context'];
 // States with nothing on the glass. The 500 ms heartbeat renewal still fits.
 const QUIET = new Set(['off', 'connecting', 'unsupported', 'waiting-hud', 'hud-off', 'hud-mode', 'waiting-alerts',
@@ -135,6 +137,9 @@ class Projection {
         this.sources = new Sources030(ctx, () => this._tick());
         // For the road recording: the turn as shown, and what we cost.
         this.load = null;
+        this.popups = 0;
+        this.popupUp = false;
+        this.popupEnd = -Infinity;
         this.sources.shown = () => { const p = this.programme, t = p.state === 'turn' ? p.turn : null;
             return { turn: t, metres: t ? Nav.metres(t) : null, calculating: !!p.calculating, recalc: !!p.recalc }; };
         this.sources.load = (now) => (this.load ? this.load.take(now) : null);
@@ -165,6 +170,14 @@ class Projection {
         client.on('target', (name, state, wait, over) => {
             if (name !== 'hud') return;
             this.over = !!over;
+            if (over || wait === 'popup') {
+                // One that comes back within POPUP_GAP_MS is the same.
+                if (!this.popup()) this.popups++;
+                this.popupUp = true;
+            } else if (this.popupUp) {
+                this.popupUp = false;
+                this.popupEnd = Nav.mono();
+            }
             const event = wait ? 'wait.' + wait : 'slot.' + state;
             if (this.lastTarget !== event) {
                 if (this.lastTarget === 'slot.shown' && event.indexOf('wait.') === 0 && this.grantedAt != null) {
@@ -180,7 +193,7 @@ class Projection {
         client.on('disconnected', () => {
             this._event('renderer.disconnected');
             this.lastTarget = null;
-            this.over = false;
+            this.over = this.popupUp = false;
             this.resumeRoute = null;
             this.sources.roadView(false);
             this.sources.drivingView(false);
@@ -275,6 +288,9 @@ class Projection {
         if (item.type === 'choice') return item.options.some((o) => o[0] === v) ? v : item.default;
         return typeof v === 'boolean' ? v : item.default;
     }
+    // Which of BMW's pop-ups (a speed camera, say) stands on the HUD or wants
+    // to, counted from 1, whether the turn stands over it or gives way; 0: none.
+    popup() { return this.popupUp || Nav.mono() - this.popupEnd < POPUP_GAP_MS ? this.popups : 0; }
     _queueNav() {
         // Coalesce fields from one provider burst. The 50 ms timer still
         // advances motion and expires a silent provider.
@@ -290,6 +306,8 @@ class Projection {
             changed: () => this._queueNav(),
             curvesWanted: () => this._contextWanted('roadView') && this.setting('navDirections') !== 'off',
             camerasWanted: () => this._contextWanted('bmwCameras'),
+            popup: () => this.popup(),
+            found: (n) => { const g = this.sources.geometry; if (g) g.record.popup(this.popups, n); },
             wanted: () => this.client.g65 && this.setting('projection') && this.setting('navDirections') !== 'off'
         });
         this.sources.start();
@@ -518,6 +536,8 @@ class Projection {
             this.overlay.tick(now);
             this._dock();
             this._dockRow(p, now);
+            // A lapsed 3D lease, once this tick has brought it all up to date.
+            this.drive3d.answer(now);
             this._speedTest();
             // The speed-test cover's renderer lease is 500 ms: no idle ticks while it is up.
             this.idleUntil = this._quiet(p) && !this.coverAllowed ? now + (this.sources.traffic.trace ? 100 : QUIET_MS) : 0;

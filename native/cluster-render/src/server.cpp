@@ -606,7 +606,10 @@ bool Server::composite_3d(const Client &c, uint32_t id) const { return comp_->co
  * nothing the client has (a canvas refused while the lease is held). */
 bool Server::binds_canvas(const Client &c, const cr::Json &j) const
 {
-    const auto a = c.assets.find((uint32_t)std::strtoul(str(j, "asset").c_str(), nullptr, 10));
+    double asset_d = 0;
+    std::string ignored;
+    num(j, "asset", 0, 4294967295.0, &asset_d, &ignored);   /* as op_on_layer() reads it */
+    const auto a = c.assets.find((uint32_t)asset_d);
     return a == c.assets.end() || !comp_->asset(c.id, a->second);
 }
 
@@ -640,9 +643,25 @@ void Server::expire_scene(Client &c, int64_t now_ms)
              c.scene_epoch);
 }
 
+void Server::hold_scene(Client &c)
+{
+    if (!c.scene_held || !c.scene_keep || c.closing)
+        return;
+    for (const auto &kv : c.refs) {
+        Layer *l = composite_3d(c, kv.second) ? comp_->layer(c.id, kv.second) : nullptr;
+        if (!l || (!l->params.visible && c.scene_visible.count(kv.first)))
+            continue;
+        c.scene_visible[kv.first] = l->params.visible;
+        if (!l->params.visible)
+            continue;
+        l->params.visible = false;
+        comp_->changed(l);
+    }
+}
+
 bool Server::scene_stale(Client &c, const std::string &op, uint32_t ref)
 {
-    if (!c.scene_held)
+    if (!c.scene_refuses())
         return false;
     error(c, op, ref, scene_stale_text(c));
     return true;
@@ -755,6 +774,7 @@ void Server::handle(const std::vector<pollfd> &fds, size_t first, int64_t now_ms
             write_client(c);
         if (readable) {
             read_client(c, now_ms);
+            hold_scene(c);
             expire_hud(c, now_ms, true);
             /* no renewal among what was read, or a composite made past
              * the deadline */
@@ -1259,10 +1279,13 @@ void Server::send(Client &c, const std::string &json)
 }
 
 /* What the HUD app is refused, for the log: its own does not leave the
- * head unit. Not the lapsed lease's, logged when it lapses. */
+ * head unit. Not what a lapsed lease explains, logged when it lapses: an
+ * update or a refresh sent before its client knew, a drop of a layer it was
+ * refused. */
 void Server::log_refused(Client &c, const std::string &op, uint32_t ref, const std::string &why)
 {
-    if (c.hud_alive_ms < 0 || c.hud_refused >= kHudRefusedLines || why.compare(0, 19, "the 3D lease lapsed") == 0)
+    if (c.hud_alive_ms < 0 || c.hud_refused >= kHudRefusedLines || why.compare(0, 19, "the 3D lease lapsed") == 0 ||
+        (op == "scene_refresh" && why.compare(0, 6, "stale:") == 0) || (op == "drop" && why == "no such layer"))
         return;
     c.hud_refused++;
     log_warn("G65 HUD: refused %s of ref %u: %s (client %llu)%s", op.c_str(), ref, why.c_str(),
@@ -1684,7 +1707,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
         if (c.hud_split && j.count("road16") && (c.hud_trace_ms < 0 || now_ms - c.hud_trace_ms >= 75)) {
             const std::string batch = str(j, "road16");
             if (road_batch(batch)) {
-                log_info("G65 road16 %s", batch.c_str());
+                cld::log_record("G65 road16 %s", batch.c_str());
                 c.hud_trace_ms = now_ms;
             }
         }
@@ -1694,7 +1717,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
             if (curve.size() <= 20 && std::sscanf(curve.c_str(), "%7d,%7d,%7d", &a, &b, &d) == 3 &&
                 std::min({a, b, d}) >= -5 && std::max({a, b, d}) <= 200000 &&
                 curve == std::to_string(a) + "," + std::to_string(b) + "," + std::to_string(d)) {
-                log_info("G65 curve16 %d,%d,%d", a, b, d);
+                cld::log_record("G65 curve16 %d,%d,%d", a, b, d);
                 c.hud_curve_ms = now_ms;
             }
         }
@@ -1704,7 +1727,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
         if (c.hud_split && j.count("geo16") && (c.hud_geo_ms < 0 || now_ms - c.hud_geo_ms >= kGeoMs)) {
             const std::string geo = str(j, "geo16");
             if (geo_record(geo)) {
-                log_info("G65 geo16 %s", geo.c_str());
+                cld::log_record("G65 geo16 %s", geo.c_str());
                 c.hud_geo_ms = now_ms;
             }
         }
@@ -1824,6 +1847,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
             comp_->hud_test(c.id, c.hud_test);
             expire_cover(c, now_ms);
             c.scene_lease = str(j, "scene_lease") == "1";
+            c.scene_keep = c.scene_lease && str(j, "scene_keep") == "1";
             c.scene_ms = read_ms();
         }
         for (const TargetSpec &t : slots_->targets())
@@ -1840,6 +1864,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
                                  {"g65_context", c.hud_alive_ms >= 0 ? "1" : "0"},
                                  {"scene_lease", c.hud_alive_ms >= 0 ? std::to_string(kSceneLeaseMs) : "0"},
                                  {"scene_discard", c.hud_alive_ms >= 0 ? "1" : "0"},
+                                 {"scene_keep", c.scene_keep ? "1" : "0"},
                                  {"g65_split", c.hud_split ? "1" : "0"},
                                  {"trip_large", targets.find("guide_auto:") != std::string::npos ? "1" : "0"},
                                  {"repeat", "1"},
@@ -1894,7 +1919,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
     }
     if (op == "layer") {
         /* a 3D composite made while the lease is held is as stale as an update */
-        if (c.scene_held && (str(j, "kind") == "mesh" || j.count("canvas"))) {
+        if (c.scene_refuses() && (str(j, "kind") == "mesh" || j.count("canvas"))) {
             scene_stale(c, "layer", (uint32_t)std::strtoul(str(j, "ref").c_str(), nullptr, 10));
             return;
         }
@@ -2019,7 +2044,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
             error(c, op, ref, "no such layer");
         return;
     }
-    if (op != "drop" && c.scene_held && (composite_3d(c, it->second) || (op == "bind" && binds_canvas(c, j)))) {
+    if (op != "drop" && c.scene_refuses() && (composite_3d(c, it->second) || (op == "bind" && binds_canvas(c, j)))) {
         const std::string why =
             "the 3D lease lapsed: refused until scene_refresh with epoch " + std::to_string(c.scene_epoch);
         double part_d = 0;
@@ -2714,7 +2739,10 @@ void Server::op_on_layer(Client &c, const std::string &op, uint32_t ref, Layer *
         return;
     }
     if (op == "set") {
-        if (!apply(l, j, &err))
+        const bool taken = apply(l, j, &err);
+        if (c.scene_held && c.scene_keep && j.count("visible") && composite_3d(c, l->id()))
+            c.scene_visible[ref] = l->params.visible;   /* for the refresh; hold_scene() hides it meanwhile */
+        if (!taken)
             error(c, op, ref, err);
     } else if (op == "uniform") {
         op_uniform(c, ref, l, j);
@@ -2959,7 +2987,7 @@ void Server::on_frame(Client &c, const char *body, size_t n, int64_t now_ms)
     /* the lease held: an asset a 3D composite samples is as stale as the
      * composite's other updates (the composites themselves, effect and mesh
      * layers, take no frames) */
-    if (c.scene_held && asset && comp_->composite_asset(c.id, ai->second)) {
+    if (c.scene_refuses() && asset && comp_->composite_asset(c.id, ai->second)) {
         err = scene_stale_text(c);
     } else if (asset) {
         std::vector<crk::PixelRect> rects;

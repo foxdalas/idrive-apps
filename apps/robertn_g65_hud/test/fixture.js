@@ -76,4 +76,13 @@ async function host(ctx, high3) {
         await until(() => p.exitCode !== null || p.signalCode, 'service shutdown').catch(() => p.kill());
     } };
 }
-module.exports = { context, host, wait, until, FIX, NORMAL, LANES, turn };
+// The app beside a renderer before scene_keep: it never asks for it, so the
+// service refuses updates through a lapse, as those did.
+function older(client) {
+    const send = client._send;
+    client._send = function (o) {
+        if (o.op === 'hello') { o = Object.assign({}, o); delete o.scene_keep; }
+        return send.call(this, o);
+    };
+}
+module.exports = { older, context, host, wait, until, FIX, NORMAL, LANES, turn };

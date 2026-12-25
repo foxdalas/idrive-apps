@@ -74,7 +74,55 @@ async function drive(firstProbe, probeReply) {
     }
     return { calls: calls.filter((c) => c.ms === 350), notes };
 }
+// A BMW pop-up on the HUD: the car warns of the camera itself, so one it
+// calls unreliable is drawn while the pop-up stands, and only then. The
+// first query of each pop-up asks for more, for the log.
+async function popups(refuse) {
+    const cameras = new Nav.Cameras030(() => true, () => 'route');
+    cameras.permission(true);
+    const calls = [], found = [], shown = [];
+    let time = 0, ask, up = 0;
+    const signals = { watch: async () => ({ shutdown() {} }), proxy: async () => ({}),
+        async call(p, method, query, ms) {
+            time += 40;
+            if (ms === 900) return reply([]);
+            const v = query.viewConfigs[0];
+            calls.push(v);
+            if (refuse && v.viewport.includedTypes.length > 2) return { GuidanceEventListError: 'INVALID_VIEW_PARAMS' };
+            return reply(v.options.length ? [cam(true, '400'), { trafficEvent: {} }, { speedLimitAssist: {} }] : []);
+        } };
+    const timer = global.setInterval, clock = process.hrtime;
+    let probe;
+    try {
+        global.setInterval = (fn) => { ask = fn; return {}; };
+        probe = Nav.probe({ signals }, () => {}, () => {}, { routing: () => true, cameras, popup: () => up, found: (n) => found.push(n) });
+        global.setInterval = timer;
+        process.hrtime = () => [Math.floor(time / 1000), (time % 1000) * 1e6];
+        for (let t = 0; t < 12000; t += 1000) {
+            time = t;
+            up = t >= 3000 && t < 6000 ? 1 : t >= 9000 ? 2 : 0;
+            ask();
+            for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
+            const c = cameras.view(time);
+            shown.push(c ? c.dist : '-');
+        }
+    } finally {
+        process.hrtime = clock;
+        global.setInterval = timer;
+        if (probe) probe.stop();
+    }
+    return { calls, found, shown: shown.join(' ') };
+}
 async function run() {
+    const p = await popups(false);
+    assert.strictEqual(p.shown, '- - - 400 400 400 - - - 400 400 400', 'with the pop-up, gone with it');
+    assert.deepStrictEqual(p.found, [[0, 3, 1, 0, 1, 1, 1, 0, 400], [0, 3, 1, 0, 1, 1, 1, 0, 400]], 'one line a pop-up');
+    assert.deepStrictEqual(p.calls.slice(3, 6).map((v) => [v.options.join(), v.viewport.includedTypes.length]),
+        [['ENABLE_UNRELIABLE', 4], ['ENABLE_UNRELIABLE', 1], ['ENABLE_UNRELIABLE', 1]]);
+    const no = await popups(true);
+    assert.strictEqual(no.shown, '- - - - 400 400 - - - - 400 400', 'refused the wide one: the next asks for cameras alone');
+    assert.deepStrictEqual(no.found[0], [2, 0, 0, 0, 0, 0, 0, 0, -1]);
+    assert.deepStrictEqual(Nav.popupFound(null), [1, 0, 0, 0, 0, 0, 0, 0, -1]);
     const plain = await drive(null);
     assert.strictEqual(plain.calls.length, 5);
     assert.deepStrictEqual(plain.calls.map((c) => c.query.options.length), [1, 0, 0, 0, 0], 'once per route');

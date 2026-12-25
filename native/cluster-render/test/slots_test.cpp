@@ -5756,11 +5756,11 @@ static void hud_over_route_refused()
                 released = r.now;
         }
         ok("hud over refused: never a visible pixel", !visible);
-        static const char *const names[] = {"hud over refused: 302 left mapped: released within 250 ms of shown",
+        static const char *const names[] = {"hud over refused: 302 left mapped: released within 1 s of shown",
                                             "hud over refused: our scene parked: released",
-                                            "hud over refused: no answer: released within 1500 ms",
+                                            "hud over refused: no answer: released within 2 s",
                                             "hud over refused: an owner reconnect ends the attempt"};
-        ok(names[how], released >= 0 && released - asked <= 1500 && has(joined(), "release hud"));
+        ok(names[how], released >= 0 && released - asked <= 2000 && has(joined(), "release hud"));
         // Stock HMI back in front; one 284 ms gap in 302 (14:49:21).
         r.route(true);
         r.run(3000);
@@ -5811,8 +5811,8 @@ static void hud_over_windows()
                 ok("hud over window: released", !r.m.requested(0) && has(joined(), "release hud"));
             } else {
                 ok("hud over window: KOMBI kept it in front: transparent", r.m.hud_hidden(0));
-                r.run(300);
-                ok("hud over window: released within 250 ms of shown", !r.m.requested(0) && has(joined(), "release hud"));
+                r.run(1050);
+                ok("hud over window: released within 1 s of shown", !r.m.requested(0) && has(joined(), "release hud"));
             }
             r.window(k);
             r.run(15000);
@@ -5906,7 +5906,7 @@ static void hud_over_explicit()
             r.m.on_slots({{0x321, 2, OverRig::popup, 0, 3}, {0x323, 0, kPanelScene, 0, 1}}, r.now);
         }
         bool visible = false;
-        for (int q = 0; q < 40; ++q) {
+        for (int q = 0; q < 110; ++q) {
             visible |= r.m.requested(0) && !r.m.hud_hidden(0);
             r.run(10);
         }
@@ -5978,12 +5978,12 @@ static void hud_over_deadlines()
         r.run(1600);
         joined();
         if (n == 0) {
-            r.now += 1800;
+            r.now += 2300;
             r.grant_window(1, 3);
         } else {
             r.m.on_shown(kPanelScene, r.now);
             r.run(20);
-            r.now += 300;
+            r.now += 1100;
             r.m.on_turn_visibility(OverRig::popup, 3);
             r.m.on_slots({{0x321, 2, OverRig::popup, 0, 3}, {0x323, 2, kPanelScene, 0, 1}}, r.now);
         }
@@ -5992,8 +5992,8 @@ static void hud_over_deadlines()
             r.run(10);
             visible |= r.m.requested(0) && !r.m.hud_hidden(0);
         }
-        ok(n == 0 ? "hud over deadline: a grant 1800 ms after the request is refused unseen"
-                  : "hud over deadline: a grant 300 ms after shown is refused unseen",
+        ok(n == 0 ? "hud over deadline: a grant 2300 ms after the request is refused unseen"
+                  : "hud over deadline: a grant 1100 ms after shown is refused unseen",
            !visible && !r.m.requested(0) && !r.m.hud_over_shown(0) && has(joined(), "release hud"));
     }
 }
@@ -6301,9 +6301,17 @@ static void hud_roadbook_030()
         if (scenario == 4) m.on_slots({{0x101, 2, 0x01000312, 1024, 1}}, now);
         if (scenario == 5) m.on_turn_visibility(0x01000314, 1);
         if (scenario == 6) m.on_slots({{0x321, 2, 0x01000021, 0, 1}}, now);
+        if (scenario == 4 || scenario == 5) {
+            // The cluster's reduced layouts: KOMBI keeps its own turn on
+            // the HUD beside them, so ours is offered as well.
+            run(1700);
+            ok("HUD: a reduced layout on the cluster does not keep our turn off the HUD",
+               m.requested(0) && m.hud_hidden(0) && has(joined(), "request hud"));
+            continue;
+        }
         if (scenario < 7 || (scenario >= 14 && scenario <= 16)) {
             run(3000);
-            ok("HUD: ordinary client, call, foreign content and warnings cannot request over guidance",
+            ok("HUD: ordinary client, call and foreign content cannot request over guidance",
                !m.requested(0) && joined().find("request hud") == std::string::npos);
             continue;
         }
@@ -6387,6 +6395,12 @@ static void hud_roadbook_030()
             run(2000);
             ok("HUD: kept over a cluster-only lane layout change", m.requested(0) && !m.hud_hidden(0));
             m.on_turn_visibility(0x01000314, 1);
+            m.on_slots({{0x105, 2, 0x01000314, 1024, 1}, {0x105, 2, 0x01000310, 0, 3}}, now);
+            run(2000);
+            ok("HUD: kept beside the cluster's seat-belt layout", m.requested(0) && !m.hud_hidden(0));
+            // KOMBI wants the HUD itself: it disables 323.
+            m.on_slots({{0x323, 0, kPanelScene, 0, 1}}, now);
+            ok("HUD: a disabled 323 hides our turn at once", m.hud_hidden(0));
         }
         if (scenario == 11) {
             m.on_slots({{0x323, 2, kPanelScene, 0, 1}, {0x323, 2, 0x01000361, 0, 3}}, now);
@@ -6411,6 +6425,7 @@ static void hud_roadbook_030()
                 m.on_slots({{0x323, 2, kPanelScene, 0, 1}, {0x323, 2, 0x01000362, 0, 3}}, now);
             } else if (scenario == 22) {
                 m.on_turn_visibility(0x01000314, 1);
+                run(150);
             } else if (scenario == 13) {
                 m.on_other_foreground(road, now);
                 run(150);
@@ -6555,12 +6570,17 @@ static void hud_compact_030()
                     {0x323, 2, kPanelScene, 0, 1}}, now);
         run(2000);
         ok("compact: confirmed grant and parked stock", m.requested(0) && !m.hud_hidden(0));
-        if (n == 11) m.on_turn_visibility(0x01000314, 1);
+        if (n == 11) {
+            m.on_turn_visibility(0x01000314, 1);
+            run(500);
+            ok("compact: kept beside the cluster's seat-belt layout", m.requested(0) && !m.hud_hidden(0));
+            m.on_slots({{0x323, 0, kPanelScene, 0, 1}}, now);
+        }
         else if (n == 10) m.on_other_foreground(road, now);
         else if (n == 8) m.on_slots({{0x321, 2, 0x01000600, 0, 1}}, now);
         else m.hud_instruction(0, 0);
         run(10);
-        ok("compact: immediate release on warning, conflict or withdrawal", !m.requested(0));
+        ok("compact: immediate release on a disabled 323, conflict or withdrawal", !m.requested(0));
     }
 }
 
@@ -6655,6 +6675,185 @@ static void hud_after_popup_030()
     }
 }
 
+/* The drive of 25 Dec 2026 (17:04-17:12 UTC, HUD 0.6.9, renderer 0.11.15):
+ * what kept the HUD dark, row by row as KOMBI reported it. */
+struct DriveRig : OverRig {
+    void bank(unsigned status, bool rows = false)
+    {
+        m.on_slots({{0x300, status, rows ? road : 0}, {0x301, status}, {0x302, status}}, now);
+    }
+    void own(unsigned status, unsigned map) { m.on_slots({{0x323, status, kPanelScene, 0, map}}, now); }
+    void free() { bank(1); m.on_slots({{0x321, 1}, {0x322, 1}, {0x323, 1}}, now); }
+    bool asked() { return has(joined(), "request hud"); }
+};
+
+static void hud_drive_bank_left_disabled()
+{
+    // 17:04:23: mapped, the bank disabled, 323's row not there in 250 ms;
+    // released, and KOMBI never enabled the bank again until 17:09:06.
+    for (int kind = 0; kind < 3; ++kind) {
+        DriveRig r;
+        r.m.want(0, true, false, false, true);
+        r.free();
+        r.run(1600);
+        ok("drive bank: asked for", r.m.requested(0) && r.asked());
+        r.m.on_shown(kPanelScene, r.now);
+        r.own(1, 0);
+        r.bank(0);
+        r.run(600);
+        if (kind == 0) {
+            ok("drive bank: 600 ms without 323's row is not a refusal", r.m.requested(0));
+            r.own(2, 1);
+            r.run(3000);
+            ok("drive bank: granted late, kept", r.m.requested(0) && !r.m.hud_hidden(0) && !has(joined(), "release hud"));
+            continue;
+        }
+        r.run(450);
+        ok("drive bank: released after a second", !r.m.requested(0) && has(joined(), "release hud"));
+        r.own(1, 0);
+        if (kind == 2) {
+            // Something of BMW's in the bank or beside it: never.
+            r.m.on_slots({{0x300, 0, OverRig::road, 0, 3}}, r.now);
+            r.run(60000);
+            ok("drive bank: a parked roadbook in the disabled bank still blocks", !r.asked());
+            r.m.on_slots({{0x300, 0}, {0x322, 2, OverRig::list, 512, 1}}, r.now);
+            r.run(60000);
+            ok("drive bank: a list still blocks", !r.asked());
+            continue;
+        }
+        r.run(4000);
+        ok("drive bank: not at once", !r.asked());
+        for (int n = 0; n < 900 && !r.m.requested(0); ++n)
+            r.run(10);
+        ok("drive bank: asked for again though the bank stays disabled", r.m.requested(0) && r.asked());
+        r.m.on_shown(kPanelScene, r.now);
+        r.run(50);
+        r.own(2, 1);
+        r.run(20000);
+        ok("drive bank: and kept", r.m.requested(0) && !r.m.hud_hidden(0) && !has(joined(), "release hud"));
+        r.m.on_slots({{0x321, 2, OverRig::popup, 0, 1}}, r.now);
+        r.run(10);
+        ok("drive bank: a pop-up still takes it", !r.m.requested(0));
+    }
+    // KOMBI never grants: the requests thin out.
+    DriveRig r;
+    r.m.want(0, true, false, false, true);
+    r.free();
+    int asked = 0, late = 0;
+    for (int64_t t = 0; t < 600000; t += 10) {
+        const bool was = r.m.requested(0);
+        r.run(10);
+        if (r.m.requested(0) && !was) {
+            asked++;
+            late += t > 300000;
+            r.m.on_shown(kPanelScene, r.now);
+            r.own(1, 0);
+            r.bank(0);
+        }
+    }
+    ok("drive bank: never granted: few requests, further and further apart", asked >= 6 && asked <= 12 && late <= 5);
+}
+
+static void hud_drive_popup_row_late()
+{
+    // 17:09:52: KOMBI disabled 321, unmapped the pop-up's content 33 ms
+    // later and granted 323 after 84 ms; 321's row said map 1 for 600 ms.
+    DriveRig r;
+    r.m.want(0, true, false, false, true);
+    r.owner(47, true);
+    r.m.on_other_foreground(OverRig::phone, r.now);
+    r.m.on_turn_visibility(OverRig::popup, 1);
+    r.m.on_slots({{0x300, 2, OverRig::phone, 1024, 1}, {0x300, 2, OverRig::road, 0, 3}, {0x301, 0}, {0x302, 0},
+                  {0x321, 2, OverRig::popup, 0, 1}, {0x322, 1}, {0x323, 1}}, r.now);
+    r.run(1600);
+    ok("drive pop-up: one transparent request", r.m.requested(0) && r.m.hud_hidden(0) && r.asked());
+    r.m.on_shown(kPanelScene, r.now);
+    r.m.on_slots({{0x301, 0}, {0x302, 0}, {0x321, 0, OverRig::popup, 0, 1}, {0x300, 0, OverRig::road, 0, 0}, {0x300, 0, OverRig::phone, 1024, 1}}, r.now);
+    r.run(30);
+    ok("drive pop-up: transparent while it may still show", r.m.hud_hidden(0));
+    r.m.on_turn_visibility(OverRig::popup, 0);
+    r.m.on_other_unmapped(OverRig::phone, r.now);
+    r.m.on_slots({{0x300, 0, OverRig::phone, 1024, 0}, {0x300, 0, OverRig::road, 0, 0}}, r.now);
+    r.run(20);
+    ok("drive pop-up: still, without 323's row", r.m.hud_hidden(0));
+    r.own(2, 1);
+    r.run(20);
+    ok("drive pop-up: shown once 323 is granted, the row of 321 still behind", r.m.requested(0) && !r.m.hud_hidden(0));
+    r.run(500);
+    r.m.on_slots({{0x321, 0, OverRig::popup}}, r.now);
+    r.run(2000);
+    ok("drive pop-up: kept", r.m.requested(0) && !r.m.hud_hidden(0) && !has(joined(), "release hud"));
+}
+
+static void hud_drive_cluster_layout()
+{
+    // 17:12:09.412: the reduced lane strip came on the cluster (the
+    // seat-belt reminder of a restart), no route: 27 s without the HUD.
+    DriveRig r;
+    r.m.want(0, true, false, false, true);
+    r.free();
+    r.run(1600);
+    r.m.on_shown(kPanelScene, r.now);
+    r.bank(0);
+    r.own(2, 1);
+    r.run(2700);
+    joined();
+    r.m.on_turn_visibility(0x01000312, 1);
+    r.m.on_slots({{0x101, 2, 0x01000311, 0, 3}, {0x101, 2, 0x01000312, 1024, 1}}, r.now);
+    r.run(20000);
+    ok("drive cluster layout: the HUD stays, 323 granted all along",
+       r.m.requested(0) && !r.m.hud_hidden(0) && !has(joined(), "release hud"));
+    r.own(0, 1);
+    ok("drive cluster layout: KOMBI's own word on 323 counts at once", r.m.hud_hidden(0));
+}
+
+static void hud_drive_route_over()
+{
+    // 17:11:40: the HMI unmapped the turn box and the roadbook; our turn
+    // went at 17:11:42.166, and with it the whole HUD for 1852 ms.
+    for (int kind = 0; kind < 4; ++kind) {
+        DriveRig r;
+        r.m.want(0, true, false, false, true);
+        r.owner(47, false);
+        r.m.on_slots({{0x105, 2, 0x01000310, 0, 3}, {0x105, 2, 0x01000314, 1024, 3}}, r.now);
+        r.route(false);
+        r.m.on_slots({{0x302, 1}}, r.now);
+        r.run(1600);
+        r.m.on_shown(kPanelScene, r.now);
+        r.m.on_other_unmapped(OverRig::road, r.now);
+        r.m.on_slots({{0x300, 0, OverRig::phone, 1024, 0}, {0x300, 0, OverRig::road, 0, 0}, {0x301, 0}, {0x302, 0}}, r.now);
+        r.own(2, 1);
+        r.run(5000);
+        ok("drive route over: our turn shown", r.m.requested(0) && !r.m.hud_hidden(0));
+        joined();
+        if (kind != 1)
+            r.m.on_slots({{0x105, 2, 0x01000314, 1024, 0}, {0x105, 2, 0x01000310, 0, 0}}, r.now);
+        if (kind == 2)
+            r.m.on_slots({{0x300, 0, OverRig::phone, 1024, 0}, {0x300, 0, OverRig::road, 0, 3}}, r.now);
+        r.run(1900);
+        r.owner(0, false);
+        r.run(1000);
+        if (kind == 1 || kind == 2) {
+            ok(kind == 1 ? "drive route over: BMW still guides on the cluster: 323 handed back"
+                         : "drive route over: a parked roadbook on the HUD: 323 handed back",
+               has(joined(), "release hud"));
+            continue;
+        }
+        ok("drive route over: the scene stays without a gap",
+           r.m.requested(0) && !r.m.hud_hidden(0) && !has(joined(), "release hud"));
+        if (kind == 0) {
+            r.m.on_other_foreground(OverRig::road, r.now);
+            r.run(10);
+            ok("drive route over: BMW's next roadbook takes the HUD at once", !r.m.requested(0));
+        } else {
+            r.owner(48, false);
+            r.run(3000);
+            ok("drive route over: a new turn of ours joins the scene", r.m.requested(0) && !r.m.hud_hidden(0) &&
+                                                                       !has(joined(), "release hud"));
+        }
+    }
+}
+
 static void hud_high3_interlock()
 {
     const uint64_t road = 0x01000210, phone = 0x01000211;
@@ -6744,10 +6943,12 @@ static void hud_high3_interlock()
         run(1700);
         m.on_shown(kPanelScene, now);
         empty(0);
-        run(500);
+        run(900);
+        ok("HUD waits a second for the own slot's row", !released());
+        run(150);
         ok("HUD requires confirmation from the own slot after the callback", released());
         clear();
-        run(5000);
+        run(4500);
         ok("HUD missing 323 cannot start another release loop on the next free table", !requested());
         m.want(0, false, false);
         run(200);
@@ -6849,6 +7050,10 @@ int main()
     preload_stalls_no_reconnect();
     hud_auto();
     hud_high3_interlock();
+    hud_drive_bank_left_disabled();
+    hud_drive_popup_row_late();
+    hud_drive_cluster_layout();
+    hud_drive_route_over();
     hud_roadbook_030();
     hud_slot_disabled();
     hud_roadbook_unmapped_neighbour();

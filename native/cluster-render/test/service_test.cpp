@@ -5104,6 +5104,68 @@ static void scene_lease()
        ev.find("for the G65 HUD client whose hello has scene_lease 1") != std::string::npos);
 }
 
+/* scene_keep (PROTOCOL.md "3D lease"): a client that asks for it is not
+ * made to build its scene again for a stall. Hidden and told as ever, its
+ * composites take what it sends meanwhile, and the refresh with the epoch
+ * shows them as the client has them by then. */
+static void scene_keep()
+{
+    Rig r;
+    g65_rig(r);
+    Raw raw(r.path);
+    raw.send("{\"op\":\"hello\",\"app\":\"robertn_g65_hud\",\"proto\":1,\"g65_split\":1,\"scene_lease\":1,"
+             "\"scene_keep\":1}");
+    r.pump(20);
+    ok("keep: the hello reply says so", raw.events().find("\"scene_keep\":1") != std::string::npos);
+    raw.send("{\"op\":\"canvas\",\"ref\":1,\"target\":\"hud\",\"w\":800,\"h\":240}");
+    for (int ref = 2; ref <= 5; ref++)
+        raw.send("{\"op\":\"layer\",\"ref\":" + std::to_string(ref) + ",\"target\":\"hud\",\"kind\":\"mesh\",\"y\":46,"
+                 "\"visible\":" + (ref == 5 ? "0" : "1") + ",\"w\":800,\"h\":240}");
+    raw.send("{\"op\":\"scene_refresh\"}");
+    r.pump(20);
+    ok("keep: shown", lease_view(r).mesh_on == 3 && lease_view(r).mesh_off == 1);
+    r.pump(520);
+    ok("keep: hidden by the lapse, and told", lease_view(r).mesh_on == 0 && lease_view(r).mesh_off == 4 &&
+       raw.events().find("{\"ev\":\"scene_expired\",\"epoch\":1}") != std::string::npos);
+    /* queued before the client knew, and its catching up */
+    raw.in.clear();
+    raw.send("{\"op\":\"hud_alive\"}");
+    raw.send("{\"op\":\"scene_refresh\"}");
+    raw.send("{\"op\":\"set\",\"ref\":2,\"opacity\":0.5}");
+    raw.send("{\"op\":\"set\",\"ref\":3,\"visible\":0}");
+    raw.send("{\"op\":\"set\",\"ref\":4,\"visible\":1}");
+    raw.send("{\"op\":\"set\",\"ref\":5,\"visible\":1}");
+    raw.send("{\"op\":\"layer\",\"ref\":6,\"target\":\"hud\",\"kind\":\"mesh\",\"canvas\":1,\"w\":800,\"h\":240}");
+    raw.send("{\"op\":\"drop\",\"ref\":4}");
+    r.pump(20);
+    LeaseView v = lease_view(r);
+    ok("keep: nothing shows before the answer, whatever is set or made", v.mesh_on == 0 && v.mesh_off == 4);
+    const std::string ev = raw.events();
+    ok("keep: only the refresh without the epoch is refused",
+       count_of(ev, "\"ev\":\"error\"") == 1 && ev.find("stale: the lease lapsed at epoch 1") != std::string::npos);
+    float opacity = 0;
+    for (const crs::Layer *l : r.svc->compositor().layers())
+        opacity += l->params.opacity == 0.5f;
+    ok("keep: the updates are taken while hidden", opacity == 1);
+    r.pump(1500);
+    ok("keep: still hidden without an answer", lease_view(r).mesh_on == 0);
+    raw.in.clear();
+    /* one write: made visible, answered, and made hidden after it */
+    raw.send("{\"op\":\"scene_refresh\",\"epoch\":1}");
+    r.pump(20);
+    v = lease_view(r);
+    ok("keep: shown as the client has them now (2, 5 and 6; 3 it hid itself)", v.mesh_on == 3 && v.mesh_off == 1);
+    ok("keep: no error", raw.events().find("\"ev\":\"error\"") == std::string::npos);
+    raw.send("{\"op\":\"set\",\"ref\":2,\"visible\":0}");
+    r.pump(20);
+    ok("keep: plain updates again", lease_view(r).mesh_on == 2);
+    r.pump(520);
+    raw.send("{\"op\":\"set\",\"ref\":2,\"visible\":1}");
+    raw.send("{\"op\":\"scene_refresh\",\"epoch\":2}");
+    r.pump(20);
+    ok("keep: caught up and answered in one read: shown at once", lease_view(r).mesh_on == 4 - 1);
+}
+
 /* A leasing client with no 3D composite past its lease: the deadline is
  * checked once and the loop does not wake every millisecond for it; a
  * composite made later, still unrenewed, is hidden as it comes, and a
@@ -7790,6 +7852,7 @@ int main()
     canvas_passes();
     scene_lease();
     scene_lease_quiet();
+    scene_keep();
     hud_handoff_with_scene();
     hud_turn_beside_shown_scene();
     lease_after_stall();

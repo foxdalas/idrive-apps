@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+The standalone HUD no longer flickers when the head unit is overloaded.
+Each time its app stood still for half a second the service hid the 3D
+scene and refused every update, so the app had to make the whole scene
+again; on a motorway on 25 Dec 2026 that happened 82 times in one drive,
+and making it again kept the unit overloaded. An app that says `scene_keep`
+in its hello now has its updates taken while the scene is hidden, and the
+same scene shows again with its next answer.
+
+The guarded HUD target:
+- waits up to 1 s, not 250 ms, for KOMBI to confirm the slot. On a loaded
+  unit the confirmation came 600 ms late: the HUD gave up the turn's place,
+  and BMW's speed-camera pop-up kept its own;
+- asks again when KOMBI leaves the navigation slots disabled and empty. The
+  HUD had stayed dark for 4 min 45 s;
+- is no longer hidden by the reduced layout the instrument cluster shows
+  for a Check Control message, such as the seat-belt reminder. KOMBI still
+  takes the HUD itself when it needs it;
+- stays on when a route ends, where it was dark for 2 s.
+
+The HUD's road recording no longer fills cluster-render.log. Not yet tried
+on a car.
+
 ## 0.11.15
 
 A stall of the standalone HUD past its 500 ms 3D lease could cost it its

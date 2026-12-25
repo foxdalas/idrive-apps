@@ -23,6 +23,10 @@ extern const char *log_name;
 int64_t now_ms();
 
 void log(char level, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+/* A line of a recording (the G65 HUD's opt-in road data, some ten a
+ * second): to stderr as log('I') does, never to the log file, whose bytes a
+ * second (below) it would take from every other line. */
+void log_record(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
 /* The last lines logged, kept for the control socket's owner (from any
  * thread). Appends lines after sequence number *seq to out and advances

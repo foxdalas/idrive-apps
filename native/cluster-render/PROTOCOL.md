@@ -248,7 +248,8 @@ integers separated by commas, each of 1 to 6 digits with an optional
 minus and written one way (no leading zero, no `-0`), the first 1 to 9,
 128 bytes at most. It logs one record every 140 ms at the soonest as
 `G65 geo16 <record>` and drops the rest, so at most 8 lines and about
-1.3 KB a second. The service does not interpret a record, and a refused
+1.3 KB a second. The three recording streams go to the service's journal and
+the log an attached control client reads, not to cluster-render.log. The service does not interpret a record, and a refused
 or dropped one affects neither the heartbeat nor the next record.
 
 An explicit HUD map or another app takes precedence over the standalone
@@ -277,7 +278,19 @@ map 3) may stay behind the granted turn. A repeated 0x01000210 event
 hides the turn immediately. While the navigation bank remains disabled
 and 0x323 remains confirmed, the renderer waits up to 250 ms for parking
 or unmapping before releasing. Duplicate events cannot extend that time.
-Warnings, calls, lists and unknown occupants still interrupt guidance.
+Calls, lists and unknown occupants still interrupt guidance. The cluster's
+reduced layouts (0x01000312, 0x01000314), which KOMBI shows beside a Check
+Control message such as the seat-belt reminder, do not: KOMBI keeps 0x323
+granted meanwhile, and disables it itself when it wants the HUD, which
+hides the turn at once.
+
+When the client's turn ends and the stock roadbook is gone from the HUD
+and the cluster alike, 0x323 is kept and the client's scene stays shown,
+without the settle below. KOMBI can also leave the navigation bank (0x300
+to 0x302) disabled and empty after a release, with nothing in 0x321 to
+0x323. That blocks a request for 5 s, then no longer. A request whose own
+0x323 row is not confirmed is made again after 5 s, and after twice as
+long each time it is missed again, up to 80 s.
 The input log pairs the typed camera state with a window sample.
 The values popup600, list251, other and none describe observed foreground
 slots. A shared popup600 does not identify a camera or a call. A log
@@ -333,6 +346,16 @@ within one long pass (one that compiles a scene's shaders). Only
 what one pass reads counts (a few megabytes at most); a renewal behind
 more than that is read a pass later, after the lapse. The 2500 ms
 heartbeat and the speed-test cover are judged before the read, as before.
+
+A client that also sends `scene_keep: 1` in hello, to a service whose reply
+has `scene_keep` 1, is refused nothing for the lapse. The composites are
+hidden and `scene_expired` is sent as above, but updates, new composites
+and frames are taken while the lease is held. A `visible` it sets meanwhile
+is kept for the refresh, and nothing of the 3D scene is drawn before it.
+The client brings its scene up to date and then sends `scene_refresh` with
+the epoch: the same scene shows again as last set, with nothing made
+again. It sends the refresh last, after the updates it depends on. Older
+services leave `scene_keep` out of the reply and refuse as above.
 
 If the lease lapses while the client has no 3D composite, nothing is
 hidden and no event is sent. The service checks once and sets no timer
@@ -427,8 +450,10 @@ reconnect, a grant followed by a bounce and a failed fetch. The turn
 stays transparent until the slot table shows our own 0x323 row at status
 2, map 1, and each occupant unmapped or parked (map 0 or 3). If the
 occupant has reported a map status callback before, a newer one must say
-the same. The limits of the roadbook offer apply: 1500 ms from the
-request and 250 ms from shown. A timeout, a refusal, a lost owner, a
+the same; that newer callback also stands for the row of a slot KOMBI has
+disabled but still reports as mapped. The limits of the roadbook offer
+apply: 2000 ms from the request and 1000 ms from shown. The reduced
+cluster layouts above count as a warning here. A timeout, a refusal, a lost owner, a
 warning, contradictory rows or the occupant returning to the foreground
 hides the turn, releases 0x323 and refuses the episode. A refused
 episode gives way exactly as with `over_stock: 0` until its occupant has

@@ -101,7 +101,7 @@ private:
         int64_t hud_deadline() const { return hud_alive_ms + (hud_moving ? 500 : 2500); }
         /* The lease of its 3D composites (PROTOCOL.md "3D lease"): renewed
          * by hud_alive and scene_refresh; lapsed, they are hidden
-         * (scene_held) and their updates refused until a scene_refresh
+         * (scene_held) and their updates refused (scene_keep: taken) until a scene_refresh
          * of the epoch the scene_expired event gave. */
         int64_t scene_ms = -1;
         uint32_t scene_epoch = 0;
@@ -111,6 +111,10 @@ private:
          * is hidden as it comes, expire_scene() after each read) */
         int64_t scene_quiet_at = -1;
         bool scene_lease = false;   /* its hello has scene_lease=1 */
+        /* its hello has scene_keep=1 too: while the lease is held its
+         * composites stay hidden and take their updates */
+        bool scene_keep = false;
+        bool scene_refuses() const { return scene_held && !scene_keep; }
         std::map<uint32_t, bool> scene_visible;   /* ref -> the visible the client set, while held */
         int64_t scene_deadline() const { return std::max(hud_alive_ms, scene_ms) + kSceneLeaseMs; }
         /* The test flag, renewed within kHudTestLeaseMs, on a live heartbeat. */
@@ -203,6 +207,10 @@ private:
     int64_t pass_ms_ = 0, pass_clock_ = 0;
     /* Hides a G65 HUD client's 3D composites once their lease lapses. */
     void expire_scene(Client &c, int64_t now_ms);
+    /* scene_keep: whatever a held client's messages made visible goes
+     * hidden again before anything is drawn; what it asked for is kept for
+     * the refresh. */
+    void hold_scene(Client &c);
     /* The client's layer is one of its 3D composites (Compositor::composite_3d()). */
     bool composite_3d(const Client &c, uint32_t id) const;
     /* The refusal an update gets while the 3D lease is held. */

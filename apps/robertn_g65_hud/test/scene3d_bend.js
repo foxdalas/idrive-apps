@@ -645,6 +645,38 @@ const posed = (c, d) => c.ops.filter((e, i) => e.o && e.o.ref === d.scene.poseVa
 const poseKeys = (run) => posed(run.c, run.d)
     .map((e) => ({ t: e.t, keys: preview.keysOf(e.o).split(' ').map((k) => { const [ms, v] = k.split(':'); return [+ms].concat(v.split(',').map(Number)); }) }));
 assert.ok(poseKeys(none).every((a) => a.keys.every((k) => k[4] === 0)), 'straight: bend 0 in every key');
+// A manoeuvre ahead: the camera's lane may follow the road the car leaves
+// (the left turn of 25 Dec 2026, 17:11:09, on a road that bent right).
+{
+    const right = { k: -0.007, c: 0, heading: -0.03, length: 40, at: 0 }, to = (dir, kind) => ({ kind: kind || 'turn', dir });
+    const left = Object.assign({}, right, { k: 0.007, heading: 0.03 });
+    assert.strictEqual(B.beforeTurn(null, to('LEFT'), 20), null);
+    for (const dir of ['LEFT', 'SLIGHT_LEFT', 'HARD_LEFT', 'UTURN_LEFT']) {
+        const s = B.beforeTurn(right, to(dir), 70);
+        assert.deepStrictEqual([B.arc(s) || 0, B.headingOf(s) || 0, s.at], [0, 0, 0], dir + ': not against the turn');
+        assert.strictEqual(B.beforeTurn(left, to(dir), 70), left, dir + ': the way it goes');
+    }
+    assert.strictEqual(B.arc(B.beforeTurn(left, to('RIGHT'), 20)), 0);
+    // A lane that only runs off against the turn, as when the car begins it.
+    assert.strictEqual(B.headingOf(B.beforeTurn(Object.assign({}, left, { heading: -0.05 }), to('LEFT'), 20)), 0);
+    assert.strictEqual(B.beforeTurn(right, to('LEFT'), B.TURN_NEAR + 1), right, 'further off the road is the route');
+    assert.strictEqual(B.beforeTurn(right, to('STRAIGHT_ON'), 20), right);
+    assert.strictEqual(B.beforeTurn(right, null, null), right, 'no route');
+    assert.strictEqual(B.beforeTurn(right, to('LEFT'), NaN), right, 'no distance');
+    const round = to('NONE', 'roundabout');
+    assert.strictEqual(B.arc(B.beforeTurn(left, round, B.ROUND_NEAR)), 0);
+    assert.strictEqual(B.beforeTurn(left, round, B.ROUND_NEAR + 1), left);
+    // Drawn: the bend goes back to straight on the way to the turn.
+    let now = 0;
+    const d = new Drive3D(preview.recorder(() => now), { info() {}, warn(m) { throw new Error(m); } });
+    d.ready();
+    const go = (end, metres) => { for (; now <= end; now += 50) d.frame(Object.assign({}, base, { stamp: now, bendRoad: true, turn: to('LEFT'),
+        metres, routing: true, geometry: { k: -0.007, c: 0, heading: 0, length: 60, at: now } }), now); };
+    go(4000, 300);
+    assert.ok(d.scene.state.bend < -0.006, 'right, with the road');
+    go(7000, 70);
+    assert.strictEqual(d.scene.state.bend, 0, 'straight before the left turn');
+}
 // A left bend arriving at 2 s, gone (invalid) at 6 s.
 const shapeAt = (t) => (t >= 2000 && t < 6000 ? { k: 0.006, c: 0, heading: 0.03, length: 90, at: t } : null);
 const bentRun = drive(12000, shapeAt);

@@ -215,6 +215,11 @@ are bounded to 0 through 65535. A missing or malformed set is ignored.
 Counters do not affect display decisions. The protocol does not need
 a target ID or any coordinates for these diagnostics.
 
+`scene` (`off`, `none`, `making`, `hidden` or `shown`) and `panels`
+(`images` or `moving`) say what the application has of its 3D scene and its
+moving 2D panels. They are only logged, with the same line, and only when
+both are among these.
+
 With **Record road data in logs** enabled, the standalone application can
 also include a `road16` batch on a 100 ms heartbeat. Each batch contains up
 to four semicolon-delimited numeric rows, capped at 850 bytes. Each row
@@ -305,7 +310,10 @@ including `set`, `uniform`, `part`, `part_set`, `transform`, `bind`,
 `animate`, `stop`, `link`, `text`, a mesh message, a new mesh layer or a
 layer in a canvas, a `canvas`, a `value`, and a value's `animate` or
 `stop`, and the pixels of an asset that one of the composites samples
-(a frame for it; an asset no composite samples takes its frames). Each
+(a frame for it; an asset no composite samples takes its frames). A `bind`
+of an asset to a layer that is no 3D composite is taken. What names a layer
+the client does not have is refused the same way, because that layer may
+have been refused a moment before. Each
 refusal is an error that names the epoch. Updates that the
 client queued before it saw the event are therefore rejected rather than
 shown late. `drop` is still taken. `hud_alive` keeps the client's claim

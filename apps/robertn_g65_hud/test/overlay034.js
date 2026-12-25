@@ -260,6 +260,26 @@ for (const how of ['refused', 'late', 'error']) {
     assert(h.last('turn').equals(h.hud.art.turn(h.hud.programme.turn, true)), how + ': the turn as an image');
     assert(h.hud.pictures.has('row'), how + ': and its lanes');
     assert(!h.hud.failed, how + ': the HUD goes on');
+    // Made again after 5 s, then 10 s; the third failure is the last word.
+    if (how === 'refused') {
+        for (const [s, next] of [[5, B], [10, C]]) {
+            h.run(s * 1000);
+            h.nav.show = Object.assign({}, h.nav.show, { dist: '200' });
+            h.run(1000);
+            assert(h.hud.overlay.failed, 'the image of a step on the display stays');
+            h.nav.show = Object.assign({}, next, { lanes: { lanes: [L('LEFT'), L('RIGHT', true)], rec: 1, ccp: 0 } });
+            h.run(1000);
+            assert(h.hud.overlay.able && h.hud.overlay.visible, 'moving again with the next step after ' + s + ' s');
+            assert(!h.hud.pictures.has('row'), 'its lanes with it');
+            h.client.emit('refused', 'layer', h.hud.overlay.first.slots[0].ref, 'too many layers');
+            h.run(100);
+            assert(h.hud.overlay.failed);
+        }
+        h.run(120000);
+        h.nav.show = Object.assign({}, A);
+        h.run(1000);
+        assert(h.hud.overlay.failed, 'three failures: images until the renderer connects again');
+    }
     h.ctx.cleanup();
 }
 // At rest the display shows what the images would.

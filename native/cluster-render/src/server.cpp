@@ -602,6 +602,14 @@ void Server::expire_hud(Client &c, int64_t now_ms, bool release)
 
 bool Server::composite_3d(const Client &c, uint32_t id) const { return comp_->composite_3d(c.id, id); }
 
+/* A bind that would make a 3D composite of its layer: to a canvas, or to
+ * nothing the client has (a canvas refused while the lease is held). */
+bool Server::binds_canvas(const Client &c, const cr::Json &j) const
+{
+    const auto a = c.assets.find((uint32_t)std::strtoul(str(j, "asset").c_str(), nullptr, 10));
+    return a == c.assets.end() || !comp_->asset(c.id, a->second);
+}
+
 void Server::expire_scene(Client &c, int64_t now_ms)
 {
     if (!c.scene_lease || c.hud_alive_ms < 0 || c.parked || c.closing || c.scene_held ||
@@ -1250,8 +1258,20 @@ void Server::send(Client &c, const std::string &json)
     write_client(c);
 }
 
+/* What the HUD app is refused, for the log: its own does not leave the
+ * head unit. Not the lapsed lease's, logged when it lapses. */
+void Server::log_refused(Client &c, const std::string &op, uint32_t ref, const std::string &why)
+{
+    if (c.hud_alive_ms < 0 || c.hud_refused >= kHudRefusedLines || why.compare(0, 19, "the 3D lease lapsed") == 0)
+        return;
+    c.hud_refused++;
+    log_warn("G65 HUD: refused %s of ref %u: %s (client %llu)%s", op.c_str(), ref, why.c_str(),
+             (unsigned long long)c.id, c.hud_refused == kHudRefusedLines ? "; no more of these are logged" : "");
+}
+
 void Server::error(Client &c, const std::string &op, uint32_t ref, const std::string &why)
 {
+    log_refused(c, op, ref, why);
     send(c, cr::json_object({{"ev", cr::json_quote("error")},
                              {"op", cr::json_quote(op)},
                              {"ref", std::to_string(ref)},
@@ -1752,6 +1772,12 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
                     }
                     lanes += counts;
                 }
+                // What of the app's own pictures it has given up or waits
+                // for (0.6.9): the 3D scene, and its moving 2D panels.
+                const std::string made = str(j, "scene"), panels = str(j, "panels");
+                if (c.hud_split && known(made, {"off", "none", "making", "hidden", "shown"}) &&
+                    known(panels, {"images", "moving"}))
+                    lanes += " scene=" + made + " panels=" + panels;
                 // Record the simultaneous window and typed camera state.
                 // A shared 600 container does not identify its contents.
                 lanes += std::string(" window=") + slots_->hud_window();
@@ -1986,10 +2012,14 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
         return;
     }
     if (!l) {
-        error(c, op, ref, "no such layer");
+        /* While the lease is held a layer the client does not have may be
+         * one just refused for it, so what follows for it is as stale, not
+         * a mistake: the client makes both again once it has answered. */
+        if (op == "drop" || !scene_stale(c, op, ref))
+            error(c, op, ref, "no such layer");
         return;
     }
-    if (op != "drop" && (op == "bind" || composite_3d(c, it->second)) && c.scene_held) {
+    if (op != "drop" && c.scene_held && (composite_3d(c, it->second) || (op == "bind" && binds_canvas(c, j)))) {
         const std::string why =
             "the 3D lease lapsed: refused until scene_refresh with epoch " + std::to_string(c.scene_epoch);
         double part_d = 0;
@@ -2993,12 +3023,12 @@ void Server::on_mesh(Client &c, const char *body, size_t n, int64_t now_ms)
         return;
     }
     auto it = c.refs.find(h.ref);
+    if (scene_stale(c, "mesh", h.ref))
+        return;
     if (it == c.refs.end()) {
         error(c, "mesh", h.ref, "no such layer");
         return;
     }
-    if (scene_stale(c, "mesh", h.ref))
-        return;
     MeshData d;
     d.vertices = h.vertices;
     floats_le(h.position, (size_t)h.vertices * 3, &d.position);

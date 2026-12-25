@@ -239,6 +239,33 @@ assert.strictEqual(new Set(c.retired).size, made, 'refs retired');
     dd.frame(base, 200);
     assert(dd.built, 'made again on a new connection');
 }
+// A failure is not the last word: made again 5 s later, then 10 s; the
+// third in a row is. A minute on the display starts the count over.
+{
+    const rc = preview.recorder(() => 0);
+    const dd = new Drive3D(rc, { info() {}, warn() {} });
+    const refuse = () => rc.emit('scene_refused', 'part', dd.scene.ribbon.layer.ref, 'a passing trouble');
+    const run = (from, to) => { for (let t = from; t <= to; t += 50) dd.frame(base, t); };
+    dd.ready();
+    dd.frame(base, 0);
+    refuse();
+    run(50, 5000);
+    assert(!dd.built && dd.state === 'off');
+    run(5050, 5100);
+    assert(dd.built, 'made again after 5 s');
+    refuse();
+    run(5150, 15100);
+    assert(!dd.built);
+    run(15150, 15200);
+    assert(dd.built, 'made again after 10 s');
+    dd.accepted = true;
+    run(15250, 75300);
+    assert.strictEqual(dd.fails, 0, 'a minute shown');
+    for (const wait of [5000, 10000]) { refuse(); run(100000, 100000 + wait); assert(dd.built, 'after ' + wait); }
+    refuse();
+    run(200000, 260000);
+    assert(!dd.built, 'three in a row: off until the renderer connects again');
+}
 // A write backlog: the scene is dropped behind its stand-in and made
 // again after 5 s; only then does the stand-in go.
 {

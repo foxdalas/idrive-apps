@@ -25,7 +25,7 @@ function test(){
     const Projection = require('../package/javascript/projection');
     const trace = new Trace(), batches = [];
     const pulse = { programme:{state:'context'}, sources:{traffic:{trace,active:true,counts:{}}},
-        directions:{laneStatus:()=>({}),cameraStatus:()=>'off'},client:{g65:true,
+        drive3d:{state:'none'},overlay:{able:true},directions:{laneStatus:()=>({}),cameraStatus:()=>'off'},client:{g65:true,
             heartbeat:(q,s,m,t,c,f)=>batches.push(f.road16)} };
     for (const ms of [0,50,100,150]) {
         trace.lines.push(String(ms));

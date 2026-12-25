@@ -126,6 +126,7 @@ private:
         int64_t hud_curve_ms = -1;
         int64_t hud_geo_ms = -1;
         int64_t hud_log_ms = -1;
+        unsigned hud_refused = 0;   /* its refusals logged */
         RecvBuffer in;
         std::string out;
         size_t out_off = 0;
@@ -191,6 +192,9 @@ private:
      * heartbeat holds: otherwise it is removed at once. */
     void expire_cover(Client &c, int64_t now_ms);
     static const int64_t kSceneLeaseMs = 500;
+    static const unsigned kHudRefusedLines = 20;
+    void log_refused(Client &c, const std::string &op, uint32_t ref, const std::string &why);
+    bool binds_canvas(const Client &c, const cr::Json &j) const;
     /* When the message at hand is read: the pass's now_ms plus what the
      * pass has taken so far. A pass that compiles a scene's shaders takes
      * longer than the 3D lease; a renewal it reads at its end is not as old

@@ -165,7 +165,7 @@ function guidance(turn, metres) {
 }
 
 // After a renderer write backlog the scene is made again no sooner than this.
-const RETRY_MS = 5000, ID_LINES = 12, BEND_LOG_MS = 10000, BEND_LINES = 40, LINE_LINES = 60;
+const RETRY_MS = 5000, FAIL_TRIES = 3, HEALTHY_MS = 60000, ID_LINES = 12, BEND_LOG_MS = 10000, BEND_LINES = 40, LINE_LINES = 60;
 const CLEANUP_MS = 200, CLEANUP_TRIES = 3;
 
 const typesOf = (l) => [l.left, l.right, l.nextLeft, l.nextRight].join();
@@ -195,6 +195,9 @@ class Drive3D {
         this.roadLines = null;
         this.lineLines = 0;
         this.off = null;
+        // After a failure: since when, and how many in a row (_again).
+        this.offAt = this.upAt = null;
+        this.fails = 0;
         this.retryAt = 0;
         this.expired = null;
         this.awaitFresh = null;
@@ -238,6 +241,8 @@ class Drive3D {
     get present() { return !!(this.built && this.wanted); }
     get up() { return this.present && this.accepted; }
     get shown() { return this.up && this.type !== 'EMPTY'; }
+    // For the renderer's log (Projection._heartbeat).
+    get state() { return this.off ? 'off' : this.up ? 'shown' : this.built ? 'hidden' : this.making ? 'making' : 'none'; }
     reset() {
         this.built = false;
         this.wanted = false;
@@ -272,6 +277,7 @@ class Drive3D {
     _step(job) {
         while (this.job === job) {
             let done = true;
+            if (this.making && this.client.renew) this.client.renew();
             this.stepping = true;
             try {
                 done = job.next().done;
@@ -315,6 +321,8 @@ class Drive3D {
         this.connected = true;
         this.warmed = false;
         this.off = null;
+        this.offAt = this.upAt = null;
+        this.fails = 0;
         this.retryAt = 0;
     }
     // Renderer gone: its objects went with the connection.
@@ -329,16 +337,19 @@ class Drive3D {
         this.scene.adapter.reset();
         this.reset();
     }
-    // Something in the 3D scene failed: drop it, log why, and leave it off
-    // until the renderer connects again. Only the 3D scene stops.
     // The scene's state in the exported HUD log (hud_log.js "scene"):
     // the app's own warnings stay in its private log.
     _event(name) {
         if (this.log && this.log.event) this.log.event('scene.' + name);
     }
+    // Something in the 3D scene failed: drop it, log why, and make it again
+    // after a while; what fails FAIL_TRIES times in a row stays off until
+    // the renderer connects again. Only the 3D scene stops.
     fail(why) {
         if (this.off) return;
         this.off = why;
+        this.offAt = this.upAt = null;
+        this.fails++;
         this.log.warn('3D scene off: ' + why);
         this._event(/^the renderer refused/.test(why) ? 'refused' : 'error');
         this._stop();
@@ -526,11 +537,27 @@ class Drive3D {
             return false;
         }
     }
+    // Whether a scene that failed may be made again: 5 s after the first
+    // failure, 10 s after the second. One shown for a minute starts over.
+    _again(now) {
+        if (!this.off) {
+            if (!this.up) this.upAt = null;
+            else if (this.upAt === null) this.upAt = now;
+            else if (this.fails && now - this.upAt >= HEALTHY_MS) this.fails = 0;
+            return true;
+        }
+        if (this.fails >= FAIL_TRIES) return false;
+        if (this.offAt === null) this.offAt = now;
+        if (now - this.offAt < RETRY_MS * this.fails) return false;
+        this.log.warn('3D scene: made again after a failure (' + this.fails + ' of ' + FAIL_TRIES + ')');
+        this.off = this.offAt = null;
+        return true;
+    }
     _frame(i, now) {
         if (this.expired !== null && this.expired !== undefined) this._resume();
         if (this.cleanup && !this._cleanup(now)) return;
         if (!i.active || !this.connected) return this._teardown();
-        if (this.off) return;
+        if (!this._again(now)) return;
         // A write backlog the renderer has not taken: the scene's state on
         // the renderer is unknown, so it goes and is made again later.
         if (this.scene.adapter.lost) {

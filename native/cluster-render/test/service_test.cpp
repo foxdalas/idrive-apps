@@ -5012,6 +5012,18 @@ static void scene_lease()
     raw.send("{\"op\":\"layer\",\"ref\":6,\"target\":\"hud\",\"kind\":\"mesh\",\"w\":800,\"h\":240}");
     raw.send("{\"op\":\"canvas\",\"ref\":7,\"target\":\"hud\",\"w\":100,\"h\":100}");
     raw.send_message(mesh_body(3, 1, 3, 3, 0, std::string(36 + 6, '\0')));
+    /* what follows for the layer just refused is as stale as it is */
+    raw.send("{\"op\":\"part\",\"ref\":6,\"part\":1,\"vs\":\"v\",\"fs\":\"f\"}");
+    raw.send("{\"op\":\"uniform\",\"ref\":6,\"part\":1,\"name\":\"u_k\",\"v\":\"1\"}");
+    raw.send_message(mesh_body(6, 1, 3, 3, 0, std::string(36 + 6, '\0')));
+    /* a flat layer made meanwhile takes its sheet, and no canvas */
+    raw.send("{\"op\":\"asset\",\"ref\":20,\"target\":\"hud\",\"w\":8,\"h\":8}");
+    raw.send("{\"op\":\"layer\",\"ref\":21,\"target\":\"hud\",\"kind\":\"effect\",\"w\":8,\"h\":8,"
+             "\"fs\":\"#version 100\\nprecision mediump float;uniform sampler2D u_sheet;uniform sampler2D u_canvas;"
+             "varying vec2 v_uv;void main(){gl_FragColor=texture2D(u_sheet,v_uv)+texture2D(u_canvas,v_uv);}\"}");
+    raw.send("{\"op\":\"bind\",\"ref\":21,\"sampler\":\"u_sheet\",\"asset\":20}");
+    raw.send("{\"op\":\"bind\",\"ref\":21,\"sampler\":\"u_canvas\",\"asset\":1}");
+    raw.send("{\"op\":\"bind\",\"ref\":21,\"sampler\":\"u_canvas\",\"asset\":7}");
     raw.send("{\"op\":\"hud_alive\"}");
     raw.send("{\"op\":\"scene_refresh\"}");
     raw.send("{\"op\":\"scene_refresh\",\"epoch\":0}");
@@ -5020,7 +5032,12 @@ static void scene_lease()
     std::string ev = raw.events();
     v = lease_view(r);
     ok("lease: stale updates refused, each told",
-       count_of(ev, "the 3D lease lapsed: refused until scene_refresh with epoch 1") == 6);
+       count_of(ev, "the 3D lease lapsed: refused until scene_refresh with epoch 1") == 11);
+    ok("lease: what follows a refused layer is stale, not unknown", ev.find("no such") == std::string::npos);
+    ok("lease: a flat layer's sheet is bound, a canvas is not", count_of(ev, "\"op\":\"bind\",\"ref\":21") == 2);
+    raw.send("{\"op\":\"drop\",\"ref\":21}");
+    raw.send("{\"op\":\"drop\",\"ref\":20}");
+    r.pump(5);
     ok("lease: a refresh without the epoch, or an older one, refused",
        count_of(ev, "\"op\":\"scene_refresh\",\"ref\":0,\"reason\":\"stale: the lease lapsed at epoch 1") == 2);
     ok("lease: nothing stale shown or made", v.mesh_on == 0 && v.mesh_off == 3 &&

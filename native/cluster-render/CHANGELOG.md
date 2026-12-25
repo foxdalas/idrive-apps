@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+A stall of the standalone HUD past its 500 ms 3D lease could cost it its
+graphics for the rest of the drive. While the lapse waited for its answer
+the service refused every `bind`, also of flat layers that have nothing to
+do with the 3D scene, and answered whatever followed for a layer it had
+just refused with "no such layer", which reads like a defect. A flat
+layer's sheet is now bound, and what follows for a refused layer is refused
+for the lapse as well.
+
+The log names the first 20 refusals of each HUD connection, and the HUD's
+input line says whether its 3D scene and moving panels are up (`scene=`,
+`panels=`). Not yet tried on a car.
+
 ## 0.11.14
 
 Experimental, off unless an app asks: a canvas can choose the lighter way

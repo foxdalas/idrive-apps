@@ -32,7 +32,7 @@ const X = (g65) => g65 - 180, MID = 25;
 // G65 x: the speed's centre, the unit's start, the right edge of the set
 // speed's box, and of the sign without and with that box.
 const AT = { speed: X(400), unit: X(458), set: X(341), sign: X(335), signBeside: X(236) };
-const SIGN = 46, ICON = 32, RETRY_MS = 5000;
+const SIGN = 46, ICON = 32, RETRY_MS = 5000, FAIL_TRIES = 3;
 // In dp: a leading and a trailing 1, and the gap between digits.
 const DIGITS = { speed: [1.3, -0.4, 0.7], set: [1.8, -0.4, 0.325], sign: [0.5, 0, 0.5] };
 const PART = { speed: 1, unit: 2, icon: 3, gauge: 4, set: 5, disc: 6, sign: 7 };
@@ -189,6 +189,7 @@ class DockRow {
         this.event = event || (() => {});
         this.adapter = new Adapter(client, log, 'dock');
         this.off = null;
+        this.fails = 0;
         this.retryAt = 0;
         this.lapsed = false;
         this._reset();
@@ -212,6 +213,7 @@ class DockRow {
     }
     ready() {
         this.off = null;
+        this.fails = 0;
         this.retryAt = 0;
         this.lapsed = false;
     }
@@ -220,10 +222,13 @@ class DockRow {
         this.adapter.reset();
         this._reset();
     }
-    // Only the row stops, until the renderer connects again.
+    // Only the row stops: made again after a while, and after FAIL_TRIES
+    // failures not until the renderer connects again.
     fail(why, name) {
         if (this.off) return;
         this.off = why;
+        this.offAt = null;
+        this.fails++;
         this.log.warn('dock row off: ' + why);
         this.event(name || 'error');
         this.drop();
@@ -256,6 +261,10 @@ class DockRow {
         }
     }
     _frame(i, now) {
+        if (this.off && this.fails < FAIL_TRIES) {
+            if (this.offAt === null) this.offAt = now;
+            else if (now - this.offAt >= RETRY_MS * this.fails) this.off = null;
+        }
         if (this.adapter.lost) {
             this.log.warn('dock row dropped: the renderer is not taking writes');
             this.retryAt = now + RETRY_MS;

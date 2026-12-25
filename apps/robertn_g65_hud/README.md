@@ -807,7 +807,20 @@ scene, answers with the lapse's epoch and `discard: 1` (the renderer
 leaves what it hid hidden, so no write of ours that arrives later can
 find the old scene shown), and makes the scene again only while the
 projection draws and from a sample newer than the last one drawn, at the
-scene type it had. Refusals for the lapse are not counted as failures.
+scene type it had. Refusals for the lapse, and any other until it is
+answered, are not counted as failures; a flat layer's sheet refused
+meanwhile (renderers before 0.11.15) is bound again after the answer.
+So that a slow tick does not cause a lapse, the heartbeat leaves before
+the tick's pictures are drawn, and the lease is renewed again after them
+and between the steps of the making.
+
+Any other refusal or error takes away only what it hit: the 3D scene, the
+moving 2D panels (the turn is an image at rest meanwhile) or the dock row.
+Each is made again 5 s later, then 10 s; the third failure in a row leaves
+it off until the renderer connects again, and a minute without one starts
+the count over for the scene and the panels. The panels come back only
+with the next step, so that the image on the display does not blink. Each
+heartbeat names what is up (`scene`, `panels`), for the renderer's log.
 
 The renderer counts our turn as a HUD hand-off only while the HUD holds
 no other layer of ours; a change of that, while shown, gives the HUD up to

@@ -485,6 +485,10 @@ class Projection {
             // Check the lease BEFORE a frame write, even on continuous data.
             this._speedGate(p);
             this._heartbeat(now);
+            // It leaves now, not after the pictures drawn below: a turn's
+            // first ones took half a second on a loaded head unit, and the
+            // renderer hid the 3D scene meanwhile (25 Dec 2026, 16:20:37).
+            if (this.client.flush) this.client.flush();
             if (this.load) this.load.mark();
             if (p.state === 'turn') {
                 const r = this.resumeRoute;
@@ -495,6 +499,7 @@ class Projection {
             }
             if (!['warning','waiting-alerts'].includes(p.state)) this.resumeRoute = null;
             this.dockRow.settle();
+            if (this.client.renew) this.client.renew();
             if (this.load) this.load.mark();
             this._scene3d(p, now);
             if (this.load) this.load.mark();
@@ -625,6 +630,9 @@ class Projection {
             now - this.pulsed < (moving || this.drive3d.wanted || this.sources.traffic.trace || this.client.hudTest ? 100 : 500)) return;
         const traffic = this.sources.traffic;
         const fields = Object.assign({}, this.directions.laneStatus());
+        // For the renderer's log, the only one that leaves the head unit.
+        fields.scene = this.drive3d.state;
+        fields.panels = this.overlay.able ? 'moving' : 'images';
         if (traffic.active) {
             for (const name of Object.keys(traffic.counts)) fields[name] = Math.min(65535, traffic.counts[name]);
         }
@@ -663,6 +671,10 @@ class Projection {
         const key = m.kind === 'calculating' ? 'calculating/' + m.beat :
             navKey(m.lanes ? Object.assign({}, m, { lanes: null }) : m) + '/' + street + '/' + JSON.stringify(signs.map((s) => s && s.icons.map((i) => i.key)));
         const lanes = this._lanes(m), laneKey = lanes ? JSON.stringify(lanes) : '';
+        // Not on a mere change of the distance: the step's image stays up.
+        const step = motion.step(m);
+        if (!this.pictures.has('turn') || this.turnStep !== step) over.again(now);
+        this.turnStep = step;
         const pic = this._picture('turn', TURN, over.able ? 'overlay' : key,
             () => (over.able ? Buffer.alloc(TURN.w * TURN.h * 4) : this.art.turn(m, street, signs)));
         if (over.able) {

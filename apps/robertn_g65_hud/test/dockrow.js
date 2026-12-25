@@ -148,11 +148,20 @@ assert(ROW.x >= 0 && ROW.x + ROW.w <= 520);
     r.c.on('scene_refused', () => scene.push(1));
     r.c.emit('dock_refused', 'part', 5, 'no');
     assert.deepStrictEqual([r.row.layer, r.row.unable(), scene.length, r.go(6000, v)], [null, 'left out by the renderer', 0, []]);
+    // Made again after 5 s, then 10 s; the third failure is the last word.
+    assert.deepStrictEqual(r.go(10950, v), []);
+    assert(r.go(11000, v).length && r.row.layer, 'made again');
+    r.c.emit('dock_refused', 'part', 5, 'no');
+    r.go(11050, v);
+    assert.deepStrictEqual(r.go(21000, v), []);
+    assert(r.go(21050, v).length && r.row.layer, 'and again');
+    r.c.emit('dock_refused', 'part', 5, 'no');
+    for (const t of [21100, 60000, 200000]) assert.deepStrictEqual(r.go(t, v), []);
     r.row.disconnected();
     r.row.ready();
-    assert(r.go(6100, v).length);
+    assert(r.go(200100, v).length);
     r.c.lease = 0;
-    assert(r.go(6200, v).every((o) => o.op === 'drop'), 'never without the lease');
+    assert(r.go(200200, v).every((o) => o.op === 'drop'), 'never without the lease');
     for (const e of r.events) assert(valid('dockrow.' + e), e);
 }
 // The client names the row's events apart from the 3D scene's.

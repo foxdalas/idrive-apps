@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.12
+
 The standalone HUD's 3D scene no longer has to vanish and be made again
 when the service itself was slow. A renewal of its 3D lease was given the
 time at which the service's pass began, so in a pass longer than the 500 ms

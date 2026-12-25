@@ -44,8 +44,8 @@ for cruise control with its icon, and the speed limit, with the G65's
 animations. It stands right above BMW's own speed, which stays, so trust
 that one. Whether a car sends an app these numbers is not known yet. What is
 missing, old or unclear is left out at once, and the status line says what
-that is. It never asks for the HUD by itself, and goes at once, like the
-road view, when the car asks you to take over. Not yet tested on a car.
+that is. It never asks for the HUD by itself. While it is on, everything
+of ours goes at once when the car asks you to take over. Not yet tested on a car.
 
 The 3D road view now draws the painted lane lines, as the G65 does:
 dashed, solid and double lines, kerbs and road edges. Dashes come towards

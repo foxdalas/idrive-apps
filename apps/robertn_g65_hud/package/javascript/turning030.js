@@ -87,7 +87,7 @@ class Signal {
         this.gaps++;
         const m = this.read(raw);
         const news = m.round ? this.alive.take(m.count, now) && this.alive.running :
-            m.count !== null && sequence(this.counters, 'n', m.count, now) === 'new';
+            m.count !== null && sequence(this.counters, 'n', m.count, now, true) === 'new';
         this.q = m.q;
         if (!m.ok) this.v = null;
         else if (news) { this.v = m.v; this.at = now; }

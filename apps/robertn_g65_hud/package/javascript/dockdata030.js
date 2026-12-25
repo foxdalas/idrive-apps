@@ -27,7 +27,7 @@
 // requested speed false means km/h, and whether displaySpeedLimit is the
 // number or an index of 5 km/h steps (see limitOf). The CRC is not
 // checked: its profile is not known.
-const { decoder, sequence, COUNTER_MOD } = require('./drivingview030');
+const { decoder, sequence, ahead, after, COUNTER_MOD, COUNTER_RELEARN, SEQ_GAP_MS } = require('./drivingview030');
 
 const IFACE = { speed: 'de.bmw.dass.driverassistanceapplications.StatusDisplayXADAndSpeed',
     signs: 'de.bmw.dass.driverassistanceapplications.TrafficSignDisplayControl' };
@@ -38,6 +38,9 @@ const LEASE = { speed: 600, cruise: 1000 };
 // The app stood still this long: what it reads next may have waited in a
 // queue, so nothing counts until SETTLE_MS of fresh reading later.
 const STALL_MS = 400, SETTLE_MS = 300;
+// A takeover request ends with a message later than it. A provider that
+// started again counts from below: then it takes this many in a row.
+const CLEAR_RUN = 64;
 const LOG_LIMIT = 8;
 
 const UNIT = decoder(['UNIT_KMH', 'UNIT_MPH']);
@@ -68,14 +71,19 @@ function speedOf(v) {
 // { state: 'standby' | 'active', value, unit, icon: 'acc' | 'sld', auto }.
 // Only a function that is certain has an icon, and without one there is
 // nothing: DISP_XCC names no function we know, HDC has no set speed here.
-function cruiseOf(v) {
+function cruiseCodes(v) {
     const x = v.dispXCC, l = v.dispSLD, r = v.dispRequestedSpeed;
     if (v.invalidFlag !== 0 || !object(x) || !object(l) || !object(r)) return null;
+    const c = { status: REQUESTED(r.dispRequestedSpeedStatus), xcc: XCC(x.dispXCCStatus), sld: SLD(l.dispSLDStatus),
+        func: ACTIVE(v.activeFuncLongitudinal), hdc: HDC(v.DispHDC), sla: SLA(v.StatusSLA) };
+    return Object.keys(c).some((k) => c[k] < 0) ? null : c;
+}
+function cruiseOf(v) {
+    const c = cruiseCodes(v), r = v.dispRequestedSpeed;
+    if (!c) return null;
     // BMW asks the driver to take over: its own warning, nothing of ours.
-    if (x.driverTakeOverRequest !== false) return null;
-    const status = REQUESTED(r.dispRequestedSpeedStatus), xcc = XCC(x.dispXCCStatus), sld = SLD(l.dispSLDStatus);
-    const func = ACTIVE(v.activeFuncLongitudinal), hdc = HDC(v.DispHDC), sla = SLA(v.StatusSLA);
-    if (status < 0 || xcc < 0 || sld < 0 || func < 0 || hdc < 0 || sla < 0) return null;
+    if (v.dispXCC.driverTakeOverRequest !== false) return null;
+    const { status, xcc, sld, func, hdc, sla } = c;
     if (status === 0) return { state: 'none' };
     if (xcc === 2 || hdc > 0 || func === 2) return null;
     let icon = null;
@@ -125,7 +133,7 @@ class DockData030 {
         // By field: 'no signal', 'not valid' or '' (a message that counts).
         this.state = { speed: 'no signal', cruise: 'no signal', limit: 'no signal' };
         this.alive = -Infinity;
-        this.takeover = false;
+        this.takeover = null;
         this.viewed = null;
         this.settled = -Infinity;
     }
@@ -147,7 +155,7 @@ class DockData030 {
             this.values[k] = null;
             this.counters[k] = undefined;
             this.state[k] = 'no signal';
-            if (k === 'cruise') { this.alive = -Infinity; this.takeover = false; }
+            if (k === 'cruise') { this.alive = -Infinity; this.takeover = null; }
         }
     }
     // Codes only, for a drive to calibrate them: never a speed.
@@ -172,19 +180,20 @@ class DockData030 {
             return;
         }
         // The car asks the driver to take over. Any message that is not an
-        // old one can say so, a new valid one alone ends it: silence, or one
-        // that cannot be read, does not.
+        // old one can say so; only a whole, valid one later than it ends it.
         const asks = kind === 'cruise' && object(v) && object(v.dispXCC) ? v.dispXCC.driverTakeOverRequest : null;
         if (!counted(v)) {
-            if (asks === true) this.takeover = true;
+            if (asks === true) this._asked(null);
             this.values[kind] = null;
             this.state[kind] = 'not valid';
             return;
         }
-        const take = sequence(this.counters, kind, v.counter, now);
-        if (asks === true && (take === 'new' || take === 'learn')) this.takeover = true;
+        const take = sequence(this.counters, kind, v.counter, now, true);
+        // From a provider that started again too: three in a row are enough
+        // for this, however many its numbers take.
+        if (asks === true && take !== 'dup' && (take !== 'old' || this.counters[kind].altN >= COUNTER_RELEARN)) this._asked(v.counter);
         if (take !== 'new') return;
-        if (asks === false && v.invalidFlag === 0) this.takeover = false;
+        if (asks === false && this.takeover && cruiseCodes(v)) this._unasked(v.counter, now);
         if (kind === 'cruise') this.alive = now;
         const d = kind === 'speed' ? speedOf(v) : cruiseOf(v);
         if (kind === 'speed') this._note(kind, [v.unitSpeed, typeof v.displayedValueSpeed, Number.isInteger(v.displayedValueSpeed), !!d]);
@@ -196,8 +205,27 @@ class DockData030 {
         this.values[kind] = d && Object.assign(d, { at: now });
         this.state[kind] = d ? '' : 'not valid';
     }
+    // The request's mark: its counter, or without one the last known, or
+    // null. It has a life of its own: what the sequence takes for new after
+    // a pause or a restart may still be older than the request.
+    _asked(counter) {
+        const t = this.takeover, w = this.counters.cruise, c = counter !== null ? counter : w ? w.c : null;
+        if (!t) this.takeover = { mark: c, last: null, n: 0, at: 0 };
+        else {
+            if (c !== null && (t.mark === null || after(c, t.mark))) t.mark = c;
+            t.n = 0;
+        }
+    }
+    _unasked(c, now) {
+        const t = this.takeover;
+        if (t.mark !== null && after(c, t.mark)) { this.takeover = null; return; }
+        t.n = t.n && ahead(c, t.last) && now >= t.at && now - t.at < SEQ_GAP_MS ? t.n + 1 : 1;
+        t.last = c;
+        t.at = now;
+        if (t.n >= CLEAR_RUN) this.takeover = null;
+    }
     /** BMW asks the driver to take over: its warning, nothing of ours. */
-    warning() { return this.active && this.takeover; }
+    warning() { return this.active && this.takeover !== null; }
     _fresh(kind, now) {
         const v = this.values[kind];
         if (!v) return null;
@@ -239,4 +267,4 @@ class DockData030 {
         return { speed, cruise, limit, why };
     }
 }
-module.exports = { DockData030, IFACE, FIELD, LEASE, STALL_MS, SETTLE_MS, speedOf, cruiseOf, limitOf };
+module.exports = { DockData030, CLEAR_RUN, IFACE, FIELD, LEASE, STALL_MS, SETTLE_MS, speedOf, cruiseOf, limitOf };

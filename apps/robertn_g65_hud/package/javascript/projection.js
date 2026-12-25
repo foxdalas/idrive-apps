@@ -61,6 +61,9 @@ function decision(hud) {
     const block = hud.sources.block();
     if (block) return { state: block };
     if (hud.claimBy) return { state: 'busy' };
+    // The car asks the driver to take over: nothing of ours at all. Not in
+    // block(), which would end the subscription that says when it is over.
+    if (hud.sources.dock && hud.sources.dock.warning()) return { state: 'warning' };
     const nav = hud.directions;
     const mode = hud.setting('navDirections');
     let road = hud.setting('roadView') && hud.sources.traffic.view(hud.setting('motion'), true) || null;

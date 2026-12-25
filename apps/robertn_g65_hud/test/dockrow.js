@@ -173,6 +173,8 @@ assert(ROW.x >= 0 && ROW.x + ROW.w <= 520);
 {
     const h = harness({ roadView: false, positionMarker: true }), { hud, client } = h, seen = [];
     Object.assign(client, { caps: preview.recorder(() => 0).caps, lease: 500, expiredEpoch: null, send: () => true, sendBinary: () => true });
+    new (require('./overlay_glass').Glass)(client, () => h.clock.now);
+    client.partSet = undefined;   // the scene's own way past this fake
     // The scene is made in this turn of the event loop.
     hud.drive3d.later = null;
     hud.drive3d.ready();
@@ -213,13 +215,27 @@ assert(ROW.x >= 0 && ROW.x + ROW.w <= 520);
     drive(2);
     assert(hud.dockRow.layer);
     // The car asks the driver to take over.
-    const xcc = (over) => dock()[1].handlers.displayDriverAssistanceLongitudinal({ counter: ++n, invalidFlag: 0, dispXCC: { driverTakeOverRequest: over } });
-    xcc(true); xcc(true);
-    drive(1);
-    assert.strictEqual(hud.dockRow.layer, null, 'a takeover request');
-    xcc(false);
-    drive(2);
-    assert(hud.dockRow.layer);
+    const xcc = (over) => dock()[1].handlers.displayDriverAssistanceLongitudinal({ counter: ++n, invalidFlag: 0, activeFuncLongitudinal: 0, valueRequestedSpeed: 0,
+        dispXCC: { dispXCCStatus: 0, driverTakeOverRequest: over }, dispSLD: { dispSLDStatus: 0 }, dispRequestedSpeed: { dispRequestedSpeedStatus: 0 }, StatusSLA: 0, DispHDC: 0 });
+    const TURN = { kind: 'turn', dir: 'RIGHT', dist: '300', unit: 'm', road: 'A', routeEpoch: 1, src: 'events', uid: 2 };
+    for (const turn of [null, TURN]) {
+        h.nav.show = turn;
+        drive(4);
+        assert.strictEqual(hud.programme.state, turn ? 'turn' : 'marker');
+        assert(hud.dockRow.layer && hud.drive3d.built);
+        xcc(true); xcc(true);
+        h.tick(1);
+        assert.strictEqual(hud.programme.state, 'warning', 'a takeover request');
+        assert(!hud.dockRow.layer && !hud.drive3d.built && !hud.pictures.size && !hud.overlay.active && !hud.held, 'nothing of ours');
+        drive(30);
+        assert.strictEqual(hud.programme.state, 'warning');
+        assert.strictEqual(dock().length, 2, 'still read');
+        xcc(false); xcc(false);
+        drive(10);   // its numbers are checked again first
+        assert(hud.dockRow.layer && hud.drive3d.built, 'and back');
+    }
+    h.nav.show = null;
+    for (let i = 0; i < 60; ++i) drive(1);
     // Never alone: no turn to show, or no scene.
     const { directions } = hud, was = directions.routing, view = directions.view;
     directions.routing = () => true;

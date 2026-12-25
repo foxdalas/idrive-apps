@@ -65,36 +65,53 @@ const WARN_HOLD_MS = 2000;
 // again and trusted only from its second forward sample: the first one may
 // be a late packet. A trusted stream that is replaced without an outage (a
 // provider restart) is taken over after COUNTER_RELEARN forward samples of
-// the new sequence with none of the old one between them. Each takeover
-// makes the next one RELEARN_MORE times longer: a few old messages said
-// over and over look like a restart every time, a provider does not.
+// the new sequence with none of the old one between them.
+//
+// strict, for numbers and pictures alone (a warning must not wait for it):
+// a few old messages said over and over look like a restart every time, a
+// provider does not. So each takeover makes the next one RELEARN_MORE times
+// longer, and after a pause the second forward sample is enough only past
+// the counter trusted before it (base); behind that it takes as many as a
+// restart does.
 const COUNTER_MOD = 65536, COUNTER_STEP = 256, SEQ_GAP_MS = 1000, COUNTER_RELEARN = 3, RELEARN_MORE = 4;
+// Later than base, however many were missed: by less than half the range.
+const after = (c, base) => { const d = (c - base + COUNTER_MOD) % COUNTER_MOD; return d >= 1 && d < COUNTER_MOD / 2; };
 const ahead = (c, base) => { const d = (c - base + COUNTER_MOD) % COUNTER_MOD; return d >= 1 && d <= COUNTER_STEP; };
 // The E2E counter watermark of a field, in counters[kind]: 'new', 'dup',
 // 'old' or 'learn' (not yet trusted).
-function sequence(counters, kind, c, now) {
+function sequence(counters, kind, c, now, strict) {
     const w = counters[kind];
     if (!w || now < w.seen || now - w.seen >= SEQ_GAP_MS) {
-        counters[kind] = { c, seen: now, trusted: false, alt: null, altN: 0,
-            need: w ? w.need : COUNTER_RELEARN };
+        counters[kind] = { c, seen: now, trusted: false, alt: null, altN: 1,
+            base: w && strict ? (w.trusted ? w.c : w.base) : null, need: w ? w.need : COUNTER_RELEARN };
         return 'learn';
     }
     w.seen = now;
-    if (ahead(c, w.c)) {
+    if (!w.trusted) {
+        if (c === w.c) return 'dup';
+        // A lower counter replaces the candidate (the first may have been a
+        // late packet, or the provider restarted).
+        w.altN = ahead(c, w.c) ? w.altN + 1 : 1;
         w.c = c;
-        w.alt = null;
+        if (w.altN < 2) return 'learn';
+        if (w.base !== null && !after(c, w.base)) {
+            if (w.altN < w.need) return 'learn';
+            w.need *= RELEARN_MORE;
+        }
         w.trusted = true;
         return 'new';
     }
+    if (ahead(c, w.c)) {
+        w.c = c;
+        w.alt = null;
+        return 'new';
+    }
     if (c === w.c) return 'dup';
-    // Untrusted: a lower counter replaces the candidate (the first may
-    // have been a late packet, or the provider restarted).
-    if (!w.trusted) { w.c = c; return 'learn'; }
     if (w.alt !== null && ahead(c, w.alt)) w.altN++;
     else if (c !== w.alt) w.altN = 1;
     w.alt = c;
     if (w.altN < w.need) return 'old';
-    w.need *= RELEARN_MORE;
+    if (strict) w.need *= RELEARN_MORE;
     w.c = c;
     w.alt = null;
     return 'new';
@@ -596,5 +613,5 @@ class DrivingView030 {
     }
 }
 module.exports = { DrivingView030, IFACE, EVENT, FIELD, Clock, stampOf, objectId, street, laneLayerVisible, arrowDisplay,
-    algState, laneChange, swaChange, emergency, lcwSide, hooStyle, keepLane, decoder, sequence, COUNTER_MOD, MOTORWAY, RAMP,
+    algState, laneChange, swaChange, emergency, lcwSide, hooStyle, keepLane, decoder, sequence, ahead, after, COUNTER_MOD, MOTORWAY, RAMP,
     TIMED_MS, LATE_MS, FIELD_MS, COUNTER_STEP, SEQ_GAP_MS, COUNTER_RELEARN, STREET_MS, STREET_MIN_MS, WARN_HOLD_MS, LOG_LIMIT, RATE_SAMPLES, SILENT_MS };

@@ -312,7 +312,7 @@ class Traffic030 {
         const ego = scene && scene.egoVehicle, objects = scene && scene.detectedObjects;
         if (frame.status === 'warning') {
             const lane = !!ego && !!assistanceWarning(ego), before = this.warned.on ? this.warnedBy : { ego: false, objects: false };
-            this.warnedBy = { ego: before.ego || lane, objects: before.objects || !lane || objects.some(highlighted) };
+            this.warnedBy = { ego: before.ego || lane, objects: before.objects || !lane || (Array.isArray(objects) && objects.some(highlighted)) };
             this.warned.ask(this.mark, now);
         }
         else if (this.warned.on) {

@@ -242,6 +242,23 @@ for (const k of [2, 3, 4, 7]) {
         old();
         assert.strictEqual(r.d.warning(), true, from + ' ' + pause);
     }
+    // Once in doubt, always until a run: a request said again after a pause,
+    // or first said there, one without a counter in between.
+    for (const how of ['again', 'first', 'uncounted', 'the very first']) {
+        r.d.clear(['cruise']);
+        let c = 90;
+        if (how !== 'the very first') for (; c < 98; ++c) { r.now += 50; at(c); }
+        if (how !== 'first') for (let i = 0; i < (how === 'the very first' ? 1 : 3); ++i) { r.now += 50; at(c++, {}, ask); }
+        r.now += 1100;
+        if (how !== 'the very first') at(c++, {}, ask);
+        if (how === 'uncounted') r.h.cruise({ dispXCC: ask });
+        const from = c;
+        for (let i = 0; i < CLEAR_RUN - 2; ++i) { r.now += 50; at(c++); assert.strictEqual(r.d.warning(), true, how + ' ' + (c - from)); }
+        for (let i = 0; i < 6; ++i) { r.now += 50; at(c++); }
+        assert.strictEqual(r.d.warning(), false, how);
+        r.now += 50; at(c++, {}, ask); r.now += 50; at(c++);
+        assert.strictEqual(r.d.warning(), false, 'the next is an ordinary one');
+    }
     // Its own request, after two restarts, does not wait for its numbers.
     r.d.clear(['cruise']);
     for (const from of [9000, 6000, 3000]) for (let i = 0; i < 20; ++i) { r.now += 50; at(from + i); }
@@ -279,6 +296,29 @@ for (const k of [2, 3, 4, 7]) {
     r.d.settle();
     v = r.run(700, [60], []);
     assert.deepStrictEqual([v.cruise.value, v.limit.value], [120, 80]);
+}
+// The counter itself: as fast as time allows, all in all.
+{
+    const { sequence } = require('../package/javascript/drivingview030');
+    const feed = (list) => { const w = {}; return list.map(([c, t]) => sequence(w, 'x', c & 65535, t, true)); };
+    const news = (list) => feed(list).filter((x) => x === 'new').length, range = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+    // Frozen after a jump: no step on, no proof.
+    assert.strictEqual(news([[99, 0], [100, 50], [5000, 100], [5001, 150], [5002, 200], [5002, 700], [5002, 1100], [5002, 1900]]), 1);
+    // Small jumps, over and over, at once and drop by drop.
+    assert(news(range(100, (i) => [i * 8, i])) <= 3);
+    let last = 0;
+    const drip = range(200, (i) => [i * 9, i * 10]), took = feed(drip);
+    drip.forEach(([c, t], i) => { if (took[i] === 'new') { last = c; assert(c <= 16 + t / 10 + 9, c + ' at ' + t); } });
+    assert(last > 0);
+    // The head unit stalls, then reads its queue: every message counts.
+    for (const every of [20, 50]) {
+        const q = [];
+        for (let i = 0, t = 0; i < 400; ++i) { t = 600 + i * every; q.push([65400 + i, t % 3000 < 500 ? t - t % 3000 + 500 : t]); }
+        assert.strictEqual(news(q), 399, 'every ' + every + ' ms');
+    }
+    // Some lost on the way, in a row too.
+    assert.strictEqual(news(range(300, (i) => [i, i * 20]).filter(([c]) => c % 50 > 20 || c % 7 === 0 || c < 2)),
+        range(300, (i) => i).filter((c) => c % 50 > 20 || c % 7 === 0 || c < 2).length - 1);
 }
 // Codes for the developers, never a speed.
 {

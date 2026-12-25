@@ -202,6 +202,15 @@ for (const [a, f] of [['TAKE_OVER_REQUEST', 'NOT_FOLLOWING'], ['ACTIVE', 'TAKE_O
         say(x, old + 150, 4, 0);
         assert.notStrictEqual(x.status, 'warning');
     }
+    // A reduced frame without objects can still warn.
+    for (const objects of [undefined, null, 5]) {
+        const x = make();
+        say(x, now, 4, 0, (o) => { o.displayState = 2; o.detectedObjects = objects; o.egoVehicle.lsaState = { laneMarkingDisplayLeft: 4 }; });
+        assert.strictEqual(x.status, 'warning');
+        assert.strictEqual(x.warned.on, true);
+        say(x, now + 50, 4, 0);
+        assert.strictEqual(x.warned.on, false);
+    }
     for (const steps of [[500], [1050], new Array(10).fill(950), new Array(T.CLEAR_RUN * 2).fill(2)]) {
         const x = make(), old = now + 100000;
         say(x, old, 3, 0);

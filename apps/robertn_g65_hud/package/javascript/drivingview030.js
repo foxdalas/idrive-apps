@@ -70,20 +70,26 @@ const WARN_HOLD_MS = 2000;
 // strict, for numbers and pictures alone (a warning must not wait for it):
 // a few old messages, said over and over or read late in a burst, look like
 // a restart every time; a provider does not. So a counter is new only when
-// it ran on no faster than messages can come (soon), also after a pause,
-// against the counter trusted before it (base). Another sequence is taken
-// over only after RELEARN_MS of it, and each time takes RELEARN_MORE times
-// more samples than the last.
+// it ran on no faster than messages can come, also after a pause, against
+// the counter trusted before it (base). Another sequence is taken over only
+// after RELEARN_MS of it, going on no faster either, and each time takes
+// RELEARN_MORE times more samples than the last.
 const COUNTER_MOD = 65536, COUNTER_STEP = 256, SEQ_GAP_MS = 1000, COUNTER_RELEARN = 3, RELEARN_MORE = 4, RELEARN_MS = 1000;
 // No cyclic message comes more often than every FASTEST_MS; a few may have
 // been lost and the next ones read at once.
 const FASTEST_MS = 10, LOST = 8;
 const distance = (c, base) => (c - base + COUNTER_MOD) % COUNTER_MOD;
 const ahead = (c, base) => { const d = distance(c, base); return d >= 1 && d <= COUNTER_STEP; };
+// Later than base, by no more than room.
+const within = (c, base, room) => { const d = distance(c, base); return d >= 1 && d < COUNTER_MOD / 2 && d <= room; };
 // Later than base, which came ms ago, and by no more than that allows.
-const soon = (c, base, ms) => {
-    const d = distance(c, base);
-    return d >= 1 && d < COUNTER_MOD / 2 && d <= LOST + ms / FASTEST_MS;
+const soon = (c, base, ms) => within(c, base, LOST + ms / FASTEST_MS);
+// How far the trusted counter may have run on by now. What is over of it
+// stays for the messages read right behind (a stall, then its queue); past
+// that only LOST of it does, and time alone fills it up again.
+const room = (w, now) => {
+    const ms = now - w.at;
+    return (ms < FASTEST_MS ? w.over : Math.min(LOST, w.over)) + ms / FASTEST_MS;
 };
 // The newest counter trusted, or null.
 const trusted = (w) => !w ? null : w.trusted ? w.c : w.base;
@@ -92,42 +98,48 @@ const trusted = (w) => !w ? null : w.trusted ? w.c : w.base;
 function sequence(counters, kind, c, now, strict) {
     const w = counters[kind];
     if (!w || now < w.seen || now - w.seen >= SEQ_GAP_MS) {
-        counters[kind] = { c, seen: now, trusted: false, alt: null, altN: 1, from: now, at: w && now >= w.at ? w.at : now,
+        counters[kind] = { c, seen: now, trusted: false, alt: null, altN: 1, first: c, from: now,
+            at: w && now >= w.at ? w.at : now, over: w ? w.over : LOST,
             base: strict ? trusted(w) : null, need: w ? w.need : COUNTER_RELEARN };
         return 'learn';
     }
     w.seen = now;
+    // One more of a sequence not trusted yet, or the first of another.
+    const count = (last) => {
+        if (ahead(c, last) && (!strict || soon(c, w.first, now - w.from))) w.altN++;
+        else { w.altN = 1; w.first = c; w.from = now; }
+    };
+    const trust = (over) => {
+        w.trusted = true;
+        w.c = c;
+        w.at = now;
+        w.over = over;
+        w.alt = null;
+        return 'new';
+    };
     if (!w.trusted) {
         if (c === w.c) return 'dup';
         // A lower counter replaces the candidate (the first may have been a
         // late packet, or the provider restarted).
-        w.altN = ahead(c, w.c) ? w.altN + 1 : 1;
+        count(w.c);
         w.c = c;
-        if (w.altN < 2) { w.from = now; return 'learn'; }
-        if (w.base !== null && !soon(c, w.base, now - w.at)) {
-            if (w.altN < w.need || now - w.from < RELEARN_MS) return 'learn';
-            w.need *= RELEARN_MORE;
-        }
-        w.trusted = true;
-        w.at = now;
-        return 'new';
-    }
-    if (strict ? soon(c, w.c, now - w.at) : ahead(c, w.c)) {
-        w.c = c;
-        w.at = now;
-        w.alt = null;
-        return 'new';
+        if (w.altN < 2) return 'learn';
+        if (w.base === null) return trust(LOST);
+        const left = room(w, now);
+        if (within(c, w.base, left)) return trust(left - distance(c, w.base));
+        if (w.altN < w.need || now - w.from < RELEARN_MS) return 'learn';
+        w.need *= RELEARN_MORE;
+        return trust(LOST);
     }
     if (c === w.c) return 'dup';
-    if (w.alt !== null && ahead(c, w.alt)) w.altN++;
-    else if (c !== w.alt) { w.altN = 1; w.from = now; }
+    const left = room(w, now);
+    if (strict ? within(c, w.c, left) : ahead(c, w.c)) return trust(strict ? left - distance(c, w.c) : LOST);
+    if (c === w.alt) return 'old';
+    if (w.alt === null) { w.altN = 1; w.first = c; w.from = now; } else count(w.alt);
     w.alt = c;
     if (w.altN < w.need || (strict && now - w.from < RELEARN_MS)) return 'old';
     if (strict) w.need *= RELEARN_MORE;
-    w.c = c;
-    w.at = now;
-    w.alt = null;
-    return 'new';
+    return trust(LOST);
 }
 const LOG_LIMIT = 8, SILENT_MS = 10000, RATE_SAMPLES = 20;
 // roadSegmentUpdate is large (50 lane segments of 100 vertices): the

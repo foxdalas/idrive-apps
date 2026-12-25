@@ -21,6 +21,7 @@ class Takeover {
         this.on = false;
         this.mark = null;
         this.since = 0;
+        this.unsure = false;
         this.run = null;
     }
     // A message that is no such word, or out of order: the run starts over.
@@ -35,13 +36,13 @@ class Takeover {
         this.broken();
     }
     // The source paused: what it says next may be from before the request,
-    // and only a long run tells.
-    paused() { this.mark = null; }
+    // and only a long run tells, whatever else comes until it is over.
+    paused() { if (this.on) this.unsure = true; }
     // A whole, valid message that says there is no request. When it ended
     // one by a long run from below, the run: the source's marks start anew.
     release(mark, now) {
         if (!this.on) return null;
-        if (this.mark !== null && this.rules.later(mark, this.mark, now - this.since)) {
+        if (!this.unsure && this.mark !== null && this.rules.later(mark, this.mark, now - this.since)) {
             this.clear();
             return null;
         }

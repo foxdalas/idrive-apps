@@ -194,6 +194,8 @@ class DockData030 {
         if (asks === true) {
             const known = trusted(this.counters.cruise);
             this.takeover.ask(known === null ? v.counter : known, now);
+            // One that comes with a pause is as unsure.
+            if (kind === 'cruise' && take === 'learn' && known !== null) this.takeover.paused();
         }
         const plain = kind === 'cruise' && asks === false && !!cruiseCodes(v);
         // The same counter with the same word is a repeat, with another not.

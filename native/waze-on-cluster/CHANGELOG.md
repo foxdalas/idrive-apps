@@ -9,7 +9,8 @@ available height without counting transparent padding.
 
 The exported log holds all of the G65 HUD app's display events again: the
 3D scene's (made, shown, lapsed, refused), the manoeuvre's phases, camera
-views, panels and how long the HUD was held were left out.
+views, panels and how long the HUD was held were left out. Its new
+events of the route card and of the speed-cover test are in it too.
 
 ## 0.21.1
 

@@ -181,6 +181,11 @@ class Traffic030 {
         this.mark = null;
         this.withheldAt = null;
         this.unstamped = false;
+        // For the speed-cover test: a sample said the car moves (kept until
+        // unlatch(), whatever clears the picture meanwhile), and when one
+        // last said anything but a standstill.
+        this.moved = false;
+        this.unrestAt = -Infinity;
         this.clear('off');
     }
     clear(status) {
@@ -239,6 +244,12 @@ class Traffic030 {
                 else if (said === null) this.unstamped = true;
             }
             return;
+        }
+        // Noted before any freshness rule: motion counts however it came.
+        const v0 = scene.egoVehicle.absoluteVelocityX;
+        if (Number.isFinite(v0) && Math.abs(v0) <= 100 && !(v0 >= 0 && v0 < STAND_MS)) {
+            this.unrestAt = now;
+            if (Math.abs(v0) >= STAND_MS) this.moved = true;
         }
         const stamp = frame.stamp;
         if (stamp === this.stamp) return;   // never renew a duplicate

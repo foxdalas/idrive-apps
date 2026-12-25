@@ -528,7 +528,10 @@ function hudEvents() {
         panel: 'single section inside tunnel border tollgate cleared',
         junction: 'shown cleared',
         bend: 'shown cleared',
-        road: 'expired stale timing geometry down hidden reduced warning invalid',
+        road: 'expired stale timing geometry down hidden reduced warning invalid unstamped',
+        cover: 'on off allowed moving no-speed no-valid no-standstill no-turn unsupported' +
+            ' waiting shown suspended stalled hidden error removed',
+        route: 'calculating ready',
         scene: 'built shown lapsed answered dropped refused error'
     };
     ['.1', ''].forEach(function (suffix) {

@@ -35,7 +35,7 @@ const BEAT_MS = 500;
 // The donor's delayHiding, 3 s.
 const GENERIC_HOLD_MS = 3000;
 // Why the speed-cover test shows its box or not: the HUD log's word, and the status line's.
-const COVER_GATES = { shown: 'allowed', moving: 'moving', 'no fresh standstill speed': 'no-speed',
+const COVER_GATES = { shown: 'allowed', moving: 'moving', 'no fresh standstill speed': 'no-speed', 'standstill speed not valid': 'no-valid',
     'standstill not confirmed': 'no-standstill', 'turn not shown': 'no-turn', 'renderer without the test': 'unsupported' };
 const STATES = {
     off: 'Off', connecting: 'Waiting for Cluster renderer', unsupported: 'Needs 030 High3 and Cluster renderer 0.11.2',
@@ -782,19 +782,19 @@ class Projection {
         this.speedTestOn = on;
         // Motion latches the test off until the user turns it on again:
         // every settings change ticks at once, so the off is always seen.
-        if (!on) this.speedMoved = false;
+        if (!on) { this.speedMoved = false; this.sources.unlatch(); }
         let gate = 'off';
         if (on) {
             const t = this.sources.traffic, v = t.speed(), dir = this.sources.direction, rest = this.sources.rest();
             if (!this.client.g65Frame || this.skipped.has('cover')) gate = 'renderer without the test';
             else if (this.speedMoved) gate = 'moving';
-            else if ((v != null && Math.abs(v) >= STANDING) || dir === 'moving' || rest === 'moving') {
+            else if (this.sources.moved() || (v != null && Math.abs(v) >= STANDING) || dir === 'moving' || rest === 'moving') {
                 gate = 'moving';
                 this.speedMoved = true;
-                this.log.info('speed test: the car moves (' + (v != null ? Math.round(Math.abs(v) * 3.6) + ' km/h' : 'driving direction') + '), switched off');
+                this.log.info('speed test: the car moves (' + (v != null && Math.abs(v) >= STANDING ? Math.round(Math.abs(v) * 3.6) + ' km/h' : 'the car says so') + '), switched off');
                 this.speedTestOn = false;
                 setImmediate(() => this.ctx.settings.set('hideSpeedTest', false));
-            } else if (!t.standing() && rest !== 'standing') gate = 'no fresh standstill speed';
+            } else if (!t.standing() && rest !== 'standing') gate = rest === 'invalid' ? 'standstill speed not valid' : 'no fresh standstill speed';
             else if (dir !== 'standing') gate = 'standstill not confirmed';
             else if (p.state !== 'turn' || !this._turnVisible()) gate = 'turn not shown';
             else gate = 'shown';

@@ -116,16 +116,18 @@ standstill speed. That is either a fresh Road view ego speed (an accepted
 sample that arrived less than 300 ms ago and whose own source time is
 less than 300 ms old, so a sample delivered late never counts; valid, not
 negative, below 0.3 m/s) or, as BMW reduces Road view just when the car
-crawls or stands, the car's own flag "near standstill", less than 1 s old
-(`chassis.SpeedAcceleration` `drivingDirection` and `vehicleSpeed`, read
-only while the test is on), and our turn
+crawls or stands, the car's own speed message: near a standstill, a raw
+speed of exactly 0, the qualifier "valid, secured and plausible", its
+alive counter moving, less than 1 s old, and no Road view speed saying
+otherwise in that second (`chassis.SpeedAcceleration` `drivingDirection`
+and `vehicleSpeed`, read only while the test is on), and our turn
 actually visible (not held, not waiting for its grant). Unknown, stale,
 invalid or negative speed, or any other direction, means no box. While
 all of that holds, the app draws an opaque black box over the place where KOMBI draws its own speed
 and speed limit sign (x 157-397, y 286-377 of the 800 x 480 HUD slot,
 with a 6 px margin), a 2 px dim white outline just outside it and the
 word TEST to its right. Any evidence of motion (0.3 m/s or more either
-way, or a moving direction) removes the box at once, in the same moment
+way, a moving direction, or "not near a standstill"), however short, removes the box at once, in the same moment
 the signal arrives, and switches the setting off; the box stays off until
 the setting is turned on again, even if the car stands again. The app tells the renderer the test runs only while the box
 is allowed, at least every 100 ms; the renderer removes the box at once

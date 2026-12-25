@@ -20,7 +20,7 @@ const ALLOWED = {
     road: 'expired stale timing geometry down hidden reduced warning invalid unstamped',
     layer: 'waiting shown suspended stalled hidden error removed',
     // 'allowed' and the reasons are the app's, the rest the renderer's.
-    cover: 'on off allowed moving no-speed no-standstill no-turn unsupported waiting shown suspended stalled hidden error removed',
+    cover: 'on off allowed moving no-speed no-valid no-standstill no-turn unsupported waiting shown suspended stalled hidden error removed',
     route: 'calculating ready',
     scene: 'built shown lapsed answered dropped refused error'
 };

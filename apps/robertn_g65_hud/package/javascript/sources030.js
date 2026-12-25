@@ -49,12 +49,18 @@ function direction(v) {
     if (n === 1 || n === 2 || n === 3) return 'moving';
     return null;
 }
-// The car's own word on a standstill (VehicleSpeed), whatever its speed's
-// unit: near one, not near one, or unknown.
+// The car's own word on a standstill (VehicleSpeed). "Near" one is not
+// one: standing also takes a raw speed of 0, whatever its unit, with the
+// qualifier "valid, secured and plausible". 'invalid' is near a standstill
+// without that. Not near one is motion, whatever else the message says.
 const NEAR = { FAHRZEUG_IM_STILLSTANDSNAHEN_BEREICH: 12, FAHRZEUG_NICHT_IM_STILLSTANDSNAHEN_BEREICH: 13 };
+const SECURED = { SIGNALWERT_IST_GUELTIG_UND_ABGESICHERT_UND_PLAUSIBILISIERT: 1 };
+const code = (v, names) => typeof v === 'string' ? names[v] : v;
 function nearStandstill(v) {
-    const s = v && v.statusSpeedVehicleNearStandstill, n = typeof s === 'string' ? NEAR[s] : s;
-    return n === 12 ? 'standing' : n === 13 ? 'moving' : null;
+    const n = v ? code(v.statusSpeedVehicleNearStandstill, NEAR) : null;
+    if (n === 13) return 'moving';
+    if (n !== 12) return null;
+    return code(v.qualifierSpeedVehicleCentreOfGravity, SECURED) === 1 && v.speedVehicleCentreOfGravity === 0 ? 'standing' : 'invalid';
 }
 const NEAR_FRESH_MS = 1000;
 class Sources030 {
@@ -70,6 +76,8 @@ class Sources030 {
         this.brake = this.emergency = null;
         this.near = null;
         this.nearAt = -Infinity;
+        this.alive = null;
+        this.rolled = false;
         this.stopped = false;
         this.subs = [];
     }
@@ -226,22 +234,45 @@ class Sources030 {
     // it, just when the car crawls or stands.
     standstill(enabled) {
         if (enabled === !!this.unwatchDirection) return;
-        this.direction = this.near = null;
+        this.direction = this.near = this.alive = null;
         if (enabled) {
             this.unwatchDirection = this.watch('de.bmw.chassis.SpeedAcceleration', '1', {
-                drivingDirection: (v) => { this.direction = direction(v && v.drivingDirectionConfirmed); },
-                vehicleSpeed: (v) => { this.near = nearStandstill(v); this.nearAt = this.now(); }
-            }, () => { this.direction = this.near = null; });
+                drivingDirection: (v) => {
+                    this.direction = direction(v && v.drivingDirectionConfirmed);
+                    if (this.direction === 'moving') this.rolled = true;
+                },
+                vehicleSpeed: (v) => this._vehicleSpeed(v)
+            }, () => { this.direction = this.near = this.alive = null; });
         } else {
             this.unwatchDirection();
             this.unwatchDirection = null;
         }
     }
-    // 'standing', 'moving' or null: vehicleSpeed's last word, while fresh.
-    rest() {
-        const age = this.now() - this.nearAt;
-        return this.near && age >= 0 && age < NEAR_FRESH_MS ? this.near : null;
+    // A message counts from the second value of its alive counter on: one
+    // that repeats is no news, but what it takes back is taken back.
+    _vehicleSpeed(v) {
+        const near = nearStandstill(v), n = v ? v.aliveSpeedVehicle : null, now = this.now();
+        if (near === 'moving') this.rolled = true;
+        const alive = Number.isInteger(n) && n >= 0 && n < 15 ? n : null;
+        const news = alive !== null && this.alive !== null && alive !== this.alive;
+        this.alive = alive;
+        if (near !== 'standing') this.near = near;
+        else if (news) this.near = near;
+        else if (this.near !== 'standing') this.near = null;
+        if (news || near !== 'standing') this.nearAt = now;
     }
+    // 'standing', 'invalid', 'moving' or null: vehicleSpeed's last word,
+    // while fresh. No standstill while the road view's speed says, or said
+    // within that time, anything else.
+    rest() {
+        const now = this.now(), age = now - this.nearAt;
+        if (!this.near || !(age >= 0 && age < NEAR_FRESH_MS)) return null;
+        const other = now - this.traffic.unrestAt;
+        return this.near === 'standing' && other >= 0 && other < NEAR_FRESH_MS ? null : this.near;
+    }
+    // Any source said the car moves since the last unlatch().
+    moved() { return this.rolled || this.traffic.moved; }
+    unlatch() { this.rolled = this.traffic.moved = false; }
     // up: optional, called when the provider becomes available. reset gets
     // 'error' for a failed subscription, 'down' when the provider goes.
     watch(name, instance, handlers, reset, periodic, up) {
@@ -254,8 +285,10 @@ class Sources030 {
             // warning that begins, ticks at once.
             if (periodic) {
                 const had = this.traffic.road, stood = this.traffic.standing(), warned = this.view030.warning();
+                const rested = !!this.unwatchDirection && this.rest() === 'standing', moved = this.moved();
                 fn(v);
                 if (withdrawn(had, this.traffic.road) || (stood && !this.traffic.standing()) ||
+                    (rested && this.rest() !== 'standing') || (this.unwatchDirection && !moved && this.moved()) ||
                     (!warned && this.view030.warning())) this.changed();
                 return;
             }

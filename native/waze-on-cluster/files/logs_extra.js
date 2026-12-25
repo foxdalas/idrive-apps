@@ -30,6 +30,11 @@
  *                          updater: not their tokens, credentials, sources,
  *                          config or backups.
  *
+ *   node logs_extra.js processes <dir>
+ *       processes.txt: the unit's load and memory, and every process with its
+ *       CPU over PROCESSES_MS, memory, app or service and command line, the
+ *       busiest first (processes.js)
+ *
  *   node logs_extra.js snapshot [dir]
  *       as root (waze-on-cluster-logs-fw.service before the logs service
  *       starts, or collect-logs.sh run by root): BMW's records under
@@ -129,6 +134,7 @@ var INCIDENTS = 2000;
 var SCRUB_MS = Number(process.env.WOC_SCRUB_MS) || 60000;
 var SCRUB_FILE_MAX = 8 * 1024 * 1024;
 var CODING = '/dev/shm/rawcodingdata';
+var PROCESSES_MS = Number(process.env.WOC_PROCESSES_MS) || 3000;
 var KOMBI = require('./coding.js').KOMBI_DIR;
 var CONTEXTS = 3;
 var CONTEXT_MAX = 4 * 1024 * 1024;
@@ -264,6 +270,13 @@ function report(dir) {
         ['inmem-aapd-result.json', fileText(r('/run/woc-preload/aapd.result'))],
         ['deploy.txt', deployText],
     ].concat(names.map(function (n) { return ['restart-record-' + n, fileText(path.join(records, n))]; })));
+}
+
+/* ---- processes ------------------------------------------------------------- */
+
+function processesFile(dir) {
+    require('./processes.js').table({ proc: r('/proc'), state: r('/var/opt/mgu-deploy/state.json'), ms: PROCESSES_MS },
+        function (text) { put(dir, 'processes.txt', text); });
 }
 
 /* ---- snapshot -------------------------------------------------------------- */
@@ -500,13 +513,29 @@ function hudEvents() {
     if (!app || !Number.isSafeInteger(app.userId) || app.userId < 1) return null;
     var file = root + '/oap_' + app.userId + '/data/robertn_g65_hud.log';
     var events = [], header = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z HUD \d{1,3}\.\d{1,3}\.\d{1,3} /;
+    /* The app's own list (package/javascript/hud_log.js ALLOWED): the test
+     * compares the two. */
     var codes = {
         app: 'start ready stop disabled unsupported failed',
         renderer: 'ready unsupported disconnected refused',
+        grant: 'under-250ms under-1s at-least-1s',
         slot: 'idle waiting acquiring parked shown suspended blocked failed loading',
-        wait: 'roadbook popup list unknown occupied quiet',
+        wait: 'roadbook popup list unknown occupied quiet refused',
         mode: 'off connecting unsupported waiting-hud hud-off hud-mode waiting-alerts warning no-fix no-turn no-marker vehicle busy error context turn marker',
-        road: 'expired stale timing geometry down hidden reduced warning invalid'
+        phase: 'none preannouncement announcement high-guiding high-guiding-detail passed',
+        view: 'highway preview maneuver fixed',
+        guide: 'gs0 gs1 gs2 gs31 gs32 single first middle last pedestrian-zone restricted-area',
+        panel: 'single section inside tunnel border tollgate cleared',
+        junction: 'shown cleared',
+        bend: 'shown cleared',
+        road: 'expired stale timing geometry down hidden reduced warning invalid unstamped',
+        cover: 'on off allowed moving no-speed no-valid no-standstill no-turn unsupported' +
+            ' waiting shown suspended stalled hidden error removed',
+        route: 'calculating ready',
+        scene: 'built shown lapsed answered dropped refused error alg-proven alg-off lcw-proven lcw-off',
+        dockrow: 'on off built shown lapsed refused error no-speed no-cruise no-limit',
+        roadicon: 'shown refused unavailable bad svg jpeg bmp',
+        tilt: 'yaw yaw-lost steering steering-lost'
     };
     ['.1', ''].forEach(function (suffix) {
         var text = regular(file + suffix, 512 * 1024, app.userId);
@@ -838,6 +867,7 @@ function scrubDir(from, to, budgetMs) {
 if (require.main === module) {
     var cmd = process.argv[2], dir = process.argv[3];
     if (cmd === 'report' && dir) report(dir);
+    else if (cmd === 'processes' && dir) processesFile(dir);
     else if (cmd === 'snapshot' && dir) snapshot(dir);
     else if (cmd === 'snapshot') snapshotInPlace();
     else if (cmd === 'kombi-net' && dir) kombiNetFile(dir, PATCHD_SOCK, KOMBI_MS, function () {});
@@ -845,7 +875,7 @@ if (require.main === module) {
     else if (cmd === 'incidents' && dir) fs.writeFileSync(path.join(dir, 'incidents.txt'), incidentsText(dir, Date.now()), { mode: 0o640 });
     else if (cmd === 'scrub' && dir && process.argv[4]) scrubDir(dir, process.argv[4], SCRUB_MS);
     else {
-        process.stderr.write('usage: logs_extra.js report <dir> | snapshot [dir] | kombi-net <dir> | patchd <dir> | incidents <dir> | scrub <from> <to>\n');
+        process.stderr.write('usage: logs_extra.js report <dir> | processes <dir> | snapshot [dir] | kombi-net <dir> | patchd <dir> | incidents <dir> | scrub <from> <to>\n');
         process.exit(2);
     }
 }

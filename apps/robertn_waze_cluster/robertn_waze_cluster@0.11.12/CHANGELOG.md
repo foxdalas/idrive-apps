@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.11.12
+
+Includes the iDrive 8 changes of 0.11.1 to 0.11.3: a bigger HUD map, the
+page in the display language, and no checkboxes that do not work there.
+
+The map service loads the head unit less during wireless CarPlay and Android
+Auto. Restart the head unit once after the update.
+
 ## 0.11.11
 
 Keep the 030 arrival time and trip totals in the separate clock area.
@@ -45,21 +53,36 @@ ordinary strip clear beside ETA while the card shows them. Rename the
 030 HUD control to G65 turns. It can also use BMW HUD instructions.
 The G65 position marker can work without a phone between routes.
 
-## 0.11.3
+## Preview 0.11.3
 
 Move the G65 position marker up and leave more room at the right edge
 for street names and six-lane guidance on the 030 HUD.
 
-## 0.11.2
+## Preview 0.11.2
 
 Support optional local artwork for the G65 position marker and CarPlay
 turns on the 030 head-up display. Fix Cyrillic distance units.
 
-## 0.11.1
+## Preview 0.11.1
 
 On iDrive 7 with CarPlay 030.016.002, show the projection state and add
 a G65 position marker between routes. Turn it on under Head-up display
 with the map set to Cluster only. BMW still draws speed and warnings.
+
+## 0.11.3
+
+On iDrive 8, the two checkboxes that do not work there are gone: **Hide
+BMW's turn box** and **Keep HUD map over BMW's pop-ups**. The move buttons
+are greyed when the HUD map has no room to move that way.
+
+## 0.11.2
+
+On iDrive 8, the page is in the head unit's display language.
+
+## 0.11.1
+
+On iDrive 8, the HUD map can be made bigger: **Size** goes from 45% to 100%.
+Update both parts of Maps on cluster to use it.
 
 ## 0.11.0
 

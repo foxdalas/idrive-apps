@@ -7,7 +7,7 @@ Check the settings and display with the vehicle parked.
 | What to install | Components from this branch |
 | --- | --- |
 | Windshield directions | G65 HUD 0.6.13 and Cluster renderer 0.11.17 |
-| Cluster card and ETA | Maps on cluster (card preview) 0.11.11, waze-on-cluster 0.20.1 and Cluster renderer 0.11.17 |
+| Cluster card and ETA | Maps on cluster (card preview) 0.11.12, waze-on-cluster 0.21.2 and Cluster renderer 0.11.17 |
 | Both | All four components with one shared renderer |
 
 ## Cluster renderer 0.11.17
@@ -137,7 +137,14 @@ included. No separate graphics pack is required. Maps is optional.
    BMW owns the base HUD, speed, signs and alerts. Clear **Show G65 HUD**
    to stop the optional cues.
 
-## Maps on cluster 0.11.11
+## Maps on cluster 0.11.12
+
+Update **waze-on-cluster to 0.21.2** and **Maps on cluster to 0.11.12**.
+Restart the head unit once after updating. The service now follows the
+diagnostic log only during a manual recording. This reduces background
+work during wireless CarPlay and Android Auto sessions. The update also
+restores Android Auto maps over 2.4 GHz Wi-Fi at up to 1280×720.
+This build has been tested offline only.
 
 Maps works without G65 HUD. Its legacy embedded HUD directions are
 off by default. Choose **Show on → Cluster** if using the standalone
@@ -193,4 +200,4 @@ See the [offline replay tool](https://github.com/foxdalas/idrive-apps/tree/card-
 
 ## Corresponding source
 
-[G65 HUD source](https://github.com/foxdalas/idrive-apps/tree/8ac5983120a23de572de0ce1156cf7ef4c2b4d2b) and [Cluster renderer source](https://github.com/foxdalas/idrive-apps/tree/efe9a48eb68d6ff7cb429e5120aa9a80ba75bc16) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud` or `node release/release.js build cluster-render` at the respective commit with the project build dependencies. Maps and Waze remain at the [previous preview](https://github.com/foxdalas/idrive-apps/tree/ba6e35720f01e520e37a3c0e357f50fef5197068). The Store tree unpacks the artifacts and points the native component manifest at the prebuilt files. See LICENSE and bundled third-party notices.
+[G65 HUD source](https://github.com/foxdalas/idrive-apps/tree/8ac5983120a23de572de0ce1156cf7ef4c2b4d2b) and [Cluster renderer source](https://github.com/foxdalas/idrive-apps/tree/efe9a48eb68d6ff7cb429e5120aa9a80ba75bc16) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud` or `node release/release.js build cluster-render` at the respective commit with the project build dependencies. Build the [Maps app and service](https://github.com/foxdalas/idrive-apps/tree/9a8c1e5cbaeef05338dc68b18b2a4d044dbffe32) together with `node release/release.js build waze-on-cluster robertn_waze_cluster`. The Store tree unpacks the artifacts and points the native component manifest at the prebuilt files. See LICENSE and bundled third-party notices.

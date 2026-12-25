@@ -447,8 +447,8 @@ Notes on what each can and cannot tell:
   whether they need a route is what the recording is to show: compare
   `arrivals` with `route` 0 and 1. Only CurrentLinkInfo is known to be
   offered by the head unit itself. The app reads, subscribes and asks one
-  query (`getDataAttributesForLinks`: one at a time, 5 s apart, none after
-  three failures); it never calls `configureMpp`, which changes what the
+  query (`getDataAttributesForLinks`: one at a time, 5 s apart, 30 s after a
+  failure, a slow answer or one without a shape, none after three failures); it never calls `configureMpp`, which changes what the
   map sends. That attribute 7 is the shape is inferred from the navigation's
   own use of it. A link's ID, tile and coordinates are compared or measured
   in memory and never recorded. navigation.ADAS is left out: it has no

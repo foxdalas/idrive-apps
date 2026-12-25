@@ -153,9 +153,18 @@ for (const r of [0, 1]) {
     out = w.run(1500);
     assert.deepStrictEqual([one('lane position').extended, one('lane position').lanes, one('lane position').no], [100, 0, -1]);
     assert.ok(!out.some((x) => x[0] === 'lane lines'));
-    // The provider gone: nothing of it is repeated.
+    // Another route, or the provider gone: nothing said before is repeated,
+    // not even beside a new value of another event.
+    w.route = 1;
+    w.map.place(2, { isUrban: true });
+    const row = (x) => [x.route, x.arrivals, x.laneN, x.lane, x.functional, x.urbanN, x.urban, x.ramp];
+    assert.deepStrictEqual(w.of(1500, 'place on the map').map(row), [[1, 1, 0, -1, -1, 1, 1, -1]]);
+    w.map.place(0, { value: 2 }); w.route = 0; w.map.place(4, { isRamp: false });
+    assert.deepStrictEqual(w.of(3000, 'place on the map').map(row), [[1, 1, 1, 2, -1, 1, 1, -1], [0, 1, 0, -1, -1, 0, -1, 0]]);
     w.map.lost('ccp'); w.offers.ccp.down();
-    assert.deepStrictEqual([w.of(1500, 'place on the map')[0].lane], [-1]);
+    assert.strictEqual(w.of(1500, 'place on the map')[0].ramp, -1);
+    w.offers.ccp.up(); w.map.place(2, { isUrban: false });
+    assert.deepStrictEqual(w.of(1500, 'place on the map').map(row), [[0, 1, 0, -1, -1, 1, 0, -1]]);
     // Rubbish throws nothing and gives records of the right form.
     for (const v of [{}, { lanesData: 5, egoLaneData: null }, { lanesData: { lanes: [null, 7], laneBoundaries: [{}, null, 1e9] } }, 3, 'x', []]) {
         w.map.position(v); w.map.sides(v); w.map.lanes(v); w.map.mpp(v); w.map.currentLink(v); w.map.match(v); for (let i = 0; i < 5; i++) w.map.place(i, v); w.run(1200);
@@ -173,7 +182,7 @@ for (const r of [0, 1]) {
         w.map.mpp({ mainPathLinks: [], sidePathLinks: [] });
         assert.deepStrictEqual([w.of(1500, 'map path')[0].main, w.calls.length], [0, 0], 'an empty path asks nothing');
         w.map.mpp(path(100, 6));
-        const p = w.of(1500, 'map path')[0];
+        const p = w.of(50, 'map path')[0];
         assert.deepStrictEqual([p.got, p.main, p.side, p.first, p.total, p.next, p.links], [1, 6, 1, 120, 720, 2, 0]);
         await settle();
         assert.strictEqual(w.calls.length, 1);
@@ -213,6 +222,29 @@ for (const r of [0, 1]) {
             m.map.mpp(path(1, 1)); m.run(100); await settle();
             assert.strictEqual(m.calls.length, 1);
         }
+        // The source gone, or the recording over: a query not sent yet is not
+        // sent, a late answer is no record; the path is asked for anew.
+        for (const end of [(m) => m.map.lost('path'), (m) => m.map.close()]) {
+            const m = world(); m.map.mpp(path(1, 1)); m.run(50); end(m); await settle();
+            assert.strictEqual(m.calls.length, 0, 'ended in the same turn');
+            const n = world(); let give;
+            n.answer = () => new Promise((resolve) => { give = () => resolve(reply({ 7: shape }, 1)); });
+            n.map.mpp(path(1, 1)); n.run(50); await settle(); end(n); give(); await settle();
+            assert.deepStrictEqual([n.calls.length, n.run(3000).filter((x) => x[0] === 'map shape').length], [1, 0]);
+            n.map.mpp(path(1, 1)); n.run(6000); await settle();
+            assert.strictEqual(n.calls.length, n.map.closed ? 1 : 2);
+        }
+        // An answer without a shape, or a slow one: one link still, or the
+        // same number, and not again for 30 s.
+        for (const [slow, answer, links] of [[0, () => Promise.resolve(reply({}, 1)), 1], [200, () => Promise.resolve(reply({ 7: shape }, 1)), 4]]) {
+            const m = world(); let give;
+            m.answer = () => new Promise((resolve) => { give = () => resolve(answer()); });
+            m.map.mpp(path(1, 6)); m.run(50); await settle(); m.now += slow; give(); await settle();
+            m.map.mpp(path(2, 6)); m.run(28000); await settle();
+            assert.strictEqual(m.calls.length, 1);
+            m.run(3000); await settle();
+            assert.deepStrictEqual([m.calls.length, m.calls[1][2].linkFilter.length], [2, links]);
+        }
         // No answer, a refusal, an answer of another kind.
         let answer; w.answer = () => new Promise((resolve) => { answer = resolve; });
         w.run(3000); await settle();
@@ -222,13 +254,13 @@ for (const r of [0, 1]) {
         assert.deepStrictEqual(w.of(200, 'map shape').map((x) => [x.error, x.values, x.kind, x.points]), [[0, 1, 0, 0]]);
         const bad = [() => Promise.reject(new Error('timeout')), () => Promise.resolve({ LinkRequestError: 'LINK_ID_INVALID', linksAttributes: [] }), () => { throw new Error('gone'); }];
         const errors = [];
+        const note = (ms) => w.run(ms).filter((x) => x[0] === 'map shape').forEach((x) => errors.push(x[1].error * 10 + x[1].arrivals));
         for (let i = 0; i < 6; i++) {
             w.answer = bad[i % 3];
-            w.map.mpp(path(200 + i, 2)); w.run(100); await settle();
-            w.run(31000).filter((x) => x[0] === 'map shape').forEach((x) => errors.push(x[1].error * 10 + x[1].arrivals));
+            // Asked once the last answer's 30 s are over.
+            w.map.mpp(path(200 + i, 2)); note(31000); await settle(); note(100);
         }
         assert.deepStrictEqual(errors, [10000, 21, 10000], 'three failures in a row end it; only an answer counts as an arrival');
-        // The first of them for the link that waited, 103.
         assert.strictEqual(w.calls.length, 3 + 3);
         // Closed: a late answer is dropped, nothing is asked.
         w.map.close(); w.map.mpp(path(300, 2)); w.run(40000); await settle();
@@ -290,6 +322,31 @@ for (const r of [0, 1]) {
         assert.deepStrictEqual([s[2].filled, s[2].without, s[2].routed, s[1].filled.without, s[1].without], [{ without: 0, routed: 1, unknown: 0 }, 0, 1, 0, 2]);
         g.close();
         assert.ok(watches.every((w) => w.stopped) && g.record.map.closed);
+    }
+    // The getter's fate is the present provider's (kit/signals.js).
+    {
+        const Module = require('module'), load = Module._load;
+        const px = { asks: [], init: () => Promise.resolve(), subscribe: () => {}, isAvailable: () => false, shutdown() {},
+            subscribeToAvailability(f) { px.tell = f; }, getValue: () => new Promise((ok, no) => px.asks.push({ ok, no })) };
+        Module._load = function (name) { return name === 'someip' ? { buildProxy: () => Promise.resolve(px) } : load.apply(this, arguments); };
+        const file = require.resolve('../package/javascript/kit/signals'), fs = require('fs'), whole = fs.readFileSync;
+        delete require.cache[file];
+        let signals;
+        try { signals = require(file); } finally { Module._load = load; }
+        fs.readFileSync = function (f) { return /someipInterfaces|someipdefs/.test(String(f)) ? '{"fields":{"mpp":{"getter":{"id":1}}}}' : whole.apply(this, arguments); };
+        let sub;
+        try { sub = await signals.watch('x', '1', { mpp() {} }, null); } finally { fs.readFileSync = whole; delete require.cache[file]; }
+        const turn = async () => { for (let i = 0; i < 4; i++) await settle(); };
+        px.tell(true); await turn();
+        px.asks[0].no(new Error('refused')); await turn();
+        assert.deepStrictEqual(sub.got, { mpp: 2 });
+        px.tell(false);
+        assert.deepStrictEqual(sub.got, {}, 'gone with its provider');
+        px.tell(true); await turn(); px.tell(false); px.tell(true); await turn();
+        px.asks[1].no(new Error('late')); await turn();
+        assert.deepStrictEqual(sub.got, {}, 'a late one is not the new provider\'s');
+        px.asks[2].ok({}); await turn();
+        assert.deepStrictEqual(sub.got, { mpp: 1 });
     }
     // The whole way from the binding: the query goes over the connection the
     // recorder has, and only while recording.

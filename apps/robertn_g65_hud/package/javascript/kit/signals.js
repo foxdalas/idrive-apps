@@ -53,7 +53,8 @@ function loadConfig(iface) {
  */
 async function watch(iface, instance, handlers, log, opts) {
     // failed: the fields whose subscribe call threw (the rest still work).
-    // got: what became of the last getter, by field: 1 answered, 2 failed.
+    // got: what became of the getters since the provider came, by field: 1
+    // answered, 2 failed.
     const res = { iface, available: false, proxy: null, error: null, failed: [], got: {}, shutdown: () => Promise.resolve() };
     if (!someip) { res.error = 'someip native module not available'; return res; }
     try {
@@ -79,13 +80,15 @@ async function watch(iface, instance, handlers, log, opts) {
             if (closed || !res.available || !cfg.fields || !cfg.fields[f] || !cfg.fields[f].getter) return;
             const before = revision[f], session = epoch;
             p.getValue(f, 3000).then((v) => {
+                if (session !== epoch) return;
                 res.got[f] = 1;
-                if (session === epoch && before === revision[f]) receive(f, v);
-            }, () => { res.got[f] = 2; }).catch(() => {});
+                if (before === revision[f]) receive(f, v);
+            }, () => { if (session === epoch) res.got[f] = 2; }).catch(() => {});
         });
         const available = (a) => {
             if (closed || availability === !!a) return;
             epoch++;
+            res.got = {};
             availability = res.available = !!a;
             if (opts && opts.availability) opts.availability(availability);
             if (a) setImmediate(fetchAll);

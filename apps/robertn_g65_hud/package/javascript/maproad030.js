@@ -147,7 +147,8 @@ const CHANGE_MS = 1000, SAME_MS = 10000, IDLE_MS = 30000;
 // One query at a time, for a new first link, ASK_MS apart. Three failures in
 // a row end it for this recording: a call without a reply holds the app's
 // other calls for its CALL_MS.
-const ASK_MS = 5000, FAIL_MS = 30000, CALL_MS = 350, FAILS = 3, ASK_LINKS = 4;
+// A failure, an answer without a shape and a slow one put the next off.
+const ASK_MS = 5000, FAIL_MS = 30000, SLOW_MS = 150, CALL_MS = 350, FAILS = 3, ASK_LINKS = 4;
 // A cyclic source faster than RATE messages in RATE_MS is dropped.
 const RATE = 300, RATE_MS = 10000, OVER = 4;
 class Part {
@@ -164,7 +165,7 @@ class Part {
         this.over = [];
         this.sentAt = -Infinity;
         this.dropped = false;
-        this.drop = null;        // set by the owner: ends the subscription
+        this.drop = this.forget = null; // set by the owner; drop ends the subscription
     }
     arrive(now, route, match) {
         if (this.dropped) return false;
@@ -182,7 +183,8 @@ class Part {
     // key: what of the values is news by itself.
     set(values, key) { this.values = values; this.key = key === undefined ? values.join() : key; }
     window() { return { arrivals: this.arrivals, route: this.route, match: this.match, values: this.values, lanes: this.lanes, key: this.key }; }
-    lost() { this.values = this.key = this.lanes = null; }
+    // forget: what the owner sums up for it goes too.
+    lost() { this.values = this.key = this.lanes = null; if (this.forget) this.forget(); }
     // Another route than the last arrival's: what came until then is a record
     // of its own, and nothing of it is said again.
     _close(route) {
@@ -221,14 +223,17 @@ class MapRoad {
             .forEach((offer, i) => { this.parts[i].offer = offer; });
         this.matched = -1;
         this.turn = this.lane = 0;
-        this.link = { key: null, link: null, changes: 0, links: 0 };
-        this.path = { first: null, links: 0, ask: null };
-        this.ccp = { n: [0, 0, 0, 0, 0], v: [-1, -1, -1, -1, -1, -1] };
+        // Sums and last values: of one route and one connection only.
+        const sums = [[LINK, () => { this.link = { key: null, link: null, changes: 0, links: 0 }; }], [PATH, () => { this.path = { first: null, links: 0, ask: null }; }],
+            [CCP, () => { this.ccp = { n: [0, 0, 0, 0, 0], v: [-1, -1, -1, -1, -1, -1] }; }]];
+        sums.forEach(([i, clear]) => { clear(); this.parts[i].forget = clear; });
         this.shapes = [];
         this.asking = this.answered = false;
         this.asked = null;
         this.askAt = -Infinity;
+        this.wait = ASK_MS;
         this.fails = 0;
+        this.epoch = 0;          // of the path's connection
         this.closed = false;
     }
     _route() { return this.o.route ? this.o.route() : -1; }
@@ -236,8 +241,9 @@ class MapRoad {
     // Is the car on a road of the map. The place itself stays unread.
     match(v) { this.matched = named('match', obj(v).status); }
     currentLink(v) {
-        const p = this.parts[LINK], m = this.link;
+        const p = this.parts[LINK];
         if (!this._arrive(p) || !v || typeof v !== 'object') return;
+        const m = this.link;
         const what = [flag(v.valid), named('roadClass', v.functionalRoadClass), named('streetType', v.adasStreetType)], key = what.join(), link = linkKey(v.link);
         if (m.key !== null && key !== m.key) m.changes++;
         if (m.link !== null && link !== m.link) m.links++;
@@ -246,8 +252,9 @@ class MapRoad {
         p.set(what.concat(cap(m.changes), cap(m.links)), key);
     }
     mpp(v) {
-        const p = this.parts[PATH], m = this.path;
+        const p = this.parts[PATH];
         if (!this._arrive(p) || !v || typeof v !== 'object') return;
+        const m = this.path;
         const main = list(v.mainPathLinks).filter((l) => l && typeof l === 'object'), first = main.length ? linkKey(main[0].linkDescriptor) : null;
         if (m.first !== null && first !== null && first !== m.first) m.links++;
         if (first !== null) m.first = first;
@@ -264,18 +271,19 @@ class MapRoad {
         // A path from before the route began or ended says nothing of this one.
         if (want && want.route !== route) { this.path.ask = null; return; }
         if (!want || this.asking || this.closed || !this.o.call || this.fails >= FAILS || want.key + '/' + route === this.asked) return;
-        if (now >= this.askAt && now - this.askAt < (this.fails ? FAIL_MS : ASK_MS)) return;
+        if (now >= this.askAt && now - this.askAt < this.wait) return;
         this.asking = true;
         this.asked = want.key + '/' + route;
         this.askAt = now;
-        // The first time a single link, as the navigation itself asks.
-        const links = this.answered ? want.links : want.links.slice(0, 1);
+        // A single link, as the navigation itself asks, until one had a shape.
+        const epoch = this.epoch, links = this.answered ? want.links : want.links.slice(0, 1);
         const done = (reply) => {
-            if (this.closed) return;
             this.asking = false;
+            // The recording ended or the source went meanwhile.
+            if (epoch !== this.epoch) return;
             this._shape(reply, links, Math.max(0, this.now() - now), this._route() === route ? route : -1, match);
         };
-        Promise.resolve().then(() => this.o.call(IFACE.path, METHOD, {
+        Promise.resolve().then(() => epoch === this.epoch && this.o.call(IFACE.path, METHOD, {
             linkFilter: links.map((l) => ({ linkDescriptor: l.linkDescriptor, hasRange: false, range: { start: 0, end: 0 }, isPositiveDirection: l.isPositiveDirection === true })),
             attributeFilter: [{ attributeId: SHAPE_ID, liveLayerProductIds: [] }]
         }, CALL_MS)).then(done, () => done(null));
@@ -292,9 +300,11 @@ class MapRoad {
         const line = points(own.find((v) => points(v).length) || {}), any = own[0] || values[0];
         const kind = any ? KINDS.findIndex((k) => any[k] !== undefined) : -1, all = values.reduce((n, v) => n + points(v).length, 0);
         this.fails = error ? this.fails + 1 : 0;
-        if (!error) this.answered = true;
+        const shape = measure(line.slice(0, 500));
+        if (shape[0] > 1) this.answered = true;
+        this.wait = error || shape[0] < 2 || took > SLOW_MS ? FAIL_MS : ASK_MS;
         this.shapes.push({ arrivals: reply ? 1 : 0, route, match, values: [error, cap(Math.round(took)), asked.length, cap((answers || []).length), cap(values.length), kind, cap(all)]
-            .concat(measure(line.slice(0, 500)), flag(asked[0].isPositiveDirection)) });
+            .concat(shape, flag(asked[0].isPositiveDirection)) });
         if (this.shapes.length > 4) this.shapes.shift();
     }
     sides(v) {
@@ -326,8 +336,9 @@ class MapRoad {
     }
     // One of EVENT.ccp's events.
     place(i, v) {
-        const p = this.parts[CCP], c = this.ccp, o = obj(v);
+        const p = this.parts[CCP], o = obj(v);
         if (!this._arrive(p) || !v || typeof v !== 'object') return;
+        const c = this.ccp;
         c.n[i] = cap(c.n[i] + 1);
         if (i === 0) c.v[0] = int(o.value, 255);
         else if (i === 1) { c.v[1] = int(o.functional, 255); c.v[2] = int(o.administrative, 255); }
@@ -350,7 +361,7 @@ class MapRoad {
     }
     lost(name) {
         ({ link: [LINK], path: [PATH], position: [POSITION, EDGES], ccp: [CCP], lanes: [LANES], sides: [SIDES] })[name].forEach((i) => this.parts[i].lost());
-        if (name === 'path') this.path.ask = null;
+        if (name === 'path') { this.epoch++; this.asked = null; }
     }
     // The binding's word on one source: [offer, got].
     _state(which) {
@@ -383,6 +394,6 @@ class MapRoad {
         }
         return null;
     }
-    close() { this.closed = true; }
+    close() { this.closed = true; this.epoch++; }
 }
 module.exports = { MapRoad, WHICH, HEAD, IFACE, EVENT, METHOD, KINDS, measure, attribute, RATE, ASK_MS, FAIL_MS, CALL_MS, FAILS };

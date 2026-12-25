@@ -53,7 +53,10 @@ const lapses = (log) => (log.match(/3D lease lapsed after (\d+) ms/g) || []).map
         let once = true;
         a._drop = function (ref) {
             if (canvases.includes(ref)) {
-                if (once) { once = false; throw new Error('one teardown interruption'); }
+                // Only in the answer to the lapse: the tick right after the stall
+                // may take the scene down first, and an error there has the
+                // app wait 5 s by design (drive.js fail()).
+                if (once && expired.length) { once = false; throw new Error('one teardown interruption'); }
                 dropped.push(ref);
             }
             return drop(ref);

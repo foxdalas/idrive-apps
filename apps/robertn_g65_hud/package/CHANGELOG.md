@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.13
+
 With Cluster renderer 0.11.17 the 3D scene stays up to
 1200 ms through a stall of the app, as on the G65.
 

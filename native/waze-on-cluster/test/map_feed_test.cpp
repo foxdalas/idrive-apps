@@ -2722,7 +2722,13 @@ static void position_hud()
 // together. The simulated port reports the two independent DCSM rows.
 static void hud_arbitration_030()
 {
-    for (int provider : {0, 1, 2}) {
+    // How Check Control comes: its callback alone, its row at once as a
+    // warning, or its row half a second later as the cluster's reduced
+    // layout, which says nothing of the HUD.
+    enum Notice { Bare, Warning, Reduced };
+    for (int provider : {0, 1, 2}) for (Notice notice : {Bare, Warning, Reduced}) {
+        if (provider == 2 && notice != Bare)
+            continue;
         Rig r(false, 6000, false, false, true, true);
         const uint64_t road = 0x01000210, phone = 0x01000211;
         auto &slots = r.svc->slots();
@@ -2784,10 +2790,32 @@ static void hud_arbitration_030()
         ok("HUD 030: a reduced cluster lane strip alone keeps the granted instruction",
            slots.requested(hi) && !slots.hud_hidden(hi) && displayed() == (provider == 1 ? 2u : 1u) &&
            guide.status() == "turn");
+        auto row = [&](uint32_t klass) {
+            r.port.table.push_back({0x105, 2, crs::kGuideWarning, klass, 1});
+            r.port.refresh_slots();
+        };
+        if (notice == Warning)
+            row(0);
         slots.on_turn_visibility(crs::kGuideWarning, 1);
         tick(80);
-        ok("HUD 030: Check Control immediately removes the slot", !slots.requested(hi));
-        ok("HUD 030: no image displayed during Check Control", displayed() == 0);
+        ok("HUD 030: no image displayed at once during Check Control", displayed() == 0);
+        if (notice == Warning) {
+            ok("HUD 030: Check Control's own row removes the slot at once", !slots.requested(hi) && guide.status() == "popup");
+            continue;
+        }
+        // Without a row it may still follow on a loaded unit: the picture is
+        // gone, the slot kept for kHudConfirmMs.
+        ok("HUD 030: an unnamed warning keeps the slot, hidden", slots.requested(hi) && slots.hud_hidden(hi));
+        if (notice == Reduced) {
+            tick(500);
+            row(1024);
+            tick(1200);
+            ok("HUD 030: the reduced layout's row brings the instruction back",
+               slots.requested(hi) && !slots.hud_hidden(hi) && displayed() == (provider == 1 ? 2u : 1u) && guide.status() == "turn");
+            continue;
+        }
+        tick(1100);
+        ok("HUD 030: a warning still unnamed after a second removes the slot", !slots.requested(hi) && displayed() == 0);
         ok("HUD 030: client reports Check Control", guide.status() == "popup");
     }
 }

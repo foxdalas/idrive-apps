@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+The G65 HUD preview of Maps on cluster no longer has the head unit write
+out its whole diagnostic log during every wireless CarPlay or Android Auto
+session. Upstream stopped that in its own 0.20.1; the preview's 0.20.1 was
+an older build under the same number and still did it. In the drives of
+25 Dec 2026 this tool's own process took 60 ms of CPU a second with the log
+followed and 5 without. The log is read only while you record one yourself.
+
+The preview also takes in everything of 0.20.2 to 0.21.1 below. Restart the
+head unit once after the update. Not yet tested on a car.
+
 On 030 keep trip estimates in the clock area even with the compact
 card. Wait for the clock if it is busy and allow a fresh attempt on
 the next route. Fit both manoeuvres and their lanes to a host's

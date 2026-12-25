@@ -5,6 +5,9 @@
 Includes the iDrive 8 changes of 0.11.1 to 0.11.3: a bigger HUD map, the
 page in the display language, and no checkboxes that do not work there.
 
+The map service loads the head unit less during wireless CarPlay and Android
+Auto. Restart the head unit once after the update.
+
 ## 0.11.11
 
 Keep the 030 arrival time and trip totals in the separate clock area.

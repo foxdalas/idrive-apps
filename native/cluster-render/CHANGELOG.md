@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.17
+
 The standalone HUD goes dark far less on an overloaded head unit. On
 25 Dec 2026, in the minute and a half from 19:00:50, its app stood still 27
 times for 0.7 to 2 s:

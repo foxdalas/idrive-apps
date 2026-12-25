@@ -38,7 +38,7 @@
 //     (OBJECT), one object of ObjectListSuAAR, people and bicycles first,
 //     and with source 7 (LIGHT), a traffic light the camera reports, with
 //     source 8 (POPUP), what the event list had when a BMW pop-up came up
-// 8: source 8 of type 9.
+// 9: sources 9 and 10 of type 9. 8: source 8 of type 9.
 // 7: sources 6 and 7 of type 9.
 // 6: sources 4 and 5 of type 9.
 // 5: source 3 of type 9, the last three of type 1, all of type 8 after
@@ -46,7 +46,8 @@
 // 4: the last five of type 9. 3: type 9; whole-millisecond ages in type 1 (the app's clock has
 // fractions, and the renderer drops a record with one).
 const { typeCode } = require('./lines030');
-const VERSION = 8;
+const { stalls } = require('./stall030');
+const VERSION = 9;
 const GEO_MS = 150, GEO_FIELDS = 24, GEO_BYTES = 128;
 // A left and a right sample this close together are one cycle's (the
 // source sends about every 59 ms); one pair is recorded every PAIR_MS,
@@ -132,6 +133,25 @@ const LIGHT = { name: 'traffic light', fields: ['source', 'offer', 'arrivals', '
 // 2 refused; how many events, of which kind; metres to the nearest camera.
 const POPUP = { name: 'BMW pop-up', fields: ['source', 'popup', 'error', 'events', 'cameras', 'sections', 'unreliable', 'assist', 'traffic', 'others',
     'nearest'] };
+// Type 9 with source 9: a lane beside the car's own (what 0) or an object in
+// no lane of ours (what 1), as SichtAbsicht sends it. In every drive up to 25
+// Dec 2026 the road view (traffic030.js) dropped each second lane, and the
+// cars in it, and no log said on which number. all: how many of them the
+// message has; no: which this is. idForm: 0 an ID the view takes, 1 a larger
+// integer, 2 something else, 3 the own lane's (an object's lane: 4 one of the
+// lanes sent). Metres times 100; y: from the car, centre as sent (an object:
+// ahead). own: the own lane's centre from the car, and its width. what 2: a
+// frame refused, or an object of it left out; all: how many since the last
+// such record, idForm: why the last one (traffic030.js sceneFrame).
+const REST = { name: 'beside', fields: ['source', 'what', 'all', 'no', 'idForm', 'available', 'kind', 'centre', 'y', 'width', 'highlight',
+    'egoY', 'own', 'ownWidth', 'lanes', 'speed'] };
+// Type 9 with source 10: the app stood still (stall030.js) for so many ms;
+// where: 0 in no step it times, 1 a HUD tick, 2 a native SOME/IP call (call:
+// the how manieth since the start), 3 a step of making the 3D scene, 4 a
+// signal's handler; longest: the longest step in that time; cpu: ms of
+// processor time the app used in it; age: s since its start. The last four
+// come again after each reconnection: the same age is the same stall.
+const STALL = { name: 'stall', fields: ['source', 'ms', 'where', 'longest', 'cpu', 'call', 'age'] };
 // available: 0 nothing heard yet, 1 offered, 2 not offered.
 // subscription: 0 not made yet, 1 made and no call threw (the binding
 // reports no acknowledgement beyond that), 2 the first event's subscribe
@@ -806,6 +826,57 @@ class TrafficLights {
     }
 }
 
+// 9, source 9. What the road view leaves out of SichtAbsicht, one lane or
+// object a record, each in its turn.
+const REST_MS = 500, REST_FRESH_MS = 500;
+const idForm = (x) => (Number.isInteger(x) && x >= 0 ? (x <= 0xffffffff ? 0 : 1) : 2);
+class SceneRest {
+    constructor(now, speed) {
+        this.now = now;
+        this.speed = speed;
+        this.view = null;
+        this.turn = 0;
+        this.sentAt = -Infinity;
+        this.refused = this.why = 0;
+    }
+    scene(v, why) {
+        this.view = { at: this.now(), v };
+        if (why) { this.refused++; this.why = why; }
+    }
+    next(now) {
+        if (this.refused && !(now - this.sentAt >= 0 && now - this.sentAt < REST_MS)) {
+            const n = this.refused;
+            this.refused = 0;
+            this.sentAt = now;
+            return [9, 9, 2, Math.min(9999, n), 0, this.why, -1, -1, NO_VALUE, NO_VALUE, NO_VALUE, -1, NO_VALUE, NO_VALUE, NO_VALUE, -1,
+                cms(this.speed ? this.speed() : null)].join(',');
+        }
+        const w = this.view, waited = now - this.sentAt;
+        if (!w || now < w.at || now - w.at > REST_FRESH_MS || waited >= 0 && waited < REST_MS) return null;
+        this.view = null;
+        const s = w.v && w.v.scene !== undefined ? w.v.scene : w.v, ego = s && s.egoVehicle;
+        if (!ego || !(s.displayState === 1 || s.displayState === 'DISPLAY') || !Array.isArray(s.lanes)) return null;
+        const all = s.lanes.slice(0, 32).filter((l) => l && typeof l === 'object'), own = all.find((l) => l.laneId === ego.laneId);
+        const lanes = all.filter((l) => l !== own);
+        const objects = (Array.isArray(s.detectedObjects) ? s.detectedObjects : []).slice(0, 64)
+            .filter((o) => o && typeof o === 'object' && o.laneId !== ego.laneId);
+        const n = lanes.length + objects.length;
+        if (!n) return null;
+        // A lane, then an object, while there are both.
+        const t = this.turn++, lane = lanes.length && (!objects.length || t % 2 === 0), from = lane ? lanes : objects;
+        const i = (lanes.length && objects.length ? t >> 1 : t) % from.length, x = from[i], y0 = Number.isFinite(ego.positionY) ? ego.positionY : 0;
+        const cm = (m) => scaled(m, 100), form = x.laneId === ego.laneId ? 3 : !lane && lanes.some((l) => l.laneId === x.laneId) ? 4 : idForm(x.laneId);
+        const row = [9, 9, lane ? 0 : 1, from.length, i, form, lane ? (x.available === true ? 1 : x.available === false ? 0 : 2) : -1,
+            lane ? -1 : typeof x.classification === 'string' ? 99 : whole(x.classification, 255), cm(lane ? x.centerY : x.positionX),
+            cm(Number.isFinite(lane ? x.centerY : x.positionY) ? (lane ? x.centerY : x.positionY) - y0 : null), cm(x.width),
+            lane ? -1 : x.highlighting === 'NONE' ? 0 : x.highlighting === 'FOLLOWING' ? 1 : whole(x.highlighting, 255),
+            cm(ego.positionY), cm(own && Number.isFinite(own.centerY) ? own.centerY - y0 : null), cm(own && own.width), all.length,
+            cms(this.speed ? this.speed() : null)];
+        this.sentAt = now;
+        return row.join(',');
+    }
+}
+
 // 9, source 4. The turn the HUD shows: at once when it changes, else every
 // TURN_MS while there is one, for its distance.
 const TURN_MS = 2000, TURN_CHANGE_MS = 450;
@@ -892,9 +963,11 @@ class RoadRecord {
         this.shown = new ShownTurn(now, opts.shown);
         this.objects = new RoadObjects(now, opts.speed, subs);
         this.lights = new TrafficLights(now, opts.speed, subs);
+        this.rest = new SceneRest(now, opts.speed);
         this.own = this.first = 0;
         this.load = opts.load || (() => null);
         this.queue = [];
+        this.stalled = 0;
         this.sentAt = this.helloAt = null;
         this.stat = false;
         this.bend = false;
@@ -907,7 +980,7 @@ class RoadRecord {
     // due, at most two of them running, so that a Legacy pair or a clothoid
     // (these two in turn) follows; or whichever there is.
     _own(now) {
-        const all = [this.front, this.shown, this.lights, this.objects];
+        const all = [this.rest, this.front, this.shown, this.lights, this.objects];
         for (let i = 0; i < all.length; i++) {
             const record = all[(this.first + i) % all.length].next(now);
             if (record) { this.first = (this.first + i + 1) % all.length; this.own++; return record; }
@@ -943,6 +1016,8 @@ class RoadRecord {
             this.sign.due(now, this.queue);
             const load = this.load(now);
             if (load) this.queue.push([9, 5].concat(load).join(','));
+            const stall = stalls.after(this.stalled);
+            if (stall) { this.stalled = stall.no; this.queue.push([9].concat(stall.row).join(',')); }
         }
         // Counts and samples take turns, so neither waits on the other.
         const sample = !this.queue.length || this.stat ? this._sample(now) : null;
@@ -957,7 +1032,7 @@ class RoadRecord {
 // or null when it is none of this version's.
 function decodeGeo(text) {
     if (typeof text !== 'string' || text.length > GEO_BYTES || !/^[1-9](,(0|-?[1-9]\d{0,5})){1,23}$/.test(text)) return null;
-    const f = text.split(',').map(Number), t = f[0] === 9 && f[1] >= 3 ? [FRONT, TURN, LOAD, OBJECT, LIGHT, POPUP][f[1] - 3] : TYPES[f[0]];
+    const f = text.split(',').map(Number), t = f[0] === 9 && f[1] >= 3 ? [FRONT, TURN, LOAD, OBJECT, LIGHT, POPUP, REST, STALL][f[1] - 3] : TYPES[f[0]];
     // Before version 4 type 9 ended at the speed.
     if (f[0] === 9 && f[1] < 3 && f.length === 17) f.push(-1, -1, -1, -1, -1, -1, -1);
     // Before version 5 type 1 ended at the speed and type 8 was the version.
@@ -968,6 +1043,6 @@ function decodeGeo(text) {
     t.fields.forEach((name, i) => { values[name] = f[i + 1]; });
     return { type: f[0], name: t.name, values };
 }
-module.exports = { RoadRecord, FrontVehicle, FRONT, RoadObjects, OBJECT, TrafficLights, LIGHT, POPUP, ShownTurn, TURN, LOAD, KINDS, DIRS, PHASES, LegacyPairs, Clothoids, Turning, MaskCounts, RoadOutput, MapCurvature, SpeedLimit030, Offer, subscription, decodeGeo,
+module.exports = { RoadRecord, FrontVehicle, FRONT, RoadObjects, OBJECT, TrafficLights, LIGHT, POPUP, SceneRest, REST, STALL, ShownTurn, TURN, LOAD, KINDS, DIRS, PHASES, LegacyPairs, Clothoids, Turning, MaskCounts, RoadOutput, MapCurvature, SpeedLimit030, Offer, subscription, decodeGeo,
     TYPES, IFACE, EVENT, VERSION, GEO_MS, GEO_FIELDS, GEO_BYTES, MATCH_MS, PAIR_MS, LONE_MS, MASK_MS, OFFER_MS, MAP_MS, SIGN_MS,
     SIGN_CHANGE_MS, MAP_RATE, MAP_VALUES, YAW_NONE, NO_VALUE, CLOTHOID_FRESH_MS };

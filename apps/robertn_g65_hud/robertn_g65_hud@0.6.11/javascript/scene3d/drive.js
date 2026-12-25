@@ -12,6 +12,7 @@ const { DynamicRoad } = require('./dynamic');
 const { RoadBend, beforeTurn } = require('./bend');
 const { LaneLines } = require('./lines');
 const state030 = require('./state030');
+const { stalls, SCENE } = require('../stall030');
 const { laneChange030, arrow } = require('./lateral');
 const { laneLayerVisible } = require('../drivingview030');
 const tokens030 = require('../tokens030');
@@ -288,7 +289,7 @@ class Drive3D {
             if (this.making && this.client.renew) this.client.renew();
             this.stepping = true;
             try {
-                done = job.next().done;
+                done = stalls.run(SCENE, () => job.next().done);
             } catch (e) {
                 this.stepping = false;
                 if (this.job === job) this.job = null;

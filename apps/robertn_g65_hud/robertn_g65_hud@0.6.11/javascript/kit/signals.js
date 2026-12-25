@@ -16,6 +16,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { stalls, NATIVE, SIGNAL } = require('../stall030');
 
 let someip = null;
 try { someip = require('someip'); } catch (e) { /* host preview / not installed */ }
@@ -29,7 +30,7 @@ const DIRS = [path.join(APP_ROOT, 'someipInterfaces'), path.join(__dirname, '..'
 // time - do the same.
 let chain = Promise.resolve();
 function nativeTick(fn) {
-    const run = () => new Promise((resolve, reject) => setImmediate(() => { try { Promise.resolve(fn()).then(resolve, reject); } catch (e) { reject(e); } }));
+    const run = () => new Promise((resolve, reject) => setImmediate(() => { try { Promise.resolve(stalls.run(NATIVE, fn)).then(resolve, reject); } catch (e) { reject(e); } }));
     const p = chain.then(run, run);
     chain = p.catch(() => {});
     return p;
@@ -71,7 +72,7 @@ async function watch(iface, instance, handlers, log, opts) {
         const receive = (f, v) => {
             if (closed || availability === false) return;
             revision[f] = (revision[f] || 0) + 1;
-            try { handlers[f](v); } catch (e) { if (log) log.warn(iface + '.' + f + ': ' + e); }
+            try { stalls.run(SIGNAL, () => handlers[f](v)); } catch (e) { if (log) log.warn(iface + '.' + f + ': ' + e); }
         };
         const fetchAll = () => fields.forEach((f) => {
             if (closed || !res.available || !cfg.fields || !cfg.fields[f] || !cfg.fields[f].getter) return;

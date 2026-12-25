@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+## 0.6.11
+
+Changed: the app writes its log in the background. Three times on one day
+the app stood still for 4 to 6 seconds, once just after its start, and the
+projection went dark until it was back. Twice it had just written to that
+log, which had it wait for the head unit's storage; whether that was the
+cause is not proven. **Record road data in logs** now records how long such
+a stop took and in which step of the app. Not yet tested on a car.
+
+Fixed: one object in the car's data without a place, or two under one
+number, took the whole road off the projection. Now only that object is
+left out, as on the G65. The recording says why a frame was turned down.
+
+**Record road data in logs** now also records the lanes beside your own and
+the objects on them as the car sends them. The car named a second lane now
+and then in the drives so far, but the HUD never drew one: its check of the
+lane's place turned down every one, and no log said why. Not yet tested on
+a car.
+
 ## 0.6.10
 
 Fixed: the projection flickered and the lanes were missing on the motorway.

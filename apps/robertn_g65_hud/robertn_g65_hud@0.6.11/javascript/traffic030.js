@@ -63,8 +63,11 @@ function takeoverOf(s) {
     const { acc, follow } = states(ego);
     return acc === 3 || follow === 4 ? true : acc < 0 || follow < 0 ? null : false;
 }
+// why, for the road recording: what made it invalid (1 no scene, 2 its state,
+// time or lists, 3 the own lane's or the cruise control's state, 4 an
+// object's marking), or 5: valid, with an object left out.
 function sceneFrame(s) {
-    if (!s || typeof s !== 'object') return { status: 'invalid' };
+    if (!s || typeof s !== 'object') return { status: 'invalid', why: 1 };
     if (s.displayState === 'DO_NOT_DISPLAY' || s.displayState === 0) return { status: 'hidden' };
     const ego = s.egoVehicle, lanes = s.lanes, objects = s.detectedObjects, t = s.sourceTimeStamp;
     // A warning counts in a reduced view too: the generic road, which may
@@ -74,7 +77,7 @@ function sceneFrame(s) {
     if (!(s.displayState === 'DISPLAY' || s.displayState === 1) || !t || !id(t.seconds) ||
         !id(t.nanoSeconds) || t.nanoSeconds >= 1e9 || !ego || !id(ego.laneId) ||
         !Array.isArray(lanes) || lanes.length > 32 || !Array.isArray(objects) || objects.length > 256)
-        return { status: 'invalid' };
+        return { status: 'invalid', why: 2 };
     if (assistanceWarning(ego) || objects.some(highlighted))
         return { status: 'warning' };
     const matches = lanes.filter((l) => l && l.laneId === ego.laneId);
@@ -84,19 +87,23 @@ function sceneFrame(s) {
         Math.abs(ego.positionY - lane.centerY) > lane.width / 2) return { status: 'geometry' };
     const state = states(ego);
     if ((ego.lsaState && (state.left < 0 || state.right < 0 || state.change < 0)) ||
-        (ego.accState && (state.acc < 0 || state.follow < 0))) return {status:'invalid'};
+        (ego.accState && (state.acc < 0 || state.follow < 0))) return { status: 'invalid', why: 3 };
     const sides = lanes.filter((l) => l && l.available === true && id(l.laneId) && l.laneId !== lane.laneId &&
         range(l.width, 2, 6) && range(l.centerY, -50, 50) &&
         Math.abs(Math.abs(l.centerY-lane.centerY) - (l.width+lane.width)/2) < .45)
         .map((l) => ({ id:l.laneId, center:l.centerY-lane.centerY, width:l.width }));
     if (sides.some((a) => lanes.filter((b) => b && b.laneId === a.id).length !== 1 ||
         sides.some((b) => b !== a && a.center*b.center > 0))) sides.length = 0;
-    const cars = [], neighbors = [], known = new Set();
+    const cars = [], neighbors = [], known = new Map();
+    for (const o of objects) if (o) known.set(o.objectId, (known.get(o.objectId) || 0) + 1);
+    let why = 0;
     for (const o of objects) {
-        if (!o || !id(o.objectId) || known.has(o.objectId) || !id(o.laneId) ||
-            !Number.isFinite(o.positionX) || !Number.isFinite(o.positionY) ||
-            [0, 1, 'NONE', 'FOLLOWING'].indexOf(o.highlighting) < 0) return { status: 'invalid' };
-        known.add(o.objectId);
+        // A marking we do not know, or cannot read, may be a warning: no road then.
+        if (!o || [0, 1, 'NONE', 'FOLLOWING'].indexOf(o.highlighting) < 0) return { status: 'invalid', why: 4 };
+        // An object without a place, or two under one ID, is left out alone:
+        // the G65 leaves its slot empty and keeps the road.
+        if (!id(o.objectId) || known.get(o.objectId) > 1 || !id(o.laneId) ||
+            !Number.isFinite(o.positionX) || !Number.isFinite(o.positionY)) { why = 5; continue; }
         const kind = typeOf(o.classification);
         const small = kind === 'cycle' || kind === 'motorbike';
         const side = sides.find((l) => l.id === o.laneId);
@@ -114,7 +121,7 @@ function sceneFrame(s) {
         neighbors.length=0;
     }
     cars.sort((a, b) => Number(b.following) - Number(a.following) || a.x - b.x || a.id - b.id);
-    return { stamp: t.seconds * 1000 + t.nanoSeconds / 1e6,
+    return { why, stamp: t.seconds * 1000 + t.nanoSeconds / 1e6,
         status: cars.length ? 'vehicles' : objects.length ? 'objects' : 'lanes',
         road: { lane: lane.laneId, width: lane.width, cars: cars.slice(0, 2), sides, neighbors,
                 offset: lane.centerY-ego.positionY, state } };
@@ -277,6 +284,7 @@ class Traffic030 {
         const now = this.now();
         const scene = v && v.scene !== undefined ? v.scene : v;
         const frame = sceneFrame(scene);
+        this.why = frame.why || 0;
         if (this.trace) this.trace.add(frame, now);
         // Never lowered by one frame: only a provider that went (down), or
         // a long run of frames, starts its clock again. After such a run a

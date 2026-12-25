@@ -9,6 +9,7 @@ const { HudClaim } = require('./kit/hud_claim');
 const { navKey } = require('./hud_nav');
 const { Trace } = require('./trace030');
 const { Load030 } = require('./load030');
+const { stalls, TICK } = require('./stall030');
 const { RoadIcons } = require('./roadicons030');
 const { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip, laneView, forgetCall, bendRaster } = require('./context030');
 const motion = require('./motion030');
@@ -332,7 +333,7 @@ class Projection {
             if (!this.started) return;
             const start = Nav.mono();
             if (this.load) this.load.late(start - due);
-            if (!(this.idleUntil && start < this.idleUntil && !this.sources.traffic.road)) this._tick();
+            if (!(this.idleUntil && start < this.idleUntil && !this.sources.traffic.road)) stalls.run(TICK, () => this._tick());
             if (this.started && !this.tickTimer) this._arm(this._nextMs(start));
         }, ms);
     }
@@ -352,6 +353,7 @@ class Projection {
     }
     stop() {
         this.started = false;
+        stalls.enable(false);
         clearTimeout(this.tickTimer);
         this.tickTimer = null;
         if (this.navTick) clearImmediate(this.navTick);
@@ -415,6 +417,8 @@ class Projection {
             if (!traffic.active || !this.setting('recordRoad')) traffic.trace = null;
             else if (!traffic.trace) traffic.trace = new Trace();
             this.sources.recordGeometry(!!traffic.trace);
+            // Not by the trace: that ends while the renderer is gone, as after a stall.
+            stalls.enable(!!(this.setting('recordRoad') && this.setting('roadView') && this.setting('projection')));
             if (!!this.load !== !!(traffic.trace && this.client.geo16))
                 this.load = this.load ? null : new Load030(() => Nav.mono(), () => this.client.sentBytes);
             // The lane clothoid the 3D road bends by: only while the scene can draw it.

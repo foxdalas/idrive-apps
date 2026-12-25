@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.9
+
 Fixed: the 3D road and the moving turn panels could disappear until the
 app was started again. When the app stood still for half a second, the
 renderer hid the 3D scene, as it should, and refused what was sent until

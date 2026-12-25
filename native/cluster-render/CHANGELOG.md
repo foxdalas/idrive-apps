@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.15
+
 A stall of the standalone HUD past its 500 ms 3D lease could cost it its
 graphics for the rest of the drive. While the lapse waited for its answer
 the service refused every `bind`, also of flat layers that have nothing to

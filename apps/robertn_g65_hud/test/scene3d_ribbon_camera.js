@@ -61,6 +61,28 @@ r = cs.update(dyn({ mode: 'MANEUVER_CAM', remaining: 140, uid: 8 }), 5, 4100);
 assert.strictEqual(r.state, 'MANEUVER');                           // the 3 s ran out
 r = cs.update(dyn({ mode: 'MANEUVER_CAM', remaining: 75, uid: 9 }), 0, 5000);
 assert.ok(!r || r.state === 'MANEUVER', 'no preview at 80 m or less');
+// The preview runs out while the car stands: no new distance needed.
+{
+    const p = new C.CameraStates();
+    p.update(dyn({ mode: 'MANEUVER_CAM', remaining: 60, uid: 1 }), 0, 0);
+    p.update(dyn({ mode: 'MANEUVER_CAM', remaining: 300, uid: 2 }), 0, 100);
+    assert.ok(!p.due(3000) && p.due(3100));
+    const back = p.update(dyn({ mode: 'MANEUVER_CAM', remaining: 300, uid: 2 }), 0, 3100);
+    assert.ok(back.state === 'MANEUVER' && !p.due(3100));
+}
+// A segment cut short goes on from where the camera is, not from where it
+// was going; so do the values linked to it.
+{
+    const p = new C.CameraStates(), link = new C.Linked({ DEFAULT: [0], MANEUVER: [1] });
+    link.step(p.update(dyn(null), 0, 0));
+    link.step(p.update(dyn({ mode: 'MANEUVER_CAM', remaining: 150, uid: 1 }), 0, 10));
+    const one = p.update(dyn({ mode: 'MANEUVER_CAM', remaining: 100, uid: 1 }), 50, 100);
+    const a = link.step(one), two = p.update(dyn({ mode: 'MANEUVER_CAM', remaining: 75, uid: 1 }), 25, 140), b = link.step(two);
+    near(a[a.length - 1][1], 0.5);
+    near(two.xs[0][1], 0.25, 0.02);
+    near(b[0][1], 0.25, 0.02);
+    near(b[b.length - 1][1], 0.75);
+}
 
 // Ribbon length (§7.1).
 assert.strictEqual(ribbon.ribbonLength(150, { short: true }), 9);

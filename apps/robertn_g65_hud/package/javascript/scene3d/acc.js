@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
-// The ACC distance carpet (scene-spec Part F §2.2–2.5, Part D R337),
+// The ACC distance carpet (scene-spec Part F §2.2–2.5, Part D R337) and
+// the go request over it (§2.7, R340),
 // our own logic and GLSL.
 //
 // The carpet runs along the ego lane's centre line from the ego to its
@@ -15,7 +16,8 @@ const { lsaActive } = require('./state030');
 
 const CFG = { width: 2.3, brightness: 1, visibleOpacity: 0.5, fadeMs: 500, growMsPerM: 14, tolerance: 3,
     defaultLength: 20, maxDistance: 70, fadeMin: 5, fadeMax: 10, lsaActive: 70, lsaActiveReduced: 30,
-    lsaStandby: 20, lsaStandbyReduced: 15, warningLength: 20, defaultTarget: 20, ramp: 2, aa: 0.1 };
+    lsaStandby: 20, lsaStandbyReduced: 15, warningLength: 20, defaultTarget: 20, ramp: 2, aa: 0.1,
+    goWidth: 4.4, goFade: 0.05, goMs: 1500 };
 const GEOMETRY = 160;   // longest carpet geometry (m): beyond the 70 m cap only for an ego-lane target
 const SHOWN = ['HOO', 'ACTIVE', 'GO_REQUEST'];
 const HIDDEN = ['UNKNOWN', 'OFF', 'STANDBY'];
@@ -125,11 +127,37 @@ void main() {
 }
 `;
 
+// R340 (Part D): a wave running out along the carpet, one after another.
+const GO_FS = `
+uniform vec4 u_Color;
+uniform float u_Brightness;
+uniform float u_Distance;
+uniform float u_TotalLength;
+uniform float u_Width;
+uniform float u_FadeIn;
+uniform float u_Progress;
+in float v_u;
+in float v_v;
+out vec4 o_color;
+void main() {
+    // Our geometry runs on past the length; the G65's ends there.
+    float d = u_Distance / max(0.0001, max(u_Distance, u_TotalLength));
+    if (v_u > d) discard;
+    float p = fract(v_u * 0.5 / max(d, 0.00001) - clamp(0.7 * u_Progress, 0.0, 1.0));
+    float wave = pow(p, 32.0) * (1.0 - smoothstep(0.995, 1.0, p));
+    float inner = 0.35 * p;
+    float side = u_Width / 3.5 * (1.0 - (abs(2.0 * v_v - 1.0) - inner) / (1.0 - inner));
+    side = pow(clamp(side + 0.5, 0.0, 1.0), 1.85);
+    float fadeIn = clamp(v_u / max(u_FadeIn, 0.0001), 0.0, 1.0);
+    o_color = vec4(u_Color.rgb * u_Brightness, u_Color.a * wave * side * fadeIn);
+}
+`;
+
 class Carpet {
     constructor(scene) {
         this.s = scene;
-        this.dist = null;     // { from, to, start, ms }
-        this.opacity = null;  // { from, to, start }
+        this.dist = null;     // { to, start, ms, keys }
+        this.opacity = null;  // { to, start, ms, keys }
         this.target = { on: false, L: 0, colour: [0, 0] };
         this.geometryKey = null;
     }
@@ -145,6 +173,20 @@ class Carpet {
             u_Brightness: [CFG.brightness], u_Width: [CFG.width] };
         for (const n of Object.keys(u)) a.uniform(this.layer, 1, n, u[n].length === 4 ? 'vec4' : null, u[n]);
         a.geometry(this.layer, 1, s.pack.mesh(el.mesh));
+        // The go request (§2.7), under the carpet and on its geometry.
+        const ge = s.pack.element('pivot_AccGoRequest/subPlan');
+        this.goLayer = a.mesh({ canvas: s.canvasD, class: 'content', z: 210 });
+        a.part(this.goLayer, 1, { vs: CARPET_VS, fs: GO_FS, state: ge.state, instances: 50, use: { Position: 'xyz' } });
+        a.link(this.goLayer, 1, 'u_cam', s.camVal);
+        a.link(this.goLayer, 1, 'u_pose', s.poseVal);
+        a.uniform(this.goLayer, 1, 'u_Color', 'vec4', tok('Surface.Scene.goRequest'));
+        a.uniform(this.goLayer, 1, 'u_Brightness', null, CFG.brightness);
+        a.uniform(this.goLayer, 1, 'u_Width', null, CFG.goWidth);
+        a.geometry(this.goLayer, 1, s.pack.mesh(ge.mesh));
+        this.goOn = false;
+        this.goL = null;
+        this.pieces = 0;
+        a.count(this.goLayer, 1, 0);
         this.geometryKey = null;
         this.dist = this.opacity = this.colourAnim = null;
         this.sent = {};
@@ -169,18 +211,20 @@ class Carpet {
             acc += l;
         }
         const a = this.s.adapter;
-        a.uniform(this.layer, 1, 'u_i0', 'vec4', i0);
-        a.uniform(this.layer, 1, 'u_i1', 'vec4', i1);
-        a.uniform(this.layer, 1, 'u_i2', 'vec4', i2);
-        a.uniform(this.layer, 1, 'u_TotalLength', null, acc);
+        for (const l of [this.layer, this.goLayer]) {
+            a.uniform(l, 1, 'u_i0', 'vec4', i0);
+            a.uniform(l, 1, 'u_i1', 'vec4', i1);
+            a.uniform(l, 1, 'u_i2', 'vec4', i2);
+            a.uniform(l, 1, 'u_TotalLength', null, acc);
+        }
         this.total = acc;
-        a.count(this.layer, 1, pieces.length);
+        this.pieces = Math.min(50, pieces.length);
+        this.goL = null;
+        a.count(this.layer, 1, this.pieces);
+        if (this.goOn) a.count(this.goLayer, 1, this.pieces);
     }
     _at(x, now) {
-        if (!x) return null;
-        if (x.ms === undefined) return x.to;
-        const f = x.ms > 0 ? Math.min(1, Math.max(0, (now - x.start) / x.ms)) : 1;
-        return x.from + (x.to - x.from) * f;
+        return x ? anim.sample(x.keys, now - x.start)[0] : null;
     }
     _apply(now, force, cut) {
         if (!this.layer) return;
@@ -191,8 +235,8 @@ class Carpet {
         if (force || !this.opacity || this.opacity.to !== op) {
             const from = force ? 0 : this._at(this.opacity, now) || 0;
             const ms = force || (cut && !op) ? 0 : CFG.fadeMs;
-            this.opacity = { from: ms ? from : op, to: op, start: now, ms };
-            a.animateUniform(this.layer, 1, 'u_GlobalOpacity', anim.eased([from], [op], ms));
+            this.opacity = { to: op, start: now, ms, keys: anim.eased([from], [op], ms) };
+            a.animateUniform(this.layer, 1, 'u_GlobalOpacity', this.opacity.keys);
         }
         // Distance: 14 ms a metre, no restart within 3 m of its end.
         const L = t.on ? t.L : this._at(this.dist, now) || 0;
@@ -200,8 +244,13 @@ class Carpet {
         const running = this.dist && now < this.dist.start + this.dist.ms;
         if (force || !this.dist || (Math.abs(L - this.dist.to) > (running ? CFG.tolerance : 0.01))) {
             const ms = Math.abs(L - cur) * CFG.growMsPerM;
-            this.dist = { from: cur, to: L, start: now, ms };
-            a.animateUniform(this.layer, 1, 'u_Distance', anim.linear([cur], [L], ms));
+            this.dist = { to: L, start: now, ms, keys: anim.eased([cur], [L], ms) };
+            a.animateUniform(this.layer, 1, 'u_Distance', this.dist.keys);
+        }
+        // Written with every length, the one the tolerance leaves out too.
+        const fk = L + ' ' + t.source + ' ' + this.total;
+        if (force || this.sent.fades !== fk) {
+            this.sent.fades = fk;
             // The G65 trims its geometry to L, so its fades are fractions
             // of L; ours runs longer, so they are rescaled to its length.
             const f = fades(L, t.source), k = L > 0 ? L / this.total : 1;
@@ -216,6 +265,21 @@ class Carpet {
             a.animateUniform(this.layer, 1, 'u_colorize', this.colourAnim.keys);
         }
     }
+    // The go request, on and off at once (§2.7): waves over the carpet's
+    // length, 1500 ms each, eased, from the start.
+    _go(on, L) {
+        const a = this.s.adapter;
+        if (!this.goLayer) return;
+        if (on && this.goL !== L) {
+            this.goL = L;
+            a.uniform(this.goLayer, 1, 'u_Distance', null, L);
+            a.uniform(this.goLayer, 1, 'u_FadeIn', null, CFG.goFade * Math.min(1, L / this.total));
+        }
+        if (on === this.goOn) return;
+        this.goOn = on;
+        a.animateUniform(this.goLayer, 1, 'u_Progress', on ? anim.eased([0], [1], CFG.goMs) : [[0, 0]], 'linear', on);
+        a.count(this.goLayer, 1, on ? this.pieces : 0);
+    }
     // i: { keepDistance, lateral, scene, mask, target, stopLine, path }.
     update(i, now) {
         const kd = i.keepDistance, len = length(i);
@@ -223,13 +287,14 @@ class Carpet {
         this.target = { on, L: Math.round(len.carpet * 10) / 10, colour: colour(kd), source: len.source };
         this._geometry(i.path || null);
         this._apply(now, false, !!i.cut);
+        this._go(kd === 'GO_REQUEST' && on, this.target.L);
         return len;
     }
     tick(now) {
         // Hidden and faded out: Distance back to 0 so it grows out again.
         const o = this.opacity, d = this.dist;
         if (o && o.to === 0 && now >= o.start + o.ms && d && d.to !== 0) {
-            this.dist = { from: 0, to: 0, start: now, ms: 0 };
+            this.dist = { to: 0, start: now, ms: 0, keys: [[0, 0]] };
             this.s.adapter.animateUniform(this.layer, 1, 'u_Distance', [[0, 0]]);
         }
     }

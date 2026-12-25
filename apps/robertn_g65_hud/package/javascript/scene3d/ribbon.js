@@ -200,7 +200,7 @@ class Ribbon {
     _at(x, now) {
         if (!x) return 0;
         const f = x.ms > 0 ? Math.min(1, Math.max(0, (now - x.start) / x.ms)) : 1;
-        return x.from + (x.to - x.from) * f;
+        return x.from + (x.to - x.from) * anim.ease(f);
     }
     _distance(target, now) {
         const cur = this._at(this.dist, now), running = this.dist && now < this.dist.start + this.dist.ms;
@@ -280,7 +280,7 @@ class Ribbon {
         const lane = want && i.laneChange ? Math.min(1, Math.max(0, CFG.laneChangeLength / Math.max(this.total, 0.0001))) : 0;
         if (lane !== this.lane) {
             this.lane = lane;
-            const keys = lane ? [[0, 0], [CFG.laneChangeMs, lane]] : [[0, 0]];
+            const keys = lane ? anim.eased([0], [lane], CFG.laneChangeMs, 32) : [[0, 0]];
             for (const no of ROUTES) a.animateUniform(this.layer, no, 'u_HighlightAnimation', keys, 'linear', !!lane);
         }
         // Destinations on the ribbon as points (§7.5): two slots, the

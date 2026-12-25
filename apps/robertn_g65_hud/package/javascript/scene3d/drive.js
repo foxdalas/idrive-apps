@@ -25,7 +25,7 @@ const EMPTY_LAT = { left: 'INACTIVE', right: 'INACTIVE', nextLeft: 'INACTIVE', n
 // 'override', 'standby' or null (only consistent pairs; a takeover never
 // reaches the road view).
 const ASSIST = { active: 'ACTIVE', override: 'OVERRIDE', standby: 'STANDBY' };
-function keepDistance(r) { return r ? ASSIST[r.assist] || 'OFF' : 'OFF'; }
+function keepDistance(r) { return !r ? 'OFF' : r.go ? 'GO_REQUEST' : ASSIST[r.assist] || 'OFF'; }
 // v: the fresh assistance state (drivingview030.js view()), or null; a
 // missing key is unknown and draws nothing.
 // The G65 LaneChangeState: the assistant's swaPhase when it reports a
@@ -66,10 +66,11 @@ function laneOf(r, c) {
 }
 const rabbit = (r, c, state) => ({ x: c.x, y: 0, lane: laneOf(r, c), classification: KIND[c.kind] || 'CAR_WITHOUT_TRAILER', state });
 // Rabbits for the lane-guiding and lane change warning objects need the
-// 030 object IDs to be SichtAbsicht's objectId. No drive has shown that
-// yet, so they are off: the LCW band and the ALC arrow still show, and
-// the matches are logged for calibration (Drive3D._ids).
-const ID_RABBITS = false;
+// 030 object IDs to be SichtAbsicht's objectId, which nothing on 030
+// says. So each run proves it (IdProof): an ID counts once it has been
+// found on the side its state names in ID_PROOF samples running, and as
+// long as it is; one found on the other side ends that role for the run.
+const ID_PROOF = 5;
 // The car ACC follows: FOLLOWING, in the ego lane, not faded out.
 function mainCar(r) {
     const side = (c) => (r.sides || []).some((l) => l.id === c.lane);
@@ -94,10 +95,42 @@ function idMatches(r, v, main) {
     if (w && w.side !== 'NONE') for (const id of w.ids) add('lcw', id, w.side);
     return out;
 }
+class IdProof {
+    constructor() {
+        this.off = { alg: null, lcw: null };
+        this.seen = new Map();
+        this.stamp = null;
+    }
+    // rows: idMatches() of a sample; stamp: which. Returns what it decided:
+    // [{ role, id, side, lane, proven }].
+    update(rows, stamp) {
+        if (stamp === this.stamp) return [];
+        this.stamp = stamp;
+        const next = new Map(), out = [];
+        for (const m of rows) {
+            if (this.off[m.role] !== null) continue;
+            if (m.car && m.side && m.lane && m.lane !== 'EGO' && m.lane !== m.side) {
+                this.off[m.role] = m.id;
+                out.push({ role: m.role, id: m.id, side: m.side, lane: m.lane, proven: false });
+                continue;
+            }
+            // In the ego lane (a change of lane passes through it) or not
+            // among the objects: no proof, and none left of the last.
+            if (!m.ok) continue;
+            const key = m.role + m.id + m.side, n = (this.seen.get(key) || 0) + 1;
+            next.set(key, n);
+            if (n === ID_PROOF) out.push({ role: m.role, id: m.id, side: m.side, lane: m.lane, proven: true });
+        }
+        this.seen = next;
+        return out;
+    }
+    // Whether a match may show as a rabbit.
+    holds(m) { return m.ok && this.off[m.role] === null && (this.seen.get(m.role + m.id + m.side) || 0) >= ID_PROOF; }
+}
 // The rabbit roles (main, aux, alg, lcw) from the view: the main target
 // is the car SichtAbsicht marks FOLLOWING in the ego lane (not one of the
 // side lanes); a car Traffic030 has faded to nothing (its lease ran out)
-// is gone. With ids (ID_RABBITS): the lane-guiding object ahead and the
+// is gone. Then, those ids(match) lets through: the lane-guiding object ahead and the
 // lane change warning object, found by ID among the same cars (a car not
 // there is no rabbit), each only in the lane its state names (ALG: its
 // guiding side; LCW: the warning side), never the main target; ALG only
@@ -107,12 +140,13 @@ function roles(r, v, ids) {
     const main = mainCar(r);
     const out = [null, null, null, null];
     if (main) out[0] = { x: main.x, y: 0, lane: 'EGO', classification: KIND[main.kind] || 'CAR_WITHOUT_TRAILER',
-        state: r.assist === 'override' ? 'OVERRIDE' : 'ACTIVE' };
-    if (!(ids === undefined ? ID_RABBITS : ids)) return out;
-    const kd = keepDistance(r), found = idMatches(r, v, main).filter((m) => m.ok);
+        state: r.assist === 'override' ? 'OVERRIDE' : r.go ? 'GO_REQUEST' : 'ACTIVE' };
+    if (!ids) return out;
+    const kd = keepDistance(r), found = idMatches(r, v, main).filter((m) => m.ok && ids(m));
     const alg = found.find((m) => m.role === 'alg'), lcw = found.find((m) => m.role === 'lcw');
     if (alg && kd !== 'OFF') out[2] = rabbit(r, alg.car, kd);
-    if (lcw) out[3] = rabbit(r, lcw.car, 'ACTIVE');
+    // Its bracket has the second shadow while a side is warned of.
+    if (lcw) out[3] = Object.assign(rabbit(r, lcw.car, 'ACTIVE'), { secondaryShadow: true });
     return out;
 }
 // Our derived guidance camera request (data-map §5: no HighGuiding
@@ -162,7 +196,7 @@ class Drive3D {
         this.lastOut = this.resumeOut = null;
         // The hand-off anchor's ref while the scene is made again (_park).
         this.anchor = 0;
-        this.idRabbits = ID_RABBITS;
+        this.ids = new IdProof();
         this.idLines = 0;
         this.bendDrawn = false;
         this.bendLines = 0;
@@ -416,9 +450,18 @@ class Drive3D {
         return !a || !(i.on && i.road && a.stamp !== null && a.stamp !== undefined && i.stamp === a.stamp);
     }
     // The lane-guiding and LCW object IDs against the SichtAbsicht objects,
-    // logged on change, ID_LINES lines a run: whether the ID spaces agree.
-    _ids(r, v) {
-        const m = idMatches(r, v, mainCar(r));
+    // proven or not sample by sample, and logged on change, ID_LINES lines
+    // a run: whether the ID spaces agree.
+    _ids(r, v, stamp) {
+        const m = idMatches(r, v, r ? mainCar(r) : null);
+        for (const d of this.ids.update(m, stamp)) {
+            this._event(d.role + (d.proven ? '-proven' : '-off'));
+            if (!d.proven) this.log.warn('3D scene ids: no ' + d.role + ' rabbit this run: ' + d.id + ' is in ' + d.lane + ', its state says ' + d.side);
+            else if (this.idLines < ID_LINES) {
+                this.idLines++;
+                this.log.info('3D scene ids: ' + d.role + ' ' + d.id + ' proven in ' + d.lane + ', ' + ID_PROOF + ' samples');
+            }
+        }
         if (!m.length) return;
         this.scene.gaps.hit('rabbit.ids');
         const key = JSON.stringify(m.map((x) => [x.role, x.id, x.side, !!x.car, x.lane, x.ok]));
@@ -574,8 +617,8 @@ class Drive3D {
         // taken at once, with no fade, whatever the stamp.
         const stamp = r ? i.stamp : null;
         const kd0 = keepDistance(r);
-        const who = roles(r, v, this.idRabbits);
-        if (r && v) this._ids(r, v);
+        this._ids(r, v, stamp);
+        const who = roles(r, v, (m) => this.ids.holds(m));
         const change = laneChangeOf(r, v), alg = v && v.alg ? v.alg.state : 'OFF';
         const mask = this.lastOut ? this.lastOut.mask : 'NO_MASK';
         const latIn = { lateral: lat, style: v && v.style || 'NORMAL', lcw: v && v.lcw ? v.lcw.side : 'NONE',
@@ -589,7 +632,7 @@ class Drive3D {
             this.cueKey = cueKey;
             if (fresh && drawn) this._road(r, draw ? this.bend : null, lines, now);
             const main = who[0];
-            sc.carpet.update({ keepDistance: r && r.acc ? kd0 : 'OFF', lateral: lat, scene: this.type, mask,
+            sc.carpet.update({ keepDistance: r && (r.acc || r.go) ? kd0 : 'OFF', lateral: lat, scene: this.type, mask,
                 target: main ? { x: main.x, egoLane: true } : null, stopLine: null, path: null, cut }, now);
             sc.rabbits.update(who, this.type, now);
             sc.lateral.update(Object.assign({ scene: this.type, mask, path: null }, latIn), now);
@@ -606,21 +649,23 @@ class Drive3D {
         const yaw = i.turning ? i.turning.yawRate : 0, steering = i.turning ? i.turning.steering : 0;
         if (!yaw && !steering) gaps.hit('icon.yaw');
         const kd = kd0;
-        const iconKey = [kd, JSON.stringify(lat), w, this.type, sc.icon.tilt(yaw, steering, !!(r && r.acc))].join('|');
+        const iconKey = [kd, JSON.stringify(lat), w, this.type, sc.icon.tilt(yaw, steering, !!(r && (r.acc || r.go)))].join('|');
         if (iconKey !== this.iconKey) {
             this.iconKey = iconKey;
-            sc.icon.update({ keepDistance: kd, lateral: lat, accActive: !!(r && r.acc), yawRate: yaw, steering,
+            sc.icon.update({ keepDistance: kd, lateral: lat, accActive: !!(r && (r.acc || r.go)), yawRate: yaw, steering,
                 warningLevel: w, takeover: false }, now);
         }
         // Route ribbon along the ego lane (no route spline on 030).
         const ribbon = !!i.routing && this.type === 'DYNAMIC';
         if (ribbon) { gaps.hit('ribbon.spline'); gaps.hit('ribbon.trajectory'); }
         const final = i.final === null || i.final === undefined ? null : i.final;
-        const ribKey = [ribbon, final === null ? '' : Math.round(final), this.type].join('|');
+        // While the car changes lane its light runs along the ribbon (§7.4).
+        const changing = /^ACTIVE_/.test(change);
+        const ribKey = [ribbon, final === null ? '' : Math.round(final), this.type, changing].join('|');
         if (ribKey !== this.ribKey) {
             this.ribKey = ribKey;
             sc.ribbon.update({ visible: ribbon, path: STRAIGHT, route: { short: false, final, secondaryStart: null },
-                laneChange: false, points: final === null ? [] : [final], ms: out ? out.ms : 1000 }, now);
+                laneChange: changing, points: final === null ? [] : [final], ms: out ? out.ms : 1000 }, now);
         }
         // Camera: guidance samples (distance travelled = the drop of the
         // distance to the same manoeuvre).
@@ -629,7 +674,7 @@ class Drive3D {
         let travel = 0;
         if (g && this.last && this.last.uid === g.uid) travel = Math.max(0, this.last.remaining - g.remaining);
         const camKey = (g ? g.uid + ':' + Math.round(g.remaining) : 'none:' + this.type) + ':' + this.laneLayer;
-        if (camKey !== this.camKey) {
+        if (camKey !== this.camKey || sc.cams.due(now)) {
             this.camKey = camKey;
             sc.cameraInput({ guidance: g, projected: !!i.projected, scene: this.type === 'DYNAMIC' ? 'DYNAMIC' : this.type,
                 laneLayer: this.laneLayer, joyRoadbook: false, living: false }, travel, now);
@@ -640,4 +685,4 @@ class Drive3D {
         sc.tick(now);
     }
 }
-module.exports = { Drive3D, roles, idMatches, ID_RABBITS, guidance, keepDistance, lateralOf, laneChangeOf, arrowOf, laneOf, KIND };
+module.exports = { Drive3D, roles, idMatches, IdProof, ID_PROOF, guidance, keepDistance, lateralOf, laneChangeOf, arrowOf, laneOf, KIND };

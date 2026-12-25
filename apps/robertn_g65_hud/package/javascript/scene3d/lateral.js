@@ -31,7 +31,7 @@ const LCW = { offsetX: 0.05, scaleX: 1, width: 3, length: 30, fadeMs: 200 };
 const RGA = { hatchScale: 0.8, hatchAngle: 28, width: 2, lateral: 0.4857, fadeMs: 500, defaultLength: 200 };
 const ALC = { tipLength: PA.tipLength, tipWidth: PA.tipWidth, tailWidth: PA.tailWidth, opacity: 1, tailX: -2,
     hover: PA.hover, thickness: PA.thickness, glowFade: PA.glowFade, glowIntensity: PA.glowIntensity, small: { curvature: 0.65, angle: 12.5, x: -9, z: 0.55 },
-    big: { x: -20 }, maxAngle: 20, ms: 500 };
+    big: { x: -20 }, maxAngle: 20, ms: 500, bigMs: 100 };
 
 // Local smoothstep that also takes a falling edge (e0 > e1).
 const SSTEP = `
@@ -550,7 +550,7 @@ class Lateral {
             u_Brightness: 1, u_Opacity: ALC.opacity });
         a.geometry(this.alc, 1, pack.mesh(ae.mesh));
         this.st = { side: [{}, {}], lcw: [{}, {}], rga: {}, alc: {} };
-        this.factor = { from: 0, to: 0, start: 0, ms: 0 };
+        this.factor = { to: 0, start: 0, keys: [[0, 0]] };
         for (const no of [1, 2]) {
             a.count(this.lsa, no, 0); a.count(this.hoo, no, 0); a.count(this.lcw, no, 0); a.count(this.rga, no, 0);
         }
@@ -590,8 +590,14 @@ class Lateral {
     // current value, and (when the target moves) a new 500 ms run.
     _emergency(state, now) {
         const to = state === 'LEFT' ? -1 : state === 'RIGHT' ? 1 : 0, f = this.factor;
-        const at = (t) => f.from + (f.to - f.from) * anim.ease(f.ms > 0 ? (t - f.start) / f.ms : 1);
-        if (f.to !== to) this.factor = { from: at(now), to, start: now, ms: RGA.fadeMs };
+        if (f.to === to) return f;
+        const from = anim.sample(f.keys, now - f.start);
+        this.factor = { to, start: now, keys: anim.eased(from, [to], RGA.fadeMs) };
+        // It moves the road and what lies on it out of the corridor, not
+        // the band itself (u_OffsetZ takes the shift back, left positive).
+        this.s.shift(-to * LSA.emergencyOffset, RGA.fadeMs, now);
+        const back = this.factor.keys.map(([t, v]) => [t, v * LSA.emergencyOffset]);
+        for (const no of [1, 2]) this.s.adapter.animateUniform(this.rga, no, 'u_OffsetZ', back);
         return this.factor;
     }
     // i: { lateral {left, right, nextLeft, nextRight}, style, lcw
@@ -603,7 +609,6 @@ class Lateral {
         const a = this.s.adapter, pack = this.s.pack;
         const len = acc.length({ lateral: i.lateral, scene: i.scene, mask: i.mask, target: null, stopLine: null });
         const f = this._emergency(i.emergency, now);
-        const base = Math.round(f.to * LSA.emergencyOffset * 100) / 100;
         // LSA lines and HOO walls.
         const sides = [['left', 'nextLeft', 1, 'LEFT'], ['right', 'nextRight', -1, 'RIGHT']];
         sides.forEach(([own, next, dir, name], k) => {
@@ -615,7 +620,7 @@ class Lateral {
             const show = L > 0;
             if (show) {
                 const half = i.lsa ? i.lsa.offset : LANE / 2;
-                const g = strip(i.path, dir * half - (k ? -base : base), L);
+                const g = strip(i.path, dir * half, L);
                 if (this._geometry(this.lsa, no, rec, g)) a.uniform(this.lsa, no, 'u_TotalCount', null, g.count);
                 const hr = rec.hoo || (rec.hoo = {});
                 if (this._geometry(this.hoo, no, hr, g)) a.uniform(this.hoo, no, 'u_TotalCount', null, g.count);
@@ -639,7 +644,7 @@ class Lateral {
             const running = d && now < d.start + d.ms;
             if (!d || Math.abs(target - d.to) > (running ? LSA.tolerance : 0.01)) {
                 const ms = Math.abs(target - cur) * LSA.growMsPerM;
-                rec.dist = { to: target, keys: anim.linear([cur], [target], ms), start: now, ms };
+                rec.dist = { to: target, keys: anim.eased([cur], [target], ms), start: now, ms };
                 a.animateUniform(this.lsa, no, 'u_Distance', rec.dist.keys);
             }
         });
@@ -647,7 +652,7 @@ class Lateral {
         sides.forEach(([, , dir, name], k) => {
             const no = k + 1, rec = this.st.lcw[k], on = i.lcw === name;
             if (on) {
-                this._geometry(this.lcw, no, rec, strip(i.path, dir * LANE / 2 - base, LCW.length));
+                this._geometry(this.lcw, no, rec, strip(i.path, dir * LANE / 2, LCW.length));
                 const rgaSet = i.emergency === 'LEFT' || i.emergency === 'RIGHT';
                 const key = rgaSet ? 'rga' : 'warn';
                 if (rec.colour !== key) {
@@ -675,11 +680,9 @@ class Lateral {
         const rkey = (rgaOn ? 1 : 0) + ':' + f.to + ':' + f.start;
         if (r.key !== rkey) {
             r.key = rkey;
-            const keys = [];
-            for (let k = 0; k <= 15; ++k) {
-                const v = f.from + (f.to - f.from) * anim.ease(k / 15);
-                keys.push([f.ms * k / 15, rgaOn ? Math.abs(v) * 0.5 : 0]);
-            }
+            // Shown while the factor runs, or once it has: from where it is.
+            const gone = now - f.start, keys = [[0, Math.abs(anim.sample(f.keys, gone)[0]) * 0.5]];
+            for (const [t, v] of f.keys) if (t > gone) keys.push([t - gone, Math.abs(v) * 0.5]);
             for (const no of [1, 2]) a.animateUniform(this.rga, no, 'u_Opacity', rgaOn ? keys : [[0, 0]]);
         }
         this._arrow(i, now);
@@ -691,12 +694,15 @@ class Lateral {
         // i.tip / i.tail: a lane-change target as the G65 inputs give it
         // (Arrow.Tip / Arrow.Tail PositionX, PositionZ in scene axes);
         // 030 has none, so the arrow takes its defaults.
+        // The road steps back behind the big arrow.
+        this.s.bigArrow(!!ar.visible && ar.size !== 'SMALL', now);
         const key = ar.visible ? ar.colour + ar.dir + ar.size + JSON.stringify([i.tip, i.tail]) : 'off';
         if (st.key === key) return;
         const was = st.key;
         st.key = key;
         if (!ar.visible) {
             a.count(this.alc, 1, 0);
+            st.anim = null;
             st.tip = [0, 0, 0, 0]; st.shape = [ALC.tipLength, ALC.tipWidth, ALC.tailWidth, 0];
             a.animateUniform(this.alc, 1, 'u_tip', [[0].concat(st.tip)]);
             a.animateUniform(this.alc, 1, 'u_shape', [[0].concat(st.shape)]);
@@ -721,7 +727,10 @@ class Lateral {
             a.uniform(this.alc, 1, 'u_start', 'vec2', tail);
         }
         const shape = [ALC.tipLength, ALC.tipWidth, ALC.tailWidth, 1];
-        st.anim = { tip: anim.eased(from, tip, ALC.ms), shape: anim.eased(sFrom, shape, ALC.ms), start: now };
+        // The big arrow's own orientation comes over 100 ms.
+        const tipKeys = anim.eased(from, tip, ALC.ms);
+        if (ar.size !== 'SMALL') for (const k of tipKeys) k[3] = from[2] + (tip[2] - from[2]) * anim.ease(k[0] / ALC.bigMs);
+        st.anim = { tip: tipKeys, shape: anim.eased(sFrom, shape, ALC.ms), start: now };
         a.animateUniform(this.alc, 1, 'u_tip', st.anim.tip);
         a.animateUniform(this.alc, 1, 'u_shape', st.anim.shape);
         a.count(this.alc, 1, 1);

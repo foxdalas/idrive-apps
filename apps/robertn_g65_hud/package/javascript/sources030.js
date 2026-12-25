@@ -38,7 +38,7 @@ function validFix(v) {
 function withdrawn(before, after) {
     if (!before) return false;
     if (!after) return true;
-    return !!(before.assist && !after.assist) || !!(before.acc && !after.acc) || before.assistGap > after.assistGap;
+    return !!(before.assist && !after.assist) || !!(before.go && !after.go) || !!(before.acc && !after.acc) || before.assistGap > after.assistGap;
 }
 // DrivingDirectionVehicleConfirmed: 'standing' only for FAHRZEUG_STEHT,
 // 'moving' for the three moving values, null for anything else (an error,

@@ -137,6 +137,9 @@ function scene(ref, opts) {
             tip: [inp['ALC_Arrow.Arrow.Tip.PositionX'], inp['ALC_Arrow.Arrow.Tip.PositionZ']],
             tail: [inp['ALC_Arrow.Arrow.Tail.PositionX'], inp['ALC_Arrow.Arrow.Tail.PositionZ']],
             lsa: { length: inp['LSA_Lines.LSA.Left.TotalLength'], offset: Math.abs(inp['LSA_Lines.LSA.Left.Position'][2]) } }, 0);
+        // The road's step back behind the big arrow is the app's, not in
+        // the scene file the captures were made from.
+        sc.bigArrow(false, 0);
     }
     sc.tick(10000);
     return c.ops;

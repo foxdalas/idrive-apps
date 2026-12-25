@@ -398,9 +398,10 @@ renderer moves the road and the car along G65's own interpolation. An
 object needs a continuous matching ID, vehicle class and lane. The ACC
 carpet and the followed car's bracket show only for consistent ACC pairs
 over two consecutive frames: STANDBY with a following state, or OFF with
-OVERRULED, draws nothing, and REQUEST_START_DRIVING draws nothing either
-(it is the car's prompt to the driver, and the HUD cannot know that
-driving off is clear).
+OVERRULED, draws nothing. ACTIVE with REQUEST_START_DRIVING is the G65's
+GO_REQUEST: the green carpet with the G65's waves running out over it,
+one every 1500 ms. It is the car's prompt to the driver, as BMW's own; it
+does not say that driving off is clear.
 TAKE_OVER_REQUEST in either field, by name or number, still withdraws
 the whole road view. **ACC status in road view** removes all ACC cues. The ACC set
 speed exists only in `DisplayDataServer2.functionalLibraryData`, a
@@ -419,7 +420,16 @@ maths. The CPU only sends what changed: lengths grow, opacities fade, the
 camera moves and the road follows the car by renderer animations. A value
 that has reached its place is set as the uniform's own and its animation
 ended, so a display that comes to the scene late (after a BMW pop-up) shows
-the same picture. The
+the same picture.
+
+Every timed change follows the G65's one curve, accelerate and
+decelerate, sampled into linear keys, and one that is cut short goes on
+from where it is. The emergency corridor moves the road and everything on
+it 0.25 m over 500 ms while its band stays. Under the big lane change
+arrow the road dims to half in 500 ms, unless the lane layer shows, and
+during the change the light runs along the route ribbon every 2500 ms.
+
+The
 whole scene is dropped while the HUD shows nothing of ours (off, another
 app, a BMW warning) and built again when the road returns.
 
@@ -623,10 +633,10 @@ SAND DriverAssistanceLateral (`g65scene/data-map.md` §2, §4.2):
 
 | 030 source | G65 input | Scene element |
 |---|---|---|
-| AssistedDrivingViewLateralFunctionInput `algFunctionStates` | activeLaneGuidingState: STANDBY / GAPSYNC_REQUEST → UPCOMING, SELECTED / COMPLETED (+ LATERALOFFSET) → SELECTED; `algObjectIDAhead1` | ALC arrow colour, side and size (the lane-guiding rabbit is off, see below) |
+| AssistedDrivingViewLateralFunctionInput `algFunctionStates` | activeLaneGuidingState: STANDBY / GAPSYNC_REQUEST → UPCOMING, SELECTED / COMPLETED (+ LATERALOFFSET) → SELECTED; `algObjectIDAhead1` | ALC arrow colour, side and size; the lane-guiding rabbit once its ID is proven (below) |
 | same, `lsaFunctionStates.lsaState` 22 / 21 | emergencyLaneState LEFT / RIGHT | RGA band and the 0.25 m offset |
 | same, `swaFunctionStates.swaPhase` | laneChangeState: PREPARATION → SEARCH, LANECHANGE → ACTIVE, CANCELLATION → BLOCKED (used when it reports a change; else SichtAbsicht) | ALC arrow, LSA LANE_CHANGE_ACTIVE |
-| AssistedDrivingViewLateralCollisionAvoidance `statusLaneChangeWarning` | neighborLaneWarning: ACUTE on one side, function active; its objects | LCW band (the LCW rabbit is off, see below) |
+| AssistedDrivingViewLateralCollisionAvoidance `statusLaneChangeWarning` | neighborLaneWarning: ACUTE on one side, function active; its objects | LCW band; the LCW rabbit once its ID is proven (below) |
 | DisplayDriverAssistanceLateralCoordinated `displayArrows` | which side the arrow shows (none or both: hidden) | ALC arrow |
 | same, `displayHooSymbol` | keepLaneStyle: ACTIVE → HOO, READY → HOO_AVAILABLE | hands-off walls |
 | same, `displayLaneMarkings` | KeepLaneState: STANDARD → ACTIVE, REDUCED → STANDBY, EMPHASIZED → WARNING | LSA lines |
@@ -644,11 +654,17 @@ forward sample. Hard cutoffs:
 600 ms for the two source-timed events, 1 s for the Coordinated fields
 (which have no source time), 2 s for the street type. A takeover or an
 emphasized lane marking keeps the road withdrawn 2 s after its last
-sample unless a fresh one ends it. Rabbits are found by ID among the
-SichtAbsicht objects, and only on the side their state names; until a
-drive shows that these IDs are SichtAbsicht's, the two rabbits are off
-(`ID_RABBITS` in `scene3d/drive.js`) and the matches are logged as
-`3D scene ids: …` (12 lines a run). Nothing runs per
+sample unless a fresh one ends it.
+
+The lane-guiding and lane change warning rabbits are cars found by ID
+among the SichtAbsicht objects. 030 does not say that the two sources
+number cars alike, so each run proves it (`IdProof` in
+`scene3d/drive.js`): a rabbit shows only while its ID has been found, on
+the side its state names, in at least 5 new SichtAbsicht samples running.
+A sample without it, or with it in the ego lane, starts the count again.
+One found on the opposite side ends that role for the run. The matches
+are logged as `3D scene ids: …` (12 lines a run), and the HUD log says
+`scene.alg-proven`, `scene.lcw-proven`, or `-off`. Nothing runs per
 frame: the HUD tick samples the newest values. roadSegmentUpdate is large;
 if the last 20 arrivals came more often than every 250 ms on average, it is
 no longer decoded for the street type and its own subscription goes for the
@@ -662,7 +678,8 @@ catalogue; every mapping; expiry). Not verified, needs a drive:
   says `drivingview: <source>: nothing received` after 10 s otherwise);
 - enum meanings beyond their names, especially the arrow colour and size,
   the ALG mapping and the CANCELLATION → BLOCKED guess;
-- that the ALG and LCW object IDs are SichtAbsicht's objectId;
+- that the ALG and LCW object IDs are SichtAbsicht's objectId (proven or
+  not on each run, see above; no drive has done either yet);
 - whether the Coordinated fields notify cyclically (logged as
   `drivingview: <field> arrives every N ms`); if they notify only on
   change, their cues will go after 1 s;
@@ -671,7 +688,8 @@ catalogue; every mapping; expiry). Not verified, needs a drive:
 
 Each source logs its raw values when they change, up to 8 lines a run.
 `DisplayDataServer2.ldmIconState` is not read: under this app's rules
-every state it adds draws the same as now (GO_REQUEST draws nothing, a
+every state it adds draws the same as now (GO_REQUEST comes from
+SichtAbsicht, a
 takeover withdraws the view, BRAKE_ONLY tints the icon as OFF does), and
 it is a large, frequent notifier.
 

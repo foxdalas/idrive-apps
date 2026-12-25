@@ -29,6 +29,14 @@ function acc(sc) {
         target: { x: 30, egoLane: true }, stopLine: null }, 0);
     sc.icon.update({ keepDistance: 'ACTIVE', lateral, accActive: true, yawRate: 0, steering: 0, warningLevel: 0 }, 0);
 }
+// Standing behind a car 12 m ahead, ACC asks the driver to drive off.
+function goRequest(sc) {
+    dynamicRoad(sc);
+    const lateral = { left: 'INACTIVE', right: 'INACTIVE', nextLeft: 'INACTIVE', nextRight: 'INACTIVE' };
+    sc.carpet.update({ keepDistance: 'GO_REQUEST', lateral, scene: 'DYNAMIC', mask: 'NO_MASK',
+        target: { x: 12, egoLane: true }, stopLine: null }, 0);
+    sc.icon.update({ keepDistance: 'GO_REQUEST', lateral, accActive: true, yawRate: 0, steering: 0, warningLevel: 0 }, 0);
+}
 // The road with two G65 rabbits: the ACC main target (a car, 30 m ahead
 // in the ego lane) and a lane-change-warning truck 18 m ahead on the left.
 function twoCars(sc) {
@@ -77,6 +85,7 @@ const SCENES = [
     { name: 'static-road', setup: staticRoad },
     { name: 'dynamic-road', setup: dynamicRoad },
     { name: 'acc', setup: acc },
+    { name: 'go-request', setup: goRequest, at: 2300 },
     { name: 'dynamic-road-2-cars', setup: twoCars },
     { name: 'ribbon', setup: ribbon },
     { name: 'lsa-alc', setup: lsa },

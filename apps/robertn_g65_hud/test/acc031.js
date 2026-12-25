@@ -59,8 +59,9 @@ road = send('OVERRULED', 'NOT_FOLLOWING', 'TWO_STEPS');
 assert.deepStrictEqual([road.assist, road.assistGap], ['override', 2]);
 const override = draw(road);
 road = send('ACTIVE', 'REQUEST_START_DRIVING', 'TWO_STEPS');
+assert.strictEqual(road.go, false, 'the request waits for a second frame');
 road = send('ACTIVE', 'REQUEST_START_DRIVING', 'TWO_STEPS');
-assert.deepStrictEqual([road.assist, road.assistGap], [null, 0]);
+assert.deepStrictEqual([road.assist, road.assistGap, road.go], [null, 0, true]);
 const go = draw(road);
 road = send('OFF', 'OVERRULED', 'THREE_STEPS');
 road = send('OFF', 'OVERRULED', 'THREE_STEPS');
@@ -71,7 +72,8 @@ assert.strictEqual(road.assist, null);
 const off = draw(road);
 const all = [active, standby, override, off];
 for (let i = 0; i < all.length; ++i) for (let j = i + 1; j < all.length; ++j) assert(!all[i].equals(all[j]), i + '/' + j);
-assert(go.equals(off), 'the drive-off request draws the plain road');
+assert.strictEqual(road.go, false);
+assert(go.equals(off), 'the 2D road shows the drive-off request as the plain road; the 3D scene has its waves');
 assert(draw(road).equals(off), 'the same plan draws the same pixels');
 // A takeover request, named or numeric, in either field, withdraws the
 // whole road view at once: a warning, never drawn here.

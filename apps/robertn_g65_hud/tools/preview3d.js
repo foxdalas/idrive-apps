@@ -99,8 +99,9 @@ function sampler(t, s, wu, wv) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, W_[wu || 'clamp']); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, W_[wv || 'clamp']);
 }
 function b64(s) { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
-function sampleKeys(keys, ms) {
+function sampleKeys(keys, ms, loop) {
   const k = keys.trim().split(/\s+/).map((x) => { const [t, v] = x.split(':'); return [+t].concat(v.split(',').map(Number)); });
+  if (loop) ms %= k[k.length - 1][0];
   if (ms <= k[0][0]) return k[0].slice(1);
   for (let i = 1; i < k.length; i++) if (ms <= k[i][0]) { const a = k[i - 1], b = k[i], f = (ms - a[0]) / (b[0] - a[0]); return a.slice(1).map((x, j) => x + (b[j + 1] - x) * f); }
   return k[k.length - 1].slice(1);
@@ -171,12 +172,12 @@ function plays(a, T) {
 }
 function valueAt(ref, T) {
   const v = values.get(ref); let cur = v.v;
-  for (const a of v.anims.values()) if (plays(a, T)) cur = sampleKeys(a.keys, T - a.t);
+  for (const a of v.anims.values()) if (plays(a, T)) cur = sampleKeys(a.keys, T - a.t, a.loop);
   return cur;
 }
 function setUniforms(p, P, T, L) {
   const all = new Map(P.uniforms);
-  for (const a of L.played.values()) if (a.part === (P === L ? 0 : P.no) && plays(a, T)) all.set(a.name, { v: sampleKeys(a.keys, T - a.t) });
+  for (const a of L.played.values()) if (a.part === (P === L ? 0 : P.no) && plays(a, T)) all.set(a.name, { v: sampleKeys(a.keys, T - a.t, a.loop) });
   for (const [n, ref] of P.links) all.set(n, { v: valueAt(ref, T) });
   const cnt = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
   for (let i = 0; i < cnt; i++) {

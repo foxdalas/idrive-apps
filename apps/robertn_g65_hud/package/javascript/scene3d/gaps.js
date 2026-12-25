@@ -21,7 +21,7 @@ const GAPS = {
     'rabbit.heading': 'rabbits: SichtAbsicht gives no object heading; rabbits face along the lane',
     'rabbit.class': 'rabbits: 030 has no pedestrian, animal, K-car, tuk-tuk or SUV class',
     'rabbit.roles': 'rabbits: 030 names no ACC auxiliary target; that role stays empty',
-    'rabbit.ids': 'rabbits: no lane-guiding or lane change warning rabbit until a drive shows that the 030 object IDs are SichtAbsicht\'s; their matches are logged as "3D scene ids"',
+    'rabbit.ids': 'rabbits: 030 does not say that the lane-guiding and lane change warning object IDs are SichtAbsicht\'s; each rabbit shows only while its ID is proven on the drive, logged as "3D scene ids"',
     'rabbit.target': 'rabbits: 030 has no ACC main-target id; the main target is the object SichtAbsicht marks FOLLOWING',
     'rabbit.height': 'rabbits: object position has no height; rabbits stand on the road',
     'ribbon.trajectory': 'ribbon: no ManeuverDescription trajectory in 030; the lane-change ribbon follows lane centres',

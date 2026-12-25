@@ -247,7 +247,7 @@ class Icon {
     camera(r, now) {
         const st = this.state;
         if (r.fresh || !this.camRange) {
-            const r0 = this.camRange, x = st.camX === undefined ? 1 : st.camX;
+            const r0 = this.camRange, x = r.was === undefined ? 1 : r.was;
             const from = r0 ? r0.from.map((f, j) => f + (r0.to[j] - f) * x) : CAMERA[st.camera];
             this.camRange = { from, to: CAMERA[r.state] };
         }

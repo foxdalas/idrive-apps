@@ -532,7 +532,7 @@ function hudEvents() {
         cover: 'on off allowed moving no-speed no-valid no-standstill no-turn unsupported' +
             ' waiting shown suspended stalled hidden error removed',
         route: 'calculating ready',
-        scene: 'built shown lapsed answered dropped refused error',
+        scene: 'built shown lapsed answered dropped refused error alg-proven alg-off lcw-proven lcw-off',
         tilt: 'yaw yaw-lost steering steering-lost'
     };
     ['.1', ''].forEach(function (suffix) {

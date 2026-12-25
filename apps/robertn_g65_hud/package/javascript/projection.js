@@ -61,9 +61,9 @@ function decision(hud) {
     if (road && hud.sources.view030 && hud.sources.view030.warning()) road = null;
     // SlopeHud drops JoyRoadbook while ACC regulates (keepDistanceState
     // not OFF or STANDBY), whether or not the ACC cues are drawn.
-    const acc = !!(road && (road.acc || road.assist === 'active' || road.assist === 'override'));
-    if (road && !hud.setting('accStatus') && (road.acc || road.assist))
-        road = Object.assign({}, road, { acc: false, gap: 0, assist: null, assistGap: 0 });
+    const acc = !!(road && (road.acc || road.go || road.assist === 'active' || road.assist === 'override'));
+    if (road && !hud.setting('accStatus') && (road.acc || road.assist || road.go))
+        road = Object.assign({}, road, { acc: false, gap: 0, assist: null, assistGap: 0, go: false });
     const camera = nav.camera();
     const call = hud.calls && hud.setting('calls') && hud.calls.card() || null;
     const panel = camera || call;

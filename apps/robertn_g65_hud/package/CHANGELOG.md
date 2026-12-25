@@ -29,6 +29,17 @@ on each drive from the lane ahead and the GPS heading. The icon stays
 level until that fits, which takes some bends each way. Not yet tested on
 a car.
 
+The road view's animations now follow the G65's more closely. The green
+distance carpet and the lane lines speed up and slow down as they grow.
+The road dims under the big lane change arrow, and shifts gently for an
+emergency corridor. When ACC asks you to drive off, waves run out over
+the carpet; this is BMW's own prompt and does not mean the way is clear.
+
+The car a lane change waits for, and the car a lane change warning is
+about, can now be marked on the road. BMW's data does not say whether its
+two sources number cars the same way, so the app checks this on each
+drive and marks a car only while it holds. Not yet tested on a car.
+
 **Hide BMW speed (test)** can now show its box when the car stands. It
 relied on the road view for the car's speed, and BMW withholds that view
 when the car crawls or stands. It now also uses the car's own standstill

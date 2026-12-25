@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.6
+
 The turn panels, the lane row and the bend chevrons now move as the G65's
 do, and the renderer plays it, so the motion no longer depends on how busy
 the app is. A new turn grows into its place; when a turn is passed, the

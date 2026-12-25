@@ -16,6 +16,9 @@ try {
             .map((s) => '2026-01-03' + prefix + s).join('\n'));
     const events = readEvents(file);
     assert.deepStrictEqual(events.map((e) => e.event), ['marker.shown', 'mode.turn', 'turn.shown', 'lanes.shown']);
+    const late = '2026-01-03T10:01:02.001Z HUD 0.1.4 turn.removed\n';
+    assert.deepStrictEqual(readEvents(file, '2026-01-03' + prefix + 'lanes.shown\n' + late).map((e) => e.event),
+        ['marker.shown', 'mode.turn', 'turn.shown', 'lanes.shown', 'turn.removed'], 'a line not yet written, none twice');
     const current = snapshot(events);
     assert.deepStrictEqual(current.rows, ['10:01:00  lanes shown', '10:01:00  turn shown', '10:01:00  mode turn']);
     assert.strictEqual(current.text, ['G65 HUD 0.1.4  2026-01-03 UTC'].concat(current.rows).join('\n'));

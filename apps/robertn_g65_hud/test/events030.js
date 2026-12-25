@@ -83,10 +83,10 @@ function roads() {
     for (const changed of [{ available: false }, { laneId: 8 }, { width: 0 }, { width: NaN }, { centerY: 4 }]) {
         const s = scene(100); Object.assign(s.lanes[0], changed); assert(!sceneFrame(s).road);
     }
-    for (const changed of [{ highlighting: 2 }, { highlighting: 'WARNING' }, { positionY: NaN }, { positionX: Infinity }]) {
+    for (const changed of [{ highlighting: 2 }, { highlighting: 'WARNING' }, { highlighting: 3 }]) {
         const s = scene(100); Object.assign(s.detectedObjects[0], changed); assert(!sceneFrame(s).road);
     }
-    for (const changed of [{ laneId: 4 }, { positionX: -4 }, { positionX: 200 }, { positionY: 3 }, { length: 0 },
+    for (const changed of [{ laneId: 4 }, { positionX: -4 }, { positionX: 200 }, { positionY: 3 }, { length: 0 }, { positionY: NaN }, { positionX: Infinity },
         { classification: 'UNKNOWN' }, { classification: 'CYCLIST' }, { classification: 255 }, { classification: 200 }]) {
         const s = scene(100); Object.assign(s.detectedObjects[0], changed);
         assert.strictEqual(sceneFrame(s).road.cars.length, 0);

@@ -75,8 +75,17 @@ for (const state of [
 assert.strictEqual(t.counts.cautions, 1, 'count warning episodes, not repeated broadcasts');
 assert(!sendNow(1050, 1050, obj(5, 23)));
 assert(sendNow(1100, 1100, obj(5, 22)));
-assert(!sendNow(1150, 1150, obj(5, 20), obj(5, 30)));
+// Two objects under one ID, or one without a place: that object goes, the
+// road stays. A marking we do not know may be a warning.
+for (const bad of [[obj(5, 20), obj(5, 30)], [Object.assign(obj(5, 20), { positionY: NaN })], [null]]) {
+    const seen = (...cars) => sceneFrame(Object.assign(scene(1150), { detectedObjects: cars })), f = seen(...bad);
+    assert.deepStrictEqual([f.why, f.status, f.road.cars.length], [5, 'objects', 0]);
+    assert.strictEqual(seen(...bad, obj(6, 25)).road.cars[0].id, 6);
+}
+assert.strictEqual(sceneFrame(Object.assign(scene(1150), { detectedObjects: [null, obj(18, 30, 'WARNING')] })).status, 'warning');
+assert(!sendNow(1150, 1150, obj(5, 20, 3)));
 assert.strictEqual(t.status, 'invalid');
+assert.strictEqual(t.why, 4);
 assert.strictEqual(t.counts.rejected, 1);
 assert(!sendNow(1200, 1200, obj(5, 20)));
 assert(sendNow(1250, 1250, obj(5, 20)));

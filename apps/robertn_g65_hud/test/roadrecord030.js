@@ -610,6 +610,13 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     scene([own, { laneId: 'x', width: NaN }], []);
     v = read();
     assert.deepStrictEqual([v.idForm, v.available, v.centre, v.width], [2, 2, 999999, 999999]);
+    now += 500;
+    rest.scene(null, 1);
+    rest.scene(null, 4);
+    v = read();
+    assert.deepStrictEqual([v.what, v.all, v.idForm, v.speed], [2, 2, 4, 2000], 'frames refused, and why');
+    now += 500;
+    assert.strictEqual(read(), null, 'said once');
 }
 // The event list as a BMW pop-up came up.
 {

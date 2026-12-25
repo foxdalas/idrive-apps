@@ -38,7 +38,7 @@
 //     (OBJECT), one object of ObjectListSuAAR, people and bicycles first,
 //     and with source 7 (LIGHT), a traffic light the camera reports, with
 //     source 8 (POPUP), what the event list had when a BMW pop-up came up
-// 9: source 9 of type 9. 8: source 8 of type 9.
+// 9: sources 9 and 10 of type 9. 8: source 8 of type 9.
 // 7: sources 6 and 7 of type 9.
 // 6: sources 4 and 5 of type 9.
 // 5: source 3 of type 9, the last three of type 1, all of type 8 after
@@ -46,6 +46,7 @@
 // 4: the last five of type 9. 3: type 9; whole-millisecond ages in type 1 (the app's clock has
 // fractions, and the renderer drops a record with one).
 const { typeCode } = require('./lines030');
+const { stalls } = require('./stall030');
 const VERSION = 9;
 const GEO_MS = 150, GEO_FIELDS = 24, GEO_BYTES = 128;
 // A left and a right sample this close together are one cycle's (the
@@ -139,9 +140,17 @@ const POPUP = { name: 'BMW pop-up', fields: ['source', 'popup', 'error', 'events
 // message has; no: which this is. idForm: 0 an ID the view takes, 1 a larger
 // integer, 2 something else, 3 the own lane's (an object's lane: 4 one of the
 // lanes sent). Metres times 100; y: from the car, centre as sent (an object:
-// ahead). own: the own lane's centre from the car, and its width.
+// ahead). own: the own lane's centre from the car, and its width. what 2: a
+// frame refused, or an object of it left out; all: how many since the last
+// such record, idForm: why the last one (traffic030.js sceneFrame).
 const REST = { name: 'beside', fields: ['source', 'what', 'all', 'no', 'idForm', 'available', 'kind', 'centre', 'y', 'width', 'highlight',
     'egoY', 'own', 'ownWidth', 'lanes', 'speed'] };
+// Type 9 with source 10: the app stood still (stall030.js) for so many ms;
+// where: 0 in no step it times, 1 a HUD tick, 2 a native SOME/IP call (call:
+// the how manieth since the start), 3 a step of making the 3D scene, 4 a
+// signal's handler; longest: the longest step in that time; cpu: ms of
+// processor time the app used in it; age: s since its start.
+const STALL = { name: 'stall', fields: ['source', 'ms', 'where', 'longest', 'cpu', 'call', 'age'] };
 // available: 0 nothing heard yet, 1 offered, 2 not offered.
 // subscription: 0 not made yet, 1 made and no call threw (the binding
 // reports no acknowledgement beyond that), 2 the first event's subscribe
@@ -827,9 +836,20 @@ class SceneRest {
         this.view = null;
         this.turn = 0;
         this.sentAt = -Infinity;
+        this.refused = this.why = 0;
     }
-    scene(v) { this.view = { at: this.now(), v }; }
+    scene(v, why) {
+        this.view = { at: this.now(), v };
+        if (why) { this.refused++; this.why = why; }
+    }
     next(now) {
+        if (this.refused && !(now - this.sentAt >= 0 && now - this.sentAt < REST_MS)) {
+            const n = this.refused;
+            this.refused = 0;
+            this.sentAt = now;
+            return [9, 9, 2, Math.min(9999, n), 0, this.why, -1, -1, NO_VALUE, NO_VALUE, NO_VALUE, -1, NO_VALUE, NO_VALUE, NO_VALUE, -1,
+                cms(this.speed ? this.speed() : null)].join(',');
+        }
         const w = this.view, waited = now - this.sentAt;
         if (!w || now < w.at || now - w.at > REST_FRESH_MS || waited >= 0 && waited < REST_MS) return null;
         this.view = null;
@@ -994,6 +1014,8 @@ class RoadRecord {
             this.sign.due(now, this.queue);
             const load = this.load(now);
             if (load) this.queue.push([9, 5].concat(load).join(','));
+            const stall = stalls.take();
+            if (stall) this.queue.push([9].concat(stall).join(','));
         }
         // Counts and samples take turns, so neither waits on the other.
         const sample = !this.queue.length || this.stat ? this._sample(now) : null;
@@ -1008,7 +1030,7 @@ class RoadRecord {
 // or null when it is none of this version's.
 function decodeGeo(text) {
     if (typeof text !== 'string' || text.length > GEO_BYTES || !/^[1-9](,(0|-?[1-9]\d{0,5})){1,23}$/.test(text)) return null;
-    const f = text.split(',').map(Number), t = f[0] === 9 && f[1] >= 3 ? [FRONT, TURN, LOAD, OBJECT, LIGHT, POPUP, REST][f[1] - 3] : TYPES[f[0]];
+    const f = text.split(',').map(Number), t = f[0] === 9 && f[1] >= 3 ? [FRONT, TURN, LOAD, OBJECT, LIGHT, POPUP, REST, STALL][f[1] - 3] : TYPES[f[0]];
     // Before version 4 type 9 ended at the speed.
     if (f[0] === 9 && f[1] < 3 && f.length === 17) f.push(-1, -1, -1, -1, -1, -1, -1);
     // Before version 5 type 1 ended at the speed and type 8 was the version.
@@ -1019,6 +1041,6 @@ function decodeGeo(text) {
     t.fields.forEach((name, i) => { values[name] = f[i + 1]; });
     return { type: f[0], name: t.name, values };
 }
-module.exports = { RoadRecord, FrontVehicle, FRONT, RoadObjects, OBJECT, TrafficLights, LIGHT, POPUP, SceneRest, REST, ShownTurn, TURN, LOAD, KINDS, DIRS, PHASES, LegacyPairs, Clothoids, Turning, MaskCounts, RoadOutput, MapCurvature, SpeedLimit030, Offer, subscription, decodeGeo,
+module.exports = { RoadRecord, FrontVehicle, FRONT, RoadObjects, OBJECT, TrafficLights, LIGHT, POPUP, SceneRest, REST, STALL, ShownTurn, TURN, LOAD, KINDS, DIRS, PHASES, LegacyPairs, Clothoids, Turning, MaskCounts, RoadOutput, MapCurvature, SpeedLimit030, Offer, subscription, decodeGeo,
     TYPES, IFACE, EVENT, VERSION, GEO_MS, GEO_FIELDS, GEO_BYTES, MATCH_MS, PAIR_MS, LONE_MS, MASK_MS, OFFER_MS, MAP_MS, SIGN_MS,
     SIGN_CHANGE_MS, MAP_RATE, MAP_VALUES, YAW_NONE, NO_VALUE, CLOTHOID_FRESH_MS };

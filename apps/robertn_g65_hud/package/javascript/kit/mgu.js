@@ -4,6 +4,7 @@
 // lifecycle and can run when MainApp starts us without an RHMI state.
 const fs = require('fs');
 const path = require('path');
+const { FileLog } = require('./file_log');
 module.exports = function createKit(sdk) {
 const { OnlineApp, logging } = sdk;
 const sdkLog = logging.getSDKLogger();
@@ -17,13 +18,8 @@ const APP_ROOT = path.resolve(__dirname, '..', '..', '..');
 const DATA_DIR = fs.existsSync(path.join(APP_ROOT, 'data')) ? path.join(APP_ROOT, 'data') : process.cwd();
 /* ---------------- logging: SDK logger (DLT) + small rotating file ---------------- */
 const LOG_FILE = path.join(DATA_DIR, SPEC.id + '.log');
-function fileLog(level, msg) {
-    try {
-        const st = fs.existsSync(LOG_FILE) ? fs.statSync(LOG_FILE) : null;
-        if (st && st.size > 256 * 1024) fs.renameSync(LOG_FILE, LOG_FILE + '.1');
-        fs.appendFileSync(LOG_FILE, new Date().toISOString() + ' ' + level + ' ' + msg + '\n');
-    } catch (e) { /* data dir not writable (host preview) */ }
-}
+const fileLogs = new FileLog(LOG_FILE);
+function fileLog(level, msg) { fileLogs.write(new Date().toISOString() + ' ' + level + ' ' + msg + '\n'); }
 // The SDK can swallow the first RHMI resource error and fail later with a misleading
 // null entry-point factory. Preserve the original warnings/errors in the app log.
 ['warn', 'error'].forEach((level) => {
@@ -46,6 +42,7 @@ function fileLog(level, msg) {
 }
 const log = {};
 const { valid } = require('../hud_log');
+log.unwritten = () => fileLogs.unwritten();
 // Never record a raw string from the navigation provider as a HUD event.
 // The ordinary log is private and can include unrelated SDK messages.
 log.event = (event) => {
@@ -64,6 +61,7 @@ process.on('uncaughtException', (e) => { fileLog('FATAL', 'uncaught: ' + (e && e
 process.on('exit', (code) => {
     log.event(code ? 'app.failed' : 'app.stop');
     fileLog(code ? 'FATAL' : 'INFO', 'exit code ' + code + ' rss=' + Math.round(process.memoryUsage().rss / 1048576) + 'MB');
+    fileLogs.finish();
 });
 
 /* ---------------- settings (persisted in data/settings.json) ---------------- */

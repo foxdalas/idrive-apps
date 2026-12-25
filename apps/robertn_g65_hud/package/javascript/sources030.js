@@ -210,7 +210,7 @@ class Sources030 {
         t.enable(enabled);
         if (enabled) {
             this.unwatchRoad = this.watch('navigation.sichtabsicht.SichtAbsicht', 'Main_Instance', {
-                cyclicSceneUpdate: (v) => { t.push(v); if (this.geometry) this.geometry.scene(v); }
+                cyclicSceneUpdate: (v) => { t.push(v); if (this.geometry) this.geometry.scene(v, t.why); }
             }, () => t.clear('down'), true);
         } else if (this.unwatchRoad) {
             this.unwatchRoad();

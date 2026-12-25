@@ -36,18 +36,22 @@ function valid(event) {
     return typeof ALLOWED[type] === 'string' && ALLOWED[type].split(' ').includes(parts[1]);
 }
 
-function readEvents(file) {
-    const events = [];
+// more: lines on their way to the file, perhaps in it already.
+function readEvents(file, more) {
+    const events = [], add = (line) => {
+        const m = /^(\d{4}-\d\d-\d\d)T(\d\d:\d\d:\d\d)\.\d{3}Z HUD (\d{1,3}\.\d{1,3}\.\d{1,3}) ([a-z0-9.\-]{3,30})$/.exec(line);
+        if (m && valid(m[4])) events.push({ date: m[1], time: m[2], version: m[3], event: m[4] });
+    };
+    let last = [];
     for (const suffix of ['.1', '']) {
         try {
             const st = fs.lstatSync(file + suffix);
             if (!st.isFile() || st.size > 512 * 1024) continue;
-            for (const line of fs.readFileSync(file + suffix, 'utf8').split('\n')) {
-                const m = /^(\d{4}-\d\d-\d\d)T(\d\d:\d\d:\d\d)\.\d{3}Z HUD (\d{1,3}\.\d{1,3}\.\d{1,3}) ([a-z0-9.\-]{3,30})$/.exec(line);
-                if (m && valid(m[4])) events.push({ date: m[1], time: m[2], version: m[3], event: m[4] });
-            }
+            last = fs.readFileSync(file + suffix, 'utf8').split('\n');
+            last.forEach(add);
         } catch (e) { /* first launch or rotation */ }
     }
+    if (more) more.split('\n').filter((line) => !last.includes(line)).forEach(add);
     return events;
 }
 
@@ -179,7 +183,7 @@ function install(ctx) {
     });
     async function render(open) {
         if (!await prepare()) return;
-        const current = snapshot(readEvents(path.join(ctx.dataDir, ctx.spec.id + '.log')));
+        const current = snapshot(readEvents(path.join(ctx.dataDir, ctx.spec.id + '.log'), log.unwritten && log.unwritten()));
         const service = archives.state;
         const url = service && service.url;
         const status = !service ? 'Offline events only' : service.saving ? 'Saving logs…' :

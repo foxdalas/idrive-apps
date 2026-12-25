@@ -261,7 +261,7 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     let now = 0;
     const rec = new R.RoadRecord({ now: () => now, speed: () => 20, subs: () => [] });
     assert.strictEqual(rec.next(), '8,' + R.VERSION);
-    assert.strictEqual(R.VERSION, 8);
+    assert.strictEqual(R.VERSION, 9);
     assert.strictEqual(rec.next(), null, 'not twice within 150 ms');
     now += R.GEO_MS;
     assert.strictEqual(rec.next(), '5,0,0,0,0,0,0,0');
@@ -396,7 +396,7 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     by('TrafficSignDisplayControl').fields.displaySpeedLimitAndNoPassingRestriction({ invalidFlag: 0, displaySpeedLimit: 80, displaySpeedLimitUnit: 0 });
     const out = all();
     const first = (t, pick) => out.map(R.decodeGeo).filter((d) => d.type === t && (!pick || pick(d.values)))[0].values;
-    assert.strictEqual(out[0], '8,8');
+    assert.strictEqual(out[0], '8,9');
     assert.deepStrictEqual([first(1)['left.curvature'], first(1)['right.curvature'], first(1).yaw, first(1).speed], [480, 478, 2000, 1390]);
     assert.deepStrictEqual([first(2).seen, first(2).egoZero, first(2).bothZero], [1, 1, 1]);
     assert.deepStrictEqual([first(3).entry, first(3).present, first(3).zero, first(3).model0, first(4).anyClean], [0, 1, 0, 1, 0]);
@@ -422,7 +422,7 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     // The offline tools read them.
     const stats = replay(out.map((r) => '2026-12-24 19:17:15.000 I G65 geo16 ' + r).join('\n') + '\nG65 geo16 8,x\nG65 geo16 0,1', () => {});
     assert.ok(stats.geo.records === out.length && stats.geo.malformed === 2 && stats.geo.types['1 LaneBoundariesLegacy ego pair'] >= 1, JSON.stringify(stats.geo));
-    assert.strictEqual(stats.geo.version, 8);
+    assert.strictEqual(stats.geo.version, 9);
     g.close();
     assert.ok(watches.every((w) => w.stopped), 'closing ends every subscription');
 }
@@ -584,6 +584,32 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     const l = replay(rows.map((r) => 'G65 geo16 ' + r).join('\n'), () => {}).geo;
     assert.deepStrictEqual([l.records, l.malformed], [4, 0]);
     assert.deepStrictEqual(l.lights, { records: 4, available: 1, subscription: 1, arrivals: 80, known: 2, states: { '2/0/1/1': { seen: 2, still: 2 }, '2/0/1/3': { seen: 1, still: 0 } } });
+}
+// The lanes and objects the road view leaves out, raw.
+{
+    let now = 1000;
+    const rest = new R.SceneRest(() => now, () => 20), read = () => { const r = rest.next(now); return r && R.decodeGeo(formed(r)).values; };
+    const ego = { laneId: 7, positionY: 0.5 }, own = { laneId: 7, available: true, centerY: 0.7, width: 3.4 };
+    const scene = (lanes, detectedObjects, displayState) => rest.scene({ scene: { displayState: displayState === undefined ? 1 : displayState, egoVehicle: ego, lanes, detectedObjects } });
+    scene([own], [{ laneId: 7, positionX: 20, positionY: 0 }]);
+    assert.strictEqual(read(), null, 'the own lane and its cars are in road16');
+    scene([own, { laneId: 2 ** 40, available: true, centerY: 4.2, width: 1.5 }], [{ laneId: 9, positionX: 31.5, positionY: -3, width: 1.8, classification: 3, highlighting: 0 }]);
+    let v = read();
+    assert.deepStrictEqual([v.what, v.all, v.idForm, v.available, v.centre, v.y, v.width, v.own, v.ownWidth, v.lanes, v.speed], [0, 1, 1, 1, 420, 370, 150, 20, 340, 2, 2000]);
+    now += 100;
+    scene([own, { laneId: 8 }], []);
+    assert.strictEqual(read(), null, 'twice a second');
+    now += 400;
+    scene([own], [{ laneId: 9, positionX: 31.5, positionY: -3, width: 1.8, classification: 3, highlighting: 0 }]);
+    v = read();
+    assert.deepStrictEqual([v.what, v.kind, v.idForm, v.centre, v.y, v.highlight], [1, 3, 0, 3150, -350, 0]);
+    now += 500;
+    scene([own, { laneId: 8 }], [], 2);
+    assert.strictEqual(read(), null, 'a view BMW withholds');
+    now += 500;
+    scene([own, { laneId: 'x', width: NaN }], []);
+    v = read();
+    assert.deepStrictEqual([v.idForm, v.available, v.centre, v.width], [2, 2, 999999, 999999]);
 }
 // The event list as a BMW pop-up came up.
 {

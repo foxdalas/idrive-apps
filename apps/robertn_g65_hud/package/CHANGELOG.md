@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Record road data in logs** now also records the lanes beside your own and
+the objects on them as the car sends them. The car named a second lane now
+and then in the drives so far, but the HUD never drew one: its check of the
+lane's place turned down every one, and no log said why. Not yet tested on
+a car.
+
 ## 0.6.10
 
 Fixed: the projection flickered and the lanes were missing on the motorway.

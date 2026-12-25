@@ -465,7 +465,7 @@ class Geometry {
     shape() { return this.shapes.shape(); }
     lines() { return this.shapes.lines(); }
     // SichtAbsicht scene, passed in by the Road view subscription.
-    scene(v) { this.probe.scene(v); this.record.clothoids.lanes(v); this.record.front.scene(v); this.record.objects.scene(v); }
+    scene(v) { this.probe.scene(v); this.record.clothoids.lanes(v); this.record.front.scene(v); this.record.objects.scene(v); this.record.rest.scene(v); }
     // The GNSS heading the app watches anyway, for the turning beside a
     // Legacy pair; null when the fix went.
     heading(h) { if (h === null) this.record.turning.lost(); else this.record.turning.heading(h); }

@@ -6,7 +6,7 @@
 // live preview following the settings, and its cost.
 const assert = require('assert');
 const SPEC = require('../package/javascript/kit/app-spec.json');
-const { groups, Focus } = require('../package/javascript/settings/model');
+const { groups, lacks, Focus } = require('../package/javascript/settings/model');
 const Faces = require('../package/javascript/settings/faces');
 const View = require('../package/javascript/settings/view');
 const Preview = require('../package/javascript/settings/preview');
@@ -27,6 +27,7 @@ for (const g of list) {
         assert(r.label && r.desc && r.help, r.label);
         if (r.key) assert.strictEqual(r.kind, r.item.type === 'choice' ? 'choice' : 'bool');
         if (r.needs) assert(keys.includes(r.needs), r.key + ' needs ' + r.needs);
+        if (r.needsValue) assert(SPEC.settings.find((s) => s.key === r.needs).options.some((o) => o[0] === r.needsValue));
     }
 }
 assert.deepStrictEqual(list.find((g) => g.id === 'navigation').rows[0].options.map((o) => o.value), ['route', 'near', 'off']);
@@ -47,6 +48,7 @@ for (const g of list) {
         if (r.kind !== 'info') {
             assert(Faces.measure(faces.label, r.label) <= room, 'label fits: ' + r.label);
             assert(Faces.measure(faces.body, r.desc) <= room, 'description fits: ' + r.desc);
+            if (r.needsText) assert(Faces.measure(faces.body, r.needsText) <= room, 'fits: ' + r.needsText);
         }
         const lines = Faces.wrap(faces.body, r.help, View.SIDE.w - 8, 4);
         assert(lines.length <= 4 && lines.every((l) => Faces.measure(faces.body, l) <= View.SIDE.w - 8), 'help fits: ' + r.label);
@@ -70,10 +72,23 @@ f.switchGroup(1);
 assert.deepStrictEqual([f.group, f.row], [3, 0]);
 f.switchGroup(-1);
 assert.deepStrictEqual([f.group, f.row], [2, 2], 'each group keeps its row');
-f.select(5, 0);
+f.select(6, 0);
 assert(!f.switchGroup(1), 'no group after About');
 f.move(100);
-assert.deepStrictEqual([f.group, f.row], [5, 3], 'stops at the last row');
+assert.deepStrictEqual([f.group, f.row], [6, 3], 'stops at the last row');
+// The groups end above the page's edge.
+assert(View.navY(list.length - 1) + View.NAV.item <= View.BOX.h - 20, 'the last group fits');
+// The personal colours: a cell each, all within their row.
+{
+    const row = list.find((g) => g.id === 'look').rows[1], seg = View.segments(faces, row), T = require('../package/javascript/tokens030');
+    assert.strictEqual(seg.parts.length, 20);
+    assert.strictEqual(new Set(seg.parts.map((s) => s.x + ',' + s.y)).size, 20);
+    for (const s of seg.parts) {
+        assert.strictEqual(s.colour, T.accents[s.value]);
+        assert(s.y >= 0 && s.y + s.h <= View.ROWS.h && s.x + s.w <= View.ROWS.x + View.ROWS.w, s.value);
+    }
+    assert(lacks(row, () => 'efficient') && !lacks(row, () => 'personal'));
+}
 
 // Ops and the animator.
 assert.strictEqual(colour('#0088ff'), 0x0088ffff);

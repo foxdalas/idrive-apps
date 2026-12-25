@@ -1,6 +1,6 @@
 {
  "source": "G65 SHUD colour tokens, ThemesBmw (AG, dark)",
- "default": "personal01",
+ "default": "efficient",
  "base": {
   "textcolors_content": "#ffffffff",
   "textcolors_secondary": "#9db6d7ff",
@@ -74,156 +74,255 @@
   "global_fn_orange": "#fa6302ff",
   "global_fn_red": "#ff0000ff",
   "global_sli_grey": "#9db6d7ff",
+  "surface_scene_gorequest": "#bcedffff",
   "surface_scene_road_lanemarking": "#8b98bfff",
+  "surface_scene_road_lanemarkingdynamic": "#8b98bfff",
   "surface_scene_guiding_edge": "#74beffff",
   "surface_scene_guiding_edgeglow": "#56a0ffff",
+  "surface_scene_guiding_edgesecondary": "#4a8cc5ff",
+  "surface_scene_guiding_runninglight": "#cae2ffff",
   "surface_scene_guiding_main_primary": "#0d61ffff",
+  "surface_scene_guiding_main_secondary": "#095598ff",
+  "surface_scene_guiding_main_glow": "#003accff",
+  "surface_scene_guiding_maneuverpoint_upcoming": "#ffffffff",
+  "surface_scene_guiding_maneuverpoint_nextcoming": "#ffffff80",
   "surface_scene_adas_main": "#17f221ff",
   "surface_scene_adas_edge": "#6bf653ff",
+  "surface_scene_adas_surface": "#17f221cc",
   "surface_scene_adasinactive_main": "#ffffff99",
+  "surface_scene_adasinactive_edge": "#ffffffff",
+  "surface_scene_adasinactive_surface": "#ffffff99",
   "surface_scene_adaswarning_main": "#ffd200ff",
+  "surface_scene_adaswarning_edge": "#fff300ff",
+  "surface_scene_adaswarning_surface": "#fff300b3",
   "surface_scene_adaswarningacute_main": "#ff0004e6",
+  "surface_scene_adaswarningacute_edge": "#ffa2a2ff",
+  "surface_scene_adaswarningacute_surface": "#ff0004e6",
+  "surface_scene_adasrga_edge": "#ffa760ff",
+  "surface_scene_adasrga_surface": "#fa6302b3",
   "surface_scene_lcw_innercolor": "#ffd20066",
-  "surface_scene_rabbit_base": "#333333ff"
+  "surface_scene_lcw_outercolor": "#eac1004d",
+  "surface_scene_lcw_rga_innercolor": "#ff1500ff",
+  "surface_scene_lcw_rga_outercolor": "#ff7915ff",
+  "surface_scene_rabbit_base": "#333333ff",
+  "surface_scene_rabbit_speclow": "#474747ff",
+  "surface_scene_rabbit_highlight": "#ffffffff",
+  "surface_scene_rabbit_basewarning": "#534500ff",
+  "surface_scene_rabbit_speclowwarning": "#ffbb00ff",
+  "surface_scene_rabbit_spechighwarning": "#ffe700ff",
+  "surface_scene_rabbit_highlightwarning": "#f6ffafff",
+  "surface_scene_rabbit_basewarningacute": "#320000ff",
+  "surface_scene_rabbit_speclowwarningacute": "#ff0000ff",
+  "surface_scene_rabbit_spechighwarningacute": "#ff0032ff",
+  "surface_scene_rabbit_highlightwarningacute": "#ffada7ff"
  },
  "themes": {
   "efficient": {
    "surface_dock_defaultone": "#0a22f7ff",
    "surface_scene_road_lanemarkingdark": "#2d3e52ff",
    "surface_scene_road_tarmacbright": "#4e5969ff",
-   "surface_scene_road_tarmacdark": "#253445ff"
+   "surface_scene_road_tarmacdark": "#253445ff",
+   "surface_scene_road_lanemarkingdarkdynamic": "#2d3e52ff",
+   "surface_scene_road_tarmacbrightdynamic": "#424b59ff",
+   "surface_scene_road_tarmacdarkdynamic": "#253445ff"
   },
   "personal01": {
    "surface_dock_defaultone": "#6d92ffff",
    "surface_scene_road_lanemarkingdark": "#333c52ff",
    "surface_scene_road_tarmacbright": "#515973ff",
-   "surface_scene_road_tarmacdark": "#2a3045ff"
+   "surface_scene_road_tarmacdark": "#2a3045ff",
+   "surface_scene_road_lanemarkingdarkdynamic": "#333c52ff",
+   "surface_scene_road_tarmacbrightdynamic": "#3f4559ff",
+   "surface_scene_road_tarmacdarkdynamic": "#2a3045ff"
   },
   "personal02": {
    "surface_dock_defaultone": "#9ea0a5ff",
    "surface_scene_road_lanemarkingdark": "#333c52ff",
    "surface_scene_road_tarmacbright": "#515973ff",
-   "surface_scene_road_tarmacdark": "#2a3045ff"
+   "surface_scene_road_tarmacdark": "#2a3045ff",
+   "surface_scene_road_lanemarkingdarkdynamic": "#333c52ff",
+   "surface_scene_road_tarmacbrightdynamic": "#3f4559ff",
+   "surface_scene_road_tarmacdarkdynamic": "#2a3045ff"
   },
   "personal03": {
    "surface_dock_defaultone": "#8981f7ff",
    "surface_scene_road_lanemarkingdark": "#333c52ff",
    "surface_scene_road_tarmacbright": "#515973ff",
-   "surface_scene_road_tarmacdark": "#2a3045ff"
+   "surface_scene_road_tarmacdark": "#2a3045ff",
+   "surface_scene_road_lanemarkingdarkdynamic": "#333c52ff",
+   "surface_scene_road_tarmacbrightdynamic": "#3f4559ff",
+   "surface_scene_road_tarmacdarkdynamic": "#2a3045ff"
   },
   "personal04": {
    "surface_dock_defaultone": "#6656f5ff",
    "surface_scene_road_lanemarkingdark": "#333c52ff",
    "surface_scene_road_tarmacbright": "#515973ff",
-   "surface_scene_road_tarmacdark": "#2a3045ff"
+   "surface_scene_road_tarmacdark": "#2a3045ff",
+   "surface_scene_road_lanemarkingdarkdynamic": "#333c52ff",
+   "surface_scene_road_tarmacbrightdynamic": "#3f4559ff",
+   "surface_scene_road_tarmacdarkdynamic": "#2a3045ff"
   },
   "personal05": {
    "surface_dock_defaultone": "#a061ffff",
    "surface_scene_road_lanemarkingdark": "#333c52ff",
    "surface_scene_road_tarmacbright": "#515973ff",
-   "surface_scene_road_tarmacdark": "#2a3045ff"
+   "surface_scene_road_tarmacdark": "#2a3045ff",
+   "surface_scene_road_lanemarkingdarkdynamic": "#333c52ff",
+   "surface_scene_road_tarmacbrightdynamic": "#3f4559ff",
+   "surface_scene_road_tarmacdarkdynamic": "#2a3045ff"
   },
   "personal06": {
    "surface_dock_defaultone": "#d93fa6ff",
    "surface_scene_road_lanemarkingdark": "#333c52ff",
    "surface_scene_road_tarmacbright": "#515973ff",
-   "surface_scene_road_tarmacdark": "#2a3045ff"
+   "surface_scene_road_tarmacdark": "#2a3045ff",
+   "surface_scene_road_lanemarkingdarkdynamic": "#333c52ff",
+   "surface_scene_road_tarmacbrightdynamic": "#3f4559ff",
+   "surface_scene_road_tarmacdarkdynamic": "#2a3045ff"
   },
   "personal07": {
    "surface_dock_defaultone": "#d52099ff",
    "surface_scene_road_lanemarkingdark": "#333c52ff",
    "surface_scene_road_tarmacbright": "#515973ff",
-   "surface_scene_road_tarmacdark": "#2a3045ff"
+   "surface_scene_road_tarmacdark": "#2a3045ff",
+   "surface_scene_road_lanemarkingdarkdynamic": "#333c52ff",
+   "surface_scene_road_tarmacbrightdynamic": "#3f4559ff",
+   "surface_scene_road_tarmacdarkdynamic": "#2a3045ff"
   },
   "personal08": {
    "surface_dock_defaultone": "#cd1d72ff",
    "surface_scene_road_lanemarkingdark": "#333c52ff",
    "surface_scene_road_tarmacbright": "#515973ff",
-   "surface_scene_road_tarmacdark": "#2a3045ff"
+   "surface_scene_road_tarmacdark": "#2a3045ff",
+   "surface_scene_road_lanemarkingdarkdynamic": "#333c52ff",
+   "surface_scene_road_tarmacbrightdynamic": "#3f4559ff",
+   "surface_scene_road_tarmacdarkdynamic": "#2a3045ff"
   },
   "personal09": {
    "surface_dock_defaultone": "#dc6f6fff",
    "surface_scene_road_lanemarkingdark": "#333c52ff",
    "surface_scene_road_tarmacbright": "#515973ff",
-   "surface_scene_road_tarmacdark": "#2a3045ff"
+   "surface_scene_road_tarmacdark": "#2a3045ff",
+   "surface_scene_road_lanemarkingdarkdynamic": "#333c52ff",
+   "surface_scene_road_tarmacbrightdynamic": "#3f4559ff",
+   "surface_scene_road_tarmacdarkdynamic": "#2a3045ff"
   },
   "personal10": {
    "surface_dock_defaultone": "#ff831eff",
    "surface_scene_road_lanemarkingdark": "#333c52ff",
    "surface_scene_road_tarmacbright": "#515973ff",
-   "surface_scene_road_tarmacdark": "#2a3045ff"
+   "surface_scene_road_tarmacdark": "#2a3045ff",
+   "surface_scene_road_lanemarkingdarkdynamic": "#333c52ff",
+   "surface_scene_road_tarmacbrightdynamic": "#3f4559ff",
+   "surface_scene_road_tarmacdarkdynamic": "#2a3045ff"
   },
   "personal11": {
    "surface_dock_defaultone": "#fff985ff",
    "surface_scene_road_lanemarkingdark": "#333c52ff",
    "surface_scene_road_tarmacbright": "#515973ff",
-   "surface_scene_road_tarmacdark": "#2a3045ff"
+   "surface_scene_road_tarmacdark": "#2a3045ff",
+   "surface_scene_road_lanemarkingdarkdynamic": "#333c52ff",
+   "surface_scene_road_tarmacbrightdynamic": "#3f4559ff",
+   "surface_scene_road_tarmacdarkdynamic": "#2a3045ff"
   },
   "personal12": {
    "surface_dock_defaultone": "#ffe499ff",
    "surface_scene_road_lanemarkingdark": "#333c52ff",
    "surface_scene_road_tarmacbright": "#515973ff",
-   "surface_scene_road_tarmacdark": "#2a3045ff"
+   "surface_scene_road_tarmacdark": "#2a3045ff",
+   "surface_scene_road_lanemarkingdarkdynamic": "#333c52ff",
+   "surface_scene_road_tarmacbrightdynamic": "#3f4559ff",
+   "surface_scene_road_tarmacdarkdynamic": "#2a3045ff"
   },
   "personal13": {
    "surface_dock_defaultone": "#bba69cff",
    "surface_scene_road_lanemarkingdark": "#333c52ff",
    "surface_scene_road_tarmacbright": "#515973ff",
-   "surface_scene_road_tarmacdark": "#2a3045ff"
+   "surface_scene_road_tarmacdark": "#2a3045ff",
+   "surface_scene_road_lanemarkingdarkdynamic": "#333c52ff",
+   "surface_scene_road_tarmacbrightdynamic": "#3f4559ff",
+   "surface_scene_road_tarmacdarkdynamic": "#2a3045ff"
   },
   "personal14": {
    "surface_dock_defaultone": "#92a66aff",
    "surface_scene_road_lanemarkingdark": "#333c52ff",
    "surface_scene_road_tarmacbright": "#515973ff",
-   "surface_scene_road_tarmacdark": "#2a3045ff"
+   "surface_scene_road_tarmacdark": "#2a3045ff",
+   "surface_scene_road_lanemarkingdarkdynamic": "#333c52ff",
+   "surface_scene_road_tarmacbrightdynamic": "#3f4559ff",
+   "surface_scene_road_tarmacdarkdynamic": "#2a3045ff"
   },
   "personal15": {
    "surface_dock_defaultone": "#65ac84ff",
    "surface_scene_road_lanemarkingdark": "#333c52ff",
    "surface_scene_road_tarmacbright": "#515973ff",
-   "surface_scene_road_tarmacdark": "#2a3045ff"
+   "surface_scene_road_tarmacdark": "#2a3045ff",
+   "surface_scene_road_lanemarkingdarkdynamic": "#333c52ff",
+   "surface_scene_road_tarmacbrightdynamic": "#3f4559ff",
+   "surface_scene_road_tarmacdarkdynamic": "#2a3045ff"
   },
   "personal16": {
    "surface_dock_defaultone": "#5dae97ff",
    "surface_scene_road_lanemarkingdark": "#333c52ff",
    "surface_scene_road_tarmacbright": "#515973ff",
-   "surface_scene_road_tarmacdark": "#2a3045ff"
+   "surface_scene_road_tarmacdark": "#2a3045ff",
+   "surface_scene_road_lanemarkingdarkdynamic": "#333c52ff",
+   "surface_scene_road_tarmacbrightdynamic": "#3f4559ff",
+   "surface_scene_road_tarmacdarkdynamic": "#2a3045ff"
   },
   "personal17": {
    "surface_dock_defaultone": "#5eada6ff",
    "surface_scene_road_lanemarkingdark": "#333c52ff",
    "surface_scene_road_tarmacbright": "#515973ff",
-   "surface_scene_road_tarmacdark": "#2a3045ff"
+   "surface_scene_road_tarmacdark": "#2a3045ff",
+   "surface_scene_road_lanemarkingdarkdynamic": "#333c52ff",
+   "surface_scene_road_tarmacbrightdynamic": "#3f4559ff",
+   "surface_scene_road_tarmacdarkdynamic": "#2a3045ff"
   },
   "personal18": {
    "surface_dock_defaultone": "#5b8fc1ff",
    "surface_scene_road_lanemarkingdark": "#333c52ff",
    "surface_scene_road_tarmacbright": "#515973ff",
-   "surface_scene_road_tarmacdark": "#2a3045ff"
+   "surface_scene_road_tarmacdark": "#2a3045ff",
+   "surface_scene_road_lanemarkingdarkdynamic": "#333c52ff",
+   "surface_scene_road_tarmacbrightdynamic": "#3f4559ff",
+   "surface_scene_road_tarmacdarkdynamic": "#2a3045ff"
   },
   "personal19": {
    "surface_dock_defaultone": "#61aabdff",
    "surface_scene_road_lanemarkingdark": "#333c52ff",
    "surface_scene_road_tarmacbright": "#515973ff",
-   "surface_scene_road_tarmacdark": "#2a3045ff"
+   "surface_scene_road_tarmacdark": "#2a3045ff",
+   "surface_scene_road_lanemarkingdarkdynamic": "#333c52ff",
+   "surface_scene_road_tarmacbrightdynamic": "#3f4559ff",
+   "surface_scene_road_tarmacdarkdynamic": "#2a3045ff"
   },
   "personal20": {
    "surface_dock_defaultone": "#6e87e2ff",
    "surface_scene_road_lanemarkingdark": "#333c52ff",
    "surface_scene_road_tarmacbright": "#515973ff",
-   "surface_scene_road_tarmacdark": "#2a3045ff"
+   "surface_scene_road_tarmacdark": "#2a3045ff",
+   "surface_scene_road_lanemarkingdarkdynamic": "#333c52ff",
+   "surface_scene_road_tarmacbrightdynamic": "#3f4559ff",
+   "surface_scene_road_tarmacdarkdynamic": "#2a3045ff"
   },
   "pure": {
    "surface_dock_defaultone": "#6f577dff",
    "surface_scene_road_lanemarkingdark": "#3e3745ff",
    "surface_scene_road_tarmacbright": "#5f546bff",
-   "surface_scene_road_tarmacdark": "#332c3bff"
+   "surface_scene_road_tarmacdark": "#332c3bff",
+   "surface_scene_road_lanemarkingdarkdynamic": "#3e3745ff",
+   "surface_scene_road_tarmacbrightdynamic": "#4f4857ff",
+   "surface_scene_road_tarmacdarkdynamic": "#332c3bff"
   },
   "sport": {
    "surface_dock_defaultone": "#ff2d1eff",
    "surface_scene_road_lanemarkingdark": "#353a47ff",
    "surface_scene_road_tarmacbright": "#555569ff",
-   "surface_scene_road_tarmacdark": "#2f2f33ff"
+   "surface_scene_road_tarmacdark": "#2f2f33ff",
+   "surface_scene_road_lanemarkingdarkdynamic": "#353a47ff",
+   "surface_scene_road_tarmacbrightdynamic": "#464654ff",
+   "surface_scene_road_tarmacdarkdynamic": "#2f2f33ff"
   }
  }
 }

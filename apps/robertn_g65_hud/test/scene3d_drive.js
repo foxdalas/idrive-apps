@@ -55,6 +55,25 @@ let before = c.ops.filter((e) => e.o).length;
 d.frame(base, now);
 const again = c.ops.filter((e) => e.o).slice(before).filter((e) => e.o.op !== 'geometry' && e.o.op !== 'animate');
 assert.deepStrictEqual(again.map((e) => e.o.op + ' ' + (e.o.name || '')), [], 'same sample: no scene message');
+// Another theme: the road's colours alone, in the next frame.
+{
+    const themes = require('../package/javascript/tokens030');
+    const sent = () => c.ops.slice(before).filter((e) => e.o && e.o.op !== 'geometry' && e.o.op !== 'animate');
+    themes.use('sport');
+    now += 50;
+    before = c.ops.length;
+    d.frame(base, now);
+    const ops = sent();
+    assert(ops.length > 0, 'the theme reaches the road');
+    for (const e of ops) assert(e.o.op === 'uniform' && /tarmac|lanemarking|colou?r/i.test(e.o.name), e.o.op + ' ' + e.o.name);
+    before = c.ops.length;
+    now += 50;
+    d.frame(base, now);
+    assert.strictEqual(sent().length, 0, 'once');
+    themes.use(themes.DEFAULT);
+    now += 50;
+    d.frame(base, now);
+}
 // A turn 150 m ahead moves the camera towards MANEUVER.
 now += 50;
 before = c.ops.length;

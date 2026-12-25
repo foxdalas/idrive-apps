@@ -385,6 +385,9 @@ class Scene3D {
         this.state.colorize = cs;
         this._applyRoad(false);
     }
+    // Another theme: the road's colours are all that differs between the
+    // G65's themes in the scene (test/tokens033.js), set at once.
+    theme() { this._applyRoad(); }
     // A road model (road.js), with its fading kind ('static'/'dynamic').
     road(model) {
         this.state.road = road.build(model);

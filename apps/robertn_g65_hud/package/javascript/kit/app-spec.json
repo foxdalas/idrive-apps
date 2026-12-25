@@ -188,6 +188,118 @@
       "label": "Animate guidance and traffic"
     },
     {
+      "key": "theme",
+      "type": "choice",
+      "default": "efficient",
+      "options": [
+        [
+          "efficient",
+          "Efficient"
+        ],
+        [
+          "sport",
+          "Sport"
+        ],
+        [
+          "pure",
+          "Pure"
+        ],
+        [
+          "personal",
+          "Personal"
+        ]
+      ],
+      "label": "G65 theme"
+    },
+    {
+      "key": "themeColour",
+      "type": "choice",
+      "default": "personal01",
+      "options": [
+        [
+          "personal01",
+          "Colour 1"
+        ],
+        [
+          "personal02",
+          "Colour 2"
+        ],
+        [
+          "personal03",
+          "Colour 3"
+        ],
+        [
+          "personal04",
+          "Colour 4"
+        ],
+        [
+          "personal05",
+          "Colour 5"
+        ],
+        [
+          "personal06",
+          "Colour 6"
+        ],
+        [
+          "personal07",
+          "Colour 7"
+        ],
+        [
+          "personal08",
+          "Colour 8"
+        ],
+        [
+          "personal09",
+          "Colour 9"
+        ],
+        [
+          "personal10",
+          "Colour 10"
+        ],
+        [
+          "personal11",
+          "Colour 11"
+        ],
+        [
+          "personal12",
+          "Colour 12"
+        ],
+        [
+          "personal13",
+          "Colour 13"
+        ],
+        [
+          "personal14",
+          "Colour 14"
+        ],
+        [
+          "personal15",
+          "Colour 15"
+        ],
+        [
+          "personal16",
+          "Colour 16"
+        ],
+        [
+          "personal17",
+          "Colour 17"
+        ],
+        [
+          "personal18",
+          "Colour 18"
+        ],
+        [
+          "personal19",
+          "Colour 19"
+        ],
+        [
+          "personal20",
+          "Colour 20"
+        ]
+      ],
+      "label": "Personal theme colour"
+    },
+    {
       "key": "autoStart",
       "type": "bool",
       "default": true,

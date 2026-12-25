@@ -47,9 +47,15 @@ title bar.
 ![Settings page: Display](docs/media/settings/1-display.png)
 
 - **Left**: the groups (Display, Navigation, Lanes, Road view, Calls,
-  About). **Middle**: the selected group's settings as switches and a
-  choice (Turn guidance), the one in focus lit. Settings that depend on
-  another one (the lane extras, Cruise control) dim while it is off.
+  Colours, About). **Middle**: the selected group's settings as switches
+  and choices (Turn guidance, Theme), the one in focus lit. Settings that
+  depend on another one (the lane extras, Cruise control, Your colour) dim
+  while it does not apply.
+- **Colours** picks the G65 theme: Efficient, Sport, Pure, or Personal
+  with one of its 20 colours, shown as colour discs. It sets the light
+  under a turn and the colours of the 3D road, at once and without a
+  restart. The car does not report its own mode, so the theme does not
+  follow it.
   **Right**: the head-up display as it would look with these settings,
   drawn with the HUD's own artwork, and help for the setting in focus.
   While a route runs, the picture is your current turn and lanes
@@ -871,7 +877,7 @@ perspective, vehicles, route carpet, ACC) is 3D, and so is ours: see
 | Dock | 50 px band at the bottom of the 800 x 240 viewport (y 190, slot 236), the G65 mask in surface_dock_defaultone; SHUD setVisible switches with no fade | Same place, mask and colour, 40 rows (all its coverage). Shown at once with the turn, without a fade. The G65 dock also holds the speed, the set speed (LdmDockedBlock, its ±6 nudge in 50 + 300 ms and 0.9 scale in 100 + 250 ms, StandardEasy) and the limit sign; on High3 KOMBI draws those, so they are not drawn here |
 | Visibility | SHUD setVisible jumps to its target; fades only on the panel entrance and exit, lanes and CCP | The same: bend chevrons and the dock appear and go at once. Our own context panels (camera, call card, Road view) keep their entrances |
 | Layers | — | Each layer keeps a clear 1 px border, so in the slot the turn layer is (465,117) 310 x 110, the row (512,243) 288 x 58 and the dock (0,236) 800 x 40; nothing moves. The renderer must say `g65_frame` in its hello to take these as handoff parts. With an older one (0.11.8) the turn and row are plain layers, so the HUD still draws but gives way to BMW content instead of standing over it, and there is no dock and no speed test. A rectangle the renderer refuses is drawn again as a plain layer (the dock and the cover are left out); it never stops the HUD |
-| Colours | ID10 SHUD design tokens per theme (23 dark AG themes); manoeuvre description in the navigation's descriptionColor | The same tokens, in `hud/palette.json` (built by `tools/tokens.js`), with gradients (CSS angles). 030 reports neither the theme nor day or night, and only the dark themes exist, so personal01 is used. 030 navigation sends no description colour: descriptions use textcolors_content. Tokens defined only as references to another token are not resolved. Our camera amber has no G65 token |
+| Colours | ID10 SHUD design tokens per theme (23 dark AG themes); manoeuvre description in the navigation's descriptionColor | The same tokens, in `hud/palette.json` (built by `tools/tokens.js`), with gradients (CSS angles). 030 reports neither the theme nor day or night, and only the dark themes exist, so the driver picks the theme (**Colours** on the settings page); it starts as efficient, the G65's default BMW mode. Only the dock light and six road colours differ between the themes. personal01's separate day values are not used. 030 navigation sends no description colour: descriptions use textcolors_content. Tokens defined only as references to another token are not resolved. Our camera amber has no G65 token |
 | Text | BMW TN UI 22/30 and 24/33, BMW Numerals UI 24/33 and 41/56 (OTF) | The OTFs rasterised once at build time at those sizes, with the fonts' pair kerning, in `hud/g65hud.bin`; positions round to whole pixels. Arabic and Thai (they need shaping) are left out. Our context panels and the call card keep the bitmap glyphs of `hud/shud030.bin` |
 | KOMBI | — | KOMBI's own speed and limit sign stay in the slot right below the G65 frame (x 157-397, y 286-377); nothing of ours reaches y 286 above x 397. Only the own-lane arrow, right of x 512, goes lower. The rows above the frame (y 0-45) stay empty |
 | Camera | Full appearance and transitions unverified | Amber symbol with a 500 ms entrance and moving section brackets. Clear immediately on loss |

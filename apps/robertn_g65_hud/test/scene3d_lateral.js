@@ -20,9 +20,15 @@ assert.strictEqual(L.lsaColour('WARNING', 'INACTIVE', 'CP60', false), 'WARNING_A
 assert.strictEqual(L.lsaColour('STANDBY', 'INACTIVE', 'NORMAL', false), 'INACTIVE');
 assert.strictEqual(L.lsaColour('INACTIVE', 'WARNING', 'NORMAL', false), 'WARNING');   // next wins
 assert.strictEqual(L.lsaColour('INACTIVE', 'INACTIVE', 'NORMAL', false), 'OFF');
-// The mixer gives the ADAS tokens.
-const green = L.lsaMix(pack, 'ACTIVE', 'edge'), yellow = L.lsaMix(pack, 'WARNING', 'surface');
-assert.ok(green[1] > 0.9 && green[1] > green[0] + 0.2 && green[2] < 0.1, 'active edge green: ' + green);
+// The mixer gives the ADAS tokens: the theme's (6BF653), and the scene
+// file's own for the reference captures (C0FF00).
+const hex = (c) => c.slice(0, 3).map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
+const { fromFile } = require('../package/javascript/scene3d/tokens');
+const yellow = L.lsaMix(pack, 'WARNING', 'surface');
+assert.strictEqual(hex(L.lsaMix(pack, 'ACTIVE', 'edge')), '6bf653');
+fromFile(true);
+assert.strictEqual(hex(L.lsaMix(pack, 'ACTIVE', 'edge')), 'c0ff00');
+fromFile(false);
 assert.ok(yellow[0] > 0.9 && yellow[2] < 0.1, 'warning surface yellow: ' + yellow);
 // Arrow (§6.2) and the 030 lane-change mapping.
 assert.deepStrictEqual(L.arrow('ACTIVE_LEFT', 'OFF'), { visible: true, colour: 'GREEN', dir: 1, size: 'BIG' });

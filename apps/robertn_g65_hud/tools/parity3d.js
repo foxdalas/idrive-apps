@@ -22,6 +22,7 @@ const zlib = require('zlib');
 const { Scene3D } = require('../package/javascript/scene3d/scene');
 const spline = require('../package/javascript/scene3d/spline');
 const { SceneTypes } = require('../package/javascript/scene3d/scenetype');
+const tokens = require('../package/javascript/scene3d/tokens');
 const { recorder, render, png } = require('./preview3d');
 const FRAME = require('../package/javascript/frame030').G65_FRAME;
 
@@ -94,6 +95,11 @@ const NOLAT = { left: 'INACTIVE', right: 'INACTIVE', nextLeft: 'INACTIVE', nextR
 
 // Our scene from one reference state's inputs; the recorded ops.
 function scene(ref, opts) {
+    // The captures have the scene file's own colours, no theme's.
+    tokens.fromFile(true);
+    try { return sceneOps(ref, opts); } finally { tokens.fromFile(false); }
+}
+function sceneOps(ref, opts) {
     const inp = ref.inputs, buf = ref.buffers;
     const c = recorder(() => 0);
     const sc = new Scene3D(c, { info() {}, warn() {} });

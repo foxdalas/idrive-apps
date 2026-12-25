@@ -40,6 +40,14 @@ about, can now be marked on the road. BMW's data does not say whether its
 two sources number cars the same way, so the app checks this on each
 drive and marks a car only while it holds. Not yet tested on a car.
 
+**Colours** is a new group on the settings page: the G65 themes Efficient,
+Sport, Pure and Personal, the last with its 20 colours. A theme sets the
+light under a turn and the colours of the 3D road, at once. The HUD now
+starts with Efficient, the G65's own default, so the light under a turn is
+a deeper blue than before; Personal with colour 1 is the old light. The 3D
+road and what lies on it now use the theme's colours, as on the G65: the
+road is lighter than before. Not yet tested on a car.
+
 **Hide BMW speed (test)** can now show its box when the car stands. It
 relied on the road view for the car's speed, and BMW withholds that view
 when the car crawls or stands. It now also uses the car's own standstill

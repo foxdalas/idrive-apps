@@ -8,16 +8,20 @@
 // when something changed or moves).
 const F = require('./faces');
 const { mixColour } = require('./ops');
+const { lacks } = require('./model');
+const { accents } = require('../tokens030');
 
 const BOX = { w: 1920, h: 632 };
 // The HMI's back arrow covers x < 104 of the wide layout.
-const NAV = { x: 128, y: 34, w: 312, item: 88, gap: 6 };
+const NAV = { x: 128, y: 32, w: 312, item: 78, gap: 4 };
 const DIVIDER_X = 468;
 const ROWS = { x: 496, w: 728, titleBase: 76, y: 104, h: 108, gap: 10 };
 const SIDE = { x: 1264, w: 616 };
 const PREVIEW = { x: SIDE.x, y: 84, w: SIDE.w, h: Math.round(SIDE.w * 260 / 700), r: 20 };
 const SWITCH = { w: 88, h: 48 };
 const SEG = { h: 54, pad: 21, inner: 6 };
+// A colour choice (row.swatches): two lines of discs, a touch cell each.
+const SWATCH = { line: 10, cell: 45, r: 14 };
 
 const C = {
     text: '#ffffff', secondary: '#9db6d7', tertiary: '#7f96b6', accent: '#0088ff', accentLight: '#4db0ff',
@@ -34,6 +38,11 @@ function segments(faces, row) {
     return segmentsOf.get(row) || (segmentsOf.set(row, segmentsNow(faces, row)), segmentsOf.get(row));
 }
 function segmentsNow(faces, row) {
+    if (row.swatches) {
+        const w = SWATCH.line * SWATCH.cell, left = ROWS.x + ROWS.w - 18 - w, top = (ROWS.h - 2 * SWATCH.cell) / 2;
+        return { x: left, w, parts: row.options.map((o, i) => ({ value: o.value, label: o.label, colour: accents[o.value],
+            x: left + i % SWATCH.line * SWATCH.cell, w: SWATCH.cell, y: top + Math.floor(i / SWATCH.line) * SWATCH.cell, h: SWATCH.cell })) };
+    }
     const face = faces.medium;
     const widths = row.options.map((o) => Math.ceil(F.measure(face, o.label)) + 2 * SEG.pad);
     const total = widths.reduce((a, b) => a + b, 0) + 2 * SEG.inner;
@@ -77,6 +86,10 @@ function icon(ops, kind, cx, cy, c, a) {
             ops.arc(cx + 1, cy - 1, 10.5, 12.8, 10, 80, c, a, true).arc(cx + 1, cy - 1, 15.8, 18.1, 10, 80, c, a, true);
             break;
         }
+        case 'look': // three overlapping colour discs, as rings
+            ops.arc(cx, cy - 5, 6.8, 9.2, 0, 360, c, a).arc(cx - 6, cy + 5, 6.8, 9.2, 0, 360, c, a)
+                .arc(cx + 6, cy + 5, 6.8, 9.2, 0, 360, c, a);
+            break;
         default: // about: an i in a ring
             ops.arc(cx, cy, 12.6, 15, 0, 360, c, a).circle(cx, cy - 7, 2, c, a).line(cx, cy - 2, cx, cy + 8, w, c, a);
     }
@@ -124,14 +137,14 @@ function draw(ops, st) {
     glowAt(ops, NAV.x + 40, sel + NAV.item / 2, 300, 200, 0.35);
     ops.rampRect(NAV.x, sel, NAV.w, NAV.item, 18, ID.RAMP_NAV);
     ops.rstroke(NAV.x, sel, NAV.w, NAV.item, 18, 1.5, C.accent, 0.42);
-    ops.rrect(NAV.x + 7, sel + 22, 4, NAV.item - 44, 2, C.accentLight, 1);
+    ops.rrect(NAV.x + 7, sel + 20, 4, NAV.item - 40, 2, C.accentLight, 1);
     groups.forEach((g, i) => {
         const y = navY(i), on = i === focus.group;
         const p = A('press:g' + i, 0);
         if (p > 0.01) ops.rrect(NAV.x, y, NAV.w, NAV.item, 18, C.secondary, 0.10 * p);
         icon(ops, g.icon, NAV.x + 46, y + NAV.item / 2, on ? C.text : C.secondary, on ? 1 : 0.85);
-        T('label', g.name, NAV.x + 86, y + 41, on ? C.text : '#dfe8f5', { width: NAV.w - 100 });
-        T('caption', g.hint, NAV.x + 86, y + 68, on ? '#b9cce6' : C.tertiary, { width: NAV.w - 100 });
+        T('label', g.name, NAV.x + 86, y + 36, on ? C.text : '#dfe8f5', { width: NAV.w - 100 });
+        T('caption', g.hint, NAV.x + 86, y + 62, on ? '#b9cce6' : C.tertiary, { width: NAV.w - 100 });
         hits.push({ kind: 'group', group: i, x: NAV.x, y, w: NAV.w, h: NAV.item });
     });
     ops.grad(DIVIDER_X, 30, 1, BOX.h - 60, [[0, C.line, 0], [0.5, C.line, 0.24], [1, C.line, 0]]);
@@ -150,7 +163,7 @@ function draw(ops, st) {
     ops.alpha(enter);
     group.rows.forEach((row, i) => {
         const y = rowY(i) + dy, focused = i === focus.row;
-        const dim = row.needs && !get(row.needs);
+        const dim = lacks(row, get);
         const k = dim ? 0.45 : 1;
         if (!focused) ops.rrect(ROWS.x, y, ROWS.w, ROWS.h, 20, C.secondary, 0.045);
         if (!focused) ops.rstroke(ROWS.x, y, ROWS.w, ROWS.h, 20, 1, C.secondary, 0.09);
@@ -161,6 +174,18 @@ function draw(ops, st) {
         if (row.kind === 'bool') {
             room -= SWITCH.w + 24;
             switchControl(ops, ROWS.x + ROWS.w - 26 - SWITCH.w, y + (ROWS.h - SWITCH.h) / 2, A('switch:' + row.key, get(row.key) ? 1 : 0), dim);
+        } else if (row.swatches) {
+            const seg = segments(faces, row), value = get(row.key), half = SWATCH.cell / 2;
+            room -= seg.w + 24;
+            for (const s of seg.parts) {
+                if (s.value === value) glowAt(ops, s.x + half, y + s.y + half, 90, 90, 0.35 * k);
+                ops.circle(s.x + half, y + s.y + half, SWATCH.r, s.colour, k);
+                ops.arc(s.x + half, y + s.y + half, SWATCH.r - 1, SWATCH.r, 0, 360, C.text, 0.22 * k);
+            }
+            // The ring glides to the colour picked.
+            const rx = A('seg:' + row.key + ':x') + half, ry = y + A('seg:' + row.key + ':y') + half;
+            ops.arc(rx, ry, SWATCH.r + 3, SWATCH.r + 6, 0, 360, C.text, k);
+            hit.segments = seg.parts.map((s) => ({ x: s.x, w: s.w, y: rowY(i) + s.y, h: s.h, value: s.value }));
         } else if (row.kind === 'choice') {
             const seg = segments(faces, row);
             room -= seg.w + 24;
@@ -189,7 +214,7 @@ function draw(ops, st) {
             room -= w + 24;
         }
         T('label', row.label, ROWS.x + 28, y + 47, C.text, { width: room, alpha: k });
-        T('body', dim ? 'Needs ' + groups.reduce((n, g) => n || (g.rows.find((r) => r.key === row.needs) || {}).label, null) : row.desc,
+        T('body', dim ? row.needsText || 'Needs ' + groups.reduce((n, g) => n || (g.rows.find((r) => r.key === row.needs) || {}).label, null) : row.desc,
             ROWS.x + 28, y + 81, C.secondary, { width: room, alpha: dim ? 0.7 : 1 });
         hits.push(hit);
     });
@@ -246,4 +271,4 @@ function draw(ops, st) {
     return hits;
 }
 
-module.exports = { draw, segments, rowY, navY, BOX, NAV, ROWS, SIDE, PREVIEW, SWITCH, SEG, ID, C };
+module.exports = { draw, segments, rowY, navY, BOX, NAV, ROWS, SIDE, PREVIEW, SWITCH, SEG, SWATCH, ID, C };

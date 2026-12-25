@@ -14,6 +14,7 @@ const { LaneLines } = require('./lines');
 const state030 = require('./state030');
 const { laneChange030, arrow } = require('./lateral');
 const { laneLayerVisible } = require('../drivingview030');
+const tokens030 = require('../tokens030');
 
 const KIND = { car: 'CAR_WITHOUT_TRAILER', van: 'VAN', large: 'TRUCK', bus: 'BUS', trailer: 'CAR_WITH_TRAILER',
     motorbike: 'MOTORBIKE', cycle: 'CYCLIST' };
@@ -234,6 +235,7 @@ class Drive3D {
         this.wanted = false;
         this.accepted = false;
         this.type = 'EMPTY';
+        this.theme = null;
         this.generic = false;
         this.sample = null;
         this.sampleDyn = false;
@@ -552,6 +554,10 @@ class Drive3D {
         }
         if (i.icon === false && !i.on && this.type === 'EMPTY' && !(this.scene.clearAt > now)) return this._teardown();
         const sc = this.scene, gaps = sc.gaps, r = i.on ? i.road : null;
+        if (tokens030.theme() !== this.theme) {
+            this.theme = tokens030.theme();
+            sc.theme();
+        }
         const v = r ? i.assist || null : null;
         const lat = lateralOf(r, v);
         const adas = !!r;

@@ -52,16 +52,25 @@ async function main() {
         fs.writeFileSync(path.join(out, name + '.png'), cv.png(9));
         console.log(path.join(out, name + '.png'));
     };
-    const groups = ['display', 'navigation', 'lanes', 'road', 'calls', 'about'];
+    const groups = ['display', 'navigation', 'lanes', 'road', 'calls', 'look', 'about'];
     for (let g = 0; g < groups.length; ++g) {
         page._focus(g, 0);
         if (groups[g] === 'about') page.status('Ready, waiting for a turn');
         await save((g + 1) + '-' + groups[g]);
     }
+    // The Personal theme and its colours: the light in the preview too.
+    const tokens = require('../package/javascript/tokens030');
+    tokens.use('personal06');
+    h.settings.set('theme', 'personal');
+    h.settings.set('themeColour', 'personal06');
+    page._focus(5, 1);
+    await save('14-colours-personal');
+    tokens.use('efficient');
+    h.settings.set('theme', 'efficient');
     // focus on a lower row, a switched-off master and a dimmed dependency
     page._focus(2, 2);
     h.settings.set('lanes', false);
-    await save('7-lanes-off-focus-next-junction');
+    await save('15-lanes-off-focus-next-junction');
     h.settings.set('lanes', true);
     page._focus(1, 0);
     h.settings.set('navDirections', 'near');

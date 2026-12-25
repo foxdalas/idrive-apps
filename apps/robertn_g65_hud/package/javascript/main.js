@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
 const Projection = require('./projection');
+const tokens = require('./tokens030');
 
 function startHud(ctx) {
     let hud;
@@ -19,6 +20,7 @@ function startHud(ctx) {
 
 module.exports = (sdk) => require('./kit/mgu')(sdk).run({
     background(ctx) {
+        tokens.follow(ctx.settings);
         if (ctx.settings.get('autoStart') === false) return null;
         return startHud(ctx);
     },

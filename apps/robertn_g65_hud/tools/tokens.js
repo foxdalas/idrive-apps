@@ -24,11 +24,26 @@ const KEEP = [
     'contentcolors_navigation_roadbook_warningred', 'contentcolors_navigation_route_primary',
     'surface_dock_defaultone', 'global_fn_black', 'global_fn_white', 'global_fn_green', 'global_fn_yellow',
     'global_fn_orange', 'global_fn_red', 'global_sli_grey',
+    'surface_scene_gorequest',
     'surface_scene_road_lanemarking', 'surface_scene_road_lanemarkingdark', 'surface_scene_road_tarmacbright',
-    'surface_scene_road_tarmacdark', 'surface_scene_guiding_edge', 'surface_scene_guiding_edgeglow',
-    'surface_scene_guiding_main_primary', 'surface_scene_adas_main', 'surface_scene_adas_edge',
-    'surface_scene_adasinactive_main', 'surface_scene_adaswarning_main', 'surface_scene_adaswarningacute_main',
-    'surface_scene_lcw_innercolor', 'surface_scene_rabbit_base'
+    'surface_scene_road_tarmacdark', 'surface_scene_road_lanemarkingdynamic', 'surface_scene_road_lanemarkingdarkdynamic',
+    'surface_scene_road_tarmacbrightdynamic', 'surface_scene_road_tarmacdarkdynamic',
+    'surface_scene_guiding_edge', 'surface_scene_guiding_edgeglow', 'surface_scene_guiding_edgesecondary',
+    'surface_scene_guiding_runninglight', 'surface_scene_guiding_main_primary', 'surface_scene_guiding_main_secondary',
+    'surface_scene_guiding_main_glow', 'surface_scene_guiding_maneuverpoint_upcoming',
+    'surface_scene_guiding_maneuverpoint_nextcoming',
+    'surface_scene_adas_main', 'surface_scene_adas_edge', 'surface_scene_adas_surface',
+    'surface_scene_adasinactive_main', 'surface_scene_adasinactive_edge', 'surface_scene_adasinactive_surface',
+    'surface_scene_adaswarning_main', 'surface_scene_adaswarning_edge', 'surface_scene_adaswarning_surface',
+    'surface_scene_adaswarningacute_main', 'surface_scene_adaswarningacute_edge', 'surface_scene_adaswarningacute_surface',
+    'surface_scene_adasrga_edge', 'surface_scene_adasrga_surface',
+    'surface_scene_lcw_innercolor', 'surface_scene_lcw_outercolor',
+    'surface_scene_lcw_rga_innercolor', 'surface_scene_lcw_rga_outercolor',
+    'surface_scene_rabbit_base', 'surface_scene_rabbit_speclow', 'surface_scene_rabbit_highlight',
+    'surface_scene_rabbit_basewarning', 'surface_scene_rabbit_speclowwarning',
+    'surface_scene_rabbit_spechighwarning', 'surface_scene_rabbit_highlightwarning',
+    'surface_scene_rabbit_basewarningacute', 'surface_scene_rabbit_speclowwarningacute',
+    'surface_scene_rabbit_spechighwarningacute', 'surface_scene_rabbit_highlightwarningacute'
 ];
 
 // #AARRGGBB (and an optional alpha modifier) as #RRGGBBAA.
@@ -64,7 +79,7 @@ function build(dir) {
             for (const n of names) delete themes[n][k];
         }
     }
-    return { source: 'G65 SHUD colour tokens, ThemesBmw (AG, dark)', default: 'personal01', base, themes };
+    return { source: 'G65 SHUD colour tokens, ThemesBmw (AG, dark)', default: 'efficient', base, themes };
 }
 
 if (require.main === module) {

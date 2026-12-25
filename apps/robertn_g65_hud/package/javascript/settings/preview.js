@@ -10,7 +10,7 @@ const { decodeLanes } = require('../nav');
 const { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip, laneView } = require('../context030');
 const { G65_FRAME } = require('../frame030');
 const Dock = require('../dock030');
-const { token } = require('../tokens030');
+const { token, theme } = require('../tokens030');
 
 // The part of the slot the G65 frame's content uses: from x 100 (the
 // call card's left edge is 124) and the frame's top to the lane row's
@@ -53,7 +53,7 @@ function model(get, hud, demoCall) {
     let panel = call;
     if (!panel && live && p.panel && (p.panel.kind !== 'single' && p.panel.kind !== 'section' || get('bmwCameras'))) panel = p.panel;
     if (!panel && !live && get('bmwCameras') && !road && turn) panel = { kind: 'single', dist: '250', unit: 'm' };
-    return { live, turn, road, panel, street: get('street') !== false,
+    return { live, theme: theme(), turn, road, panel, street: get('street') !== false,
         lanes: turn && turn.lanes && get('lanes') ? laneView(turn.lanes, { bar: get('laneBargraph'), next: get('laneSecondRow'), ccp: get('laneCcp') }) : null };
 }
 function key(m) {

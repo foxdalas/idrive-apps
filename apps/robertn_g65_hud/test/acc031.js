@@ -103,8 +103,8 @@ for (const [a, f] of [['TAKE_OVER_REQUEST', 'NOT_FOLLOWING'], ['ACTIVE', 'TAKE_O
         say(x, t0 + 250, 4, 0, show);
         assert.strictEqual(x.takeover(), false, 'taken back');
     }
-    // A clock set back, or no word of ACC any more: a long run ends it.
-    for (const [from, change] of [[-60000, null], [50, SILENT]]) {
+    // A clock set back: a long run of plain words ends it.
+    for (const [from, change] of [[-60000, null]]) {
         const x = make(), t0 = now + 100000;
         say(x, t0, 3, 0);
         for (let i = 1; i < T.CLEAR_RUN; ++i) { now += 50; say(x, t0 + from + i * 50, 4, 0, change); }
@@ -116,6 +116,15 @@ for (const [a, f] of [['TAKE_OVER_REQUEST', 'NOT_FOLLOWING'], ['ACTIVE', 'TAKE_O
         assert.strictEqual(x.takeover(), false);
         say(x, t0 + 20000, 3, 0); x.clear('down');
         assert.strictEqual(x.takeover(), false, 'the source went away');
+    }
+    // No word of ACC ends nothing, old or new, nor do old ones read at once.
+    for (const [from, change, step] of [[50, SILENT, 50], [-60000, SILENT, 50], [-60000, null, 0]]) {
+        const x = make(), t0 = now + 100000;
+        say(x, t0, 3, 0);
+        for (let i = 1; i < 300; ++i) { now += step; say(x, t0 + from + i * 50, 4, 0, change); }
+        assert.strictEqual(x.takeover(), true);
+        say(x, t0 + 60000, 4, 0);
+        assert.strictEqual(x.takeover(), false);
     }
 }
 // A late frame (lease expired) keeps no ACC state.

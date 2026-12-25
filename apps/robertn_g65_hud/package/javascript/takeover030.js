@@ -4,10 +4,11 @@
 // shown, until the same source says that it no longer does. Its messages
 // carry a mark (a counter, a time), and may come late, twice or unreadable.
 // So the request keeps the newest mark known when it came, and only a whole,
-// valid message later than that ends it. A source that started again marks
-// from below; it, and one that no longer speaks of a request at all, needs
-// CLEAR_RUN good messages in a row, so the HUD does not stay dark for good.
-const CLEAR_RUN = 64, RUN_GAP_MS = 1000;
+// valid message later than that, which itself says there is none, ends it.
+// A source that started again marks from below: it needs CLEAR_RUN of those
+// in a row, over RUN_MS at least (not one queue read at once), so the HUD
+// does not stay dark for good. One that says nothing of it ends nothing.
+const CLEAR_RUN = 64, RUN_MS = 1500, RUN_GAP_MS = 1000;
 class Takeover {
     // later(a, b): mark a is certainly after b; next(a, b): a goes on from b.
     constructor(later, next) {
@@ -20,11 +21,11 @@ class Takeover {
         this.mark = null;
         this.broken();
     }
-    // An unreadable message: the run starts over.
+    // A message that is no such word, or out of order: the run starts over.
     broken() {
         this.last = null;
         this.n = 0;
-        this.at = 0;
+        this.from = this.at = 0;
     }
     // mark: the newest known, or null.
     ask(mark) {
@@ -33,16 +34,17 @@ class Takeover {
         this.on = true;
         this.broken();
     }
-    // A good message without a request; plain: it says so itself.
-    release(mark, now, plain) {
+    // A whole, valid message that says there is no request.
+    release(mark, now) {
         if (!this.on) return;
-        if (plain && this.mark !== null && this.later(mark, this.mark)) return this.clear();
+        if (this.mark !== null && this.later(mark, this.mark)) return this.clear();
         if (this.n && mark === this.last) return;
         const goes = this.n && this.next(mark, this.last) && now >= this.at && now - this.at < RUN_GAP_MS;
         this.n = goes ? this.n + 1 : 1;
+        if (!goes) this.from = now;
         this.last = mark;
         this.at = now;
-        if (this.n >= CLEAR_RUN) this.clear();
+        if (this.n >= CLEAR_RUN && now - this.from >= RUN_MS) this.clear();
     }
 }
-module.exports = { Takeover, CLEAR_RUN };
+module.exports = { Takeover, CLEAR_RUN, RUN_MS };

@@ -55,14 +55,12 @@ function assistanceWarning(ego) {
             acc.followingState === 4 || acc.followingState === 'TAKE_OVER_REQUEST'));
 }
 // Whether the car asks the driver to take over, in either field and whatever
-// the frame is for: true, false, null when it says nothing of ACC at all,
-// undefined when it cannot be read.
+// the frame is for: true, false, or null when it does not say.
 function takeoverOf(s) {
     const ego = s && s.egoVehicle;
-    if (!ego || typeof ego !== 'object') return undefined;
-    if (ego.accState === undefined || ego.accState === null) return null;
+    if (!ego || typeof ego !== 'object') return null;
     const { acc, follow } = states(ego);
-    return acc === 3 || follow === 4 ? true : acc < 0 || follow < 0 ? undefined : false;
+    return acc === 3 || follow === 4 ? true : acc < 0 || follow < 0 ? null : false;
 }
 function sceneFrame(s) {
     if (!s || typeof s !== 'object') return { status: 'invalid' };
@@ -253,8 +251,8 @@ class Traffic030 {
         // road to draw: a hidden or reduced frame asks as well.
         const request = takeoverOf(scene);
         if (request === true) this.asked.ask(this.mark);
-        else if (request === undefined || said === null || frame.status === 'invalid') this.asked.broken();
-        else this.asked.release(said, now, request === false);
+        else if (request === null || said === null || frame.status === 'invalid') this.asked.broken();
+        else this.asked.release(said, now);
         // Noted before any freshness rule, and whether or not the frame has
         // a road to draw: motion counts however it came. It only ever
         // speaks against a standstill; one is granted elsewhere.

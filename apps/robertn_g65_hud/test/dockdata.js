@@ -190,7 +190,8 @@ for (const k of [2, 3, 4, 7]) {
     while (r.d.warning() && n < 500) { r.now += 50; at(n++); }
     assert(n >= CLEAR_RUN && n < CLEAR_RUN + 5, 'after ' + n);
     // Any interruption starts that count over; the request keeps its mark.
-    for (const spoil of [(c) => at(c, { invalidFlag: 1 }), (c) => at(c, { StatusSLA: 255 }), () => r.h.cruise(null), () => { r.now += 1100; }]) {
+    for (const spoil of [(c) => at(c, { invalidFlag: 1 }), (c) => at(c, { StatusSLA: 255 }), () => r.h.cruise(null), () => { r.now += 1100; },
+        (c) => { at(c - 1, { StatusSLA: 255 }); }, (c) => { at(c - 1, {}, ask); }, (c) => at(c - 3)]) {
         r.d.clear(['cruise']);
         at(5000); at(5001); at(5002, {}, ask);
         let c = 0;
@@ -199,9 +200,14 @@ for (const k of [2, 3, 4, 7]) {
             spoil(c++);
             assert.strictEqual(r.d.warning(), true, 'interrupted, round ' + round);
         }
-        for (let i = 0; i < CLEAR_RUN + 5; ++i) { r.now += 30; at(c++); }
-        assert.strictEqual(r.d.warning(), false);
+        for (let i = 0; i < CLEAR_RUN + 5; ++i) { r.now += 30; at(c); at(c++); }
+        assert.strictEqual(r.d.warning(), false, 'a plain repeat is no interruption');
     }
+    // Not a queue of old ones read at once either.
+    r.d.clear(['cruise']);
+    at(5000); at(5001); at(5002, {}, ask);
+    for (let i = 0; i < 300; ++i) at(i);
+    assert.strictEqual(r.d.warning(), true);
     // Its own request, after two restarts, does not wait for its numbers.
     r.d.clear(['cruise']);
     for (const from of [9000, 6000, 3000]) for (let i = 0; i < 20; ++i) { r.now += 50; at(from + i); }
@@ -222,6 +228,16 @@ for (const k of [2, 3, 4, 7]) {
     assert.strictEqual(r.d.warning(), true, 'the very first message');
     r.d.enable(false);
     assert.strictEqual(r.d.warning(), false);
+}
+// After a warning: the sign is not lost, but it waits for its service.
+{
+    const r = rig();
+    assert.strictEqual(r.run(300, [50], [], limit(80)).limit.value, 80);
+    r.d.settle();
+    let v = r.run(700, [60]);
+    assert.deepStrictEqual([v.speed.value, v.cruise, v.limit], [60, null, null], 'no word of the service yet');
+    v = r.run(200, [60], []);
+    assert.deepStrictEqual([v.cruise.value, v.limit.value], [120, 80]);
 }
 // Codes for the developers, never a speed.
 {

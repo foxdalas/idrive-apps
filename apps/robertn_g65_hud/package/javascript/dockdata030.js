@@ -190,11 +190,12 @@ class DockData030 {
         const take = sequence(this.counters, kind, v.counter, now, true);
         // From a provider that started again too: three in a row are enough
         // for this, however many its numbers take.
-        if (asks === true && take !== 'dup' && (take !== 'old' || this.counters[kind].altN >= COUNTER_RELEARN)) this.takeover.ask(v.counter);
+        if (asks === true && (take !== 'old' || this.counters[kind].altN >= COUNTER_RELEARN)) this.takeover.ask(v.counter);
         const plain = kind === 'cruise' && asks === false && !!cruiseCodes(v);
-        if (kind === 'cruise' && take !== 'dup' && !(plain && take === 'new')) this.takeover.broken();
+        // The same counter with the same word is a repeat, with another not.
+        if (kind === 'cruise' && !(plain && (take === 'new' || take === 'dup'))) this.takeover.broken();
         if (take !== 'new') return;
-        if (plain) this.takeover.release(v.counter, now, true);
+        if (plain) this.takeover.release(v.counter, now);
         if (kind === 'cruise') this.alive = now;
         const d = kind === 'speed' ? speedOf(v) : cruiseOf(v);
         if (kind === 'speed') this._note(kind, [v.unitSpeed, typeof v.displayedValueSpeed, Number.isInteger(v.displayedValueSpeed), !!d]);
@@ -209,12 +210,14 @@ class DockData030 {
     /** BMW asks the driver to take over: its warning, nothing of ours. */
     warning() { return this.active && this.takeover.on; }
     // After a warning: nothing from before or during it, and what comes is
-    // looked at for SETTLE_MS first. The sign may come only on a change.
+    // looked at for SETTLE_MS first. The sign may come only on a change, so
+    // it is kept, and counts again once its service is heard anew.
     settle() {
         for (const k of ['speed', 'cruise']) {
             this.values[k] = null;
             this.state[k] = 'no signal';
         }
+        this.alive = -Infinity;
         this.settled = this.now() + SETTLE_MS;
     }
     _fresh(kind, now) {

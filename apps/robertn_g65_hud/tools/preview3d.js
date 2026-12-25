@@ -48,7 +48,7 @@ function recorder(clock) {
     // An event emitter as the real client is: tests play the renderer's
     // scene_layer and scene_refused events through it.
     const c = Object.assign(new (require('events').EventEmitter)(), {
-        caps, ready: true, g65: true, ops, retired: [],
+        caps, ready: true, g65: true, ops, retired: [], clock,
         sceneRef: () => next++,
         retire: (ref) => c.retired.push(ref),
         send: (o) => { ops.push({ t: clock(), o }); return true; },

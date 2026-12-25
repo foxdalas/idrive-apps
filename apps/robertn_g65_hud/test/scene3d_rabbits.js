@@ -57,7 +57,8 @@ const hide = c.ops.slice(before).filter((e) => e.o && e.o.name === 'u_count' && 
 assert.strictEqual(hide.length, 4, 'a vanished role hides at once');
 before = c.ops.length;
 sc.rabbits.update([Object.assign({}, main, { classification: 'BUS' }), null, null, null], 'DYNAMIC', 400);
-sc.adapter.tick(Date.now() + 1500);   // geometry is replaced at most once a second
+now += 1500;   // geometry is replaced at most so often (adapter.js GEOMETRY_MS)
+sc.adapter.tick(now);
 assert.ok(c.ops.slice(before).filter((e) => e.bin === 0x4d).length >= 3, 'class change: new geometry');
 
 if (preview.chrome()) {

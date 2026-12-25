@@ -14,8 +14,8 @@ const scenes = require('../tools/preview3d-scenes');
 
 const STATE = require('../package/javascript/scene3d/pack').open().element('Mesh_BoundaryMarkings').state;
 const VS = 'uniform vec4 u_rows[3];\nuniform float u_op;\nuniform vec4 u_v;\nvoid main() {}\n';
-function layer() {
-    const c = preview.recorder(() => 0), a = new Adapter(c, { info() {}, warn() {} }), l = a.mesh({ z: 1 });
+function layer(clock) {
+    const c = preview.recorder(clock || (() => 0)), a = new Adapter(c, { info() {}, warn() {} }), l = a.mesh({ z: 1 });
     for (const no of [1, 2]) a.part(l, no, { vs: VS, fs: 'void main() {}\n', state: STATE, use: { Position: 'xyz' } });
     const from = c.ops.length;
     return { c, a, l, sent: () => c.ops.slice(from).map((e) => e.o) };
@@ -28,23 +28,19 @@ function layer() {
     a.uniform(l, 1, 'u_rows', 'vec4', new Array(16).fill(1));
     assert.strictEqual(sent()[1].v.split(' ').length, 12, 'never longer either');
 }
-// A second mesh for a part within a second waits for the next tick that may
-// send it, whatever the clock of the day says (ticks go by the monotonic
-// one, far behind it).
-{
-    const { a, l, c } = layer(), pack = require('../package/javascript/scene3d/pack').open(), body = pack.mesh('ACC_Target');
-    const meshes = () => c.ops.filter((e) => e.bin === 0x4d).length;
-    a.tick(12000);
-    a.geometry(l, 1, body);
-    const one = meshes();
-    assert.ok(one >= 1, 'the first at once');
-    a.geometry(l, 1, body);
-    a.tick(12500);
-    assert.strictEqual(meshes(), one, 'at most one a second');
-    a.tick(13000);
-    assert.strictEqual(meshes(), one + 1, 'and the waiting one after that');
-    a.tick(20000);
-    assert.strictEqual(meshes(), one + 1);
+// Another mesh for a part soon after one waits: the renderer takes one a
+// second, counted as they arrive. In the order of a frame, the mesh before
+// the tick and later than its start, and before any tick at all.
+for (const start of [0, 12050, 12500]) for (const wait of [50, 150, 900]) {
+    let now = start;
+    const { a, l, c } = layer(() => now), body = require('../package/javascript/scene3d/pack').open().mesh('ACC_Target');
+    if (start) a.tick(12000);
+    for (now = start; now <= start + 4000; now += 50) {
+        if (now === start || now === start + wait) a.geometry(l, 1, body);
+        a.tick(now - 20);
+    }
+    const sent = c.ops.filter((e) => e.bin === 0x4d).map((e) => e.t - start);
+    assert.deepStrictEqual(sent, [0, 1500], 'after ' + wait + ' ms: ' + sent);
 }
 // Two parts' animations play at once; each rests as the uniform's own value.
 {

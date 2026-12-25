@@ -8,7 +8,7 @@
 // commas, the first its type, at most 24 of them and 128 bytes, one
 // record every GEO_MS at the soonest (the renderer takes one per 140 ms
 // and checks the same form). Numbers only, as the car sent them or
-// counted here: no coordinates, link or object IDs, offsets or names.
+// counted here: no geographic coordinates, link or object IDs, offsets or names.
 // -1 is "not there" wherever a raw value or code is expected.
 //
 //  1  LaneBoundariesLegacy, the ego lane's left and right boundary of one
@@ -24,7 +24,11 @@
 //     histogram of the curvature values
 //  7  the speed limit the car's sign recognition displays
 //  8  this recorder's version
-const VERSION = 2;
+//  9  the clothoid RoadModel (ego lane, first segment) and LaneBoundaries
+//     (front entries, first segment) carry, with the raw masks beside it
+// 3: type 9; whole-millisecond ages in type 1 (the app's clock has
+// fractions, and the renderer drops a record with one).
+const VERSION = 3;
 const GEO_MS = 150, GEO_FIELDS = 24, GEO_BYTES = 128;
 // A left and a right sample this close together are one cycle's (the
 // source sends about every 59 ms); one pair is recorded every PAIR_MS,
@@ -38,6 +42,8 @@ const YAW_BASE_MS = 200, YAW_FRESH_MS = 2500, YAW_NONE = 99999;
 const MAP_VALUES = 2000, MAP_RATE = 40;
 const MAP_BINS = [0.0001, 0.0003, 0.001, 0.003, 0.01];
 const CAP = 99999;
+// A clothoid that waited longer than this for its turn is left out.
+const CLOTHOID_FRESH_MS = 300;
 
 // What each record's fields are, in order, for the decoders.
 const SIDE = ['alive', 'cHL', 'positionY', 'length', 'angle', 'curvature', 'curvaturechange', 'age'];
@@ -56,7 +62,9 @@ const TYPES = {
         'below3e-3', 'below1e-2', 'from1e-2', 'bad', 'min', 'max'] },
     7: { name: 'displayed speed limit', fields: ['seconds', 'available', 'subscription', 'arrivals', 'changes', 'displaySpeedLimit',
         'unit', 'invalidFlag'] },
-    8: { name: 'recorder version', fields: ['version'] }
+    8: { name: 'recorder version', fields: ['version'] },
+    9: { name: 'road clothoid', fields: ['source', 'entry', 'model', 'flags', 'baseFlags', 'parameterFlags', 'pointFlags',
+        'curvature', 'change', 'angle', 'length', 'x', 'y', 'yaw', 'yawUnit', 'speed'] }
 };
 // available: 0 nothing heard yet, 1 offered, 2 not offered.
 // subscription: 0 not made yet, 1 made and no call threw (the binding
@@ -119,23 +127,28 @@ class LegacyPairs {
         this.pending = this._row(now);
     }
     _row(now) {
-        const side = (s) => (s && now >= s.at && now - s.at <= 999 ? s.f.concat(now - s.at) : NO_SIDE);
+        const side = (s) => (s && now >= s.at && now - s.at <= 999 ? s.f.concat(Math.round(now - s.at)) : NO_SIDE);
+        return side(this.sides[0]).concat(side(this.sides[1]), this.turning());
+    }
+    // Numbered as it is handed out: a pair replaced while it waited is
+    // no gap in the log.
+    _number(row) {
         this.seq = (this.seq + 1) % 100000;
-        return [1, this.seq].concat(side(this.sides[0]), side(this.sides[1]), this.turning()).join(',');
+        return [1, this.seq].concat(row).join(',');
     }
     // The pair waiting, or a side that has had no partner for LONE_MS.
     next(now) {
-        let row = this.pending;
+        const row = this.pending;
         this.pending = null;
-        if (row) return row;
+        if (row) return this._number(row);
         // Its partner can come no more (MATCH_MS), and no pair for LONE_MS.
         const lone = this.sides.some((s) => s && !s.used && now - s.at > MATCH_MS && now - s.at <= 999);
         const last = this.pairAt === null ? this.started : this.pairAt;
         if (!lone || (now >= last && now - last < LONE_MS)) return null;
         this.pairAt = now;
-        row = this._row(now);
+        const alone = this._row(now);
         this.sides.forEach((s) => { if (s) s.used = true; });
-        return row;
+        return this._number(alone);
     }
 }
 // The car's turning, from what is subscribed anyway: the change of the
@@ -230,6 +243,63 @@ class MaskCounts {
             out.push([4, s, count(f.seen), f.min, f.max, count(f.any), count(f.two)].join(','));
         }
         this._reset(now);
+    }
+}
+// 9. The clothoids themselves. On the drive of 24 Dec 2026 no mask was
+// ever 0: they were all ones without a model, and 252 (lane), 240
+// (segment) and 254 (boundary) with one. That reads as unused high bits
+// always set, which nothing in the catalogue confirms; so the numbers are
+// recorded with their raw masks whenever a mask is not all ones, and what
+// they are worth is decided offline. geometry030.js stays strict.
+const EMPTY = 255, NO_VALUE = 999999;
+// A signed number as sent, times `scale`; NO_VALUE when it is none.
+const scaled = (x, scale) => (typeof x === 'number' && Number.isFinite(x) ?
+    Math.max(-NO_VALUE + 1, Math.min(NO_VALUE - 1, Math.round(x * scale))) : NO_VALUE);
+class Clothoids {
+    constructor(now, turning) {
+        this.now = now;
+        this.turning = turning;
+        this.held = [null, null];
+        this.entry = this.after = 0;
+        this.last = 1;
+    }
+    _hold(source, head, k, change, angle, length, point) {
+        const p = point && typeof point === 'object' ? point : {};
+        this.held[source - 1] = { at: this.now(), row: [9, source].concat(head, whole(p.commonPoint2DInvalidFlags, 255), scaled(k, 1e6),
+            scaled(change, 1e8), scaled(angle, 1e4), scaled(length, 10), scaled(p.x, 100), scaled(p.y, 100), this.turning()) };
+    }
+    roadModel(v) {
+        const ego = (v && v.egoLane) || {}, line = ego.centerLine || {}, seg = Array.isArray(line.segments) && line.segments[0];
+        if (!seg || (ego.invalidFlags === EMPTY && seg.invalid_flags === EMPTY)) { this.held[0] = null; return; }
+        this._hold(1, [0, whole(line.numSegments, 255), whole(ego.invalidFlags, 255), whole(seg.invalid_flags, 255), -1],
+            seg.curvature, seg.curvature_change, seg.angle, seg.valid_length, line.startPoint);
+    }
+    // One filled front entry a message, the four in turn.
+    laneBoundaries(v) {
+        const list = v && Array.isArray(v.laneBoundaryFront) ? v.laneBoundaryFront : [];
+        for (let n = 0; n < 4; n++) {
+            const i = (this.entry + n) % 4, e = list[i];
+            if (!e || typeof e !== 'object' || e.laneBoundaryInvalidFlags === EMPTY) continue;
+            const base = e.baseSegment1 || {}, params = e.parametersSegment1 || {};
+            this._hold(2, [i, code(e.modelQualifier), whole(e.laneBoundaryInvalidFlags, 255), whole(base.commonClothoidBaseInvalidFlags, 255),
+                whole(params.commonClothoidParametersInvalidFlags, 255)], base.curvature, params.curvatureChange, base.angle,
+            params.validLength, e.pointSegment1);
+            this.after = (i + 1) % 4;
+            return;
+        }
+        this.held[1] = null;
+    }
+    // The newest of the two sources in turn, each message once.
+    next(now) {
+        for (const i of [1 - this.last, this.last]) {
+            const h = this.held[i];
+            this.held[i] = null;
+            if (!h || now < h.at || now - h.at > CLOTHOID_FRESH_MS) continue;
+            this.last = i;
+            if (i === 1) this.entry = this.after;
+            return h.row.join(',');
+        }
+        return null;
     }
 }
 // What the binding says of one subscription (kit/signals.js): the proxy
@@ -381,6 +451,7 @@ class RoadRecord {
         const now = this.now = opts.now, subs = opts.subs || (() => []);
         this.turning = new Turning(now, opts.speed);
         this.pairs = new LegacyPairs(now, () => this.turning.fields());
+        this.clothoids = new Clothoids(now, () => this.turning.fields());
         this.masks = new MaskCounts(now);
         this.road = new RoadOutput(now, subs);
         this.maps = [new MapCurvature(now, subs, 0), new MapCurvature(now, subs, 1)];
@@ -388,6 +459,18 @@ class RoadRecord {
         this.queue = [];
         this.sentAt = this.helloAt = null;
         this.stat = false;
+        this.bend = false;
+    }
+    roadModel(v) { this.masks.roadModel(v); this.clothoids.roadModel(v); }
+    laneBoundaries(v) { this.masks.laneBoundaries(v); this.clothoids.laneBoundaries(v); }
+    // A Legacy pair and a clothoid in turn, or whichever there is.
+    _sample(now) {
+        const from = this.bend ? [this.clothoids, this.pairs] : [this.pairs, this.clothoids];
+        for (const source of from) {
+            const record = source.next(now);
+            if (record) { this.bend = source === this.pairs; return record; }
+        }
+        return null;
     }
     // The next record, or null: none due, or the last went under GEO_MS ago.
     next() {
@@ -403,11 +486,11 @@ class RoadRecord {
             this.maps.forEach((m) => m.due(now, this.queue));
             this.sign.due(now, this.queue);
         }
-        // Counts and pairs take turns, so neither waits on the other.
-        const pair = !this.queue.length || this.stat ? this.pairs.next(now) : null;
-        const record = pair || this.queue.shift() || this.pairs.next(now);
+        // Counts and samples take turns, so neither waits on the other.
+        const sample = !this.queue.length || this.stat ? this._sample(now) : null;
+        const record = sample || this.queue.shift();
         if (!record) return null;
-        this.stat = !pair && record.charCodeAt(0) !== 49;
+        this.stat = !sample;
         this.sentAt = now;
         return record;
     }
@@ -422,6 +505,6 @@ function decodeGeo(text) {
     t.fields.forEach((name, i) => { values[name] = f[i + 1]; });
     return { type: f[0], name: t.name, values };
 }
-module.exports = { RoadRecord, LegacyPairs, Turning, MaskCounts, RoadOutput, MapCurvature, SpeedLimit030, Offer, subscription, decodeGeo,
+module.exports = { RoadRecord, LegacyPairs, Clothoids, Turning, MaskCounts, RoadOutput, MapCurvature, SpeedLimit030, Offer, subscription, decodeGeo,
     TYPES, IFACE, EVENT, VERSION, GEO_MS, GEO_FIELDS, GEO_BYTES, MATCH_MS, PAIR_MS, LONE_MS, MASK_MS, OFFER_MS, MAP_MS, SIGN_MS,
-    SIGN_CHANGE_MS, MAP_RATE, MAP_VALUES, YAW_NONE };
+    SIGN_CHANGE_MS, MAP_RATE, MAP_VALUES, YAW_NONE, NO_VALUE, CLOTHOID_FRESH_MS };

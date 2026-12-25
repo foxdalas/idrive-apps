@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.16
+
 The standalone HUD no longer flickers when the head unit is overloaded.
 Each time its app stood still for half a second the service hid the 3D
 scene and refused every update, so the app had to make the whole scene

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.10
+
 Fixed: the projection flickered and the lanes were missing on the motorway.
 Whenever the app stood still for half a second the renderer hid the 3D
 road, and the app made all of it again, which took up to three seconds and

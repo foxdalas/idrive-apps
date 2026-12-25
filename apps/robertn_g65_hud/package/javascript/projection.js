@@ -31,6 +31,8 @@ const QUIET = new Set(['off', 'connecting', 'unsupported', 'waiting-hud', 'hud-o
 // Below this (m/s) the car stands.
 const STANDING = .3;
 const QUIET_MS = 250;
+// The dots of the route card: one after the other.
+const BEAT_MS = 500;
 const STATES = {
     off: 'Off', connecting: 'Waiting for Cluster renderer', unsupported: 'Needs 030 High3 and Cluster renderer 0.11.2',
     'waiting-hud': 'Waiting for HUD selection', 'hud-off': 'BMW HUD is off', 'hud-mode': 'BMW HUD mode in use',
@@ -66,17 +68,25 @@ function decision(hud) {
     const passive = extra && (extra.kind !== 'passive' || hud.setting('street')) && extra;
     // BMW recalculates its own route: as SlopeHud, keep the turn that was
     // shown (the high-guiding state) for RECALC_MS, unchanged, then hide.
-    // Nothing was shown: nothing to keep. No recalculation artwork.
+    // Nothing was shown: nothing to keep.
     const recalc = mode !== 'off' && !nav.routing() && nav.recalculating && nav.recalculating();
-    const held = recalc && hud.programme && hud.programme.state === 'turn' && hud.programme.turn;
+    const held = recalc && hud.programme && hud.programme.state === 'turn' && !hud.programme.calculating && hud.programme.turn;
     if (held) return { state: 'turn', road, panel, turn: held, recalc: true };
-    if (mode !== 'off' && nav.routing()) {
-        const v = nav.view(mode);
+    const routing = mode !== 'off' && nav.routing(), v = routing ? nav.view(mode) : null;
+    if (routing) {
         if (v.show && !v.show.unreliable && v.show.kind !== 'follow')
             return { state: 'turn', turn: v.show, road, panel: panel ||
                 (curve && !v.show.projected && curve.range < Nav.metres(v.show) ? curve :
                     !curve && passive && !v.show.projected && passive.range < Nav.metres(v.show) &&
                     (passive.kind !== 'passive' || passive.name !== v.show.road) ? passive : null) };
+    }
+    // A route without its first manoeuvre. With nothing of ours in the slot
+    // KOMBI brings BMW's own route panel forward ("calculating route"), so
+    // a card of the turn's size holds it until the first turn takes over.
+    const calc = mode === 'route' && !(v && v.show) && nav.calculating && nav.calculating();
+    if (calc) return { state: 'turn', road, panel, calculating: true, turn: { kind: 'calculating', routeEpoch: calc.epoch, src: 'route',
+        beat: hud.setting('motion') ? Math.floor((Nav.mono() - calc.since) / BEAT_MS) % 3 : 0 } };
+    if (routing) {
         if (v.giveWay || v.mismatch) return { state: 'no-turn' };
         // A route may be active before a phone supplies any step. A
         // separately confirmed camera or lane remains ordinary context.
@@ -374,6 +384,7 @@ class Projection {
                 if (value && (!old.turn || value !== old.turn[field] || old.turn.uid !== p.turn.uid))
                     this._event('guide.' + value.toLowerCase().replace(/_/g, '-'));
             }
+            if (!!p.calculating !== !!old.calculating) this._event(p.calculating ? 'route.calculating' : 'route.ready');
             this.programme = p;
             const kind = p.panel && p.panel.kind;
             if (kind !== (old.panel && old.panel.kind)) {
@@ -462,7 +473,7 @@ class Projection {
     _scene3d(p, now) {
         const traffic = this.sources.traffic, on = !!p.road;
         const road = on ? traffic.view(false, true) : null;
-        const t = p.state === 'turn' ? p.turn : null;
+        const t = p.state === 'turn' && !p.calculating ? p.turn : null;
         const metres = t ? Nav.metres(t) : null;
         this.drive3d.frame({ active: !QUIET.has(p.state), on, road, stamp: on ? traffic.stamp : null, turn: t, metres,
             assist: on ? this.sources.view030.view(now) : null, geometry: on ? this.sources.shape() : null,
@@ -562,7 +573,8 @@ class Projection {
     }
     _turn(m, now, passed, resume) {
         const street = this.setting('street');
-        const key = navKey(m.lanes ? Object.assign({}, m, { lanes: null }) : m) + '/' + street;
+        const key = m.kind === 'calculating' ? 'calculating/' + m.beat :
+            navKey(m.lanes ? Object.assign({}, m, { lanes: null }) : m) + '/' + street;
         const step = motion.step(m);
         const metres = Nav.metres(m);
         const near = metres != null && metres <= 300;
@@ -884,6 +896,7 @@ class Projection {
         const row = this.pictures.get('row');
         if (this.programme.state === 'turn' && row && row.shown) return 'Turn and lanes';
         if (this.programme.state === 'turn' && this.programme.recalc) return 'Recalculating route';
+        if (this.programme.state === 'turn' && this.programme.calculating) return 'Calculating route';
         return STATES[this.programme.state] || STATES.connecting;
     }
 }

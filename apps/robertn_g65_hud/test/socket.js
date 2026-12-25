@@ -372,15 +372,21 @@ async function context030(h, ctx, host) {
         emit('guidanceState', 'ACTIVE');
         interval = setInterval(push, 50);
         await until(() => turns && h.programme.panel && h.programme.road, 'independent sources during a route with no step', 3500);
-        assert.strictEqual(h.programme.state, 'context');
-        assert(!h.pictures.has('turn') && !h.pictures.has('row'));
-        assert(!h.client.layers.get(h.pictures.get('context').ref).opts.hud_instruction);
+        // The route card stands where the turn will: a hand-off part, so
+        // BMW's own route panel does not come forward meanwhile.
+        assert.strictEqual(h.programme.calculating, true);
+        assert(h.pictures.has('turn') && !h.pictures.has('row'));
+        const card = h.pictures.get('turn').ref;
+        assert.strictEqual(h.client.layers.get(card).opts.hud_instruction, 1);
+        await until(() => h.drawn() && h.statusText() === 'Calculating route', 'the route card on the display', 5000);
         haveStep = true;
         emit('conclusiveDart', { maneuver: F.turn() });
         emit('currentLaneGuiding', F.LANES, '.Guidance');
         await until(() => h.drawn() && h.programme.panel && h.programme.road && h.pictures.has('turn') && h.row,
             'turn + lanes + camera + traffic', 5000);
         const turn = h.pictures.get('turn').ref;
+        assert.strictEqual(turn, card, 'the first turn takes over the card\'s layer');
+        assert(!h.programme.calculating);
         assert.strictEqual(h.pictures.size, 4);
         assert(h.pictures.has('row'));
         // The dock band: a turn part the real service accepts.

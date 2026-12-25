@@ -77,7 +77,7 @@ assert.strictEqual(RECALC_MS, 3000, "SlopeHud's delayHiding");
     assert.strictEqual(p.turn, shown, 'the turn that was shown, unchanged');
     assert.strictEqual(p.recalc, true);
     hud.programme = { state: 'no-marker' };
-    assert.notStrictEqual(Projection.decision(hud).state, 'turn', 'nothing shown: nothing held, no artwork');
+    assert.notStrictEqual(Projection.decision(hud).state, 'turn', 'nothing shown: nothing held');
     hud.programme = { state: 'turn', turn: shown };
     hud.directions.recalculating = () => null;
     assert.notStrictEqual(Projection.decision(hud).state, 'turn', 'expired: the slot is released');
@@ -135,5 +135,66 @@ assert.strictEqual(RECALC_MS, 3000, "SlopeHud's delayHiding");
     nav.recalc = null;
     tick();
     assert(!hud.pictures.has('turn'), 'an expired recalculation clears the slot');
+}
+// A route being worked out: BMW's own word for it, or a confirmed route
+// that has named no step since it began. Never a leftover provider, never
+// two phones at once, and at most CALC_MS.
+{
+    const { CALC_MS, GIVE_WAY_MS } = Nav;
+    const b = new Nav.Tracker();
+    assert.strictEqual(b.calculating(5), null, 'no route');
+    b.field('guidance', 'guidanceState', 'CALCULATING_ROUTE', 10);
+    b.field('guidance', 'guidanceState', 1, 500);
+    assert.strictEqual(b.calculating(600).since, 10, 'the first calculation, and a repeat does not renew it');
+    assert.strictEqual(b.calculating(10 + CALC_MS), null, 'not for ever');
+    b.field('guidance', 'guidanceState', 'ACTIVE', 2000);
+    assert.strictEqual(b.calculating(2100).since, 2000, 'active, but no step named yet');
+    b.view('route', 2100);
+    for (let t = 3000; t <= 2000 + GIVE_WAY_MS; t += 1000) b.view('route', t);
+    assert(b.view('route', 2200 + GIVE_WAY_MS).giveWay);
+    assert.strictEqual(b.calculating(2200 + GIVE_WAY_MS), null, 'BMW\'s own guidance after giving way');
+    b.field('guidance', 'guidanceState', 'INACTIVE', 20000);
+    assert.strictEqual(b.calculating(20001), null, 'a cancelled route');
+
+    const p = new Nav.Tracker();
+    p.field('guidance', 'guidingProvider', 'CAR_PLAY', 1);
+    assert.strictEqual(p.calculating(5), null, 'a provider alone is no route');
+    p.field('carplay', 'projectedGuidanceActive', true, 100);
+    assert.strictEqual(p.calculating(150).since, 100, 'a phone\'s route before its first step');
+    p.field('androidauto', 'projectedGuidanceActive', true, 200);
+    assert.strictEqual(p.calculating(250), null, 'two phones: no telling');
+}
+
+// On the HUD: the card has the turn's own layer, so the slot is never
+// empty between the start of a route and its first turn.
+{
+    const { harness } = require('./harness');
+    const h = harness({ roadView: false, bmwCameras: false, motion: true });
+    let calc = null;
+    h.hud.directions.calculating = () => calc;
+    h.nav.routing = () => true;
+    h.tick();
+    assert.strictEqual(h.hud.programme.state, 'no-turn', 'a route that is not being worked out stays as it was');
+    calc = { since: h.clock.now, epoch: 1 };
+    h.tick();
+    const pic = h.hud.pictures.get('turn');
+    assert(pic && h.images.get(pic.ref).hud_instruction, 'a hand-off part, as a turn is');
+    assert.strictEqual(h.hud.statusText(), 'Calculating route');
+    const writes = () => h.ops.filter((o) => o[0] === 'pixels' && o[1] === pic.ref).length;
+    const before = writes();
+    for (let i = 0; i < 30; ++i) h.tick();
+    assert(writes() - before >= 2 && writes() - before <= 4, 'the dots move twice a second, nothing else is sent');
+    h.nav.show = { kind: 'turn', dir: 'LEFT', dist: '200', unit: 'm', road: 'B', routeEpoch: 1, src: 'events', uid: 9 };
+    h.tick();
+    assert.strictEqual(h.hud.pictures.get('turn'), pic, 'the first turn takes over the same layer');
+    assert(!h.ops.some((o) => o[0] === 'drop' && o[1] === pic.ref));
+    assert.strictEqual(h.hud.programme.turn.dir, 'LEFT');
+    h.nav.show = null;
+    h.ctx.settings.set('navDirections', 'near');
+    h.tick();
+    assert.notStrictEqual(h.hud.programme.calculating, true, 'near turns only: BMW\'s panel is wanted until then');
+    h.ctx.settings.set('navDirections', 'off');
+    h.tick();
+    assert.notStrictEqual(h.hud.programme.state, 'turn');
 }
 console.log('PASS recalculation keeps the last turn for 3 s, expires and yields to the new route');

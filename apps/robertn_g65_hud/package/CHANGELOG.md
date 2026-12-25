@@ -18,6 +18,13 @@ the drive of 25 Dec 2026. That recording does not hold the kind of line,
 so whether the car reports it is not known yet: without it the lane stays
 unpainted. The road recording now includes it. Not yet tested on a car.
 
+While a route is being calculated, the HUD shows a card in the G65 style
+instead of BMW's own message. The app had nothing to show between the
+start of a route and its first turn, so it gave the HUD back and BMW's
+route panel came forward. The logs of 25 Dec 2026 show that panel appear
+0.1 seconds after the app let go; they do not record what it said. Not
+yet tested on a car.
+
 The app no longer stands still while it makes the 3D road view. It read
 and checked all of the view's data and sent the whole view in one go, and
 again after every interruption; meanwhile it could not tell the renderer

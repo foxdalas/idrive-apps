@@ -173,9 +173,30 @@ class Art030 {
         return advance * scale;
     }
 
+    // The route is being worked out: the primary panel with a route from
+    // the car to a place, and three dots, the beat-th one lit. No words:
+    // the app cannot read the car's language.
+    calculating(beat) {
+        const g = G65.get(), cv = new Canvas(G65.TURN.w, G65.TURN.h), P = G65.PRIMARY;
+        const route = (c, cx, cy) => {
+            const pts = [];
+            for (let i = 0; i <= 24; ++i) {
+                const t = i / 24, e = t * t * (3 - 2 * t);
+                pts.push([cx - 11 + 22 * e, cy + 14 - 28 * t]);
+            }
+            c.polyline(pts, 4, DIM);
+            c.circle(cx - 11, cy + 16, 5, WHITE);
+            c.arc(cx + 11, cy - 16, 4, 7.5, 0, 360, WHITE);
+        };
+        G65.maneuverPanel(cv, g, { kind: 'calculating' }, P.x, P.y, 1, '', '', WHITE, route);
+        for (let i = 0; i < 3; ++i) cv.circle(P.x + 74 + i * 26, P.y + P.h / 2, 6, i === beat ? WHITE : DIM);
+        return bytes(cv);
+    }
+
     // ManeuverPanelView: the primary panel and, for a confirmed second
     // manoeuvre of BMW's guidance, the secondary panel at 0.75 (g65030.js).
     turn(m, street) {
+        if (m.kind === 'calculating') return this.calculating(m.beat);
         const g = G65.get(), cv = new Canvas(G65.TURN.w, G65.TURN.h);
         const ink = m.phase === 'PREANNOUNCEMENT' ? SECONDARY : WHITE;
         const own = (t, colour) => (c, cx, cy, k) =>

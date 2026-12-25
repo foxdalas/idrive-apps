@@ -838,10 +838,19 @@ app and renderer on a bench. Optical timing on the glass is unverified.
 - When BMW's own route goes from ACTIVE to CALCULATING_ROUTE
   (`Guidance.guidanceState`), the turn that was shown stays, unchanged,
   for 3 s, as the G65 keeps its high-guiding state for its hiding
-  delay, and then hides until the first turn of the new route. Without
-  a turn shown nothing appears; there is no recalculation artwork. The
-  first calculation of a route, a cancelled route and phone routes
-  (guidanceState stays INACTIVE) keep nothing.
+  delay. A cancelled route and phone routes (guidanceState stays
+  INACTIVE) keep nothing.
+- A route without its first turn shows a card of our own: a route line
+  and three dots, without words, as the app cannot read the car's
+  language. It appears while BMW reports CALCULATING_ROUTE (after the 3 s
+  above), and while a confirmed route, BMW's or a phone's, has named no
+  step since it began. Before, the app drew nothing then, gave the HUD
+  back, and KOMBI brought BMW's own route panel (0x01000210 in 0x300)
+  forward with its message until the first turn. The card uses the turn's
+  layer, so the hand-off is the turn's and the first turn replaces it in
+  place. It stays 60 s at most and goes once the app gives way to BMW.
+  It is not from the G65: how the G65 shows a first calculation is not
+  known. **Near turns** and **Off** never show it.
 - PASSED is a transition in the diagnostic log when the advertised
   successor becomes the primary cue on the same route and source.
   Zero distance, a new ID alone or a withdrawn step do not qualify.

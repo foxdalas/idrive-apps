@@ -221,4 +221,27 @@ const view = { width: 3.5, sign: 1, offset: 0, sides: [], cars: [] };
     for (let i = 0; i < 3; ++i) { const m = message(drive, [1, 2, 0, 255]); shapes.take(2, m, G.inspect(2, m)); on(shapes.lines()); }
     assert.strictEqual(paint(), [road.MARK.Dashed, road.MARK.Solid].sort().join());
 }
+// An unknown speed is not a standstill: the last one stands in for it for
+// BLIND_MS, a stop's too, and a confirmed stop keeps the line. A message
+// counts once, in order and only while fresh.
+{
+    const { BLIND_MS, FRESH_MS } = require('../package/javascript/scene3d/lines');
+    const seen = (at) => ({ at, left: { y: 1.75, type: 'SOLID', length: 10 } });
+    const start = () => { const l = new LaneLines(); l.update(seen(0), 0, 0); l.update(seen(50), 0, 50); return l; };
+    let l = start(), t = 50;
+    for (; t < 60000;) l.update(null, 0, t += 50);
+    assert.strictEqual(l.update(null, 0, t).left, 'SOLID', 'standing');
+    for (const from = t; t < from + BLIND_MS;) assert.strictEqual(l.update(null, null, t += 50).left, 'SOLID');
+    assert.strictEqual(l.update(null, null, t += 50).left, 'UNKNOWN', 'too long without a speed');
+    l.update(seen(t), null, t); t += 50;
+    assert.strictEqual(l.update(seen(t), null, t).left, 'UNKNOWN', 'nor is one taken without it');
+    t += 50; l.update(seen(t), 0, t); t += 50;
+    assert.strictEqual(l.update(seen(t), 0, t).left, 'SOLID', 'the speed is back');
+    for (const at of [50 - 1, 60000 - FRESH_MS - 1, 60001]) {
+        l = new LaneLines();
+        l.update(seen(0), 0, 0);
+        l.update(seen(at), 0, 60000);
+        assert.strictEqual(l.update(seen(at), 0, 60000).left, 'UNKNOWN', 'stale or from the future: ' + at);
+    }
+}
 console.log('scene3d_lines ok');

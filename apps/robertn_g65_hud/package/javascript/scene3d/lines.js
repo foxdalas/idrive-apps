@@ -14,7 +14,11 @@
 // metres: a line whose type is not said, or said differently, lets it run
 // out. A line that jumps sideways by more than JUMP from where it was last
 // seen is another line (a lane change): both sides start again.
-const AGREE = 2, JUMP = 1.5, SPEED_MAX = 70, GAP_MS = 400;
+//
+// A message counts only within FRESH_MS of its arrival and once. The last
+// known speed stands in for an unknown one for BLIND_MS; then how far the
+// car has driven is anyone's guess, a standstill's too, and the lines go.
+const AGREE = 2, JUMP = 1.5, SPEED_MAX = 70, GAP_MS = 400, FRESH_MS = 400, BLIND_MS = 2000;
 const SIDES = ['left', 'right', 'nextLeft', 'nextRight'];
 const side = () => ({ type: 'UNKNOWN', metres: 0, y: null, cand: null, n: 0 });
 
@@ -51,9 +55,10 @@ class LaneLines {
         for (const n of SIDES) {
             const s = this.sides[n];
             s.metres = Math.max(0, s.metres - metres);
+            if (this.blind > BLIND_MS) { s.metres = 0; this._doubt(s); }
             if (!s.metres) s.type = 'UNKNOWN';
         }
-        if (seen && seen.at !== this.at) {
+        if (seen && (this.at === null || seen.at > this.at) && now >= seen.at && now - seen.at <= FRESH_MS && this.blind <= BLIND_MS) {
             if (this.at !== null && seen.at - this.at > GAP_MS) for (const n of SIDES) this._doubt(this.sides[n]);
             this.at = seen.at;
             this._take(seen);
@@ -84,4 +89,4 @@ class LaneLines {
         }
     }
 }
-module.exports = { LaneLines, AGREE, JUMP };
+module.exports = { LaneLines, AGREE, JUMP, FRESH_MS, BLIND_MS };

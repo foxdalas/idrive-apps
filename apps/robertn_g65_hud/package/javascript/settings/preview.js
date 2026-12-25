@@ -28,6 +28,7 @@ function example() {
     if (!exampleLanes) {
         exampleLanes = decodeLanes(EXAMPLE_LANES);
         if (exampleLanes && exampleLanes.bar == null) exampleLanes.bar = 0.62;
+        if (exampleLanes && exampleLanes.ccp == null) exampleLanes.ccp = 0;
     }
     return Object.assign({}, EXAMPLE_TURN, { lanes: exampleLanes });
 }

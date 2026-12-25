@@ -95,54 +95,50 @@ async function turns(h, ctx, host, states) {
     emit('guidanceState', 'ACTIVE');
     emit('conclusiveDart', { maneuver: item('RIGHT', '500') });
     emit('currentLaneGuiding', F.LANES, '.Guidance');
-    await until(() => h.drawn() && h.pictures.size === 3 && h.pictures.has('dock'), 'two guidance layers and the dock', 5500);
-    const primary = h.pictures.get('turn').ref, row = h.pictures.get('row').ref;
+    // The turn image, empty, and the dock hold the slot; the panels and the
+    // lane row are effect layers the service moves (overlay030.js).
+    const over = h.overlay, front = () => over.first.now, rest = () => !over.first.now.tracks.size;
+    await until(() => h.drawn() && over.lanesShown && h.pictures.has('dock'), 'the panel, the lane row and the dock', 5500);
+    assert(over.able && h.pictures.size === 2 && !h.pictures.has('row'));
+    const primary = h.pictures.get('turn').ref, row = over.row.ref;
     const picture = () => h.client.layers.get(primary);
-    const strip = () => h.client.layers.get(row);
-    assert.deepStrictEqual([picture().opts.x, picture().opts.y, picture().opts.px, picture().opts.py], [465, 117, 22, 44]);
-    assert.deepStrictEqual([strip().opts.x, strip().opts.y], [512, 243]);
-    assert.deepStrictEqual(Array.from(picture().anims.values(), (a) => [a.property, a.keys, a.interp]), [
-        ['translate', '0:-21,-43,0 500:0,0,0', 'linear'], ['scale', '0:0.75,0.75,1 500:1,1,1', 'linear']
-    ]);
-    await until(() => picture().opts.opacity === 1 && strip().opts.opacity === 1, 'fully visible after fade');
+    assert.deepStrictEqual([picture().opts.x, picture().opts.y, picture().opts.hud_instruction], [465, 117, 1]);
+    assert(picture().image.every((v) => v === 0));
+    assert.deepStrictEqual([h.client.layers.get(row).opts.x, h.client.layers.get(row).opts.y, h.client.layers.get(row).opts.kind], [513, 244, 'effect']);
+    const entrance = () => ['u_alpha', 'translate', 'scale'].map((k) => front().tracks.get(k).keys);
+    assert.deepStrictEqual(entrance(), [[[0, 0], [500, 1]], [[0, -21, -43, 0], [500, 0, 0, 0]], [[0, .75, .75, 1], [500, 1, 1, 1]]]);
+    await until(() => rest() && over.row.own.u_alpha === 1 && front().own.u_alpha === 1, 'at rest after the entrance');
     assert.strictEqual(h.programme.turn.phase, 'ANNOUNCEMENT');
-    const first = Buffer.from(picture().image);
-    const animation = picture().nextAnim;
+    const sheet = () => h.client.layers.get(over.sheet).image, first = Buffer.from(sheet()), slot = over.first.cur;
     states.length = 0;
     emit('conclusiveDart', { maneuver: item('RIGHT', '125') });
-    await until(() => !first.equals(picture().image), 'new distance');
-    assert.strictEqual(picture().nextAnim, animation);
-    assert.strictEqual(h.pictures.get('row').ref, row);
+    await until(() => !first.equals(sheet()), 'new distance');
+    assert(over.first.cur === slot && rest() && over.lanesShown);
     assert.ok(h.drawn());
     assert.strictEqual(h.programme.turn.phase, 'HIGH_GUIDING');
     emit('conclusiveDart', { maneuver: item('RIGHT', '75') });
     await until(() => h.programme.turn.phase === 'HIGH_GUIDING_DETAIL', 'detail phase');
     assert.strictEqual(h.pictures.get('turn').ref, primary);
-    assert.strictEqual(h.pictures.get('row').ref, row);
-    assert.strictEqual(picture().nextAnim, animation);
+    assert(over.first.cur === slot && rest() && over.lanesShown);
     emit('conclusiveDart', { maneuver: item('RIGHT', '125', 'Rue du Bac') });
     await until(() => h.programme.turn.road === 'Rue du Bac', 'label refreshed');
-    assert.strictEqual(picture().nextAnim, animation);
-    assert.strictEqual(picture().opts.opacity, 1);
-    assert.strictEqual(h.pictures.get('row').ref, row);
+    assert(over.first.cur === slot && rest() && over.lanesShown);
     ctx.settings.set('lanes', false);
-    assert.strictEqual(h.pictures.size, 2);
+    assert(!over.rowOn && over.row.leaving, 'the row fades out');
     ctx.settings.set('lanes', true);
-    assert.strictEqual(h.pictures.size, 3);
+    assert(over.rowOn && !over.row.leaving);
     emit('currentLaneGuiding', { rows: [] }, '.Guidance');
-    await until(() => h.pictures.size === 2, 'lane withdrawal');
+    await until(() => !over.rowOn && !over.row.on, 'lane withdrawal');
     emit('conclusiveDart', { maneuver: item('LEFT', '80', 'Second Street') });
-    await until(() => picture().nextAnim > animation, 'next step motion');
-    assert(picture().opts.opacity >= .80 && picture().opts.opacity < 1);
-    assert.deepStrictEqual(Array.from(picture().anims.values(), (a) => a.keys), [
-        // SlopeHud's one 500 ms entrance, also for a replacement close to the turn.
-        '0:-21,-43,0 500:0,0,0','0:0.75,0.75,1 500:1,1,1'
-    ]);
+    await until(() => over.first.cur !== slot, 'next step motion');
+    // One 500 ms entrance, also for a replacement close to the turn, while
+    // the old panel leaves in place.
+    assert.deepStrictEqual(entrance()[1], [[0, -21, -43, 0], [500, 0, 0, 0]]);
+    assert.deepStrictEqual([over.first.slots[slot].leaving, Array.from(over.first.slots[slot].tracks.keys())], [true, ['u_alpha']]);
     ctx.settings.set('motion', false);
-    assert.strictEqual(picture().opts.opacity, 1);
-    assert.strictEqual(picture().anims.size, 0);
+    assert(rest() && front().own.u_alpha === 1);
     ctx.settings.set('motion', true);
-    assert.strictEqual(picture().anims.size, 0);
+    assert(rest());
     await wait(300);
     assert.strictEqual(h.pictures.get('turn').ref, primary);
     assert.deepStrictEqual(states.filter((s) => s !== 'shown'), []);
@@ -153,8 +149,7 @@ async function turns(h, ctx, host, states) {
     await until(() => h.programme.turn && h.programme.turn.road === 'Third Street', 'update during popup');
     host.command('clear');
     await until(() => h.drawn(), 'return after OEM alert', 6000);
-    assert.strictEqual(picture().opts.opacity,1);
-    assert.strictEqual(picture().anims.size,0);
+    assert.strictEqual(picture().opts.opacity, 1);
     emit('requestWarnBrakeCoordinatorDisplay', { requestDisplaySymbol: 11 });
     assert.strictEqual(h.client.layers.size, 0);
     emit('requestWarnBrakeCoordinatorDisplay', { requestDisplaySymbol: 255 });
@@ -186,30 +181,27 @@ async function delayedGrant(h, ctx, host) {
     ctx.emit('guidanceState', 'ACTIVE');
     ctx.emit('conclusiveDart', { maneuver: F.turn('LEFT', '800') });
     await until(() => h.pictures.has('turn'), 'queued turn');
-    const turn = h.client.layers.get(h.pictures.get('turn').ref);
-    await wait(700);
+    const moving = () => h.overlay.layers.filter((s) => s.tracks.size).map((s) => s.name);
+    await wait(1700);
     assert(!h.drawn());
-    assert.strictEqual(turn.anims.size, 0);
+    assert(h.overlay.able && !moving().length, 'it waits for the grant, however long');
     host.command('clear');
     await until(() => h.drawn(), 'grant after BMW alert', 6000);
-    assert.strictEqual(turn.anims.size, 2);
-    assert(turn.opts.opacity < 1);
+    await until(() => moving().join() === 'first0', 'its entrance with the grant', 1000);
     ctx.emit('statusRequestEMS', { requestDisplayCentralEmergencyStop: 1 });
     host.command('alert');
     await wait(120);
     ctx.emit('conclusiveDart', { maneuver: F.turn() });
     ctx.emit('currentLaneGuiding', F.LANES, '.Guidance');
     ctx.clear();
-    await until(() => h.pictures.has('row'), 'queued row');
+    await until(() => h.overlay.rowOn, 'queued row');
     await wait(760);
     assert(!h.drawn());
     host.command('clear');
     await until(() => h.drawn(), 'close grant', 6000);
-    for (const layer of h.client.layers.values()) {
-        assert.strictEqual(layer.anims.size, 0);
-        assert.strictEqual(layer.opts.opacity, 1);
-    }
-    console.log('PASS delayed grant animates distant guidance and restores close instructions directly');
+    await until(() => h.overlay.visible && h.overlay.lanesShown, 'the turn and its lanes');
+    await until(() => !moving().length && h.overlay.first.now.own.u_alpha === 1 && h.overlay.row.own.u_alpha === 1, 'at rest');
+    console.log('PASS delayed grant: the entrance waits for it');
 }
 async function ignition(h, ctx, host) {
     ctx.clear();
@@ -336,7 +328,7 @@ async function context030(h, ctx, host) {
         // An older renderer (HUD_TEST_SERVICE 0.11.9/0.11.10) offers no
         // geo16: then the app sends none and nothing is logged.
         if (h.client.geo16) {
-            await until(() => host.log().includes('G65 geo16 8,4'),'geo16 version record');
+            await until(() => host.log().includes('G65 geo16 8,5'),'geo16 version record');
             await until(() => /G65 geo16 5,\d+,[02],0,[01],[015],0,0\n/.test(host.log()),'geo16 RoadOutput record');
             // Legacy pairs and clothoids reach the renderer's log on the
             // app's own clock, whose fractions it would refuse.
@@ -378,20 +370,19 @@ async function context030(h, ctx, host) {
         // The route card stands where the turn will: a hand-off part, so
         // BMW's own route panel does not come forward meanwhile.
         assert.strictEqual(h.programme.calculating, true);
-        assert(h.pictures.has('turn') && !h.pictures.has('row'));
+        assert(h.pictures.has('turn') && !h.overlay.rowOn);
         const card = h.pictures.get('turn').ref;
         assert.strictEqual(h.client.layers.get(card).opts.hud_instruction, 1);
         await until(() => h.drawn() && h.statusText() === 'Calculating route', 'the route card on the display', 5000);
         haveStep = true;
         emit('conclusiveDart', { maneuver: F.turn() });
         emit('currentLaneGuiding', F.LANES, '.Guidance');
-        await until(() => h.drawn() && h.programme.panel && h.programme.road && h.pictures.has('turn') && h.row,
+        await until(() => h.drawn() && h.programme.panel && h.programme.road && h.pictures.has('turn') && h.overlay.lanesShown,
             'turn + lanes + camera + traffic', 5000);
         const turn = h.pictures.get('turn').ref;
         assert.strictEqual(turn, card, 'the first turn takes over the card\'s layer');
         assert(!h.programme.calculating);
-        assert.strictEqual(h.pictures.size, 4);
-        assert(h.pictures.has('row'));
+        assert.strictEqual(h.pictures.size, 3);
         // The dock band: a turn part the real service accepts.
         const dock = h.client.layers.get(h.pictures.get('dock').ref);
         assert.deepStrictEqual([dock.opts.y, dock.opts.h, dock.opts.hud_instruction], [236, 40, 1]);
@@ -424,7 +415,7 @@ async function context030(h, ctx, host) {
         bends = reply();
         await until(() => !h.programme.panel, 'withdrawn tunnel', 2500);
         clearInterval(interval);
-        await until(() => h.pictures.has('row') && !h.drive3d.shown, 'stale traffic restores lane row', 2500);
+        await until(() => h.overlay.rowOn && !h.drive3d.shown, 'stale traffic restores lane row', 2500);
         assert.strictEqual(h.pictures.get('turn').ref, turn);
         assert.strictEqual(h.sources.traffic.status, 'stale');
         assert(events.includes('road.stale'));
@@ -436,7 +427,7 @@ async function context030(h, ctx, host) {
         assert.strictEqual(h.pictures.get('turn').ref, turn);
         interval = setInterval(push, 50);
         await until(() => h.programme.road && h.pictures.has('turn'), 'traffic resumes');
-        const row = h.pictures.get('row').ref;
+        const row = h.overlay.row.ref;
         clearInterval(interval);
         clearTimeout(h.tickTimer);
         // The 3D road has no renderer lease of its own yet (a renderer
@@ -444,7 +435,7 @@ async function context030(h, ctx, host) {
         // full heartbeat expiry below.
         await wait(600);
         assert.strictEqual(h.pictures.get('turn').ref, turn);
-        assert.strictEqual(h.pictures.get('row').ref, row);
+        assert.strictEqual(h.overlay.row.ref, row);
         assert(h.client.ready && h.drawn());
         await wait(150);
         assert(h.client.ready && h.drawn());
@@ -469,6 +460,38 @@ async function context030(h, ctx, host) {
     console.log('PASS 030 BMW cameras with and without a route, road + lanes, warning withdrawal, short producer expiry');
 }
 
+// A route with nothing to show leaves the HUD to whoever guides: the ego
+// icon alone neither takes it nor keeps it once a turn's hold is over.
+async function yielding(h, ctx, host, states) {
+    ctx.settings.set('positionMarker', false);
+    ctx.settings.set('roadView', true);
+    ctx.settings.set('navDirections', 'route');
+    const turn = { kind: 'turn', dir: 'LEFT', dist: '300', unit: 'm', road: 'A', routeEpoch: 1, src: 'events', uid: 9 };
+    let view = { show: null, giveWay: true };
+    h.directions.routing = () => true;
+    h.directions.calculating = () => null;
+    h.directions.view = () => view;
+    ctx.emit('statusHUDSelection', F.NORMAL);
+    ctx.clear();
+    await until(() => h.programme.state === 'no-turn', 'nothing to show');
+    await wait(1500);
+    // The panels' layers may stay, hidden, for the next turn.
+    const free = () => !h.drive3d.up && !h.drive3d.scene.built && !h.drawn() && !h.pictures.size && !h.overlay.active;
+    assert(free() && !h.client.layers.size && !states.includes('acquiring') && !states.includes('shown'), 'never asked for: ' + states);
+    for (const why of ['giveWay', 'mismatch']) {
+        view = { show: turn };
+        await until(() => h.drawn() && h.drive3d.up, 'the turn, with the icon', 6000);
+        view = { show: null, [why]: true };
+        await until(() => h.held, 'the hold of a turn');
+        // The turn's hold, then the renderer's own linger of 3 s.
+        await until(() => !h.held && free() && states[states.length - 1] === 'idle', why + ' gives the HUD back', 8000);
+        const n = states.length;
+        await wait(800);
+        assert(free() && states.length === n, 'and leaves it: ' + states);
+    }
+    console.log('PASS the ego icon alone neither takes nor keeps the HUD on a route with no turn');
+}
+
 async function run() {
     await session(false, async (h, ctx) => {
         ctx.clear();
@@ -482,5 +505,6 @@ async function run() {
     await session(true, delayedGrant);
     await session(true, ignition);
     await session(true, arbitration);
+    await session(true, yielding);
 }
 run().then(() => process.exit(0), (e) => { console.error(e); process.exit(1); });

@@ -67,6 +67,21 @@ function frame(ref, l) {
     return m;
 }
 
+// The sheet's changed cells, a rectangle each (at most as many as it has).
+function patches(ref, l) {
+    const w = l.opts.w, list = Array.from(l.dirty, ([c, r]) => ({ x: c.x, y: c.y + r[0], w: c.w, h: r[1] - r[0] }));
+    if (!list.length) return null;
+    const bytes = list.reduce((n, r) => n + r.w * r.h * 4, 0);
+    const m = header(0x46, 14 + list.length * 8 + bytes);
+    m.writeUInt32LE(ref, 5);
+    m.writeUInt16LE(list.length, 17);
+    list.forEach((r, i) => [r.x, r.y, r.w, r.h].forEach((v, k) => m.writeUInt16LE(v, 19 + i * 8 + k * 2)));
+    let o = 19 + list.length * 8;
+    for (const r of list) for (let y = r.y; y < r.y + r.h; ++y) o += l.image.copy(m, o, (y * w + r.x) * 4, (y * w + r.x + r.w) * 4);
+    return m;
+}
+const short = (v) => (Number.isInteger(v) ? v : Math.round(v * 1e4) / 1e4);
+
 // The most the 3D scene leaves queued on a socket the renderer is not
 // draining; past it the scene's writes are refused and the scene dropped.
 const SCENE_BACKLOG = 4 * 1024 * 1024;
@@ -413,7 +428,7 @@ class ClusterRender extends EventEmitter {
             o.w < 1 || o.w > 800 || o.h < 1 || o.h > 480) return 0;
         const ref = this.nextRef++;
         const opts = Object.assign({}, o, { iw: o.w, ih: o.h, yield: 1, guide_hold: 0, contend: 0, exclusive: 0 });
-        this.layers.set(ref, { opts, anims: new Map(), nextAnim: 1 });
+        this.layers.set(ref, { opts });
         this._send(Object.assign({ op: 'layer', kind: 'image', ref }, opts));
         return ref;
     }
@@ -436,10 +451,11 @@ class ClusterRender extends EventEmitter {
         for (const [ref, l] of this.layers) {
             if (!this.g65 || this.blocked) return;
             if (!l.pending) continue;
-            const m = frame(ref, l);
+            const m = l.dirty && l.sent ? patches(ref, l) : frame(ref, l);
             l.pending = false;
             if (!m) continue;
             l.sent = l.image;
+            if (l.dirty) l.dirty.clear();
             this._write(m);
         }
     }
@@ -449,21 +465,61 @@ class ClusterRender extends EventEmitter {
         l.opts.opacity = opacity;
         this._send({ op: 'set', ref, opacity });
     }
-    animate(ref, track) {
-        const l = this.layers.get(ref);
-        if (!l) return;
-        const keys = track.keys.map((k) => k[0] + ':' + k.slice(1).join(',')).join(' ');
-        const anim = l.nextAnim++;
-        const msg = { op: 'animate', ref, anim, property: track.property, keys, loop: 0, interp: 'linear' };
-        l.anims.set(anim, msg);
-        this._send(msg);
+    // Effect layers and the sheet of pixels they sample (overlay030.js).
+    // Their errors come back as an image's do: 'layer' and 'refused'.
+    sheet(o) {
+        const ref = this.nextRef++;
+        this.layers.set(ref, { opts: { w: o.w, h: o.h }, image: Buffer.alloc(o.w * o.h * 4), pending: true });
+        this._send({ op: 'asset', ref, target: 'hud', format: 'rgba8', w: o.w, h: o.h, sampling: 'bilinear', wrap: 'clamp' });
+        return ref;
     }
-    stopAnimations(ref) {
+    // New pixels for a cell of the sheet: only the rows that changed are
+    // sent, one rectangle a cell (all that wait together, once drained).
+    patch(ref, cell, px) {
         const l = this.layers.get(ref);
-        if (!l) return;
-        l.anims.forEach((v, anim) => this._send({ op: 'stop', ref, anim }));
-        l.anims.clear();
+        if (!l || px.length !== cell.w * cell.h * 4) return false;
+        const stride = l.opts.w * 4, row = cell.w * 4;
+        let top = -1, bottom = 0;
+        for (let y = 0; y < cell.h; ++y) {
+            const to = (cell.y + y) * stride + cell.x * 4;
+            if (l.image.compare(px, y * row, (y + 1) * row, to, to + row) === 0) continue;
+            px.copy(l.image, to, y * row, (y + 1) * row);
+            if (top < 0) top = y;
+            bottom = y + 1;
+        }
+        if (top < 0) return true;
+        if (!l.dirty) l.dirty = new Map();
+        const old = l.dirty.get(cell);
+        l.dirty.set(cell, old ? [Math.min(old[0], top), Math.max(old[1], bottom)] : [top, bottom]);
+        l.pending = true;
+        this._pump();
+        return true;
     }
+    sprite(o) {
+        const ref = this.nextRef++;
+        const opts = Object.assign({ op: 'layer', kind: 'effect', ref, yield: 1, guide_hold: 0, contend: 0, exclusive: 0 }, o);
+        delete opts.klass;
+        this.layers.set(ref, { opts });
+        this._send(opts);
+        return ref;
+    }
+    setSprite(ref, o) { if (this.layers.has(ref)) this._send(Object.assign({ op: 'set', ref }, o)); }
+    bindSheet(ref, sampler, sheet) { this._send({ op: 'bind', ref, sampler, asset: sheet }); }
+    uniform(ref, name, type, v) {
+        if (!this.layers.has(ref)) return;
+        const m = { op: 'uniform', ref, name, v: v.join(' ') };
+        if (type) m.type = type;
+        this._send(m);
+    }
+    // An animation with a number of its own: a new one takes its place.
+    track(ref, anim, t) {
+        if (!this.layers.has(ref)) return;
+        const m = { op: 'animate', ref, anim, property: t.property, keys: t.keys.map((k) => k[0] + ':' + k.slice(1).map(short).join(',')).join(' '),
+            loop: t.loop ? 1 : 0, interp: 'linear' };
+        if (t.name) m.name = t.name;
+        this._send(m);
+    }
+    stopTrack(ref, anim) { if (this.layers.has(ref)) this._send({ op: 'stop', ref, anim }); }
     drop(ref) {
         if (this.layers.delete(ref)) this._send({ op: 'drop', ref });
     }

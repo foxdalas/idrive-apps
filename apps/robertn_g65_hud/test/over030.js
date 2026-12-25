@@ -42,7 +42,7 @@ const frames = (writes) => writes.map((m) => JSON.parse(m.toString('utf8', 5)));
 // A changed setting renews the heartbeat at once.
 {
     const sent = [];
-    const pulse = { programme: { state: 'turn' }, drive3d: { wanted: false }, pictures: new Map(), sources: { traffic: { counts: {} } },
+    const pulse = { programme: { state: 'turn' }, drive3d: { wanted: false }, overlay: { rowOn: false }, pictures: new Map(), sources: { traffic: { counts: {} } },
         directions: { laneStatus: () => ({}), cameraStatus: () => 'off' },
         client: { g65: true, overStock: true, heartbeat: () => { sent.push(pulse.client.overStock); return true; } } };
     Projection.prototype._heartbeat.call(pulse, 0);
@@ -55,7 +55,7 @@ const frames = (writes) => writes.map((m) => JSON.parse(m.toString('utf8', 5)));
 // Status line: over BMW content while drawn, the refusal while waiting.
 {
     const page = (lastTarget, over, shown) => Projection.prototype.statusText.call({
-        lastTarget, over, programme: { state: 'turn' }, pictures: new Map([['turn', { shown }]]),
+        lastTarget, over, overlay: { able: false, lanesShown: false }, programme: { state: 'turn' }, pictures: new Map([['turn', { shown }]]),
         client: { ready: true }, drawn: Projection.prototype.drawn });
     assert.strictEqual(page('wait.refused', false, false), 'BMW refused, yielding');
     assert.strictEqual(page('slot.shown', true, true), 'Over BMW content');

@@ -261,7 +261,7 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     let now = 0;
     const rec = new R.RoadRecord({ now: () => now, speed: () => 20, subs: () => [] });
     assert.strictEqual(rec.next(), '8,' + R.VERSION);
-    assert.strictEqual(R.VERSION, 4);
+    assert.strictEqual(R.VERSION, 5);
     assert.strictEqual(rec.next(), null, 'not twice within 150 ms');
     now += R.GEO_MS;
     assert.strictEqual(rec.next(), '5,0,0,0,0,0,0,0');
@@ -372,7 +372,8 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     } });
     const by = (suffix) => watches.filter((w) => w.name.endsWith(suffix))[0];
     assert.deepStrictEqual(watches.map((w) => w.name.split('.').pop()), ['RoadOutputAssistedDrivingView', 'DAADataServer', 'LaneBoundaries',
-        'LaneBoundariesLegacy', 'LaneBoundariesLegacy2', 'MapApiLinksSD', 'MapApiLinksSDLow', 'TrafficSignDisplayControl']);
+        'LaneBoundariesLegacy', 'LaneBoundariesLegacy2', 'MapApiLinksSD', 'MapApiLinksSDLow', 'TrafficSignDisplayControl', 'GapVehicleAhead']);
+    assert.deepStrictEqual(Object.keys(by('GapVehicleAhead').fields), R.EVENT.front);
     assert.ok(watches.every((w) => w.inst === '1' && w.periodic === true && typeof w.up === 'function'), 'cyclic: none of them ticks the HUD');
     assert.deepStrictEqual(Object.keys(by('LaneBoundariesLegacy').fields), R.EVENT.legacy.concat(R.EVENT.property));
     assert.deepStrictEqual(Object.keys(by('LaneBoundariesLegacy2').fields), ['laneMarkingEgoLeftHandGeometry'], 'Legacy2 as before: 0x8002 is its left geometry');
@@ -393,7 +394,7 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     by('TrafficSignDisplayControl').fields.displaySpeedLimitAndNoPassingRestriction({ invalidFlag: 0, displaySpeedLimit: 80, displaySpeedLimitUnit: 0 });
     const out = all();
     const first = (t, pick) => out.map(R.decodeGeo).filter((d) => d.type === t && (!pick || pick(d.values)))[0].values;
-    assert.strictEqual(out[0], '8,4');
+    assert.strictEqual(out[0], '8,5');
     assert.deepStrictEqual([first(1)['left.curvature'], first(1)['right.curvature'], first(1).yaw, first(1).speed], [480, 478, 2000, 1390]);
     assert.deepStrictEqual([first(2).seen, first(2).egoZero, first(2).bothZero], [1, 1, 1]);
     assert.deepStrictEqual([first(3).entry, first(3).present, first(3).zero, first(3).model0, first(4).anyClean], [0, 1, 0, 1, 0]);
@@ -413,9 +414,62 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     // The offline tools read them.
     const stats = replay(out.map((r) => '2026-12-24 19:17:15.000 I G65 geo16 ' + r).join('\n') + '\nG65 geo16 8,x\nG65 geo16 0,1', () => {});
     assert.ok(stats.geo.records === out.length && stats.geo.malformed === 2 && stats.geo.types['1 LaneBoundariesLegacy ego pair'] >= 1, JSON.stringify(stats.geo));
-    assert.strictEqual(stats.geo.version, 4);
+    assert.strictEqual(stats.geo.version, 5);
     g.close();
     assert.ok(watches.every((w) => w.stopped), 'closing ends every subscription');
+}
+// 9, source 3. The car ahead: raw, once a second, beside SichtAbsicht's. --
+{
+    let now = 1000, speed = 25;
+    const subs = [{ iface: R.IFACE.front, failed: [], error: null }];
+    const f = new R.FrontVehicle(() => now, () => speed, () => subs);
+    const read = () => { const r = f.next(now); return r && R.decodeGeo(formed(r)); };
+    let d = read();
+    assert.deepStrictEqual([d.type, d.name, d.values.offer, d.values.gapX, d.values.sceneX, d.values.age], [9, 'car ahead', 1, -1, -2, -1]);
+    now += 5000;
+    assert.strictEqual(read(), null, 'nothing heard: once per half minute');
+    f.offer.up();
+    assert.strictEqual(read().values.offer, 11, 'offered: at once');
+    const gap = (o) => Object.assign({ qualifierFunctionVehicleDrivingAhead: 'FUNKTION_VERFUEGBAR', statusMeasurementVehicleDrivingAhead: 2,
+        gapVehicleDrivingAhead: 30, vehicleTypeVehicleDrivingAhead: 'ZWEISPURIGES_FAHRZEUG' }, o);
+    const data = (o) => Object.assign({ frontVehicleObjectID: 17, frontVehicleSpeedX: 2100, frontVehicleSpeedY: 2048, frontVehicleGapX: 480,
+        frontVehicleGapY: 2050, qualifierEventDataFunctionFrontVehicle: 'EVENT_DATA_AVAILABLE', qualifierExtendedFunctionFrontVehicle: 0 }, o);
+    const view = (o, more) => Object.assign({ displayState: 1, egoVehicle: { laneId: 2, positionY: .5 }, detectedObjects: o }, more);
+    f.take(0, gap()); f.take(1, data()); f.take(1, data({ frontVehicleObjectID: 18 }));
+    f.take(2, { frontVehicleExtendedObjectType: 'TRUCK_BUS_VAN', frontVehicleExtendedStatusMove: 5, frontVehicleExtendedWidth: 25 });
+    f.scene(view([{ laneId: 3, positionX: 9, positionY: 4 }, { laneId: 2, positionX: 55, positionY: 0 }, { laneId: 2, positionX: 30.04, positionY: .75 }]));
+    assert.strictEqual(read(), null, 'one a second');
+    now += 990; f.take(1, data({ frontVehicleObjectID: 18 })); now += 10;
+    d = read().values;
+    assert.deepStrictEqual(Object.values(d), [3, 11, 1, 3, 1, 1, 2, 30, 2, 0, 0, 480, 2050, 2100, 2048, 1, 4, 5, 25, 10, -2, -2, 2500].map((x, i) =>
+        (i >= 5 && i <= 8 || i >= 16 && i <= 18 ? -1 : x)), 'what is a second old is not there');
+    // The object SichtAbsicht marks as followed goes first; what is none.
+    const scene = (s) => { now += 1000; f.take(1, data()); f.scene(s); const v = read().values; return [v.sceneX, v.sceneY]; };
+    assert.deepStrictEqual(scene(view([{ laneId: 2, positionX: 30.04, positionY: .75 }, { laneId: 2, positionX: 55, positionY: 0, highlighting: 'FOLLOWING' }])), [550, -50]);
+    assert.deepStrictEqual(scene(view([{ laneId: 2, positionX: 55, positionY: 0 }, { laneId: 2, positionX: 30.04, positionY: .75 }])), [300, 25]);
+    assert.deepStrictEqual(scene(view([])), [-1, -1]);
+    assert.deepStrictEqual(scene({ displayState: 2 }), [-2, -2]);
+    // Junk, the longest record, the provider gone, a failed subscription.
+    f.take(1, null); f.take(0, 7);
+    now += 1000;
+    f.take(0, gap({ gapVehicleDrivingAhead: 'x', statusMeasurementVehicleDrivingAhead: 'new word' }));
+    f.take(1, data({ frontVehicleGapX: -3, frontVehicleGapY: 65535, frontVehicleSpeedX: 65535, frontVehicleSpeedY: 65535 }));
+    f.counts = [9e9, 9e9, 9e9]; f.changes = 9e9;
+    f.scene(view([{ laneId: 2, positionX: 5000, positionY: -900 }]));
+    d = read().values;
+    assert.deepStrictEqual([d.gap, d.measured, d.gapX, d.gapY, d.gaps, d.changes], [-1, -1, -1, 65535, 99999, 99999]);
+    f.lost(); f.offer.down(); subs[0].failed = ['DataFrontVehicle'];
+    now += 1000;
+    d = read().values;
+    assert.deepStrictEqual([d.offer, d.gapX, d.age], [22, -1, -1]);
+    // Offline: the scale, and the seconds BMW showed no road.
+    const rows = [];
+    for (let i = 0; i < 20; i++) rows.push('9,3,11,17,17,17,1,2,30,2,0,0,' + (400 + 10 * i) + ',2050,2100,2048,0,3,5,18,20,' + (250 + 6 * i) + ',0,2500');
+    for (let i = 0; i < 5; i++) rows.push('9,3,11,17,17,17,1,2,30,2,0,0,480,2050,2100,2048,1,4,5,18,20,-2,-2,2500');
+    rows.push('9,3,11,17,17,17,1,0,255,3,2,15,4095,4095,4095,4095,0,255,255,255,20,-1,-1,2500');
+    const a = replay(rows.map((r) => '2026-12-25 10:00:00.000 I G65 geo16 ' + r).join('\n'), () => {}).geo;
+    assert.deepStrictEqual([a.records, a.malformed, a.ahead.cars, a.ahead.alone, a.ahead.both], [26, 0, 25, 5, 20]);
+    assert.deepStrictEqual([a.ahead.scale, a.ahead.zero, a.ahead.r2, a.ahead.changes, a.ahead.objects[4]], [.06, 1, 1, 5, 5]);
 }
 {
     const handlers = {};

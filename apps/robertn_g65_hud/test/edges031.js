@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
 // No picture may be clipped: the outermost pixel of every turn, lane
-// strip and context picture stays empty. The lane marker never touches
-// an arrow.
+// strip and context picture stays empty, except where a panel's soft
+// shadow goes past it.
 const assert = require('assert');
 const { Art030 } = require('../package/javascript/art030');
-const { laneStrip, layout, context, TURN, ROW, SOLO, CCP_TOP } = require('../package/javascript/context030');
+const { laneStrip, layout, context, TURN, ROW, SOLO } = require('../package/javascript/context030');
 const { decodeLanes } = require('../package/javascript/nav');
 
 const art = new Art030();
 let checked = 0;
-function clear(px, w, h, name) {
+// shadow: black may reach the edge, ink may not.
+function clear(px, w, h, name, shadow) {
     assert.strictEqual(px.length, w * h * 4, name);
+    if (shadow) { px = Buffer.from(px); for (let i = 0; i < px.length; i += 4) if (!px[i] && !px[i + 1] && !px[i + 2]) px[i + 3] = 0; }
     for (let x = 0; x < w; ++x) assert(!px[x * 4 + 3] && !px[((h - 1) * w + x) * 4 + 3], name + ' touches the top or bottom at x=' + x);
     for (let y = 0; y < h; ++y) assert(!px[y * w * 4 + 3] && !px[(y * w + w - 1) * 4 + 3], name + ' touches a side at y=' + y);
     ++checked;
@@ -31,15 +33,9 @@ for (const a of dirs) for (const b of dirs) for (const n of [2, 3, 7, 10]) for (
     clear(laneStrip(art, row), ROW.w, ROW.h, name);
     const extra = laneStrip(art, Object.assign({}, row, { bar: .4, ccp: n - 1, next: NEXT }));
     clear(extra, ROW.w, ROW.h, name + '+extras');
-    // The own-lane arrow: alone in rows CCP_TOP..29, below a clear row,
-    // with the arrows above that row.
-    let below = 0;
-    for (let y = CCP_TOP - 1; y < ROW.h; ++y) for (let x = 0; x < ROW.w; ++x) {
-        const a = extra[(y * ROW.w + x) * 4 + 3];
-        if (y === CCP_TOP - 1) assert(!a, name + ' row above the own-lane arrow is clear at x=' + x);
-        else if (a) below++;
-    }
-    if (n <= 7) assert(below > 20, name + ' own-lane arrow drawn');
+    let own = 0;
+    for (let i = 0; i < extra.length; i += 4) if (extra[i + 3] === 255 && extra[i] === 0 && extra[i + 1] === 136 && extra[i + 2] === 255) own++;
+    if (n <= 7) assert(own > 60, name + ' own-lane arrow drawn');
 }
 
 // Turn pictures, including long labels.
@@ -50,8 +46,8 @@ for (let exitAngle = 0; exitAngle < 360; exitAngle += 45) turns.push({ kind: 'ro
 for (const t of turns) for (const phase of ['PREANNOUNCEMENT', 'ANNOUNCEMENT', 'HIGH_GUIDING', 'HIGH_GUIDING_DETAIL'])
     for (const [dist, unit, road] of [['300', 'm', 'A very long road in the city centre named after somebody'], ['1,2', 'km', 'Невский проспект'], [null, null, '']]) {
         const m = Object.assign({ dist, unit, road, phase }, t);
-        clear(art.turn(m, true), TURN.w, TURN.h, JSON.stringify(m));
-        clear(art.turn(Object.assign({}, m, { then: { kind: 'turn', dir: 'LEFT', gap: 80 } }), true), TURN.w, TURN.h, 'then ' + JSON.stringify(m));
+        clear(art.turn(m, true), TURN.w, TURN.h, JSON.stringify(m), true);
+        clear(art.turn(Object.assign({}, m, { then: { kind: 'turn', dir: 'LEFT', gap: 80 } }), true), TURN.w, TURN.h, 'then ' + JSON.stringify(m), true);
     }
 
 // Context pictures: bends, cameras and landmarks, with and without the
@@ -71,4 +67,4 @@ for (const panel of panels) for (const road of roads) for (const enabled of [fal
     plan.bendAlpha = 1;
     clear(context(art, plan), SOLO.w, SOLO.h, JSON.stringify([panel, road && road.assist, enabled]));
 }
-console.log('PASS ' + checked + ' pictures keep their outermost pixel clear; the lane marker never touches an arrow');
+console.log('PASS ' + checked + ' pictures keep their outermost pixel clear of ink');

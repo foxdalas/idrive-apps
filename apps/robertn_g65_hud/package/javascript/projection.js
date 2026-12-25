@@ -8,16 +8,16 @@ const { Art030 } = require('./art030');
 const { HudClaim } = require('./kit/hud_claim');
 const { navKey } = require('./hud_nav');
 const { Trace } = require('./trace030');
-const { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip, laneView, forgetCall } = require('./context030');
+const { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip, laneView, forgetCall, bendRaster } = require('./context030');
 const motion = require('./motion030');
 const Nav = require('./nav');
-const { CcpMotion } = require('./ccp030');
+const G65 = require('./g65030');
+const { Overlay } = require('./overlay030');
 const Dock = require('./dock030');
 const Cover = require('./cover030');
 const { token } = require('./tokens030');
 const { Drive3D } = require('./scene3d/drive');
 
-const laneCore = (l) => JSON.stringify([l.lanes, l.rec, l.markers, l.next]);
 const turnId = (m) => [m.routeEpoch,m.src,m.projected,m.uid,motion.step(m),m.dir,m.exit,m.exitAngle,m.side].join('|');
 // A step can lapse for one poll on a loaded head unit (STALE_MS, an empty
 // or unreliable reply). Keep the turn and lane layers, transparent, so
@@ -119,7 +119,6 @@ class Projection {
         // Pictures the renderer refused: made plain (no handoff), or left out.
         this.plain = new Set();
         this.skipped = new Set();
-        this.ccp = new CcpMotion();
         this.listeners = [];
         this.sources = new Sources030(ctx, () => this._tick());
         this.adas = new Adas030(ctx, () => Nav.mono());
@@ -127,9 +126,12 @@ class Projection {
         // navigation's, coalesced.
         this.calls = new Calls030(ctx, () => this._queueNav(), () => Nav.mono());
         const client = this.client = new ClusterRender(ctx.spec.id, process.env.HUD_CLUSTER_SOCKET || DEFAULT_PATH);
+        // The G65's panels, lane row and chevrons, moved by the renderer.
+        this.overlay = new Overlay(client, this.log);
         // The G65 3D driving scene: the road view (no 2D road any more).
         this.drive3d = new Drive3D(client, this.log, setImmediate);
         client.on('ready', () => {
+            this.overlay.reset();
             if (client.g65) this.drive3d.ready();
             // A new connection may be a newer renderer: refusals start over.
             this.plain.clear();
@@ -162,39 +164,29 @@ class Projection {
             this.sources.drivingView(false);
             this.drive3d.disconnected();
             if (this.directions) this.directions.camera();
+            this.overlay.reset();
             this._clear();
             this.cameraPose = null;
             this.pulsed = this.moving = undefined;
             this.programme = { state: 'connecting' };
             this._status();
         });
-        client.on('layer', (ref, state) => {
+        client.on('layer', (ref, state, reason) => {
+            const now = Nav.mono();
+            if (this.overlay.layer(ref, state, reason, now)) {
+                if (this.overlay.failed) this._queueNav();
+                this._lanesEvent();
+                return this._status();
+            }
             for (const pic of this.pictures.values()) {
                 if (pic.ref !== ref) continue;
                 if (state !== pic.lastState) this._event((pic.name === 'row' ? 'lanes' : pic.name) + '.' + state);
                 pic.lastState = state;
-                if (pic.shown && state !== 'shown') pic.interrupted = true;
                 pic.shown = state === 'shown';
-                if (pic.shown && pic.interrupted) {
-                    pic.interrupted = false;
-                    if (pic.name === 'turn' || pic.name === 'row') this._stopMotion(pic);
-                }
-                // A suspended animation may have run out behind an OEM
-                // pop-up. On return show the latest instruction directly.
-                try {
-                    if (!pic.shown && pic.name === 'row' && this.revision) {
-                        this._write(pic, this.laneKey + '#' + this.rowFrame, this.row);
-                        this.revision = null;
-                    }
-                    if (!pic.shown && pic.name === 'turn' && this.exit) {
-                        this._write(pic, pic.stillKey, pic.still);
-                        this.exit = null;
-                    }
-                } catch (e) {
-                    return this._fail(e.message);
-                }
-                if (!pic.shown && pic.at != null) this._stopMotion(pic);
-                this._motion(pic, Nav.mono());
+                // The panels start with the turn's grant; an animation that
+                // ran out behind a BMW pop-up shows where it was going.
+                if (pic.name === 'turn') this.overlay.grant(pic.shown, now);
+                if (pic.name === 'turn' || pic.name === 'row') this._opacity(pic, pic.held ? motion.MIN : 1);
                 this._status();
             }
         });
@@ -223,6 +215,11 @@ class Projection {
         });
         client.on('refused', (op, ref, reason) => {
             this._event('renderer.refused');
+            if (this.overlay.owns(ref)) {
+                this.overlay.fail('the renderer refused ' + op + (reason ? ': ' + reason : ''));
+                this._queueNav();
+                return;
+            }
             // A refused rectangle never stops the HUD: a handoff layer is
             // made again as a plain layer; the dock and the speed-test cover
             // are left out. Anything else is a real failure.
@@ -444,21 +441,24 @@ class Projection {
                 const r = this.resumeRoute;
                 const back = same(this.held);
                 this.held = null;
-                this._turn(p.turn, now, phase.passed, back || (!!r && r.epoch === p.turn.routeEpoch &&
+                this._turn(p.turn, now, back || (!!r && r.epoch === p.turn.routeEpoch &&
                     r.source === p.turn.src && r.phone === p.turn.projected));
             }
             if (!['warning','waiting-alerts'].includes(p.state)) this.resumeRoute = null;
             this._scene3d(p, now);
             // The context picture carries the panels only: the road is the
-            // 3D scene.
-            if (p.panel) {
+            // 3D scene, and a bend's chevrons are an overlay of their own.
+            const chevrons = bend && this.overlay.able;
+            this.overlay.chevrons(chevrons ? this._chevrons(p.panel) : null, now, !this.setting('motion'),
+                (cv, number, unit) => this._bendDistance(cv, number, unit));
+            if (p.panel && !chevrons) {
                 const plan = layout(null, p.panel, this.setting('roadView'), this.cameraPose && this.cameraPose.zoom);
-                // Bend chevrons appear and go at once: SHUD's setVisible has no fade.
                 if (kind && !bend && !passive && this.setting('motion') && now-this.panelStart < motion.ENTER)
                     plan.entry = Math.max(0, Math.floor((now-this.panelStart)/50)/10);
                 this._picture('context', p.state === 'turn' ? COMPANION : SOLO,
                     JSON.stringify(plan), () => context(this.art, plan));
             } else this._remove('context');
+            this.overlay.tick(now);
             this._dock();
             this._speedTest();
             // The speed-test cover's renderer lease is 500 ms: no idle ticks while it is up.
@@ -480,8 +480,12 @@ class Projection {
         const t = p.state === 'turn' && !p.calculating ? p.turn : null;
         const metres = t ? Nav.metres(t) : null;
         this.drive3d.frame({ active: !QUIET.has(p.state), on: on || generic, generic, road,
-            // The G65's ego icon is there with or without a road.
-            icon: !!(this.setting('roadView') || this.setting('positionMarker')),
+            // The G65's ego icon is there with or without a road. Alone it
+            // never takes the HUD while there is no turn to show (BMW's or
+            // the phone's guidance may have it); a turn held through a gap
+            // keeps the scene it had.
+            icon: !!(this.setting('roadView') || this.setting('positionMarker')) &&
+                (p.state !== 'no-turn' || !!this.held && this.drive3d.built),
             cut: traffic.status === 'warning' || !!(this.sources.view030 && this.sources.view030.warning()), stamp: on ? traffic.stamp : null, turn: t, metres,
             assist: on ? this.sources.view030.view(now) : null, geometry: on ? this.sources.shape() : null,
             lines: on ? this.sources.lines() : null, speed: on ? traffic.speed() : null, bendRoad: !!this.setting('roadBend'),
@@ -549,7 +553,7 @@ class Projection {
         this.adas.reset();
     }
     _quiet(p) {
-        return QUIET.has(p.state) && !p.road && !p.panel && !this.pictures.size && !this.cameraPose &&
+        return QUIET.has(p.state) && !p.road && !p.panel && !this.pictures.size && !this.overlay.active && !this.cameraPose &&
             !this.sources.traffic.road && !(this.directions && this.directions.routing());
     }
     _heartbeat(now) {
@@ -557,7 +561,7 @@ class Projection {
         const p = this.programme, quiet = p.state !== 'off', moving = !!p.road;
         let state = p.state;
         if (state === 'turn' && (moving || p.panel)) state = 'turn-context';
-        else if (state === 'turn' && this.pictures.has('row')) state = 'turn-lanes';
+        else if (state === 'turn' && (this.overlay.rowOn || this.pictures.has('row'))) state = 'turn-lanes';
         if (state === 'waiting-alerts') {
             if (this.sources.brake === 0) state = 'waiting-ems';
             else if (this.sources.emergency === 0) state = 'waiting-brake';
@@ -594,96 +598,58 @@ class Projection {
         this.sentTest = this.client.hudTest;
         this.pulsed = now;
     }
-    _turn(m, now, passed, resume) {
-        const street = this.setting('street');
+    // The turn: its panels and lane row are overlays the renderer moves, as
+    // the G65's (overlay030.js), and the turn image, empty, is what holds
+    // the slot for them. A renderer that cannot: both images at rest.
+    // resume: the same step back after a gap, shown with no entrance.
+    _turn(m, now, resume) {
+        const street = this.setting('street'), over = this.overlay;
         const key = m.kind === 'calculating' ? 'calculating/' + m.beat :
             navKey(m.lanes ? Object.assign({}, m, { lanes: null }) : m) + '/' + street;
-        const step = motion.step(m);
-        const metres = Nav.metres(m);
-        const near = metres != null && metres <= 300;
-        const previous = this.pictures.get('turn');
-        const id = turnId(m);
-        // SlopeHud animates every promoted successor, also close to it.
-        if (previous && previous.shown && passed && this.setting('motion') &&
-            previous.at == null && !previous.pending && !previous.held && !this.exit && previous.still) {
-            this.exit = { id, before:previous.still, at:now };
-            this.client.stopAnimations(previous.ref);
-            this._opacity(previous,1);
-        }
-        if (this.exit && (!previous || !previous.shown || this.exit.id !== id || !this.setting('motion') ||
-            now < this.exit.at || now-this.exit.at >= motion.ENTER)) this.exit = null;
-        // The G65 panels carry their own background (no halo).
-        const still = previous && previous.stillKey === key ? previous.still : this.art.turn(m, street);
-        const elapsed = this.exit && Math.floor((now-this.exit.at)/50)*50;
-        const pic = this._picture('turn', TURN, this.exit ? key+'@'+elapsed : key,
-            () => this.exit ? motion.handoff(this.exit.before, still, elapsed, near ? .80 : .55) : still);
-        pic.still = still;
-        pic.stillKey = key;
-        if (this.exit) pic.step = step;
-        pic.near = near;
-        pic.urgent = metres != null && metres <= 80;
-        if (pic.step !== step) {
-            pic.replace = pic.shown && pic.step !== undefined;
-            pic.step = step;
-            pic.queued = now;
-            pic.pending = this.setting('motion');
-        }
-        if (pic.held) this._unhold(pic);
-        else if (resume) this._stopMotion(pic);
-        else this._motion(pic, now);
-        const laneKey = this._laneKey(m);
-        const lanes = laneKey ? this._lanes(m) : null;
-        // The own-lane arrow's frame: it redraws the strip only while it
-        // moves (2.5 s for each new car lane or target), never at rest.
-        const ccp = this.ccp || (this.ccp = new CcpMotion());
-        const frame = lanes ? ccp.frame(lanes, now, this.setting('motion')) : ccp.reset();
-        const frameKey = frame ? frame.key : '';
-        const revised = this.laneKey !== laneKey;
-        const current = this.pictures.get('row');
-        if (revised) {
-            // A countdown step or a lane position alone redraws at once,
-            // without the one-second revision fade.
-            const core = laneKey && laneCore(lanes);
-            this.revision = current && current.shown && current.at == null && this.row && !passed &&
-                this.setting('motion') && core !== this.laneCore ? { before:this.row, at:now } : null;
-            this.laneCore = core;
-            this.row = laneKey ? laneStrip(this.art, lanes, frame) : null;
-            this.laneKey = laneKey;
-            this.rowFrame = frameKey;
-        } else if (this.row && frameKey !== this.rowFrame) {
-            this.row = laneStrip(this.art, lanes, frame);
-            this.rowFrame = frameKey;
-        }
-        if (!this.row) {
-            this.revision = null;
-            return this._remove('row');
-        }
-        if (!this.setting('motion') || !current || !current.shown || passed ||
-            (this.revision && now-this.revision.at >= motion.LANES_IN)) this.revision = null;
-        const age = this.revision && Math.floor((now-this.revision.at)/50)*50;
-        if (this.exit && elapsed < motion.EXIT) {
-            // Do not pair a departing direction with a new recommendation.
-            if (current && !current.blank) {
-                this._write(current, null, Buffer.alloc(this.row.length));
-                this._stopMotion(current);
-                current.blank = true;
-            }
+        const laneKey = this._laneKey(m), lanes = laneKey ? this._lanes(m) : null;
+        const pic = this._picture('turn', TURN, over.able ? 'overlay' : key,
+            () => (over.able ? Buffer.alloc(TURN.w * TURN.h * 4) : this.art.turn(m, street)));
+        if (over.able) {
+            if (!this.panels || this.panels.key !== key) this.panels = Object.assign({ key }, this.art.panels(m, street));
+            if (!this.lane || this.lane.key !== laneKey) this.lane = { key: laneKey, row: lanes ? G65.lanePicture(this.art, lanes) : null };
+            over.turn({ key: motion.step(m), first: this.panels.first, then: m.then ? motion.step(m.then) : null, second: this.panels.second,
+                row: this.lane.row, lanes }, now, pic.shown, !!resume || !this.setting('motion'));
+            this._lanesEvent();
+            // It gave up on this very frame: images instead.
+            if (!over.able) return this._turn(m, now, resume);
+            this._remove('row');
+            if (pic.held) this._unhold(pic);
             return;
         }
-        const first = !current;
-        const rowKey = laneKey + '#' + frameKey;
-        const strip = this._picture('row', ROW, this.revision ? rowKey+'@'+age : rowKey,
-            () => this.revision ? motion.revise(this.revision.before,this.row,age,near) : this.row);
-        strip.blank = false;
-        strip.near = near;
-        strip.urgent = pic.urgent;
-        if (this.revision) return;
-        if (first || revised || (this.exit && strip.step !== id)) { strip.replace = !first; strip.pending = this.setting('motion'); strip.queued = now; }
-        strip.step = id;
+        if (pic.held) this._unhold(pic);
+        const row = lanes ? laneStrip(this.art, lanes) : null;
+        if (!row) return this._remove('row');
+        const strip = this._picture('row', ROW, laneKey, () => row);
         // The row returns together with its arrow, never ahead of it.
-        if (strip.held) pic.held ? this._stopMotion(strip) : this._unhold(strip);
-        else if (resume) this._stopMotion(strip);
-        else this._motion(strip, now);
+        if (strip.held && !pic.held) this._unhold(strip);
+    }
+    _lanesEvent() {
+        const on = this.overlay.lanesShown;
+        if (on === !!this.lanesOn) return;
+        this.lanesOn = on;
+        this._event(on ? 'lanes.shown' : 'lanes.removed');
+    }
+    // The bend's chevrons as the G65's overlay has them.
+    _chevrons(p) {
+        const t = p.tightness || 'default';
+        return { side: p.side, key: p.side + '/' + t, raster: bendRaster(this.art, p.side, t),
+            number: p.inside || p.dist == null ? '' : String(p.dist), unit: p.unit };
+    }
+    // Its distance between the two chevron places: 104 px at most, centred,
+    // the unit 4 px after the number on one baseline, on its own halo.
+    _bendDistance(cv, number, unit) {
+        const f = G65.get().faces, past = (cv.w - 104) / 2, n = f.number.measure(number), u = f.medium.measure(unit);
+        const w = n + 4 + u;
+        if (!(w <= 104)) return;
+        const left = (cv.w - w) / 2, base = past + f.number.baseline(0);
+        G65.blur(cv, left, past, w, f.number.lineHeight, G65.BLUR.chevrons, 1, G65.BLACK_STOPS);
+        f.number.draw(cv, number, left, base, w + 1, G65.C.content, true);
+        f.medium.draw(cv, unit, left + n + 4, base, w + 1, G65.C.content, true);
     }
     _laneKey(m) {
         const lanes = this._lanes(m);
@@ -695,48 +661,12 @@ class Projection {
         return laneView(m.lanes, { bar: this.setting('laneBargraph'), next: this.setting('laneSecondRow'),
             ccp: this.setting('laneCcp') });
     }
-    _stopMotion(pic) {
-        pic.at = null;
-        pic.pending = false;
-        this.client.stopAnimations(pic.ref);
-        // A held layer stays transparent through every callback
-        // (interruption, motion off) until _unhold shows it.
-        this._opacity(pic, pic.held ? motion.MIN : 1);
-    }
     _unhold(pic) {
         // Show a held layer only once its current pixels are on the wire;
         // an opacity change is sent at once, a texture may wait for drain.
-        if (this.client.queued && this.client.queued(pic.ref)) return this._stopMotion(pic);
+        if (this.client.queued && this.client.queued(pic.ref)) return;
         pic.held = false;
-        this._stopMotion(pic);
-    }
-    _motion(pic, now) {
-        if (pic.name !== 'turn' && pic.name !== 'row') return;
-        if (pic.held) return this._stopMotion(pic);
-        if (!this.setting('motion')) return this._stopMotion(pic);
-        if (!pic.shown) return;
-        const primary = pic.name === 'turn';
-        if (pic.pending) {
-            // A close turn that has already waited through the entrance
-            // interval needs to be legible on the first granted frame.
-            if (pic.near && now - pic.queued >= motion.ENTER) return this._stopMotion(pic);
-            pic.pending = false;
-            pic.at = now;
-            pic.duration = motion.duration(primary, pic.near, pic.urgent);
-            if (primary) {
-                this.client.stopAnimations(pic.ref);
-                for (const track of motion.tracks(pic.replace, pic.duration)) this.client.animate(pic.ref, track);
-            }
-        }
-        if (pic.at == null) return;
-        if (pic.urgent && pic.duration > motion.duration(primary,true,true)) return this._stopMotion(pic);
-        const duration = pic.duration;
-        const alpha = motion.opacity(now-pic.at,duration);
-        // Keep a replacement legible on its first frame, particularly
-        // close to a turn. Fade the new pixels only.
-        const floor = pic.near ? .80 : .55;
-        this._opacity(pic, pic.replace || pic.urgent ? floor+(1-floor)*alpha : alpha);
-        if (now - pic.at >= duration) pic.at = null;
+        this._opacity(pic, 1);
     }
     _opacity(pic, v) {
         pic.alpha = v;
@@ -815,7 +745,8 @@ class Projection {
     // not waiting for its grant.
     _turnVisible() {
         const t = this.pictures.get('turn');
-        return !!t && t.shown && !t.held && !this.held && t.alpha != null && t.alpha > motion.MIN;
+        return !!t && t.shown && !t.held && !this.held && t.alpha != null && t.alpha > motion.MIN &&
+            (!this.overlay.able || this.overlay.visible);
     }
     _speedTest() {
         const show = this.coverAllowed && this._turnVisible();
@@ -843,7 +774,7 @@ class Projection {
             // The companion rectangle is the same on both.
             if (opts.hud_instruction && ((!this.client.g65Frame && (name === 'turn' || name === 'row')) || this.plain.has(name)))
                 delete opts.hud_instruction;
-            opts.opacity = this.setting('motion') && (name === 'turn' || name === 'row') ? motion.MIN : 1;
+            opts.opacity = 1;
             pic = { name, ref: this.client.image(opts), shown: false, alpha: opts.opacity, instruction: !!opts.hud_instruction };
             this.pictures.set(name, pic);
         }
@@ -864,9 +795,9 @@ class Projection {
     _clear() {
         this.held = null;
         this.pictures.forEach((v, key) => this._remove(key));
-        this.exit = this.revision = null;
-        this.laneKey = this.row = this.laneCore = this.rowFrame = null;
-        if (this.ccp) this.ccp.reset();
+        this.overlay.clear();
+        this._lanesEvent();
+        this.panels = this.lane = null;
     }
     _hide() {
         // A lapsed step is never shown: transparent, still holding 323.
@@ -875,16 +806,17 @@ class Projection {
             const pic = this.pictures.get(name);
             if (!pic) continue;
             pic.held = true;
-            this._stopMotion(pic);
+            this._opacity(pic, motion.MIN);
         }
-        this.exit = this.revision = null;
+        this.overlay.hold();
+        this._lanesEvent();
     }
     _release() {
         this._remove('turn');
         this._remove('row');
-        this.exit = this.revision = null;
-        this.laneKey = this.row = this.laneCore = this.rowFrame = null;
-        if (this.ccp) this.ccp.reset();
+        this.overlay.endTurn();
+        this._lanesEvent();
+        this.panels = this.lane = null;
     }
     drawn() {
         const primary = this.pictures.get(this.programme.state === 'turn' ? 'turn' : this.programme.state);
@@ -929,7 +861,7 @@ class Projection {
         })[this.lastTarget] || 'Waiting for the HUD slot';
         if (this.over && this.drawn()) return 'Over BMW content';
         const row = this.pictures.get('row');
-        if (this.programme.state === 'turn' && row && row.shown) return 'Turn and lanes';
+        if (this.programme.state === 'turn' && (this.overlay.lanesShown || (row && row.shown))) return 'Turn and lanes';
         if (this.programme.state === 'turn' && this.programme.recalc) return 'Recalculating route';
         if (this.programme.state === 'turn' && this.programme.calculating) return 'Calculating route';
         return STATES[this.programme.state] || STATES.connecting;

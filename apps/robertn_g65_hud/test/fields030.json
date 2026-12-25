@@ -9574,5 +9574,36 @@
     ]
    }
   }
+ },
+ "de.bmw.dass.GapVehicleAhead": {
+  "instances": [
+   "1"
+  ],
+  "members": {
+   "DataFrontVehicle": {
+    "get": false,
+    "notify": true,
+    "id": 32770,
+    "groups": [
+     2
+    ]
+   },
+   "DataFrontVehicleExtended": {
+    "get": false,
+    "notify": true,
+    "id": 32771,
+    "groups": [
+     2
+    ]
+   },
+   "GapVehicleDrivingAhead": {
+    "get": false,
+    "notify": true,
+    "id": 32769,
+    "groups": [
+     1
+    ]
+   }
+  }
  }
 }

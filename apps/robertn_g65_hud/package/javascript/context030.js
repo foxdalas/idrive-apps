@@ -10,7 +10,6 @@ const { Canvas } = require('./kit/canvas');
 const { bytes } = require('./art030');
 const G65 = require('./g65030');
 const Halo = require('./halo030');
-const { target: ccpTarget } = require('./ccp030');
 const { token } = require('./tokens030');
 const { clock } = require('./calls030');
 const SECONDARY = token('textcolors_secondary');
@@ -541,13 +540,10 @@ function context(art, plan) {
 // is scaled down to fit. Arrows take rows 1..26. The outer rows always
 // stay empty.
 //
-// The lane row (LaneGuidingView): lanes.ccp: the car's lane (full-row
-// index); frame: the CCP arrow's place and opacity now (ccp030.js); none:
-// at rest, under its target lane.
-function laneStrip(art, lanes, frame) {
-    return G65.laneRow(art, lanes, frame, lanes && lanes.ccp != null ? ccpTarget(lanes) : null);
-}
-const CCP_TOP = G65.LANE.ccpTop, CCP_H = G65.LANE.ccp[1];
+// The lane row (LaneGuidingView) at rest: lanes.ccp: the car's lane
+// (full-row index), its arrow over that lane.
+function laneStrip(art, lanes) { return G65.laneRow(art, lanes); }
+
 // Drop the optional parts of a lane row that are switched off. The
 // result keys the strip, so a disabled element never redraws it.
 function laneView(lanes, on) {
@@ -558,4 +554,4 @@ function laneView(lanes, on) {
     if (!on.ccp) delete out.ccp;
     return out;
 }
-module.exports = { TURN, ROW, SOLO, COMPANION, layout, context, callCard, forgetCall, laneStrip, laneView, SQUEEZE_BY, warningTint, bendRaster, smallBend, CCP_TOP, CCP_H };
+module.exports = { TURN, ROW, SOLO, COMPANION, layout, context, callCard, forgetCall, laneStrip, laneView, SQUEEZE_BY, warningTint, bendRaster, smallBend };

@@ -181,6 +181,8 @@ class Traffic030 {
         this.mark = null;
         this.withheldAt = null;
         this.unstamped = false;
+        // A warning stands: { mark }, the newest source time when it came.
+        this.warned = null;
         // For the speed-cover test: a sample said the car moves (kept until
         // unlatch(), whatever clears the picture meanwhile), and when one
         // last said anything but a standstill.
@@ -194,7 +196,8 @@ class Traffic030 {
         // continuity check; a dry spell inside the buffer never clears.
         if (status === 'off' || status === 'down') this.recovering = false;
         else if (status === 'stale' || status === 'timing') this.recovering = true;
-        this.status = status;
+        if (status === 'off' || status === 'down') this.warned = null;
+        this.status = this.warned ? 'warning' : status;
         this.ego = null;
         this.samples = [];
         this.road = this.arrived = this.since = null;
@@ -232,6 +235,20 @@ class Traffic030 {
         // its clock again.
         const said = stampOf(scene), newer = said !== null && (this.mark === null || said > this.mark);
         if (newer) this.mark = said;
+        // Noted before any freshness rule: motion counts however it came.
+        const v0 = frame.road ? scene.egoVehicle.absoluteVelocityX : NaN;
+        if (Number.isFinite(v0) && Math.abs(v0) <= 100 && !(v0 >= 0 && v0 < STAND_MS)) {
+            this.unrestAt = now;
+            if (Math.abs(v0) >= STAND_MS) this.moved = true;
+        }
+        // Only a valid frame newer than the warning ends it: a late or
+        // repeated one says nothing about now.
+        if (frame.status === 'warning') this.warned = { mark: this.mark };
+        else if (this.warned) {
+            if (frame.status === 'invalid' || said === null ||
+                (this.warned.mark !== null && said <= this.warned.mark)) return;
+            this.warned = null;
+        }
         if (!frame.road) {
             if (frame.status !== this.status) {
                 if (frame.status === 'warning') this.counts.cautions++;
@@ -244,12 +261,6 @@ class Traffic030 {
                 else if (said === null) this.unstamped = true;
             }
             return;
-        }
-        // Noted before any freshness rule: motion counts however it came.
-        const v0 = scene.egoVehicle.absoluteVelocityX;
-        if (Number.isFinite(v0) && Math.abs(v0) <= 100 && !(v0 >= 0 && v0 < STAND_MS)) {
-            this.unrestAt = now;
-            if (Math.abs(v0) >= STAND_MS) this.moved = true;
         }
         const stamp = frame.stamp;
         if (stamp === this.stamp) return;   // never renew a duplicate

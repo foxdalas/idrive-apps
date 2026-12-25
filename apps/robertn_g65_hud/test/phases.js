@@ -28,8 +28,8 @@ assert.strictEqual(phase(null,cue,metres({dist:'250',unit:'ft'})).name,detail);
 assert.strictEqual(phase(null,cue,metres({dist:'0,2',unit:'mi'})).name,normal);
 const variants = [far,normal,high,detail].map(phase => Object.assign({},cue,{phase}));
 assert.strictEqual(new Set(variants.map(navKey)).size,4);
-// The G65 panel has one geometry: only the preannouncement's arrow is dimmed.
-assert.strictEqual(new Set(variants.map(m=>art.turn(m).toString('base64'))).size,2);
+// The G65 panel looks the same in every phase.
+assert.strictEqual(new Set(variants.map(m=>art.turn(m).toString('base64'))).size,1);
 for (const key of ['none','preannouncement','announcement','high-guiding','high-guiding-detail','passed'])
     assert(valid('phase.'+key));
 assert(!valid('phase.street'));

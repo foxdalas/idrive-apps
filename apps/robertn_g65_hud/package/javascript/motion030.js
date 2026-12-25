@@ -1,69 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
 
-// SlopeHudDiApp, ManeuverPanelView and LaneGuidingView, in the G65
-// frame (g65030.js): the turn layer's origin moves and scales with it.
-const G65 = require('./g65030');
-const ENTER = 500, EXIT = 150, LANES_IN = 1000;
-// A new panel enters from the secondary panel's place: (-21,-43) at 0.75.
-const START = { x: -21, y: -43, scale: .75 };
-const progress = (ms, duration) => Math.min(1, Math.max(0, ms / duration));
-function pose(ms) {
-    const t = progress(ms, ENTER);
-    return { x: START.x - START.x * t, y: START.y - START.y * t,
-        scale: START.scale + (1 - START.scale) * t, alpha: t };
-}
-// SlopeHud's AnimatedContent on the manoeuvre uid: one 500 ms animation
-// in which the old panel fades out while it grows to 1.333 and moves 28 px
-// right and 57 px down, and the new one fades in from 0.75 scale at the
-// secondary panel's place. Both scale about the panel's top left corner.
-// The departing panel is clipped at the layer's edge.
-const EXIT_TO = { x: 28, y: 57, scale: 4 / 3 };
-function handoff(before, after, elapsed, floor) {
-    if (elapsed >= ENTER) return after;
-    const W = G65.TURN.w, H = G65.TURN.h, P = G65.PRIMARY;
-    const frame = Buffer.from(after);
-    const u = progress(elapsed, ENTER), e = 1 - (1 - u) * (1 - u);
-    const low = floor == null ? .55 : floor;
-    for (let y = P.y; y < P.y + P.h; ++y) frame.fill(0, (y * W + P.x) * 4, (y * W + P.x + P.w) * 4);
-    const layers = [
-        { src: before, scale: 1 + (EXIT_TO.scale - 1) * u, dx: EXIT_TO.x * u, dy: EXIT_TO.y * u, alpha: .65 * (1 - u) },
-        { src: after, scale: START.scale + (1 - START.scale) * e, dx: START.x * (1 - e), dy: START.y * (1 - e),
-            alpha: low + (1 - low) * u }
-    ];
-    for (const l of layers) {
-        if (l.alpha <= 0) continue;
-        const ox = P.x + l.dx, oy = P.y + l.dy;
-        const y0 = Math.max(0, Math.floor(oy)), y1 = Math.min(H, Math.ceil(oy + P.h * l.scale));
-        const x0 = Math.max(0, Math.floor(ox)), x1 = Math.min(W, Math.ceil(ox + P.w * l.scale));
-        for (let y = y0; y < y1; ++y) {
-            const sy = Math.floor((y + .5 - oy) / l.scale);
-            if (sy < 0 || sy >= P.h) continue;
-            for (let x = x0, j = (y * W + x0) * 4; x < x1; ++x, j += 4) {
-                const sx = Math.floor((x + .5 - ox) / l.scale);
-                if (sx < 0 || sx >= P.w) continue;
-                const i = ((P.y + sy) * W + P.x + sx) * 4, a = l.src[i + 3] * l.alpha / 255;
-                if (!a) continue;
-                const b = frame[j + 3] / 255, out = a + b * (1 - a);
-                for (let c = 0; c < 3; ++c) frame[j + c] = Math.round((l.src[i + c] * a + frame[j + c] * b * (1 - a)) / out);
-                frame[j + 3] = Math.round(out * 255);
-            }
-        }
-    }
-    return frame;
-}
-// One 500 ms animation for every new step, as in SlopeHud. The opacity
-// floors in Projection keep a replacement legible from its first frame.
-// The lane row keeps its shorter entrances close to the turn.
-function duration(primary, near, urgent) {
-    return primary ? ENTER : (urgent ? 300 : near ? 600 : LANES_IN);
-}
-function tracks() {
-    return [
-        { property: 'translate', keys: [[0, START.x, START.y, 0], [ENTER, 0, 0, 0]] },
-        { property: 'scale', keys: [[0, START.scale, START.scale, 1], [ENTER, 1, 1, 1]] }
-    ];
-}
+// SlopeHudDiApp's guidance rules: which step is shown, its phase and the
+// 2D view's camera. The overlays' animations are in overlay030.js.
+const ENTER = 500;
 function step(m) {
     // Relabelling a street or ticking down the range is not a new step.
     // ProjectedModesApp derives its visual key from ManeuverType.
@@ -73,12 +13,9 @@ function step(m) {
     return [m.kind, m.dir, m.geom, m.exit, m.exitAngle, m.side, m.flag, m.stop].join('|');
 }
 
-// The renderer grants the turn only while opacity is positive. Begin
-// below one 8-bit alpha level and keep the grant throughout the fade.
+// The renderer grants the turn only while its opacity is positive: a held
+// one stays below one 8-bit alpha level.
 const MIN = 0.001;
-function opacity(ms, duration) {
-    return Math.max(MIN, Math.round(255 * progress(ms, duration)) / 255);
-}
 // SlopeHud takes the phase from navigation. The 030 sends the GuidancePanel
 // guidingStep. The mapping of GS steps to the donor's phases is
 // unverified: GS0 and GS1 are read as PREANNOUNCEMENT, GS2 (from 3 km,
@@ -151,16 +88,4 @@ function camera(last, turn, passed, metres, now) {
     return { key, initial, mode, until, at:now, zoom };
 }
 
-// A revised strip never shows revoked guidance. Fade just the new
-// coverage. Existing lines and unchanged arrows remain at full contrast.
-function revise(before, after, elapsed, near) {
-    if (elapsed >= LANES_IN) return after;
-    const frame = Buffer.from(after);
-    const fade = (near ? .20 : .45)*(1-progress(elapsed,LANES_IN));
-    for (let i=3; i<after.length; i+=4) {
-        const gain = after[i]-before[i];
-        if (gain>0) frame[i] -= Math.round(gain*fade);
-    }
-    return frame;
-}
-module.exports = { duration, EXIT, EXIT_TO, revise, handoff, camera, phase, hidesBends, GS_RANK, PASSED_MS, ENTER, LANES_IN, MIN, pose, tracks, step, opacity };
+module.exports = { camera, phase, hidesBends, GS_RANK, PASSED_MS, ENTER, MIN, step };

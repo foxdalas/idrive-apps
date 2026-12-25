@@ -52,24 +52,22 @@ const dirs = ['STRAIGHT_ON', 'SLIGHT_LEFT', 'LEFT', 'HARD_LEFT', 'UTURN_LEFT', '
 for (const a of dirs) { assert(lane([a]), a); for (const b of dirs) if (a !== b) assert(lane([a, b]), a + b); }
 // The baking tool is in the repository, not in the unit package.
 assert(fs.existsSync(path.join(__dirname, '../tools/bake-g65.py')));
-// A panel copied from its kept pixels is the panel blended: on empty
-// canvas, over the corner of another panel, over a line through it and on
-// a canvas already full, at the primary and the secondary panel's places.
+// A panel's soft background: solid 20 px in, then a straight ramp to
+// nothing 8 px past its edge, no outline; the kept copy is the same.
 {
-    const { Canvas } = require('../package/javascript/kit/canvas');
-    const C = { fill: G65.C.panel, outline: G65.C.panelOutline };
-    const places = [[G65.PRIMARY.x, G65.PRIMARY.y, 1], [G65.SECONDARY_AT.x, G65.SECONDARY_AT.y, G65.SECONDARY_AT.scale], [-20.5, 70.25, 1]];
-    const before = [() => {}, (cv) => cv.fillRect(0, 0, 60, 50, [10, 200, 30, 120]), (cv) => cv.line(0, 0, 310, 110, 3, [255, 255, 255, 200]),
-        (cv) => cv.fillRect(0, 0, 310, 110, [0, 0, 0, 255]), (cv) => { cv.d[(60 * 310 + 100) * 4] = 9; }];
-    for (let round = 0; round < 2; ++round) for (const [x, y, k] of places) for (const prepare of before) {
-        const a = new Canvas(G65.TURN.w, G65.TURN.h), b = new Canvas(G65.TURN.w, G65.TURN.h);
-        prepare(a); prepare(b);
-        const w = G65.PRIMARY.w * k, h = G65.PRIMARY.h * k;
-        G65.panel(a, x, y, w, h, 12 * k, C.fill, C.outline, 1.5 * k);
-        G65.blendPanel(b, x, y, w, h, 12 * k, C.fill, C.outline, 1.5 * k, Math.max(0, Math.floor(x)), Math.max(0, Math.floor(y)),
-            Math.min(b.w, Math.ceil(x + w)), Math.min(b.h, Math.ceil(y + h)));
-        assert(Buffer.from(a.d.buffer).equals(Buffer.from(b.d.buffer)), 'panel at ' + [x, y, k] + ' round ' + round);
-        assert(a.d.some((v) => v), 'something drawn');
+    const P = G65.PRIMARY, first = G65.panelCanvas(1), again = G65.panelCanvas(1), cv = first.cv;
+    assert.deepStrictEqual([first.past, cv.w, cv.h], [8, P.w + 16, P.h + 16]);
+    assert(G65.bytes(cv).equals(G65.bytes(again.cv)) && cv.d !== again.cv.d, 'a copy of its own each time');
+    const at = (x, y) => cv.d[((y + 8) * cv.w + x + 8) * 4 + 3], mid = 32;
+    assert.strictEqual(at(143, mid), 204, 'the token\'s 80 %');
+    assert.strictEqual(at(20, mid), at(143, mid), 'solid from 20 px in');
+    for (let x = -8; x < 20; ++x) {
+        // A stop's own alpha times (1 - its place): even colour, so the ramp alone.
+        const t = (20 - x - .5) / 28;
+        assert(Math.abs(at(x, mid) - 204 * (1 - t)) <= 1.5, 'ramp at ' + x + ': ' + at(x, mid));
     }
+    for (let i = 0; i < cv.d.length; i += 4) assert(!cv.d[i] && !cv.d[i + 1] && !cv.d[i + 2], 'black alone');
+    const small = G65.panelCanvas(.75);
+    assert.deepStrictEqual([small.past, small.cv.w, small.cv.h], [6, 227, 61]);
 }
 console.log('PASS G65 pack: pinned, packaged, 140 arrows, 98 lane icons, four faces at the SHUD tokens with kerning, every manoeuvre mapped');

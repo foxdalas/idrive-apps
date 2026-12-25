@@ -122,14 +122,14 @@
     {
       "key": "laneSecondRow",
       "type": "bool",
-      "default": true,
+      "default": false,
       "label": "Next junction lanes"
     },
     {
       "key": "laneCcp",
       "type": "bool",
-      "default": false,
-      "label": "Own lane marker (experimental)"
+      "default": true,
+      "label": "Own lane marker"
     },
     {
       "key": "bmwCameras",

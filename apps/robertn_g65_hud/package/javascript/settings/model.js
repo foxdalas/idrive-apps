@@ -31,9 +31,9 @@ const GROUPS = [
         { key: 'laneBargraph', label: 'Countdown bar', desc: 'Distance left to the junction', needs: 'lanes',
             help: 'A short bar beside the lanes empties as you get to the junction.' },
         { key: 'laneSecondRow', label: 'Next junction', desc: 'A small second row of lanes', needs: 'lanes',
-            help: 'When two junctions follow closely, the lanes for the second one come beside the first.' },
-        { key: 'laneCcp', label: 'Your lane (experimental)', desc: 'Marks the lane you drive in', needs: 'lanes',
-            help: 'The G65\'s moving own-lane arrow. Needs the car to know your lane; not every car does.' }
+            help: 'When two junctions follow closely, the lanes for the second one come beside the first. The G65 does not show them.' },
+        { key: 'laneCcp', label: 'Your lane', desc: 'Marks the lane you drive in', needs: 'lanes',
+            help: 'An arrow under your lane, and one that runs to the lane to take. Needs the car to know your lane; not every car does.' }
     ] },
     { id: 'road', name: 'Road view', hint: 'The road ahead', icon: 'road', rows: [
         { key: 'roadView', label: 'Road view (experimental)', desc: 'The road and cars ahead',

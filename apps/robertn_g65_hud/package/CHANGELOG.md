@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+The turn panels, the lane row and the bend chevrons now move as the G65's
+do, and the renderer plays it, so the motion no longer depends on how busy
+the app is. A new turn grows into its place; when a turn is passed, the
+next one flies down from the small panel and takes over; the lane row
+fades in and out. The panels have the G65's soft dark background and no
+outline any more. Needs the Cluster renderer that Road view needs; with
+an older one the panels are drawn as before, without motion.
+
+**Own lane marker** is now on by default and drawn as the G65 has it: a
+blue arrow over the lanes, with a paler copy that runs to the lane to
+take. Only BMW's own route has it. **Next junction lanes** is now off by
+default, as the G65 shows no such row there.
+
+The car's icon alone no longer takes the HUD on a route while there is no
+turn to show. A BMW warning is no longer lifted by a road frame that is
+older than it.
+
+**Record road data** also records the car ahead as the car's own sensors
+report it. Nothing of it is shown. BMW hides the cars together with the
+road when it is not sure of the lane; the recording is to show whether
+this source could fill that gap.
+
+None of this has been tested on a car.
+
 The 3D road view now draws the painted lane lines, as the G65 does:
 dashed, solid and double lines, kerbs and road edges. Dashes come towards
 the car as it drives. The car's camera had reported the lines all along;

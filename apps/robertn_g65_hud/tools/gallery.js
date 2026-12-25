@@ -127,7 +127,7 @@ const scenes = {
     arrival: ['Финиш', { kind: 'destination', flag: true, dist: '100', unit: 'm', road: 'Destination' }],
     countdown: ['Обратный отсчёт полосы', right, Object.assign(decodeLanes({ rows: [LANES.rows[0], { lanes: [
         { isHighlighted: true, directionsToFollow: ['LEFT'] }, { otherDirections: ['STRAIGHT_ON'] }] }] }), { bar: .5, ccp: 2 }),
-        'Справа от полос столбик отсчёта до манёвра (только навигация BMW, после двух шагов в одну сторону). Синяя метка под полосой: своя полоса (экспериментально, выключено по умолчанию). Дальше мельче полосы следующего перекрёстка.'],
+        'Справа от полос столбик отсчёта до манёвра (только навигация BMW, после двух шагов в одну сторону). Синяя стрелка поверх полос: своя полоса, её бледная копия едет к нужной (маршрут BMW).'],
     marker: ['Маркер позиции', null, null, 'Выключен по умолчанию. Обозначает наличие свежих координат GNSS. Объёмный значок машины с тенью из 3D-сцены, как на G65 без маршрута и дороги. Он неподвижен и не указывает направление поездки.']
 
 };
@@ -173,7 +173,7 @@ for (const k of Array.from(new Set(order.concat(Object.keys(result))))) {
     image('bench', k, title, surface(800, 240, rgb), note, { family, color: palette[theme], detail: EMERGENCY[index], empty: !rgb });
 }
 assert.strictEqual(catalog.filter((item) => item.group === 'bench').length, 63);
-require('./motion')(folder, art);
+require('./overlay-film').film(path.join(folder, 'motion.gif'));
 const html = fs.readFileSync(tool('gallery.html'), 'utf8')
     .replace(/{{HUD_VERSION}}/g, require('../mgu-app.json').version)
     .replace('/*CATALOG*/[]', JSON.stringify(catalog));

@@ -16,9 +16,10 @@ In mgu Store, refresh `foxdalas/idrive-apps` on `card-preview`. Update
    **Street names** and **Lane guidance**. If an old layout was disabled,
    check **Show G65 HUD** after updating. A disabled layout in a saved
    driving profile leaves the new master switch off until you enable it.
-3. **BMW camera alerts**, **Lane countdown bar** and **Next junction
-   lanes** start on. **Own lane marker (experimental)** (the G65's moving own-lane arrow), **Road view
-   (experimental)** and **Position marker without a route** start off.
+3. **BMW camera alerts**, **Lane countdown bar** and **Own lane marker**
+   (the G65's moving own-lane arrow) start on. **Next junction lanes**,
+   **Road view (experimental)** and **Position marker without a route**
+   start off.
    **ACC status in road view** starts on and only applies with Road view.
    **Bend the road**, on the classic list only (About → Classic list),
    starts on: the road follows the lane shape the car's camera reports.
@@ -314,8 +315,9 @@ offsets or names are read into a record.
 | 5 | RoadOutputAssistedDrivingView, every 30 s and when it changes | `seconds`, `available`, availability changes to offered and to not offered, `subscription`, arrivals of roadSegmentUpdate and of egoVehiclePositionUpdate |
 | 6 | Map curvature, every 60 s, for MapApiLinksSD (source 0) and MapApiLinksSDLow (1), `linksFrame.linkAttributes.curvatureOnLinkPool` | `source`, `seconds`, `available`, `subscription`, `frames`, the last event and extended qualifier, the largest pool and refs array, values looked at, negative, zero, positive; values by size below 1e-4, 3e-4, 1e-3, 3e-3, 1e-2 and from 1e-2 1/m; not numbers; smallest and largest in 1e-6 1/m (clamped to ±99999) |
 | 7 | The speed limit the car's sign recognition displays (TrafficSignDisplayControl `displaySpeedLimitAndNoPassingRestriction`), when it changes (2 s apart at least) and every 60 s | `seconds`, `available`, `subscription`, `arrivals`, `changes`, `displaySpeedLimit`, unit (0 km/h, 1 mph, 2 not available), `invalidFlag` |
-| 8 | The recorder's version, at the start and every 5 minutes | `version` (4; 3 had no fields after `speed` in type 9) |
+| 8 | The recorder's version, at the start and every 5 minutes | `version` (5; 4 had no source 3 in type 9, 3 no fields after `speed` there) |
 | 9 | The road clothoid as sent, in turn with type 1: RoadModel's ego lane, first segment (source 1), and LaneBoundaries' front entries, first segment, the filled ones in turn (source 2). Only while a mask is not all ones (255) | `source`, `entry`, `model` (numSegments, or modelQualifier), `flags` (invalidFlags, or laneBoundaryInvalidFlags), `baseFlags` (invalid_flags, or the base's), `parameterFlags` (-1 for RoadModel), `pointFlags` of the start point; `curvature` in 1e-6, `change` in 1e-8, `angle` in 1e-4, `length` in 0.1, start point `x` and `y` in 0.01 of the unit sent; `yaw`, `yawUnit`, `speed` as in type 1. 999999: no number there. Then, for LaneBoundaries: `lineType`, the entry's `typeInfo.type` (0 unknown, 1 dashed, 2 solid, 3 dotted, 4 road edge, 5 to 8 double and multiple lines, 9 kerb, 10 snow edge, 11 structure, 255 not filled), `legacyType`, LaneBoundariesLegacy's own type of the ego's left or right line, `dash`, the length of a dash in 0.1 m; and SichtAbsicht's `lanes` and how many of them are `available`; `status`, the entry's `statusMeasurement` (0 to 3 measured, 4 and 5 predicted, 255 not filled), and `odds`, its existence probability × 1000 plus its type's: 0 to 100 for 0 to 1, 101 to 200 for above 1 to 100, 999 none. -1: not there |
+| 9, source 3 | The car ahead as the car's sensors have it (`de.bmw.dass.GapVehicleAhead`), raw, once a second while anything arrives, else every 30 s and when the offer changes | `source` (3), `offer` (ten times `available`, plus `subscription` for its three events: 1, or 2 when one failed), arrivals of GapVehicleDrivingAhead, DataFrontVehicle and DataFrontVehicleExtended; `gapQualifier`, `measured`, `gap`, `vehicle`; `eventQualifier`, `extendedQualifier`, `gapX`, `gapY`, `speedX`, `speedY`; `changes` of the object followed; `object` (3 car, 4 truck, bus or van, 1 and 2 two-wheelers, 0 pedestrian), `moves`, `width`; `age` of DataFrontVehicle in ms; the car SichtAbsicht shows ahead, `sceneX` in 0.1 m and `sceneY` in 0.01 m from the ego (-1 none, -2 no road view); `speed` as in type 1 |
 
 `available`: 0 nothing heard yet, 1 offered, 2 not offered (the binding's
 availability callback). `subscription`: 0 not made yet, 1 made and no
@@ -366,6 +368,13 @@ Notes on what each can and cannot tell:
   source that sends more than 40 frames in a minute is unsubscribed for
   the rest of the recording (the binding decodes each whole frame, up to
   10000 values on MapApiLinksSD), which shows as subscription 6.
+- **Type 9, source 3.** Recorded only, to be judged after a drive. BMW
+  withholds its road view, cars included, when it is not sure of the
+  lane; the G65 still shows a car on its plain straight lane there, up to
+  95 m ahead. This source may have that car. Unknown: whether this car
+  sends it, whether only with ACC on, and the scale and zero of its
+  numbers. The offline tools fit `sceneX` against `gapX` and count the
+  seconds it had a car while the road view was withheld.
 - **Type 7.** Recorded only. `SpeedLimit030.current()` gives a limit for
   a later version to draw (invalidFlag 0, a unit of km/h or mph, a value
   of 1 to 254), and nothing calls it. Which raw values mean "no limit" is
@@ -803,9 +812,6 @@ overlays are drawn from its own artwork, in its own layout: the G65's
 (`G65_FRAME` in `frame030.js`, one origin for every G65 overlay and the
 3D scene), so it ends at y 286, exactly where KOMBI's own speed and limit
 sign begin. Positions below are the G65's; in the slot add 46 to y.
-Only the lane row's layer, (512,243) 288 x 58, ends below the frame, at
-y 301 (exclusive), for the own-lane arrow under the lanes; it lies
-wholly right of x 512, clear of KOMBI's x 157-397.
 The panels and lane row come from `hud/g65hud.bin`, which
 `tools/bake-g65.py` bakes from the donor set (the G65 manoeuvre arrows,
 lane icons and fonts) and the app pins by SHA-256. Unsupported glyphs
@@ -815,23 +821,23 @@ perspective, vehicles, route carpet, ACC) is 3D, and so is ours: see
 
 | Element | G65 reference | High3 adaptation |
 | --- | --- | --- |
-| Primary panel | ManeuverPanelView at (487,115), 286 x 65: arrow at (7,7) 52 x 52, text from 65, 221 wide, line 2 at 28; background maneuverPanelBackground, outline maneuverPanelOutline | Same place, size and tokens. The arrow is the G65 file for the manoeuvre (`maneuver/`, `_row` set, roundabouts by side and the nearest exit angle), baked at 52 px. Line 1 the distance (BMW Numerals UI 24/33) with its unit (BMW TN UI Medium 24/33, textcolors_unit); line 2 the street (BMW TN UI 22/30). Not in the donor set, so ours: a corner radius of 8 px, an outline of 1.5 px (the SHUD navigation icon border), the arrow dimmed to textcolors_secondary in the preannouncement, the line boxes laid out as Compose does with the fonts' hhea metrics, and a manoeuvre with no G65 file drawn with our own arrow. No route shields: the street is text |
+| Primary panel | ManeuverPanelView at (487,115), 286 x 65: arrow at (7,7) 52 x 52, text from 65, 221 wide, line 2 at 28; soft blur background, no outline | Same place, size and tokens. The background is the G65's blur (core inset 20 px, a ramp of 28 px that reaches 8 px outside). The arrow is the G65 file for the manoeuvre (`maneuver/`, `_row` set, roundabouts by side and the nearest exit angle), baked at 52 px. Line 1 the distance (BMW Numerals UI 24/33) with its unit (BMW TN UI Medium 24/33, textcolors_unit); line 2 the street (BMW TN UI 22/30). Ours: the arrow dimmed to textcolors_secondary in the preannouncement, the line boxes laid out as Compose does with the fonts' hhea metrics, and a manoeuvre with no G65 file drawn with our own arrow. No route shields: the street is text |
 | Secondary panel | At (466,72), 0.75 scale, its own dimmer text colour | Same place and scale (about the panel's top left corner, which the entrance animation confirms), the arrow baked at 39 px. Its label is the gap to it when the distances to the destination measure one, otherwise its own distance as navigation formats it, in textcolors_secondary |
-| New turn | 500 ms, fade in, 75 to 100 percent, from 21 px left and 43 px up | The same, about the primary panel's top left corner |
-| Replacement | Old panel fades, moves 28 px right and 57 px down, scales to 133 percent in 500 ms as the new one arrives from the secondary place | The same for the primary panel, at any distance; the departing panel is cut at the layer's edge (G65 y 181, slot 227). The motion setting turns it off |
-| Lane row | LaneGuidingView from (513,198), 35 high, 32 px icons, offset by count (2-4: 54, 5: 36, 6: 15), 4 px between icons, 2 px padding, backplate gradient | Same, with the G65 lane icons (`laneguiding/`, first row) composed per lane: one icon, or two or three of the double and triple sets. Which `pos_up/mid/down` icon belongs to which combination is not in the donor set: gentler turns branch higher, a turn beside straight on branches low (double) or in the middle (triple). Seven lanes start at 2 px (no G65 offset); more lanes, lane classes (BUS, HOV, toll), a blocked lane and combinations with no G65 icon use our own drawing. No lane markings between lanes |
-| Bargraph | 11 x 30 in the bargraph tokens | 11 x 30 in its own backplate panel 4 px right of the lanes, inactive and active tokens; the outline tokens are references to other tokens and not resolved |
-| Next junction | second_row icons, bargraphSecondRow | The G65 second-row icons at 24 px in a backplate panel right of the bargraph when they fit; tinted textcolors_secondary (bargraphSecondRow is a reference, not resolved). Its place is not in the donor set |
-| Own-lane arrow | CCP arrow 19 x 20 px, ccpFill / ccpOutline, moving 2500 ms to the target lane | Same size, tokens and timing, directly below the lane row (slot y 280-299): below the G65's 240 px frame, as the donor set does not place it and our slot has room right of KOMBI's area |
+| New turn | 500 ms, linear: fade in, 75 to 100 percent, from 21 px left and 43 px up; the secondary panel the same way at its scale | The same, for both panels at once |
+| Replacement | The first panel fades in place; the secondary one flies 21 px right and 43 px down to the first one's place, growing to its size, and fades; the new ones come in over them, 500 ms | The same, at any distance. One replaced half way leaves from where it is. The motion setting turns it off |
+| Lane row | LaneGuidingView from (513,198), 35 high, 32 px icons, offset by count (2-4: 54, 5: 36, 6: 15), 4 px between icons, 2 px padding, no backplate; in 1000 ms, out 500 ms; the lanes change at once | Same, with the G65 lane icons (`laneguiding/`, first row) composed per lane: one icon, or two or three of the double and triple sets. Which `pos_up/mid/down` icon belongs to which combination is not in the donor set: gentler turns branch higher, a turn beside straight on branches low (double) or in the middle (triple). Seven lanes start at 2 px (no G65 offset); more lanes, lane classes (BUS, HOV, toll), a blocked lane and combinations with no G65 icon use our own drawing. No lane markings between lanes |
+| Bargraph | 11 x 30 in the bargraph tokens, after the last lane | The same place, active from the top; the outline tokens are references to other tokens and not resolved |
+| Next junction | second_row icons, bargraphSecondRow | Off by default. The G65 second-row icons at 24 px right of the bargraph when they fit; tinted textcolors_secondary (bargraphSecondRow is a reference, not resolved). Its place is not in the donor set |
+| Own-lane arrow | CCP arrow 19 x 20 px, ccpFill / ccpOutline, over the lower part of the icons: rises 20 px into place in 1000 ms after 500 ms; a paler copy runs to the recommended lane every 1500 ms; a lane change glides in 2500 ms; FastOutSlowIn | The same size, tokens, place and timing. With no lane known, no arrow |
 | Phone label | First step, current road above 3 km, maneuver cue up to 3 km | Uses the displayed distance, which may be rounded. Uses current road when cue text is missing |
 | Road | 3D scene | The G65 scene's models, textures and settings with our own shaders and logic, in the same frame; see "The 3D road scene" |
-| Halo | Soft dark BlurBackground behind panels and chevrons | The G65 panels have their own background; the halo stays only behind our context panels and the chevrons |
+| Halo | Soft dark BlurBackground behind panels and chevrons | The same behind the panels; the halo of our own behind our context panels and the chevrons |
 | Dock | 50 px band at the bottom of the 800 x 240 viewport (y 190, slot 236), the G65 mask in surface_dock_defaultone; SHUD setVisible switches with no fade | Same place, mask and colour, 40 rows (all its coverage). Shown at once with the turn, without a fade. The G65 dock also holds the speed, the set speed (LdmDockedBlock, its ±6 nudge in 50 + 300 ms and 0.9 scale in 100 + 250 ms, StandardEasy) and the limit sign; on High3 KOMBI draws those, so they are not drawn here |
 | Visibility | SHUD setVisible jumps to its target; fades only on the panel entrance and exit, lanes and CCP | The same: bend chevrons and the dock appear and go at once. Our own context panels (camera, call card, Road view) keep their entrances |
-| Layers | — | Each layer keeps a clear 1 px border, so in the slot the turn layer is (465,117) 310 x 110, the row (512,243) 288 x 58 and the dock (0,236) 800 x 40; nothing moves. The renderer must say `g65_frame` in its hello to take these as handoff parts. With an older one (0.11.8) the turn and row are plain layers, so the HUD still draws but gives way to BMW content instead of standing over it, and there is no dock and no speed test. A rectangle the renderer refuses is drawn again as a plain layer (the dock and the cover are left out); it never stops the HUD |
+| Layers | — | Each layer keeps a clear 1 px border, so in the slot the turn layer is (465,117) 310 x 110, the row (512,243) 288 x 43 and the dock (0,236) 800 x 40. With a renderer that has 3D (0.11.9) the panels, the lane row and the chevrons are eight effect layers sampling one sheet of 608 x 184 pixels, and the renderer plays their motion; the turn layer is then an empty picture that only carries the hand-off. An older renderer, or one that refuses a layer, gets the turn and the row as pictures, without motion. The renderer must say `g65_frame` in its hello to take these as handoff parts. With an older one (0.11.8) the turn and row are plain layers, so the HUD still draws but gives way to BMW content instead of standing over it, and there is no dock and no speed test. A rectangle the renderer refuses is drawn again as a plain layer (the dock and the cover are left out); it never stops the HUD |
 | Colours | ID10 SHUD design tokens per theme (23 dark AG themes); manoeuvre description in the navigation's descriptionColor | The same tokens, in `hud/palette.json` (built by `tools/tokens.js`), with gradients (CSS angles). 030 reports neither the theme nor day or night, and only the dark themes exist, so personal01 is used. 030 navigation sends no description colour: descriptions use textcolors_content. Tokens defined only as references to another token are not resolved. Our camera amber has no G65 token |
 | Text | BMW TN UI 22/30 and 24/33, BMW Numerals UI 24/33 and 41/56 (OTF) | The OTFs rasterised once at build time at those sizes, with the fonts' pair kerning, in `hud/g65hud.bin`; positions round to whole pixels. Arabic and Thai (they need shaping) are left out. Our context panels and the call card keep the bitmap glyphs of `hud/shud030.bin` |
-| KOMBI | — | KOMBI's own speed and limit sign stay in the slot right below the G65 frame (x 157-397, y 286-377); nothing of ours reaches y 286 above x 397. Only the own-lane arrow, right of x 512, goes lower. The rows above the frame (y 0-45) stay empty |
+| KOMBI | — | KOMBI's own speed and limit sign stay in the slot right below the G65 frame (x 157-397, y 286-377); nothing of ours reaches y 286 above x 397.  The rows above the frame (y 0-45) stay empty |
 | Camera | Full appearance and transitions unverified | Amber symbol with a 500 ms entrance and moving section brackets. Clear immediately on loss |
 
 The 3D camera follows the G65 CameraStateUseCase: its four views
@@ -841,12 +847,12 @@ The 3D camera follows the G65 CameraStateUseCase: its four views
 preview of a next turn more than 80 m away, ended below 70 m. 030 has
 no G65 camera request: our request is the next turn and its distance.
 
-A successor transition requires the same route, a reliable advertised
-next event, a matching event ID and direction, and a visible settled
-instruction. The whole primary panel animates; lane recommendations
-appear with the new panel. A suspension cancels this transition.
-Revised lane rows remove obsolete pixels immediately and fade in added
-coverage over one second.
+The motion of the panels, the lane row and the chevrons runs in the
+renderer (`overlay030.js`): the app sends each animation once, with its
+whole curve, and nothing per frame. At rest nothing plays. A BMW warning
+removes all of these layers at once.
+
+![The 2D overlays in motion](docs/media/hud/overlay.gif)
 
 A burst of navigation updates schedules one immediate refresh. The
 50 ms timer continues to handle animation and expiry. A previously
@@ -936,19 +942,12 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   learning over. 255 is unknown. Any value outside the row
   disables it until the next route. The convention is unverified on a car.
   The renderer log records `index=<raw>/<lanes>` on the lane status line.
-  It is drawn as SlopeHud's CCP arrow: a blue arrowhead with a light
-  outline, 11 x 8 px below the arrows after a clear row. The strip cannot
-  grow below y=203, so with the setting on, on BMW's own route, the lane
-  arrows are drawn at 70 % to make room, also before the lane is known.
-  The arrow starts under the car's lane and moves over 2.5 s to the
-  target lane: `recommendedCarPositionLaneIndex`, else the first
-  highlighted (BEST) lane, else the nearest lane with a direction of its
-  own (POSSIBLE). It appears at 75 % opacity, is opaque after 15 % of the
-  time, travels between 15 and 85 % and then rests under the target.
-  This timing split is our reading of SlopeHud's keyframes. It moves
-  once for each new car lane or target; the strip is redrawn only while
-  it moves. With motion off it jumps. A car lane outside the seven drawn
-  lanes shows no arrow, and a target outside them is not used.
+  It is drawn as SlopeHud's CCP arrow (see "Own-lane arrow" above). The
+  lane its copy runs to is `recommendedCarPositionLaneIndex`, else the
+  first highlighted (BEST) lane, else the nearest lane with a direction
+  of its own (POSSIBLE). With motion off the arrow stands still and there
+  is no copy. A car lane outside the seven drawn lanes shows no arrow,
+  and a target outside them is not used.
 - With street names enabled, BMW Road view can show a named junction
   within 500 m before the main turn. Cameras and bends take priority.
   The same Road view cell can show a tunnel, toll or border symbol
@@ -1091,7 +1090,7 @@ node test/events030.js
 node test/traffic.js
 node test/assisted.js
 node test/transitions.js
-node test/comparison.js
+node test/overlay034.js
 node test/fit030.js
 node test/boot.js
 node test/hud_log.js
@@ -1107,6 +1106,7 @@ node tools/build.js
 node tools/gallery.js /tmp/g65-hud-preview
 node tools/settings-shots.js
 node tools/settings-motion.js
+node tools/overlay-film.js
 ```
 
 `tools/settings-shots.js` draws the settings page through a fake
@@ -1115,13 +1115,10 @@ list (`test/settings_raster.js`) into `docs/media/settings`.
 `tools/bake-settings-faces.py` bakes its larger faces from the donor
 set's BMW TN UI Medium.
 
-Open `index.html` in the output directory for the gallery. `motion.html`
-compares the adapted placement with reconstructed reference geometry
-using the same example inputs. Select the comparison mode to see both
-at the same instant. Open `motion.html#transition` or `motion.html#together`
-for the midpoint of a turn change with separate or simultaneous lane
-updates. Those event schedules are examples. They do not establish the
-timing of BMW's lane messages on a particular route.
+Open `index.html` in the output directory for the gallery. Its
+`motion.gif` is `tools/overlay-film.js`: a made-up drive past two turns
+through the app's own projection, drawn by the tests' stand-in for the
+renderer. It is not a recording of a car.
 
 The 63 pixel references compare the JS viewport with the bench C++
 compositor when both receive the same navigation buffers. This is not a

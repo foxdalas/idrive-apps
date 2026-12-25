@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
-// SlopeHud's CCP arrow: under the car's own lane, moving over 2500 ms to
-// the navigation's target lane, else the first BEST lane, else the
-// nearest POSSIBLE one. It redraws the strip only while it moves.
+// The G65's own-lane arrow: which lane it points out (the navigation's
+// target lane, else the first BEST lane, else the nearest POSSIBLE one),
+// where it stands, and that the renderer moves it: no pixels for a frame.
 const assert = require('assert');
-const { CcpMotion, target, MOVE_MS } = require('../package/javascript/ccp030');
+const { target } = require('../package/javascript/ccp030');
 const { Art030 } = require('../package/javascript/art030');
-const { laneStrip, ROW, CCP_TOP } = require('../package/javascript/context030');
+const { laneStrip, ROW } = require('../package/javascript/context030');
+const G65 = require('../package/javascript/g65030');
 const nav = require('../package/javascript/nav');
 const { harness } = require('./harness');
+const { Glass } = require('./overlay_glass');
 
-assert.strictEqual(MOVE_MS, 2500);
 const lane = (hi, follow, info) => hi ? { isHighlighted: true, directionsToFollow: [follow || 'STRAIGHT_ON'], additionalLaneInfo: info }
     : follow ? { directionsToFollow: [follow], otherDirections: ['STRAIGHT_ON'], additionalLaneInfo: info }
         : { otherDirections: ['STRAIGHT_ON'], additionalLaneInfo: info };
@@ -37,80 +38,47 @@ assert.strictEqual(target(row([lane(), lane(true), lane(true)], 255, { ccp: 0 })
     assert.strictEqual(target(r), 9);
 }
 
-// The motion: from the car's lane, opacity 0.75 to 1 by 15 %, the move
-// between 15 and 85 %, then at rest under the target.
-{
-    const m = new CcpMotion(), r = row([lane(), lane(), lane(true)], 2, { ccp: 0 });
-    const f0 = m.frame(r, 1000, true);
-    assert.deepStrictEqual([f0.pos, f0.alpha, f0.moving], [0, .75, true]);
-    const early = m.frame(r, 1000 + .15 * MOVE_MS, true);
-    assert.deepStrictEqual([early.pos, early.alpha], [0, 1]);
-    const mid = m.frame(r, 1000 + MOVE_MS / 2, true);
-    assert(mid.pos > .9 && mid.pos < 1.1 && mid.moving, JSON.stringify(mid));
-    const late = m.frame(r, 1000 + .85 * MOVE_MS, true);
-    assert.strictEqual(late.pos, 2);
-    const rest = m.frame(r, 1000 + MOVE_MS, true);
-    assert.deepStrictEqual([rest.pos, rest.alpha, rest.moving], [2, 1, false]);
-    assert.strictEqual(m.frame(r, 99999, true).key, rest.key, 'at rest the frame stays the same');
-    // The car moves over: a new pair starts from its new lane.
-    const next = m.frame(Object.assign({}, r, { ccp: 1 }), 100000, true);
-    assert.deepStrictEqual([next.pos, next.moving], [1, true]);
-    // In the target lane: no move.
-    const there = m.frame(Object.assign({}, r, { ccp: 2 }), 100100, true);
-    assert.deepStrictEqual([there.pos, there.alpha, there.moving], [2, 1, false]);
-    // Motion off: it jumps.
-    const off = new CcpMotion().frame(r, 0, false);
-    assert.deepStrictEqual([off.pos, off.alpha, off.moving], [2, 1, false]);
-    assert.strictEqual(new CcpMotion().frame(row([lane(), lane(true)], 1), 0, true), null, 'no car lane, no arrow');
-    const ten = row(Array.from({ length: 10 }, (_, i) => lane(i === 9)), 9, { ccp: 0 });
-    assert.strictEqual(new CcpMotion().frame(ten, 0, true), null, 'the car lane outside the drawn window: none');
-}
-
-// Pixels: the arrow sits under the lane of its frame.
+// Pixels: over the icons of the car's own lane, 19 x 20 from y 13.
 const art = new Art030();
 const centre = (px) => {
-    let sum = 0, n = 0;
-    for (let y = CCP_TOP; y < ROW.h; ++y) for (let x = 0; x < ROW.w; ++x) {
+    let sum = 0, n = 0, top = ROW.h, bottom = -1;
+    for (let y = 0; y < ROW.h; ++y) for (let x = 0; x < ROW.w; ++x) {
         const i = (y * ROW.w + x) * 4;
-        if (px[i + 3] > 128 && px[i + 2] > 200 && px[i] < 120) { sum += x; n++; }
+        if (px[i + 3] === 255 && px[i] === 0 && px[i + 1] === 136 && px[i + 2] === 255) { sum += x; n++; top = Math.min(top, y); bottom = Math.max(bottom, y); }
     }
-    return n ? sum / n : null;
+    return n ? { x: sum / n, top, bottom } : null;
 };
 {
-    const r = row([lane(), lane(), lane(true)], 2, { ccp: 0 });
-    const a = centre(laneStrip(art, r, { pos: 0, alpha: 1 })), b = centre(laneStrip(art, r, { pos: 1, alpha: 1 })),
-        c = centre(laneStrip(art, r, { pos: 2, alpha: 1 }));
-    assert(a < b && b < c && Math.abs((c - b) - (b - a)) < 1.5, [a, b, c].join());
-    assert.strictEqual(centre(laneStrip(art, r)), c, 'at rest: under the target');
-    const dim = laneStrip(art, r, { pos: 0, alpha: .75 }), full = laneStrip(art, r, { pos: 0, alpha: 1 });
-    let lower = 0;
-    for (let i = CCP_TOP * ROW.w * 4 + 3; i < dim.length; i += 4) if (dim[i] < full[i]) lower++;
-    assert(lower > 10, 'the first frame is dimmer');
+    const lanes = [lane(), lane(), lane(true)];
+    const c = [0, 1, 2].map((ccp) => centre(laneStrip(art, row(lanes, 2, { ccp }))));
+    c.forEach((p, i) => {
+        const left = 1 + G65.OFFSET[3] + 36 * i + 7;
+        assert(Math.abs(p.x - (left + 9)) < .6, 'lane ' + i + ': ' + p.x);
+        assert(p.top >= 1 + 13 && p.bottom < 1 + 33, JSON.stringify(p));
+    });
+    assert.strictEqual(centre(laneStrip(art, row(lanes, 2))), null, 'no car lane, no arrow');
+    const ten = row(Array.from({ length: 10 }, (_, i) => lane(i === 9)), 9, { ccp: 0 });
+    assert.strictEqual(centre(laneStrip(art, ten)), null, 'the car lane outside the drawn window: none');
 }
 
-// On the HUD: the strip redraws while the arrow moves, then never again.
-function drive(settings) {
-    const h = harness(Object.assign({ roadView: false, laneCcp: true }, settings));
-    const lanes = row([lane(), lane(), lane(true)], 2, { ccp: 0 });
-    h.nav.show = { kind: 'turn', dir: 'RIGHT', dist: '800', unit: 'm', road: 'First Street', routeEpoch: 1, src: 'events',
-        uid: 2, native: true, lanes };
-    const writes = () => { const pic = h.hud.pictures.get('row'); return pic ? h.ops.filter((o) => o[0] === 'pixels' && o[1] === pic.ref).length : 0; };
-    const counts = [];
-    h.tick();
-    for (let t = 0; t <= MOVE_MS + 1000; t += 50) { h.tick(); counts.push(writes()); }
-    const last = h.last('row');
-    h.ctx.cleanup();
-    return { counts, last };
-}
+// On the HUD: it slides up, its copy runs, it glides to another lane, and
+// the display does all of it: the sheet's pixels go once.
 {
-    const on = drive({ motion: true });
-    const atRest = on.counts[Math.ceil(MOVE_MS / 50) + 2];
-    assert(atRest > 20, 'redrawn while it moves: ' + atRest);
-    assert.strictEqual(on.counts[on.counts.length - 1], atRest, 'no redraw at rest');
-    const off = drive({ motion: false });
-    assert(off.counts[off.counts.length - 1] <= 2, 'motion off: drawn at its place at once, ' + off.counts[off.counts.length - 1]);
-    assert(on.last.equals(off.last), 'both end under the target lane');
-    const none = drive({ laneCcp: false, motion: true });
-    assert.strictEqual(centre(none.last), null, 'the setting off: no arrow');
+    const h = harness({ roadView: false, laneBargraph: true, motion: true });
+    const glass = new Glass(h.client, () => h.clock.now);
+    const show = (ccp) => { h.nav.show = { kind: 'turn', dir: 'RIGHT', dist: '800', unit: 'm', road: 'First Street', routeEpoch: 1, src: 'events',
+        uid: 2, native: true, lanes: row([lane(), lane(), lane(true)], 2, { ccp }) }; };
+    const run = (ms) => { for (let t = 0; t < ms; t += 50) { h.tick(50); glass.answer(); } };
+    const frames = () => glass.log.filter((m) => m.op === 'frame').length;
+    show(0); run(100);
+    const n = frames();
+    run(4000);
+    assert(glass.look('row', h.clock.now).ghost[1] >= 0 && glass.look('row', h.clock.now).own[2] === 1);
+    show(1); run(4000);
+    assert.strictEqual(glass.look('row', h.clock.now).own[0], G65.OFFSET[3] + 36 + 7);
+    assert.strictEqual(frames(), n, 'no pixels for the motion');
+    h.ctx.settings.set('laneCcp', false); run(100);
+    assert.strictEqual(glass.look('row', h.clock.now).own[2], 0, 'the setting off: no arrow');
+    h.ctx.cleanup();
 }
-console.log('PASS own-lane arrow: target, BEST or nearest POSSIBLE lane, 2500 ms move, redraws only while moving');
+console.log('PASS own-lane arrow: target, BEST or nearest POSSIBLE lane, over its own lane, moved without a pixel sent');

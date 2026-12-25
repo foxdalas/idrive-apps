@@ -5,28 +5,15 @@ const {scene}=require('./events030');
 const {Traffic030}=require('../package/javascript/traffic030');
 const {Art030}=require('../package/javascript/art030');
 const Projection=require('../package/javascript/projection');
-const motion=require('../package/javascript/motion030');
 const stats=require('../tools/hud-stats');
 const art=new Art030();
-// Long street names on the card: whole, then abbreviated, then a little
-// smaller, and only then cut, the road number kept.
+// A long street name on the card is clipped, as on the G65, not shortened:
+// it fades out between x 260 and 270 of the panel.
 {
-    const G65=require('../package/javascript/g65030'), face=G65.get().faces.standard, W=215;
-    const fit=(t,w)=>{ const f=G65.fitName(face,t,w||W); assert(face.measure(f.text)*f.scale<=(w||W)+1e-6,t+' fits'); return f; };
-    assert.deepStrictEqual(fit('Carrer Major'),{text:'Carrer Major',scale:1});
-    const wide=face.measure('Avenida de la Constitución');
-    assert.deepStrictEqual(fit('Avenida de la Constitución',wide-1),{text:'Av. de la Constitución',scale:1});
-    assert.strictEqual(fit('Independence Boulevard',face.measure('Independence Boulevard')-1).text,'Independence Blvd.');
-    const small=fit('Carrer Major',face.measure('C/ Major')*.9);
-    assert.strictEqual(small.text,'C/ Major');
-    assert(small.scale>=.82&&small.scale<1);
-    assert(fit('Carretera de Sant Feliu de Guíxols C-65',120).text.endsWith('… C-65'));
-    assert(fit('BV-5034 / Carretera de Santa Coloma').text.startsWith('BV-5034 / Ctra. de San'));
-}
-// One 500 ms panel animation at every distance, as in SlopeHud.
-for (const [near,urgent,ms] of [[true,true,500],[true,false,500],[false,false,500]]) {
-    for (const track of motion.tracks(true,motion.duration(true,near,urgent)))
-        assert.strictEqual(track.keys[track.keys.length-1][0],ms);
+    const G65=require('../package/javascript/g65030'), m={kind:'turn',dir:'RIGHT',dist:'300',unit:'m'};
+    const px=art.turn(Object.assign({road:'Avenida de la Constitución Española'},m),true), W=G65.TURN.w;
+    const ink=(from,to)=>{ let n=0; for (let y=G65.PRIMARY.y+30;y<G65.PRIMARY.y+64;++y) for (let x=G65.PRIMARY.x+from;x<G65.PRIMARY.x+to;++x) n=Math.max(n,px[(y*W+x)*4]*px[(y*W+x)*4+3]/255); return n; };
+    assert(ink(200,260)>200,'whole up to 260'); assert(ink(271,286)===0,'nothing past 270');
 }
 let now=0;
 const t=new Traffic030(()=>now, { playout: 100 });
@@ -79,5 +66,5 @@ setImmediate(()=>{
     hud.started=false;
     hud._queueNav();
     assert.strictEqual(hud.navTick,null);
-    console.log('PASS navigation burst, adaptive timing, street fit, track filtering and HUD intervals');
+    console.log('PASS navigation burst, street clipping, track filtering and HUD intervals');
 });

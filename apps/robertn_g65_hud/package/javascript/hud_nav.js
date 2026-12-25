@@ -433,6 +433,6 @@ function laneWindow(L) {
 // texture owns the lanes. Service timestamps never invalidate either.
 function navKey(m) {
     const shape = (t) => t && [t.kind, t.dir, t.geom, t.exit, t.exitAngle, t.side, t.flag, t.stop, t.unreliable];
-    return JSON.stringify([shape(m), m.phase, m.dist, m.unit, m.uk, m.road, m.shield, m.secondShield, shape(m.then), m.then && m.then.gap]);
+    return JSON.stringify([shape(m), m.phase, m.dist, m.unit, m.uk, m.road, m.shield, m.secondShield, shape(m.then), m.then && [m.then.gap, m.then.dist, m.then.unit, m.then.road]]);
 }
 module.exports = { laneWindow, drawLaneArrows, drawArrow, navKey };

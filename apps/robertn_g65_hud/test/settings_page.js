@@ -514,7 +514,7 @@ async function previewParts() {
     assert.deepStrictEqual(sent.map((s) => s.rects), [[rect(R.turn), rect(R.row)]], 'only the turn card and the lane row differ from the lanes-off picture');
     sent = await step('no bar', () => h.settings.set('laneBargraph', false));
     assert.deepStrictEqual(sent.map((s) => s.rects), [[rect(R.turn), rect(R.row)]]);
-    sent = await step('no next junction', () => h.settings.set('laneSecondRow', false));
+    sent = await step('no own lane', () => h.settings.set('laneCcp', false));
     assert.deepStrictEqual(sent.map((s) => s.rects), [[rect(R.row)]], 'lane settings alone: the lane row alone');
     assert(sent[0].bytes < whole / 10, 'a lane row is a tenth of the picture: ' + sent[0].bytes);
     sent = await step('road view', () => h.settings.set('roadView', true));

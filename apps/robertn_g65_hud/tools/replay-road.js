@@ -72,13 +72,34 @@ function geoSummary(records) {
         roadOutput: { records: 0, available: 0, subscription: 0, roadSegmentUpdate: 0, egoVehiclePositionUpdate: 0 },
         maps: [map(), map()],
         speedLimit: { records: 0, available: 0, subscription: 0, arrivals: 0, shown: {} },
-        clothoids: [clothoid(), clothoid()] };
+        clothoids: [clothoid(), clothoid()],
+        ahead: { records: 0, available: 0, subscription: 0, arrivals: [0, 0, 0], objects: {}, moves: {}, cars: 0, alone: 0,
+            both: 0, scale: null, zero: null, r2: null, changes: 0 } };
+    const beside = [0, 0, 0, 0, 0, 0];
     let seq = null;
     for (const text of records) {
         const ok = typeof text === 'string' && text.length <= 128 && /^[1-9](,(0|-?[1-9]\d{0,5})){1,23}$/.test(text);
         const f = ok ? text.split(',').map(Number) : [], t = T[f[0]];
         // Type 9 had no line type before recorder version 4.
-        if (f[0] === 9 && f.length === 17) f.push(-1, -1, -1, -1, -1, -1, -1);
+        if (f[0] === 9 && f[1] < 3 && f.length === 17) f.push(-1, -1, -1, -1, -1, -1, -1);
+        // Type 9 with source 3: the car ahead (GapVehicleAhead), beside the
+        // one SichtAbsicht shows. alone: seconds it had one and that no view.
+        if (f[0] === 9 && f[1] === 3 && f.length === 24) {
+            const a = out.ahead, x = f[12], sceneX = f[21];
+            out.records++;
+            out.types['9 car ahead'] = (out.types['9 car ahead'] || 0) + 1;
+            a.records++; a.available = Math.floor(f[2] / 10); a.subscription = f[2] % 10; a.changes += f[16];
+            for (let i = 0; i < 3; i++) a.arrivals[i] += f[3 + i];
+            if (f[17] >= 0) a.objects[f[17]] = (a.objects[f[17]] || 0) + 1;
+            if (f[18] >= 0) a.moves[f[18]] = (a.moves[f[18]] || 0) + 1;
+            if (f[10] < 0 || f[10] > 1 || x < 1 || x >= 4095) continue;
+            a.cars++;
+            if (sceneX === -2) a.alone++;
+            if (sceneX <= 0) continue;
+            const y = sceneX / 10;
+            [1, x, y, x * x, x * y, y * y].forEach((n, i) => { beside[i] += n; });
+            continue;
+        }
         if (!t || f.length !== t[1].length + 1 || (f[0] === 3 && f[1] > 3) || (f[0] === 6 && f[1] > 1) ||
             (f[0] === 9 && (f[1] < 1 || f[1] > 2))) { out.malformed++; continue; }
         const v = {};
@@ -139,6 +160,14 @@ function geoSummary(records) {
             if (v.yaw !== 99999 && Math.abs(v.yaw) >= (v.yawUnit ? 1000 : 20) && v.speed > 50 && v.curvature)
                 c[(v.yaw > 0) === (v.curvature > 0) ? 'sameSign' : 'oppositeSign']++;
         } else out.version = v.version;
+    }
+    // SichtAbsicht's distance in metres against the raw one: a line.
+    const [n, sx, sy, xx, xy, yy] = beside, vx = n * xx - sx * sx, vy = n * yy - sy * sy, c = n * xy - sx * sy;
+    out.ahead.both = n;
+    if (n > 9 && vx > 0 && vy > 0) {
+        out.ahead.scale = Number((c / vx).toFixed(5));
+        out.ahead.zero = Number(((sy - c / vx * sx) / n).toFixed(2));
+        out.ahead.r2 = Number((c * c / vx / vy).toFixed(3));
     }
     delete out.legacy.left.seen;
     delete out.legacy.right.seen;

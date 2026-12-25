@@ -9,13 +9,14 @@
 //
 // Geometry: the G65's 800 x 240 frame unscaled at G65_FRAME (0,46) of
 // our 800 x 480 HUD slot (frame030.js); in G65 coordinates (layout.json):
-//   primary panel (487,115) 286 x 65: icon (7,7) 52 x 52, text from 65,
-//     221 wide, line 2 at 28;
+//   primary panel (487,115) 286 x 65: icon (7,7) 52 x 52, text from 65;
 //   secondary panel (466,72) at 0.75 (scaled from its top left corner);
+//   both on a soft dark background that reaches 8 px past them;
 //   lane row (513,198), 35 high: 32 px icons, offset by count
-//     {2..4: 54, 5: 36, 6: 15}, 4 px between icons, 2 px inner padding,
-//     the bargraph 11 x 30 in its own panel 4 px right, the CCP arrow
-//     19 x 20 below.
+//     {1..4: 54, 5: 36, 6: 15}, 36 px apart, the bargraph 11 x 30 after
+//     the last at y 3, the own-lane arrow 19 x 20 over the icons' lower
+//     half (y 13).
+// What moves is in overlay030.js.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -29,22 +30,17 @@ const FX = G65_FRAME.x, FY = G65_FRAME.y;
 const FILE = path.join(__dirname, 'hud/g65hud.bin');
 const DIGEST = '6d87ab88787e6fe73fbd93b365a3a27879c22337531fd98fb88fe69d3c884707';
 
-// The turn layer holds both panels; the row layer the lanes, the bar,
-// the next junction and the CCP arrow below them. Each layer keeps a
-// clear 1 px border (nothing of ours touches a layer's edge), so it
-// starts 1 px up and left of the G65 position; the row ends at x=800.
-// The pivot (px, py) is the primary panel's top left corner, about which
-// the G65 scales a panel as it enters (motion030.js).
-const TURN = { x: FX + 465, y: FY + 71, w: 310, h: 110, px: 22, py: 44, fps: 20, hud_instruction: 1 };
+// The turn and row layers are what the renderer takes as our instruction:
+// each starts 1 px up and left of the G65 position. The turn layer also
+// holds both panels at rest where the renderer cannot move them.
+const TURN = { x: FX + 465, y: FY + 71, w: 310, h: 110, fps: 20, hud_instruction: 1 };
 const PRIMARY = { x: FX + 487 - TURN.x, y: FY + 115 - TURN.y, w: 286, h: 65 };
 const SECONDARY_AT = { x: FX + 466 - TURN.x, y: FY + 72 - TURN.y, scale: .75 };
 const ROW = { x: FX + 512, y: FY + 197, w: 288, h: 58, fps: 20, hud_instruction: 1 };
 const O = { x: FX + 513 - ROW.x, y: FY + 198 - ROW.y };
-const LANE = { h: 35, icon: 32, gap: 4, pad: 2, pitch: 36, bar: [11, 30], ccp: [19, 20], ccpTop: O.y + 36 };
+const LANE = { h: 35, icon: 32, gap: 4, pad: 2, pitch: 36, bar: [11, 30], ccp: [19, 20], ccpTop: 13 };
 // The first icon's x in the row, by lane count (layout.json offsetByCount).
 const OFFSET = { 1: 54, 2: 54, 3: 54, 4: 54, 5: 36, 6: 15 };
-// Not in the donor set: the panels' corner radius (unverified).
-const RADIUS = 8, LANE_RADIUS = 6, OUTLINE = 1.5;
 
 const C = {
     content: token('textcolors_content'), secondary: token('textcolors_secondary'), unit: token('textcolors_unit'),
@@ -54,9 +50,7 @@ const C = {
     barInactive: token('contentcolors_navigation_laneguiding_bargraphfirstrowinactive'),
     ccpFill: token('contentcolors_navigation_laneguiding_ccpfill'),
     ccpOutline: token('contentcolors_navigation_laneguiding_ccpoutline'),
-    panel: token('contentcolors_navigation_guiding_maneuverpanelbackground'),
-    panelOutline: token('contentcolors_navigation_guiding_maneuverpaneloutline'),
-    backplate: token('surface_navigation_laneguiding_backplategradient')
+    panel: token('contentcolors_navigation_guiding_maneuverpanelbackground')
 };
 
 function load(file, digest) {
@@ -149,8 +143,7 @@ function icon(cv, pack, entry, x, y, color, alpha) {
     return size;
 }
 
-// A rounded panel filled and outlined with token gradients (CSS angles:
-// 0 points up, clockwise; t runs along the angle across the box).
+// A colour of a token gradient at t.
 const clamp = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 function colourAt(g, t) {
     if (Array.isArray(g)) return g;
@@ -162,74 +155,6 @@ function colourAt(g, t) {
     }
     return s[s.length - 1][1];
 }
-// A panel's pixels on empty canvas depend on its place, size and gradients
-// alone, and the same few panels are drawn again for every new distance,
-// lane row and call card: those pixels are kept (PANELS of them) and
-// copied. Only where something is drawn already (the primary panel over
-// the secondary one's corner) is the panel blended pixel by pixel.
-const PANELS = 16;
-const panels = new Map(), gradientIds = new WeakMap();
-let gradients = 0;
-function gradientId(g) {
-    if (!g) return 0;
-    let id = gradientIds.get(g);
-    if (!id) gradientIds.set(g, id = ++gradients);
-    return id;
-}
-function panel(cv, x, y, w, h, r, fill, outline, ow) {
-    const x0 = Math.max(0, Math.floor(x)), y0 = Math.max(0, Math.floor(y));
-    const x1 = Math.min(cv.w, Math.ceil(x + w)), y1 = Math.min(cv.h, Math.ceil(y + h));
-    if (x1 <= x0 || y1 <= y0) return;
-    if (cv.d.byteOffset & 3) return blendPanel(cv, x, y, w, h, r, fill, outline, ow, x0, y0, x1, y1);
-    const key = [x, y, w, h, r, ow, cv.w, cv.h, gradientId(fill), gradientId(outline)].join(',');
-    const n = (x1 - x0) * 4, W = cv.w;
-    let kept = panels.get(key);
-    if (!kept) {
-        // The same arithmetic at the same place, on a canvas of its own.
-        const own = new Canvas(cv.w, cv.h);
-        blendPanel(own, x, y, w, h, r, fill, outline, ow, x0, y0, x1, y1);
-        kept = new Uint8Array(n * (y1 - y0));
-        for (let py = y0; py < y1; ++py) kept.set(own.d.subarray((py * W + x0) * 4, (py * W + x1) * 4), (py - y0) * n);
-        if (panels.size >= PANELS) panels.clear();
-        panels.set(key, kept);
-    }
-    // The box around what is drawn there already.
-    const u = new Uint32Array(cv.d.buffer, cv.d.byteOffset, cv.d.length >> 2);
-    let bx0 = x1, by0 = y1, bx1 = x0, by1 = y0;
-    for (let py = y0; py < y1; ++py) for (let px = x0, i = py * W + x0; px < x1; ++px, ++i) if (u[i]) {
-        if (px < bx0) bx0 = px;
-        if (px >= bx1) bx1 = px + 1;
-        if (py < by0) by0 = py;
-        by1 = py + 1;
-    }
-    const d = cv.d, row = (py, from, to) => {
-        if (to > from) d.set(kept.subarray((py - y0) * n + (from - x0) * 4, (py - y0) * n + (to - x0) * 4), (py * W + from) * 4);
-    };
-    for (let py = y0; py < y1; ++py) {
-        if (py < by0 || py >= by1) row(py, x0, x1);
-        else { row(py, x0, bx0); row(py, bx1, x1); }
-    }
-    if (by1 > by0) blendPanel(cv, x, y, w, h, r, fill, outline, ow, bx0, by0, bx1, by1);
-}
-// Blended into [x0, x1) x [y0, y1) of the canvas.
-function blendPanel(cv, x, y, w, h, r, fill, outline, ow, x0, y0, x1, y1) {
-    const fa = (fill.angle || 0) * Math.PI / 180, oa = outline ? (outline.angle || 0) * Math.PI / 180 : 0;
-    const dir = (a) => [Math.sin(a), -Math.cos(a), Math.abs(w * Math.sin(a)) + Math.abs(h * Math.cos(a))];
-    const fd = dir(fa), od = dir(oa), cx = x + w / 2, cy = y + h / 2;
-    for (let py = y0; py < y1; ++py) {
-        for (let px = x0; px < x1; ++px) {
-            const qx = Math.abs(px + .5 - cx) - (w / 2 - r), qy = Math.abs(py + .5 - cy) - (h / 2 - r);
-            const d = Math.sqrt(Math.max(qx, 0) ** 2 + Math.max(qy, 0) ** 2) + Math.min(Math.max(qx, qy), 0) - r;
-            const outer = clamp(.5 - d);
-            if (!outer) continue;
-            const inner = outline ? clamp(.5 - (d + ow)) : outer;
-            const at = (v) => clamp(((px + .5 - cx) * v[0] + (py + .5 - cy) * v[1]) / v[2] + .5);
-            if (inner > 0) cv._blend(px, py, colourAt(fill, at(fd)), inner);
-            if (outline && outer > inner) cv._blend(px, py, colourAt(outline, at(od)), outer - inner);
-        }
-    }
-}
-
 // The G65 arrow for a manoeuvre, by name in maneuver/, or null.
 const TURN_ICON = { STRAIGHT_ON: 'straight_on_row', SLIGHT_LEFT: 'half_left_row', LEFT: 'left_row',
     HARD_LEFT: 'tight_left_row', UTURN_LEFT: 'uturn_left_row', SLIGHT_RIGHT: 'half_right_row', RIGHT: 'right_row',
@@ -321,102 +246,133 @@ function get() {
 
 const bytes = (cv) => Buffer.from(cv.d.buffer, cv.d.byteOffset, cv.d.byteLength);
 
-// A street name with its type (and a leading title) abbreviated.
-const TYPES = { avenida: 'Av.', avinguda: 'Av.', carretera: 'Ctra.', passeig: 'Pg.', calle: 'C/', carrer: 'C/', 'улица': 'ул.', 'проспект': 'пр-т' };
-const ENDS = { street: 'St.', avenue: 'Ave.', boulevard: 'Blvd.', road: 'Rd.', drive: 'Dr.' };
-function shortName(name) {
-    return name.replace(/(^|\/ )(Avenida|Avinguda|Carretera|Passeig|Calle|Carrer|улица|проспект) /gi, (all, at, w) => at + TYPES[w.toLowerCase()] + ' ')
-        .replace(/^(ул[.]|пр-т) Академика /i, '$1 акад. ')
-        .replace(/ (Street|Avenue|Boulevard|Road|Drive)$/i, (all, w) => ' ' + ENDS[w.toLowerCase()]);
-}
-// A name for a line `width` wide: { text, scale }. Whole if it fits, then
-// its type abbreviated, then drawn a little smaller, and only then cut, the
-// road number or compass direction at its end kept.
-const NAME_MIN = 0.82;
-function fitName(face, name, width) {
-    const whole = String(name || '').normalize('NFC').replace(/[\s\u200b]+/g, ' ').trim().slice(0, 256), short = shortName(whole);
-    if (!face.chars(whole)) return { text: whole, scale: 1 };
-    for (const text of [whole, short]) if (face.measure(text) <= width) return { text, scale: 1 };
-    for (const text of [whole, short]) {
-        const scale = width / face.measure(text);
-        if (scale >= NAME_MIN) return { text, scale };
+// SlopeHud's soft background (BlurBackground): a solid core inset by a
+// quarter of the size, then a straight ramp to nothing over size / 2 - 12,
+// along the sides and round the corners. It reaches size / 4 - 12 past the
+// box. stops: [position, rgba]; each one's alpha counts times (1 - position).
+const BLUR = { panel: 80, chevrons: 52, less: 12 };
+const overshoot = (size) => size / 4 - BLUR.less;
+function blur(cv, x, y, w, h, size, scale, stops) {
+    const inset = size / 4 * scale, r = (size / 2 - BLUR.less) * scale;
+    const ramp = { stops: stops.map((s) => [s[0], s[1].slice(0, 3).concat(s[1][3] * (1 - s[0]))]) };
+    const x0 = x + inset, y0 = y + inset, x1 = x + w - inset, y1 = y + h - inset;
+    for (let py = Math.max(0, Math.floor(y0 - r)); py < Math.min(cv.h, Math.ceil(y1 + r)); ++py) {
+        const dy = Math.max(y0 - py - .5, py + .5 - y1, 0);
+        for (let px = Math.max(0, Math.floor(x0 - r)); px < Math.min(cv.w, Math.ceil(x1 + r)); ++px) {
+            const dx = Math.max(x0 - px - .5, px + .5 - x1, 0), t = Math.sqrt(dx * dx + dy * dy) / r;
+            if (t < 1) cv._blend(px, py, colourAt(ramp, t), 1);
+        }
     }
-    const limit = width / NAME_MIN, tail = / (?:[A-Z]{0,3}-?\d{1,5}[A-Z]?|N|S|E|W|NE|NW|SE|SW)$/.exec(short);
-    const end = '\u2026' + (tail && face.measure('\u2026' + tail[0]) < limit * 0.55 ? tail[0] : '');
-    const head = Array.from(short.slice(0, short.length - (end.length - 1)));
-    while (head.length && !(face.measure(head.join('') + end) <= limit)) head.pop();
-    return { text: head.join('').trim() + end, scale: NAME_MIN };
 }
-// A name with the panel to itself, over two lines: as many words as the
-// first takes, the rest below; null when one line holds it.
-function twoLines(first, name, width) {
-    const words = String(name || '').replace(/[\s\u200b]+/g, ' ').trim().split(' ');
-    if (!first.chars(name) || first.measure(name) <= width || words.length < 2) return null;
-    let n = words.length - 1;
-    while (n > 1 && first.measure(words.slice(0, n).join(' ')) > width) --n;
-    return [words.slice(0, n).join(' '), words.slice(n).join(' ')];
+// The second panel's text: a colour of its own, in no token.
+const SECOND = [157, 182, 215, 255];
+const PANEL_STOPS = C.panel.stops || [[0, C.panel], [1, C.panel]];
+const BLACK_STOPS = [[0, [0, 0, 0, 255]], [1, [0, 0, 0, 0]]];
+
+// The background of a panel's own picture, kept: only the text changes.
+const backs = new Map();
+function panelCanvas(scale) {
+    const past = overshoot(BLUR.panel) * scale;
+    const cv = new Canvas(Math.ceil(PRIMARY.w * scale + 2 * past), Math.ceil(PRIMARY.h * scale + 2 * past));
+    let back = backs.get(scale);
+    if (!back) {
+        blur(cv, past, past, PRIMARY.w * scale, PRIMARY.h * scale, BLUR.panel, scale, PANEL_STOPS);
+        backs.set(scale, back = Buffer.from(bytes(cv)));
+    } else cv.d.set(back);
+    return { cv, past };
 }
 
-// One manoeuvre panel at (x, y), scale 1 (primary) or 0.75 (secondary).
-// line1: [number, unit] or a plain label; line2: the street or ''.
-// text: the panel's text colour (the content token unless given; the
-// second panel has its own, dimmer one).
+// One manoeuvre panel at (x, y), scale 1 (primary) or 0.75 (secondary):
+// 286 x 65, no outline, drawn over its background (panelCanvas). line1: [number,
+// unit] or a plain label; line2: the street or ''. text: the panel's text
+// colour (the content token unless given; the second panel has its own).
+// Two lines: line 1 in a 37 px box from y 2, the unit 6 px after the
+// number; the street in one from y 28. One line: from y 17, the unit 2 px
+// after. A line that reaches x 260 fades to black by x 270.
+const TEXT = { x: 65, right: 278, box: 37, top: 2, second: 29, single: 17, gap: 6, singleGap: 2, fade: [260, 270] };
 function maneuverPanel(cv, g, m, x, y, scale, line1, line2, ink, fallback, text) {
-    const k = scale, content = text || C.content, unit = text || C.unit;
-    panel(cv, x, y, PRIMARY.w * k, PRIMARY.h * k, RADIUS * k, C.panel, C.panelOutline, OUTLINE * k);
+    const k = scale, content = text || C.content;
     const name = maneuverName(m, g.rounds), entry = name && g.pack.head.maneuver[name];
     const box = 52 * k, ix = x + 7 * k, iy = y + 7 * k;
     if (entry) icon(cv, g.pack, entry[k === 1 ? 'primary' : 'secondary'], ix, iy, ink);
     else if (fallback) fallback(cv, ix + box / 2, iy + box / 2, k);
-    const tx = x + 65 * k, width = 221 * k - 6 * k, f = g.faces;
-    const split = !line2 && typeof line1 === 'string' ? twoLines(f.medium, line1, width / k) : null;
-    if (split) [line1, line2] = split;
-    const two = !!line2;
-    // One line: centred in the panel; two: line 1 at the top, line 2 at 28.
-    const top1 = two ? 0 : (PRIMARY.h - f.number.lineHeight) / 2;
-    const street = (face, t, top) => {
-        const fit = fitName(face, t, width / k);
-        face.draw(cv, fit.text, tx, y + face.baseline(top) * k, width + 0.5, content, false, fit.scale * k);
+    const f = g.faces, two = !!line2, tx = x + TEXT.x * k;
+    const base = (face, top) => y + face.baseline(top + (TEXT.box - face.lineHeight) / 2) * k;
+    // A line longer than its box is clipped, not shortened: the end fades.
+    const clipped = (t, top) => {
+        const width = f.medium.measure(t) * k, room = (TEXT.right - TEXT.x) * k;
+        if (!Number.isFinite(width)) return;
+        const y0 = Math.floor(y + top * k), y1 = Math.ceil(y + Math.min(PRIMARY.h, top + TEXT.box) * k);
+        if (width <= (TEXT.fade[0] - TEXT.x) * k) { f.medium.draw(cv, t, tx, base(f.medium, top), room, content, false, k); return; }
+        const line = new Canvas(cv.w, cv.h);
+        f.medium.draw(line, t, tx, base(f.medium, top), Infinity, content, false, k);
+        const from = x + TEXT.fade[0] * k, to = x + TEXT.fade[1] * k;
+        for (let py = Math.max(0, y0); py < Math.min(cv.h, y1); ++py) for (let px = Math.floor(tx); px < Math.min(cv.w, Math.ceil(to)); ++px) {
+            const i = (py * cv.w + px) * 4, a = line.d[i + 3] * (1 - clamp((px + .5 - from) / (to - from))) / 255;
+            if (a > 0) cv._blend(px, py, [line.d[i], line.d[i + 1], line.d[i + 2], 255], a);
+        }
     };
-    const base1 = y + f.number.baseline(top1) * k;
+    const top = two ? TEXT.top : TEXT.single;
     if (Array.isArray(line1)) {
-        const n = f.number.draw(cv, line1[0], tx, base1, width, content, true, k);
-        if (n && line1[1]) f.medium.draw(cv, line1[1], tx + n + f.medium.glyphs.get(32).step * k, base1, width - n, unit, true, k);
-    } else if (line1) street(f.medium, line1, top1);
-    if (two) street(f.standard, line2, 28);
+        const room = (TEXT.right - TEXT.x) * k;
+        const n = f.number.draw(cv, line1[0], tx, base(f.number, top), room, content, true, k);
+        if (n && line1[1]) f.medium.draw(cv, line1[1], tx + n + (two ? TEXT.gap : TEXT.singleGap) * k, base(f.medium, top), room - n, content, true, k);
+    } else if (line1) clipped(line1, top);
+    if (two) clipped(line2, TEXT.second);
 }
 
-// The notched CCP arrow (19 x 20), tip up, centred on cx, top at y: the
-// outline first, the fill inset by a pixel.
-function ccpArrow(cv, cx, y, alpha) {
-    const w = LANE.ccp[0], h = LANE.ccp[1], half = w / 2, notch = h * .3;
-    const a = (c) => c.slice(0, 3).concat(Math.round(c[3] * alpha));
-    // Inset .9 at the tip and .6 at the base, so the antialiasing stays
-    // inside its 20 rows.
-    const t = y + .9, b = y + h - .6;
-    const shape = (d) => [[[cx, t + d * 1.6], [cx + half - d, b - d * .6], [cx, b - notch - d * .4]],
-        [[cx, t + d * 1.6], [cx, b - notch - d * .4], [cx - half + d, b - d * .6]]];
-    for (const t of shape(0)) cv.convex(t, a(C.ccpOutline));
-    for (const t of shape(1)) cv.convex(t, a(C.ccpFill));
+// The own-lane arrow, 19 x 20: an upward dart with a notched rear, filled
+// and then stroked 1 px wide.
+const DART = [[[9.5, 1.083], [5.509, 8.675], [4.335, 10.71], [.507, 18.866]],
+    [[.507, 18.866], [.48, 18.93], [.53, 18.94], [.569, 18.916]],
+    [[.569, 18.916], [4.153, 17.31], [6.449, 16.345], [9.5, 15.249]],
+    [[9.5, 15.249], [12.473, 16.267], [14.847, 17.31], [18.431, 18.916]],
+    [[18.431, 18.916], [18.47, 18.94], [18.52, 18.93], [18.493, 18.866]],
+    [[18.493, 18.866], [14.665, 10.71], [13.413, 8.675], [9.5, 1.083]]];
+let dart = null;
+// Its picture with a clear pixel all round (21 x 22), 8 x 8 samples a pixel.
+function ccpArrow() {
+    if (dart) return dart;
+    const pts = [];
+    for (const c of DART) for (let i = 0; i < 16; ++i) {
+        const t = i / 16, u = 1 - t, b = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
+        pts.push([0, 1].map((k) => 1 + b[0] * c[0][k] + b[1] * c[1][k] + b[2] * c[2][k] + b[3] * c[3][k]));
+    }
+    const n = pts.length, N = 8, cv = new Canvas(LANE.ccp[0] + 2, LANE.ccp[1] + 2);
+    for (let y = 0; y < cv.h; ++y) for (let x = 0; x < cv.w; ++x) {
+        let fill = 0, line = 0;
+        for (let j = 0; j < N; ++j) for (let i = 0; i < N; ++i) {
+            const px = x + (i + .5) / N, py = y + (j + .5) / N;
+            let inside = false, near = Infinity;
+            for (let a = 0, b = n - 1; a < n; b = a++) {
+                const p = pts[a], q = pts[b], dx = q[0] - p[0], dy = q[1] - p[1];
+                if ((p[1] > py) !== (q[1] > py) && px < dx * (py - p[1]) / dy + p[0]) inside = !inside;
+                const len = dx * dx + dy * dy, t = len ? clamp(((px - p[0]) * dx + (py - p[1]) * dy) / len) : 0;
+                near = Math.min(near, (px - p[0] - dx * t) ** 2 + (py - p[1] - dy * t) ** 2);
+            }
+            if (inside) fill++;
+            if (near <= .25) line++;
+        }
+        if (fill) cv._blend(x, y, C.ccpFill, fill / N / N);
+        if (line) cv._blend(x, y, C.ccpOutline, line / N / N);
+    }
+    return dart = cv;
 }
 
-// The lane row: lanes (the decoded row; .bar, .next, .ccp as set),
-// frame: the CCP arrow's place and opacity now (ccp030.js), aim: its
-// target lane at rest. Null when no lane is highlighted.
-function laneRow(art, lanes, frame, aim) {
+// The lane row's own picture, LANES (287 x 35, G65 (513,198)): the lanes
+// and the bargraph, on nothing (LaneGuidingView draws no backplate).
+// Returns { px, x0, from, count }: the first drawn lane's x, its index in
+// the full row and how many are drawn (the own-lane arrow needs them), or
+// null when no lane is highlighted.
+const LANES = { x: FX + 513, y: FY + 198, w: 287, h: 35 };
+function lanePicture(art, lanes) {
     if (!lanes || !lanes.lanes || !lanes.lanes.some((l) => l.hi && l.follow !== 'NONE')) return null;
     const arrows = require('./hud_nav');
-    const g = get(), cv = new Canvas(ROW.w, ROW.h), icons = g.pack.head.lanes;
+    const g = get(), cv = new Canvas(LANES.w, LANES.h), icons = g.pack.head.lanes;
     const has = (name) => !!icons[name];
     const window = arrows.laneWindow(lanes), list = window.lanes, n = list.length;
-    // x0: the first icon's left edge, at the G65's offset for the count
-    // (seven lanes, not in the G65 table: 2, so the backplate fits); the
-    // backplate holds the icons with 2 px padding. More lanes than fit:
-    // dots on the cut side (ours, no G65 asset).
-    const x0 = O.x + (OFFSET[n] != null ? OFFSET[n] : LANE.pad) + (window.cutL ? 14 : 0), T = O.y, mid = T + 17;
-    const plate = n * LANE.pitch - LANE.gap + 2 * LANE.pad;
-    const top = T + (LANE.h - LANE.icon) / 2;
-    panel(cv, x0 - LANE.pad, T, plate, LANE.h, LANE_RADIUS, C.backplate);
+    // More lanes than fit: dots on the cut side (ours, no G65 asset).
+    const x0 = (OFFSET[n] || 0) + (window.cutL ? 14 : 0), mid = LANE.icon / 2;
     const cxOf = (i) => x0 + i * LANE.pitch + LANE.icon / 2;
     const best = lanes.lanes[lanes.rec];
     const emphasize = best && best.hi && lanes.lanes.filter((l) => l.hi).length > 1;
@@ -425,8 +381,8 @@ function laneRow(art, lanes, frame, aim) {
         const ink = emphasize && lane !== best ? [255, 255, 255, 182] : C.recommended;
         const cx = cxOf(i), left = cx - LANE.icon / 2;
         if (lane.info === 'BLOCKED') {
-            cv.line(cx - 8, T + 9, cx + 8, T + 25, 3, DIM);
-            cv.line(cx - 8, T + 25, cx + 8, T + 9, 3, DIM);
+            cv.line(cx - 8, mid - 8, cx + 8, mid + 8, 3, DIM);
+            cv.line(cx - 8, mid + 8, cx + 8, mid - 8, 3, DIM);
             return;
         }
         if (art.laneClass(cv, lane, cx, lane.hi ? ink : [255, 255, 255, 162])) return;
@@ -439,47 +395,57 @@ function laneRow(art, lanes, frame, aim) {
             return;
         }
         for (const [name, d] of set)
-            icon(cv, g.pack, icons[name].icon, left, top, lane.hi && selected.indexOf(d) >= 0 ? ink : DIM);
+            icon(cv, g.pack, icons[name].icon, left, 0, lane.hi && selected.indexOf(d) >= 0 ? ink : DIM);
     });
     if (window.cutL) [-5, 0, 5].forEach((dx) => cv.circle(x0 - 8 + dx, mid, 1.4, DIM));
-    let right = x0 - LANE.pad + plate;
-    if (window.cutR) { [-5, 0, 5].forEach((dx) => cv.circle(right + 8 + dx, mid, 1.4, DIM)); right += 16; }
-    if (lanes.bar != null && right + LANE.gap + LANE.bar[0] + 2 * LANE.pad <= ROW.w - 1) {
-        const bx = right + LANE.gap, bw = LANE.bar[0] + 2 * LANE.pad;
-        panel(cv, bx, T, bw, LANE.h, LANE_RADIUS / 2, C.backplate);
-        const by = T + (LANE.h - LANE.bar[1]) / 2, fill = Math.round(LANE.bar[1] * Math.max(0, Math.min(1, lanes.bar)));
-        cv.fillRect(bx + LANE.pad, by, LANE.bar[0], LANE.bar[1] - fill, C.barInactive);
-        if (fill > 0) cv.fillRect(bx + LANE.pad, by + LANE.bar[1] - fill, LANE.bar[0], fill, C.barActive);
-        right = bx + bw;
+    let right = x0 + n * LANE.pitch;
+    if (window.cutR) { [-5, 0, 5].forEach((dx) => cv.circle(right + 5 + dx, mid, 1.4, DIM)); right += 14; }
+    // The bargraph, the row's last item: the active part covers it from the
+    // top down to its share, the rest is inactive; each a black box with
+    // the colour inset by 2.
+    if (lanes.bar != null && right + LANE.bar[0] <= LANES.w) {
+        const [w, h] = LANE.bar, y = 3, f = clamp(lanes.bar), cutAt = Math.round((h - 4) * f) + 2;
+        const part = (from, colour) => {
+            cv.fillRect(right, y + from, w, h - from, [0, 0, 0, 255]);
+            cv.fillRect(right + 2, y + Math.max(2, from), w - 4, h - 2 - Math.max(2, from), colour);
+        };
+        if (f < .001) part(0, C.barInactive);
+        else { part(0, C.barActive); if (f <= .999) part(cutAt, C.barInactive); }
+        right += w + LANE.gap;
     }
-    // The following junction: the G65's second-row icons (24 px), when
-    // they fit beside the first row. Never squeeze the first row.
+    // The following junction (its own setting): the G65's second-row
+    // icons, 24 px, when they fit beside the first row.
     const next = lanes.next && arrows.laneWindow(lanes.next);
     if (next && next.lanes && next.lanes.some((l) => l.hi)) {
-        const m = next.lanes.length, pitch = 26, w = 2 * LANE.pad + m * pitch - 2;
-        const nx = right + LANE.gap;
-        if (nx + w <= ROW.w - 1) {
-            panel(cv, nx, T, w, LANE.h, LANE_RADIUS, C.backplate);
-            next.lanes.forEach((lane, i) => {
-                const selected = (lane.follows || [lane.follow]).filter((d) => d && d !== 'NONE');
-                const all = Array.from(new Set((lane.others || []).concat(selected)));
-                const set = laneIcons(all, 'second_row_', has);
-                const left = nx + LANE.pad + i * pitch;
-                if (!set) arrows.drawLaneArrows(cv, lane, left + 12, mid, .6, lane.hi ? C.secondary : DIM, DIM);
-                else for (const [name, d] of set)
-                    icon(cv, g.pack, icons[name].icon, left, T + (LANE.h - 24) / 2, lane.hi && selected.indexOf(d) >= 0 ? C.secondary : DIM);
-            });
-        }
+        const pitch = 26, nx = right + LANE.gap;
+        if (nx + next.lanes.length * pitch - 2 <= LANES.w) next.lanes.forEach((lane, i) => {
+            const selected = (lane.follows || [lane.follow]).filter((d) => d && d !== 'NONE');
+            const all = Array.from(new Set((lane.others || []).concat(selected)));
+            const set = laneIcons(all, 'second_row_', has), left = nx + i * pitch;
+            if (!set) arrows.drawLaneArrows(cv, lane, left + 12, mid, .6, lane.hi ? C.secondary : DIM, DIM);
+            else for (const [name, d] of set)
+                icon(cv, g.pack, icons[name].icon, left, mid - 12, lane.hi && selected.indexOf(d) >= 0 ? C.secondary : DIM);
+        });
     }
-    // The CCP arrow under the car's lane, moving to the target lane.
-    const own = lanes.ccp == null ? -1 : lanes.ccp - (window.from || 0);
-    if (own >= 0 && own < n) {
-        const f = frame || { pos: aim == null ? lanes.ccp : aim, alpha: 1 };
-        const w = f.pos - (window.from || 0);
-        if (w >= 0 && w <= n - 1) ccpArrow(cv, Math.floor(cxOf(w)) + .5, LANE.ccpTop, f.alpha);
-    }
+    return { px: bytes(cv), x0, from: window.from || 0, count: n };
+}
+// The own-lane arrow's left edge in the row's picture, for a lane of the
+// full row; null for one that is not drawn.
+function ccpAt(row, lane) {
+    const i = lane - row.from;
+    return i >= 0 && i < row.count ? row.x0 + (LANE.gap / 2 + LANE.icon - LANE.ccp[0]) / 2 + i * LANE.pitch : null;
+}
+// The row at rest in the ROW layer, with its arrow: for a renderer that
+// cannot move it (overlay030.js) and for the preview.
+function laneRow(art, lanes) {
+    const row = lanePicture(art, lanes);
+    if (!row) return null;
+    const cv = new Canvas(ROW.w, ROW.h);
+    cv.blit({ w: LANES.w, h: LANES.h, d: row.px }, O.x, O.y);
+    const x = lanes.ccp == null ? null : ccpAt(row, lanes.ccp);
+    if (x !== null) cv.blit(ccpArrow(), O.x + Math.trunc(x) - 1, O.y + LANE.ccpTop - 1);
     return bytes(cv);
 }
 
-module.exports = { G65_FRAME, O, load, Face, icon, panel, blendPanel, maneuverPanel, fitName, bytes, laneRow, ccpArrow, maneuverName, laneIcons, roundabouts, get, colourAt,
-    TURN, PRIMARY, SECONDARY_AT, ROW, LANE, OFFSET, RADIUS, LANE_RADIUS, OUTLINE, C, FILE, DIGEST };
+module.exports = { G65_FRAME, O, load, Face, icon, blur, overshoot, panelCanvas, maneuverPanel, bytes, lanePicture, laneRow, ccpArrow, ccpAt, maneuverName, laneIcons, roundabouts, get, colourAt,
+    TURN, PRIMARY, SECONDARY_AT, ROW, LANES, LANE, OFFSET, TEXT, BLUR, BLACK_STOPS, SECOND, C, FILE, DIGEST };

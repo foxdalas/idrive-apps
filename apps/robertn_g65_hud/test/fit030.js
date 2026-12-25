@@ -4,13 +4,13 @@
 // limits describe the normal display. They do not measure windshield
 // visibility. The G65 panels and lane row are in the G65 frame, unscaled
 // at (0,46): nothing of ours reaches y 286 over KOMBI's own speed and
-// limit sign (x 157-397); right of it the own-lane arrow may go lower.
+// limit sign (x 157-397), nor do the layers the renderer moves, at any time.
 // The optional JSON is a local set of [left,top,right,bottom] bounds of
 // stock nodes to stay clear of.
 const assert = require('assert');
 const fs = require('fs');
 const { TURN, ROW, SOLO, COMPANION, laneStrip, layout, context } = require('../package/javascript/context030');
-const { pose } = require('../package/javascript/motion030');
+const Overlay = require('../package/javascript/overlay030');
 const { Art030 } = require('../package/javascript/art030');
 
 const stock = process.argv[2] ? Object.values(JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))) : [
@@ -19,7 +19,7 @@ const stock = process.argv[2] ? Object.values(JSON.parse(fs.readFileSync(process
 const art = new Art030();
 let minimum = Infinity, samples = 0;
 function check(name, box, image) {
-    const { x, y, w, h, px = 0, py = 0 } = box;
+    const { x, y, w, h } = box;
     assert(image && image.length === 4 * w * h);
     let left = w, right = 0, top = h, bottom = 0;
     for (let j = 0; j < h; ++j) for (let i = 0; i < w; ++i) {
@@ -28,13 +28,6 @@ function check(name, box, image) {
         top = Math.min(j, top); bottom = Math.max(j + 1, bottom);
     }
     assert(right > left && bottom > top, name + ' is blank');
-    if (box === TURN) {
-        const p = pose(0);
-        // Translation and scaling may start one tick apart. Bound their
-        // independent extremes, including the first partially lit frame.
-        left = Math.floor(px + Math.min(left - px, (left - px) * p.scale) + p.x);
-        top = Math.floor(py + Math.min(top - py, (top - py) * p.scale) + p.y);
-    }
     left += x - 1; top += y - 1; right += x + 1; bottom += y + 1;
     assert(left >= 0 && top >= 0 && right <= 800 && bottom <= 480, name + ' outside the slot ' + [left,top,right,bottom]);
     assert(bottom <= 286 || left > 397, name + ' reaches the KOMBI rows ' + [left,top,right,bottom]);
@@ -50,6 +43,14 @@ function check(name, box, image) {
     }
     samples++;
 }
+// The moving layers, at both ends of what moves them (they go straight).
+for (const [name, r, ends] of [['first', Overlay.FIRST, [[-21, -43, .75], [0, 0, 1]]], ['second', Overlay.SECOND, [[-21 * .75, -43 * .75, .75], [0, 0, 1], [21, 42.75, 4 / 3]]],
+    ['left', Overlay.LEFT, [[0, 0, 1]]], ['right', Overlay.RIGHT, [[0, 0, 1]]], ['distance', Overlay.DIST, [[0, 0, 1]]]])
+    for (const [dx, dy, k] of ends) {
+        const l = r.x + (r.px || 0) * (1 - k) + dx, t = r.y + (r.py || 0) * (1 - k) + dy;
+        assert(l >= 0 && t >= 0 && l + r.w * k <= 800 && t + r.h * k <= 286, name + ' ' + [l, t, l + r.w * k, t + r.h * k]);
+        samples++;
+    }
 const turns = [{ kind: 'destination', flag: true }];
 for (const dir of ['LEFT', 'STRAIGHT_ON', 'SLIGHT_RIGHT', 'SLIGHT_LEFT', 'RIGHT', 'UTURN_LEFT', 'UTURN_RIGHT',
     'HARD_LEFT', 'HARD_RIGHT', 'NONE']) turns.push({ kind: 'turn', dir });

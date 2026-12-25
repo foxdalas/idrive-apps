@@ -17,10 +17,9 @@ const TURNS = 8 + 800 * 72 * 4;
 const LANES = TURNS + 30 * 52 * 52;
 const ROAD = LANES + 13 * 32 * 32;
 const NUMBERS = ROAD + 501 * 12 + 61702;
-// G65 tokens: recommended lanes and text, not recommended lanes, secondary text.
+// G65 tokens: recommended lanes and text, not recommended lanes.
 const WHITE = token('contentcolors_navigation_laneguiding_recommended'),
-    DIM = token('contentcolors_navigation_laneguiding_notrecommended'),
-    SECONDARY = token('textcolors_secondary');
+    DIM = token('contentcolors_navigation_laneguiding_notrecommended');
 const LANE = { STRAIGHT_ON: 0, LEFT: 1, SLIGHT_LEFT: 2, RIGHT: 3, SLIGHT_RIGHT: 4 };
 const bytes = (cv) => Buffer.from(cv.d.buffer, cv.d.byteOffset, cv.d.byteLength);
 
@@ -177,7 +176,7 @@ class Art030 {
     // the car to a place, and three dots, the beat-th one lit. No words:
     // the app cannot read the car's language.
     calculating(beat) {
-        const g = G65.get(), cv = new Canvas(G65.TURN.w, G65.TURN.h), P = G65.PRIMARY;
+        const { cv, past } = G65.panelCanvas(1), P = G65.PRIMARY;
         const route = (c, cx, cy) => {
             const pts = [];
             for (let i = 0; i <= 24; ++i) {
@@ -188,33 +187,42 @@ class Art030 {
             c.circle(cx - 11, cy + 16, 5, WHITE);
             c.arc(cx + 11, cy - 16, 4, 7.5, 0, 360, WHITE);
         };
-        G65.maneuverPanel(cv, g, { kind: 'calculating' }, P.x, P.y, 1, '', '', WHITE, route);
-        for (let i = 0; i < 3; ++i) cv.circle(P.x + 74 + i * 26, P.y + P.h / 2, 6, i === beat ? WHITE : DIM);
-        return bytes(cv);
+        G65.maneuverPanel(cv, G65.get(), { kind: 'calculating' }, past, past, 1, '', '', WHITE, route);
+        for (let i = 0; i < 3; ++i) cv.circle(past + 74 + i * 26, past + P.h / 2, 6, i === beat ? WHITE : DIM);
+        return cv;
     }
 
-    // ManeuverPanelView: the primary panel and, for a confirmed second
-    // manoeuvre of BMW's guidance, the secondary panel at 0.75 (g65030.js).
-    turn(m, street) {
-        if (m.kind === 'calculating') return this.calculating(m.beat);
-        const g = G65.get(), cv = new Canvas(G65.TURN.w, G65.TURN.h);
-        const ink = m.phase === 'PREANNOUNCEMENT' ? SECONDARY : WHITE;
-        const own = (t, colour) => (c, cx, cy, k) =>
-            arrows.drawArrow(c, t, cx, cy, (t.kind === 'roundabout' ? .76 : .63) * k, colour, DIM, this);
+    // ManeuverPanelView's two panels, each a picture of its own: the first
+    // manoeuvre's (302 x 81, the panel at (8,8)) and, for a confirmed
+    // second one, its panel at 0.75 (227 x 61, at (6,6)); second: null.
+    panels(m, street) {
+        if (m.kind === 'calculating') return { first: this.calculating(m.beat), second: null };
+        const one = (t, scale, line1, line2, text) => {
+            const { cv, past } = G65.panelCanvas(scale);
+            G65.maneuverPanel(cv, G65.get(), t, past, past, scale, line1, line2, WHITE, (c, cx, cy, k) =>
+                arrows.drawArrow(c, t, cx, cy, (t.kind === 'roundabout' ? .76 : .63) * k, WHITE, DIM, this), text);
+            return cv;
+        };
+        const road = (t) => street !== false && t.road || '';
+        const lines = (number, unit, name) => (number ? [[number, unit], name] : [name, '']);
+        const own = (t) => (t.dist != null && t.dist !== '' && t.unit ? String(t.dist) : '');
+        const first = one(m, 1, ...lines(own(m), m.unit, road(m)));
         const next = m.then && !m.then.unreliable && m.then.kind !== 'follow' ? m.then : null;
-        if (next) {
-            // Its distance: the measured gap to it when the distances to the
-            // destination give one, otherwise its own distance as navigation
-            // formats it; blank only when there is neither.
-            const gap = next.gap, own2 = next.dist != null && next.dist !== '' && next.unit ? [String(next.dist), next.unit] : '';
-            const label = Number.isFinite(gap) && gap >= 1 ? gapLabel(gap, m.unit, m.uk) : own2;
-            G65.maneuverPanel(cv, g, next, G65.SECONDARY_AT.x, G65.SECONDARY_AT.y, G65.SECONDARY_AT.scale,
-                label, '', WHITE, own(next, WHITE), SECONDARY);
-        }
-        const number = m.dist != null && m.unit ? String(m.dist) : '';
-        const road = street !== false && m.road || '';
-        G65.maneuverPanel(cv, g, m, G65.PRIMARY.x, G65.PRIMARY.y, 1,
-            number ? [number, m.unit] : road, number ? road : '', ink, own(m, ink));
+        if (!next) return { first, second: null };
+        // Its distance as navigation formats it; without one, the measured
+        // gap to it, when the distances to the destination give it.
+        const gap = own(next) ? '' : Number.isFinite(next.gap) && next.gap >= 1 ? gapLabel(next.gap, m.unit, m.uk) : '';
+        const label = gap ? [gap, road(next)] : lines(own(next), next.unit, road(next));
+        return { first, second: one(next, G65.SECONDARY_AT.scale, label[0], label[1], G65.SECOND) };
+    }
+
+    // Both at rest in the turn layer, for a renderer that cannot move them
+    // (overlay030.js) and for the preview.
+    turn(m, street) {
+        const cv = new Canvas(G65.TURN.w, G65.TURN.h), { first, second } = this.panels(m, street);
+        const past = G65.overshoot(G65.BLUR.panel), k = G65.SECONDARY_AT.scale;
+        if (second) cv.blit(second, G65.SECONDARY_AT.x - past * k, G65.SECONDARY_AT.y - past * k);
+        cv.blit(first, G65.PRIMARY.x - past, G65.PRIMARY.y - past);
         return bytes(cv);
     }
 

@@ -52,6 +52,30 @@ for (const at of [old, old - 5000, source]) {
     assert.strictEqual(input.generic, false, 'a replay clears no warning');
 }
 assert.strictEqual(feed(reduced, 80), true);
+// Nothing but a valid frame newer than the warning ends it, whatever comes
+// and however fast: late full frames, one batch of them, one with no time.
+const warnedAt = source + 80;
+feed(warning, 80);
+const since = clock.now;
+const stands = (why) => { tick(); assert.deepStrictEqual([input.cut, input.on, t.status], [true, false, 'warning'], why); };
+for (let i = 0; i < 20; ++i) { t.push(scene(warnedAt - 3000 + 80 * i)); tick(80); stands('late full frames'); }
+for (let i = 0; i < 20; ++i) t.push(scene(warnedAt - 1520 + 80 * i));
+stands('a batch in one tick, up to the warning itself');
+t.push({ displayState: 2 }); stands('no time');
+t.push({ displayState: 1, sourceTimeStamp: time(warnedAt + 40) }); stands('newer, not valid');
+t.expired(); stands('the renderer dropped the road');
+quiet(3000); stands('silence');
+source = warnedAt + clock.now - since;   // the source ran on meanwhile
+t.push(scene(source += 80)); tick(80);
+assert.strictEqual(input.cut, false, 'a newer valid frame');
+for (let i = 0; i < 40 && !input.road; ++i) { t.push(scene(source += 80)); tick(80); }
+assert(input.road, 'and the road is back');
+feed(warning, 80);
+t.clear('down');
+t.push(reduced(500)); tick();
+assert.deepStrictEqual([input.cut, input.generic], [false, true], 'a new provider, a new clock');
+t.clear('down');
+assert.strictEqual(feed(reduced, 80), true);
 // Frames without a time of their own say nothing, and the log says so.
 quiet(1200);
 t.push({ displayState: 2 }); tick();

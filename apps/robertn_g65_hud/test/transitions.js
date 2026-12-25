@@ -4,7 +4,8 @@
 // translation of the layout, not registration on a physical windshield.
 const assert = require('assert');
 const { TURN, ROW, laneStrip } = require('../package/javascript/context030');
-const { ENTER, LANES_IN, pose, step, tracks, opacity } = require('../package/javascript/motion030');
+const { step } = require('../package/javascript/motion030');
+const Overlay = require('../package/javascript/overlay030');
 const { Tracker } = require('../package/javascript/nav');
 const { Art030 } = require('../package/javascript/art030');
 const { reply } = require('./events030');
@@ -12,21 +13,10 @@ const { reply } = require('./events030');
 function geometry() {
     // The G65 frame unscaled at (0,46): the primary panel at (487,161)
     // (G65 (487,115)), the pivot of its entrance; the lane row from (513,244).
-    assert.deepStrictEqual([TURN.x + TURN.px, TURN.y + TURN.py], [487, 161]);
+    assert.deepStrictEqual([Overlay.FIRST.x + Overlay.FIRST.px, Overlay.FIRST.y + Overlay.FIRST.py], [487, 161]);
+    assert.deepStrictEqual([Overlay.SECOND.x + Overlay.SECOND.px, Overlay.SECOND.y + Overlay.SECOND.py], [466, 118]);
     assert.deepStrictEqual([ROW.x, ROW.y, ROW.w, ROW.h], [512, 243, 288, 58]);
-    assert.deepStrictEqual([ENTER, LANES_IN], [500, 1000]);
-    assert.deepStrictEqual(pose(0), { x: -21, y: -43, scale: .75, alpha: 0 });
-    assert.deepStrictEqual(pose(250), { x: -10.5, y: -21.5, scale: .875, alpha: .5 });
-    assert.deepStrictEqual(pose(500), { x: 0, y: 0, scale: 1, alpha: 1 });
-    assert.deepStrictEqual(pose(501), pose(500));
-    assert.deepStrictEqual(tracks().map((t) => t.keys), [
-        [[0, -21, -43, 0], [500, 0, 0, 0]], [[0, .75, .75, 1], [500, 1, 1, 1]]
-    ]);
-    for (let t = 0; t <= 1200; t += 50) {
-        for (const ms of [ENTER, LANES_IN]) {
-            assert(Math.abs(opacity(t, ms) - Math.min(1, t / ms)) < 1 / 255);
-        }
-    }
+    assert.deepStrictEqual([Overlay.PANEL_MS, Overlay.ROW_IN, Overlay.ROW_OUT, Overlay.BEND_MS], [500, 1000, 500, 500]);
     const art = new Art030();
     assert.strictEqual(laneStrip(art, null), null);
     const strip = laneStrip(art, { lanes: Array.from({ length: 7 }, () => ({ hi: true, follow: 'LEFT' })) });
@@ -97,4 +87,4 @@ function labels(provider) {
 geometry();
 labels('carplay');
 labels('androidauto');
-console.log('PASS sHUD geometry, timed poses, lane offsets, 3 km road labels, projected step changes and resets');
+console.log('PASS sHUD geometry, lane offsets, 3 km road labels, projected step changes and resets');

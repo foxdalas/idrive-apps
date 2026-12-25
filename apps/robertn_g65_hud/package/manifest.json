@@ -222,6 +222,14 @@
         "linksFrame"
       ]
     },
+    "de.bmw.dass.GapVehicleAhead": {
+      "instances": "1",
+      "attributes": {
+        "GapVehicleDrivingAhead": "s",
+        "DataFrontVehicle": "s",
+        "DataFrontVehicleExtended": "s"
+      }
+    },
     "de.bmw.dass.driverassistanceapplications.TrafficSignDisplayControl": {
       "instances": "1",
       "attributes": {

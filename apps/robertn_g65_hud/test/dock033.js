@@ -38,10 +38,9 @@ assert.strictEqual(DOCK.y, require('../package/javascript/frame030').G65_FRAME.y
 const writes = () => h.ops.filter((o) => o[0] === 'pixels' && o[1] === dock.ref).length;
 for (let i = 0; i < 20; ++i) h.tick();
 assert.strictEqual(writes(), 1, 'drawn once');
-// SHUD's setVisible jumps to its target: no fade, while the turn enters.
+// SHUD's setVisible jumps to its target: no fade.
 const fades = h.ops.filter((o) => o[0] === 'opacity' && o[1] === dock.ref).map((o) => o[2]);
 assert(fades.every((v) => v === 1 || v === motion.MIN), 'no fade: ' + fades.join());
-assert(h.ops.some((o) => o[0] === 'opacity' && o[1] === turn.ref && o[2] > 0 && o[2] < 1), 'the turn itself fades in');
 assert.strictEqual(dock.alpha, 1);
 h.nav.show = null;
 for (let i = 0; i < 60; ++i) h.tick();

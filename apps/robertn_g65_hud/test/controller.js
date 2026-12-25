@@ -36,8 +36,8 @@ async function run() {
     assert.strictEqual(Object.keys(saved).length, 17);
     assert.strictEqual(s.get('overStock'), true, 'stand over BMW HUD content by default');
     assert.strictEqual(s.get('calls'), true, 'calls on the HUD by default');
-    // New lane and ACC elements start on; the uncalibrated lane marker starts off.
-    assert.deepStrictEqual([saved.laneBargraph, saved.laneSecondRow, saved.accStatus, saved.laneCcp], [true, true, true, false]);
+    // As the G65: the bar and the own-lane arrow, no lanes of the next junction.
+    assert.deepStrictEqual([saved.laneBargraph, saved.laneSecondRow, saved.accStatus, saved.laneCcp], [true, false, true, true]);
     assert(new Settings(SPEC.settings).get('projection'), 'driver can enable again');
     assert.strictEqual(await main(sdk), undefined);
     assert.strictEqual(initialized, 0);

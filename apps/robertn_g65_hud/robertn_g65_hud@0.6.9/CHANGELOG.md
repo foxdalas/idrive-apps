@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## 0.6.9
+
+Fixed: the 3D road and the moving turn panels could disappear until the
+app was started again. When the app stood still for half a second, the
+renderer hid the 3D scene, as it should, and refused what was sent until
+the app had caught up; the app took those refusals for a defect and gave
+up on both. In a drive on 25 Dec 2026 the panels went at the start of a
+route and the road ten seconds later, for the rest of the drive. Now both
+come back on their own within seconds. Another failure of the road, the
+panels or the dock row is tried again too, up to three times in a row.
+
+The app also stands still for the renderer less often: it reports before it
+draws a turn's pictures, not after, and while it makes the 3D scene.
+
+The renderer's log now says whether the 3D scene and the moving panels are
+up. Not yet tested on a car.
+
 ## 0.6.8
 
 **Record road data** now also records two things the car may know and this

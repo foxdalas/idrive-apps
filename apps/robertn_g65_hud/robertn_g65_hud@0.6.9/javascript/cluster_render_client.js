@@ -161,6 +161,8 @@ class ClusterRender extends EventEmitter {
         this.expiredEpoch = null;
         this.renewed = 0;
         this.unrenewed = 0;
+        // Sheet binds refused while a lapse waited for its answer, by ref.
+        this.unbound = new Map();
         this._refreshing(false);
         this.inbuf = Buffer.alloc(0);
     }
@@ -234,11 +236,16 @@ class ClusterRender extends EventEmitter {
                 else if (ev.ev === 'error') {
                     if (ev.op === 'part_set') this._partSetRefused(ev);
                     // Refused only because the lease lapsed: the scene is
-                    // made again once it is answered, not a failure.
-                    if (!LAPSED.test(ev.reason || '')) this.emit(owner + '_refused', ev.op, ev.ref, ev.reason);
+                    // made again once it is answered, not a failure. So is
+                    // whatever else is refused until then: a layer refused
+                    // for the lapse leaves the rest of what was sent for it
+                    // "no such layer" on a renderer before 0.11.15 (the drive
+                    // of 25 Dec 2026, 16:20:48).
+                    if (this.expiredEpoch === null && !LAPSED.test(ev.reason || '')) this.emit(owner + '_refused', ev.op, ev.ref, ev.reason);
                 }
             } else if (ev && this.layers.has(ev.ref)) {
                 if (ev.ev === 'layer') this.emit('layer', ev.ref, ev.state, ev.reason);
+                else if (ev.ev === 'error' && LAPSED.test(ev.reason || '')) this._rebind(ev.ref);
                 else if (ev.ev === 'error') this.emit('refused', ev.op, ev.ref, ev.reason);
                 else if (ev.ev === 'hud_context_expired' || ev.ev === 'hud_test_expired') {
                     this.layers.delete(ev.ref);
@@ -268,6 +275,24 @@ class ClusterRender extends EventEmitter {
             this.unrenewed = 0;
             if (!sock.write(REFRESH)) this.blocked = true;
         }
+    }
+    // What this turn has written so far leaves now: a heartbeat must not
+    // wait for the pictures drawn after it in the same tick.
+    flush() {
+        const sock = this.corked;
+        if (!sock) return;
+        this.corked = null;
+        if (!sock.destroyed) sock.uncork();
+    }
+    // The 3D lease renewed from within long work: between the parts of a
+    // tick, and between the steps a scene is made in.
+    renew() {
+        const now = Date.now();
+        if (!(this.lease > 0) || this.expiredEpoch !== null || !this.sock || this.sock.destroyed ||
+            now - this.renewed < REFRESH_MS / 2 || this.backlog() > ALIVE_BACKLOG) return;
+        this.renewed = now;
+        this._write(REFRESH);
+        this.flush();
     }
     _send(obj) {
         if (!this.sock || this.sock.destroyed) return;
@@ -344,6 +369,7 @@ class ClusterRender extends EventEmitter {
         if (discard && this.caps.scene_discard === 1) m.discard = 1;
         this._send(m);
         if (this.expiredEpoch === epoch) this.expiredEpoch = null;
+        for (const ref of Array.from(this.unbound.keys())) this._rebind(ref);
         return true;
     }
     // A JSON message, or a binary one (type byte and body), in order with
@@ -513,7 +539,20 @@ class ClusterRender extends EventEmitter {
         return ref;
     }
     setSprite(ref, o) { if (this.layers.has(ref)) this._send(Object.assign({ op: 'set', ref }, o)); }
-    bindSheet(ref, sampler, sheet) { this._send({ op: 'bind', ref, sampler, asset: sheet }); }
+    bindSheet(ref, sampler, sheet) {
+        const l = this.layers.get(ref), m = { op: 'bind', ref, sampler, asset: sheet };
+        if (l) l.bind = m;
+        this._send(m);
+    }
+    // A renderer before 0.11.15 refuses every bind while the 3D lease has
+    // lapsed, a flat layer's too: sent again once the lapse is answered.
+    _rebind(ref) {
+        const l = this.layers.get(ref);
+        this.unbound.delete(ref);
+        if (!l || !l.bind) return;
+        if (this.expiredEpoch !== null) this.unbound.set(ref, true);
+        else this._send(l.bind);
+    }
     uniform(ref, name, type, v) {
         if (!this.layers.has(ref)) return;
         const m = { op: 'uniform', ref, name, v: v.join(' ') };

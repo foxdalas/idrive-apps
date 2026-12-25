@@ -32,6 +32,12 @@ const FROM = { x: -21, y: -43, scale: .75 }, TO = { x: 28, y: 57, scale: 4 / 3 }
 // A panel's layer that is not on the display this long after it was asked
 // for: the renderer cannot show it, the turn is drawn as an image.
 const LATE_MS = 1000;
+// After a failure the images stand in for this long; the third in a row
+// stays until the renderer connects again. A minute without one starts over.
+const AGAIN_MS = 5000, FAIL_TRIES = 3, HEALTHY_MS = 60000;
+// The app did not run for this long: what the renderer said meanwhile is
+// not read yet.
+const GAP_MS = 250;
 // Pixels wait while the socket is full, commands do not. So nothing is
 // shown from a cell of the sheet whose pixels still wait, and what is up is
 // kept for this long only: then the old picture goes, not to stand there
@@ -260,7 +266,9 @@ class Overlay {
     reset() {
         this.layers = [];
         this.sheet = 0;
-        this.failed = null;
+        this.failed = this.failedAt = null;
+        this.fails = 0;
+        this.lateAt = null;
         this.held = false;
         this.first = this.second = this.row = this.left = this.right = this.distance = null;
         this._forget();
@@ -313,6 +321,8 @@ class Overlay {
     fail(reason) {
         if (this.failed) return;
         this.failed = reason;
+        this.failedAt = null;
+        this.fails++;
         this.log.warn('2D overlays drawn as images, without their animations: ' + reason);
         this.clear();
     }
@@ -514,10 +524,13 @@ class Overlay {
     // The socket has room again: what waited for its pixels goes on.
     drained(now) { this._start(now); }
     _late(now) {
+        // The app stood still: the display's word may be waiting unread.
+        const gap = this.lateAt !== null && now - this.lateAt >= GAP_MS;
+        this.lateAt = now;
         for (const p of [this.first, this.second])
             if (p.next && p.next.to >= 0) {
                 // Counted from the grant: before it nothing is on the display.
-                if (!this.granted || this._stale(p.slots[p.next.to])) p.next.at = now;
+                if (gap || !this.granted || this._stale(p.slots[p.next.to])) p.next.at = now;
                 else if (now - p.next.at > LATE_MS) return this.fail('a panel was not shown in ' + LATE_MS + ' ms');
             }
     }
@@ -640,8 +653,24 @@ class Overlay {
         else { s.leaving = true; s.fade(0, BEND_MS, now); }
     }
     tick(now) {
+        this._healthy(now);
         for (const s of this.layers) s.tick(now);
         this._start(now);
+    }
+    // When it failed, and a minute made again without another: starts over.
+    _healthy(now) {
+        if (!this.fails) return;
+        if (this.failedAt === null) this.failedAt = now;
+        if (!this.failed && now - this.failedAt >= HEALTHY_MS) this.fails = 0;
+    }
+    // Failed: able again after a while. Asked only where the picture
+    // changes anyway (a new step, or none shown), so that the image on the
+    // display never blinks for it.
+    again(now) {
+        if (!this.failed || this.failedAt === null || this.fails >= FAIL_TRIES || now - this.failedAt < AGAIN_MS * this.fails) return;
+        this.failed = null;
+        this.failedAt = now;
+        this.log.warn('2D overlays made again (' + this.fails + ' of ' + FAIL_TRIES + ')');
     }
     // The first panel is on the display and not transparent.
     get visible() { const s = this.first && this.first.now; return !!(s && !this.held && !this.resuming && !s.blank && s.shown); }

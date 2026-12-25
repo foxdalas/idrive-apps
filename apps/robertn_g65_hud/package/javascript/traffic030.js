@@ -5,6 +5,7 @@
 // tracks that persist after a detection is gone. Motion beyond the newest
 // sample is bounded to DRY_MS and fades from its first millisecond.
 const { states, assist, longitudinal, relativeSpeed } = require('./assistance030');
+const { Takeover } = require('./takeover030');
 const FRESH_MS = 300;
 // SichtAbsicht's Y (centerY, positionY) grows to the left: 1 as the road
 // frame of the scene has it. On the drive of 25 Dec 2026 the ego lane's
@@ -52,6 +53,16 @@ function assistanceWarning(ego) {
     return (lsa && (warns(lsa.laneMarkingDisplayLeft) || warns(lsa.laneMarkingDisplayRight))) ||
         (acc && (acc.accState === 3 || acc.accState === 'TAKE_OVER_REQUEST' ||
             acc.followingState === 4 || acc.followingState === 'TAKE_OVER_REQUEST'));
+}
+// Whether the car asks the driver to take over, in either field and whatever
+// the frame is for: true, false, null when it says nothing of ACC at all,
+// undefined when it cannot be read.
+function takeoverOf(s) {
+    const ego = s && s.egoVehicle;
+    if (!ego || typeof ego !== 'object') return undefined;
+    if (ego.accState === undefined || ego.accState === null) return null;
+    const { acc, follow } = states(ego);
+    return acc === 3 || follow === 4 ? true : acc < 0 || follow < 0 ? undefined : false;
 }
 function sceneFrame(s) {
     if (!s || typeof s !== 'object') return { status: 'invalid' };
@@ -183,6 +194,7 @@ class Traffic030 {
         this.unstamped = false;
         // A warning stands: { mark }, the newest source time when it came.
         this.warned = null;
+        this.asked = new Takeover((a, b) => a > b, (a, b) => a > b);
         // For the speed-cover test: a sample said the car moves (kept until
         // unlatch(), whatever clears the picture meanwhile), and when one
         // last said anything but a standstill.
@@ -196,7 +208,7 @@ class Traffic030 {
         // continuity check; a dry spell inside the buffer never clears.
         if (status === 'off' || status === 'down') this.recovering = false;
         else if (status === 'stale' || status === 'timing') this.recovering = true;
-        if (status === 'off' || status === 'down') this.warned = null;
+        if (status === 'off' || status === 'down') { this.warned = null; this.asked.clear(); }
         this.status = this.warned ? 'warning' : status;
         this.ego = null;
         this.samples = [];
@@ -210,6 +222,8 @@ class Traffic030 {
         if (status === 'off' || status === 'down') this.stamp = this.mark = null;
         this.withheldAt = null;
     }
+    /** The car asks the driver to take over. */
+    takeover() { return this.active && this.asked.on; }
     /** BMW withholds the road (reduced, or no lane it is sure of), and
      *  says so now: not a warning, an old frame or a feed that stopped. */
     withholds() {
@@ -235,6 +249,12 @@ class Traffic030 {
         // its clock again.
         const said = stampOf(scene), newer = said !== null && (this.mark === null || said > this.mark);
         if (newer) this.mark = said;
+        // A takeover request, before anything decides whether there is a
+        // road to draw: a hidden or reduced frame asks as well.
+        const request = takeoverOf(scene);
+        if (request === true) this.asked.ask(this.mark);
+        else if (request === undefined || said === null || frame.status === 'invalid') this.asked.broken();
+        else this.asked.release(said, now, request === false);
         // Noted before any freshness rule, and whether or not the frame has
         // a road to draw: motion counts however it came. It only ever
         // speaks against a standstill; one is granted elsewhere.

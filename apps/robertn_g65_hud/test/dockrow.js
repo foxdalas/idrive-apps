@@ -206,6 +206,8 @@ assert(ROW.x >= 0 && ROW.x + ROW.w <= 520);
     src.brake = 0;
     h.tick();
     drive(4);
+    assert(!hud.dockRow.layer, 'its numbers are looked at first');
+    drive(6);
     assert(hud.dockRow.layer);
     // The road's own warnings too.
     src.traffic.status = 'warning';
@@ -233,6 +235,16 @@ assert(ROW.x >= 0 && ROW.x + ROW.w <= 520);
         xcc(false); xcc(false);
         drive(10);   // its numbers are checked again first
         assert(hud.dockRow.layer && hud.drive3d.built, 'and back');
+    }
+    // A short one: nothing from before it, and nothing for 300 ms.
+    for (const ms of [50, 100, 150]) {
+        xcc(true); h.tick(1);
+        assert(!hud.dockRow.layer);
+        drive(ms / 50);
+        xcc(false);
+        const from = h.clock.now;
+        for (let i = 0; !hud.dockRow.layer && i < 40; ++i) drive(1);
+        assert(hud.dockRow.layer && h.clock.now - from >= 300 && h.clock.now - from <= 450, ms + ': back after ' + (h.clock.now - from));
     }
     h.nav.show = null;
     for (let i = 0; i < 60; ++i) drive(1);

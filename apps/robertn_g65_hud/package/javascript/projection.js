@@ -62,8 +62,8 @@ function decision(hud) {
     if (block) return { state: block };
     if (hud.claimBy) return { state: 'busy' };
     // The car asks the driver to take over: nothing of ours at all. Not in
-    // block(), which would end the subscription that says when it is over.
-    if (hud.sources.dock && hud.sources.dock.warning()) return { state: 'warning' };
+    // block(), which would end the subscriptions that say when it is over.
+    if (hud.sources.takeover && hud.sources.takeover()) return { state: 'warning' };
     const nav = hud.directions;
     const mode = hud.setting('navDirections');
     let road = hud.setting('roadView') && hud.sources.traffic.view(hud.setting('motion'), true) || null;
@@ -447,6 +447,7 @@ class Projection {
                     this.pictures.has('turn') && this.pictures.get('turn').shown)
                     this.resumeRoute = { epoch:old.turn.routeEpoch, source:old.turn.src, phone:old.turn.projected };
                 this._event('mode.' + p.state);
+                if (old.state === 'warning' && this.sources.dock) this.sources.dock.settle();
                 if (!this.held && old.state === 'turn' && SOFT.includes(p.state) && this.setting('projection') &&
                     this.pictures.has('turn') && this.pictures.get('turn').shown) {
                     this.held = { at:now, epoch:old.turn.routeEpoch, source:old.turn.src, phone:old.turn.projected,

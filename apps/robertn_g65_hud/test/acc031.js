@@ -85,6 +85,39 @@ for (const [a, f] of [['TAKE_OVER_REQUEST', 'NOT_FOLLOWING'], ['ACTIVE', 'TAKE_O
     assert.strictEqual(t.view(false), null, a + '/' + f);
     assert.strictEqual(t.status, 'warning', a + '/' + f);
 }
+// It stands until the car takes it back, whatever the frame shows.
+{
+    const T = require('../package/javascript/takeover030');
+    const make = () => { const x = new Traffic030(() => now); x.enable(true); return x; };
+    const say = (x, at, a, f, change) => { const o = frame(at, a, f, 'TWO_STEPS'); if (change) change(o); x.push(o); };
+    const HIDDEN = (o) => { o.displayState = 'DO_NOT_DISPLAY'; }, REDUCED = (o) => { o.displayState = 2; };
+    const SILENT = (o) => { delete o.egoVehicle.accState; }, STUCK = (o) => { o.sourceTimeStamp = null; };
+    for (const show of [null, HIDDEN, REDUCED]) for (const [a, f] of [[3, 0], ['ACTIVE', 'TAKE_OVER_REQUEST'], ['TAKE_OVER_REQUEST', 'FOLLOWING'], [1, 4]]) {
+        const x = make(), t0 = now;
+        say(x, t0, 1, 0); assert.strictEqual(x.takeover(), false);
+        say(x, t0 + 50, a, f, show);
+        assert.strictEqual(x.takeover(), true, a + '/' + f);
+        say(x, t0, 1, 0); say(x, t0 + 50, 1, 0); say(x, t0 + 100, 1, 0, STUCK); say(x, t0 + 150, 9, 0); say(x, t0 + 200, 1, 0, SILENT);
+        x.push(null); x.push({ displayState: 2 });
+        assert.strictEqual(x.takeover(), true, 'late, repeated, no time, unreadable, silent');
+        say(x, t0 + 250, 4, 0, show);
+        assert.strictEqual(x.takeover(), false, 'taken back');
+    }
+    // A clock set back, or no word of ACC any more: a long run ends it.
+    for (const [from, change] of [[-60000, null], [50, SILENT]]) {
+        const x = make(), t0 = now + 100000;
+        say(x, t0, 3, 0);
+        for (let i = 1; i < T.CLEAR_RUN; ++i) { now += 50; say(x, t0 + from + i * 50, 4, 0, change); }
+        assert.strictEqual(x.takeover(), true);
+        now += 50; say(x, t0 + from, 9, 0);
+        for (let i = 1; i < T.CLEAR_RUN; ++i) { now += 50; say(x, t0 + from + 10000 + i * 50, 4, 0, change); }
+        assert.strictEqual(x.takeover(), true, 'interrupted: from the start');
+        now += 50; say(x, t0 + from + 10000 + T.CLEAR_RUN * 50, 4, 0, change);
+        assert.strictEqual(x.takeover(), false);
+        say(x, t0 + 20000, 3, 0); x.clear('down');
+        assert.strictEqual(x.takeover(), false, 'the source went away');
+    }
+}
 // A late frame (lease expired) keeps no ACC state.
 const u = new Traffic030(() => now, { playout: 100 });
 u.enable(true);
@@ -134,6 +167,12 @@ Traffic030.SHOW_HELD = false;
     push('TAKE_OVER_REQUEST', 'NOT_FOLLOWING');
     assert.strictEqual(src.traffic.road, null);
     assert.strictEqual(ticks, s2 + 1, 'a takeover request withdraws the road at once');
+    // With a lane warning up already it still ticks at once.
+    push('ACTIVE', 'NOT_FOLLOWING');
+    src.view030.warning = () => true;
+    const s3 = ticks;
+    push('TAKE_OVER_REQUEST', 'NOT_FOLLOWING');
+    assert.strictEqual(ticks, s3 + 1, 'the request ticks beside another warning');
     src.stop();
     ctx.cleanup();
     console.log('PASS ACC active, standby and override: consistent, confirmed, leased, withdrawn at once and switchable');

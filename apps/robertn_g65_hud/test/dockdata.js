@@ -4,7 +4,8 @@
 // it names; anything missing, old, repeated, invalid or contradicting is
 // nothing. And no number of them in a log.
 const assert = require('assert');
-const { DockData030, CLEAR_RUN, LEASE, STALL_MS, SETTLE_MS } = require('../package/javascript/dockdata030');
+const { CLEAR_RUN } = require('../package/javascript/takeover030');
+const { DockData030, LEASE, STALL_MS, SETTLE_MS } = require('../package/javascript/dockdata030');
 
 const speed = (counter, value, unit) => ({ length: 1, counter, dataID: 1, cRC: 0, displayedValueSpeed: value, unitSpeed: unit === undefined ? 0 : unit });
 const cruise = (counter, over, x, r) => Object.assign({ counter, invalidFlag: 0, activeFuncLongitudinal: 1, valueRequestedSpeed: 120,
@@ -188,6 +189,19 @@ for (const k of [2, 3, 4, 7]) {
     let n = 0;
     while (r.d.warning() && n < 500) { r.now += 50; at(n++); }
     assert(n >= CLEAR_RUN && n < CLEAR_RUN + 5, 'after ' + n);
+    // Any interruption starts that count over; the request keeps its mark.
+    for (const spoil of [(c) => at(c, { invalidFlag: 1 }), (c) => at(c, { StatusSLA: 255 }), () => r.h.cruise(null), () => { r.now += 1100; }]) {
+        r.d.clear(['cruise']);
+        at(5000); at(5001); at(5002, {}, ask);
+        let c = 0;
+        for (let round = 0; round < 6; ++round) {
+            for (let i = 0; i < CLEAR_RUN - 5; ++i) { r.now += 30; at(c++); }
+            spoil(c++);
+            assert.strictEqual(r.d.warning(), true, 'interrupted, round ' + round);
+        }
+        for (let i = 0; i < CLEAR_RUN + 5; ++i) { r.now += 30; at(c++); }
+        assert.strictEqual(r.d.warning(), false);
+    }
     // Its own request, after two restarts, does not wait for its numbers.
     r.d.clear(['cruise']);
     for (const from of [9000, 6000, 3000]) for (let i = 0; i < 20; ++i) { r.now += 50; at(from + i); }

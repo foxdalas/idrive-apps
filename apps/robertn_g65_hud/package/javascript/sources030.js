@@ -306,6 +306,8 @@ class Sources030 {
     }
     // The car asks the driver to take over, or warns of leaving the lane.
     assistWarning() { return this.view030.warning() || this.dock.warning(); }
+    // The car asks the driver to take over: nothing of ours is shown.
+    takeover() { return this.traffic.takeover() || this.dock.warning(); }
     // Any source said the car moves since the last unlatch().
     moved() { return this.rolled || this.traffic.moved; }
     unlatch() { this.rolled = this.traffic.moved = false; }
@@ -320,12 +322,12 @@ class Sources030 {
             // the speed-cover test rests on, or an assistant's takeover
             // warning that begins, ticks at once.
             if (periodic) {
-                const had = this.traffic.road, stood = this.traffic.standing(), warned = this.assistWarning();
+                const had = this.traffic.road, stood = this.traffic.standing(), warned = this.assistWarning(), asked = this.takeover();
                 const rested = !!this.unwatchDirection && this.rest() === 'standing', moved = this.moved();
                 fn(v);
                 if (withdrawn(had, this.traffic.road) || (stood && !this.traffic.standing()) ||
                     (rested && this.rest() !== 'standing') || (this.unwatchDirection && !moved && this.moved()) ||
-                    (!warned && this.assistWarning())) this.changed();
+                    (!warned && this.assistWarning()) || (!asked && this.takeover())) this.changed();
                 return;
             }
             // A repeated notification that changes nothing the HUD decides

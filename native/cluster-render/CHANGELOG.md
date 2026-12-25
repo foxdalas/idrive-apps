@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.18
+
 Less work for the same picture, on a head unit short of CPU:
 - a block of the map made from the same pixels as the one beside it is no
   longer packed again. Packing is the largest cost while the map moves. A

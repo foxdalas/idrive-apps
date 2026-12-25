@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.14
+
 Fixed: a vehicle could keep its old shape in the 3D scene when the car
 named it twice within a second, for example first a car and then a lorry.
 

@@ -9605,5 +9605,82 @@
     ]
    }
   }
+ },
+ "de.bmw.dass.driverassistanceapplications.StatusDisplayXADAndSpeed": {
+  "instances": [
+   "1"
+  ],
+  "members": {
+   "statusDisplaySpeed": {
+    "get": false,
+    "notify": true,
+    "id": 32769,
+    "groups": [
+     1
+    ]
+   },
+   "statusDisplayXAD": {
+    "get": false,
+    "notify": true,
+    "id": 32770,
+    "groups": [
+     1
+    ]
+   }
+  }
+ },
+ "de.bmw.infotainment.navigation.navigationutils.NavigationUtils": {
+  "instances": [
+   "Main_Instance",
+   "Public_Instance"
+  ],
+  "members": {
+   "fbmLocations": {
+    "get": true,
+    "notify": true,
+    "id": 32769,
+    "groups": [
+     1
+    ]
+   },
+   "destinationHandover": {
+    "event": true,
+    "id": 32770,
+    "groups": [
+     2
+    ]
+   },
+   "destinationsHandover": {
+    "event": true,
+    "id": 32771,
+    "groups": [
+     3
+    ]
+   },
+   "registerFBMLocation": {
+    "method": true
+   },
+   "resolvePoiDetailResource": {
+    "method": true
+   },
+   "resolveResource": {
+    "method": true
+   },
+   "reverseGeocode": {
+    "method": true
+   },
+   "startDestinationHandover": {
+    "method": true
+   },
+   "startDestinationsHandover": {
+    "method": true
+   },
+   "transformGeolocation": {
+    "method": true
+   },
+   "tryBestMatch": {
+    "method": true
+   }
+  }
  }
 }

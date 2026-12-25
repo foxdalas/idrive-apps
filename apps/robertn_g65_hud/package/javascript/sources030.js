@@ -8,6 +8,7 @@ const VehicleState = require('./vehicle_state');
 const { Geometry, RoadShape } = require('./geometry030');
 const { Traffic030 } = require('./traffic030');
 const DV = require('./drivingview030');
+const Dock = require('./dockdata030');
 
 function value(frame, name) {
     const raw = frame && frame[name];
@@ -70,6 +71,7 @@ class Sources030 {
         this.changed = changed;
         this.traffic = new Traffic030(this.now);
         this.view030 = new DV.DrivingView030(this.now, ctx.log);
+        this.dock = new Dock.DockData030(this.now, ctx.log);
         this.vehicle = new VehicleState(ctx.log);
         this.mode = 'waiting-hud';
         this.fixed = null;
@@ -149,7 +151,8 @@ class Sources030 {
         }
     }
     // The speed limit the car's sign recognition displays, { value, unit }
-    // or null. Known only while recording, and drawn nowhere yet.
+    // or null. Known only while recording, and not what the
+    // speed row draws (dockdata030.js).
     speedLimit() { return this.geometry ? this.geometry.record.sign.current() : null; }
     // The newest valid shape, or null.
     shape() {
@@ -227,6 +230,22 @@ class Sources030 {
         // The street type: its own subscription, the recorder's, or none
         // once its rate guard tripped.
         this.street();
+    }
+    // The dock row's numbers (dockdata030.js), subscribed only while the
+    // row is wanted. The HUD tick samples them, nothing here ticks.
+    dockRow(enabled) {
+        const d = this.dock;
+        enabled = !!enabled;
+        if (enabled === d.active) return;
+        d.enable(enabled);
+        for (const f of this.unwatchDock || []) f();
+        this.unwatchDock = null;
+        if (!enabled) return;
+        const h = d.handlers(), { IFACE, FIELD } = Dock;
+        this.unwatchDock = [
+            this.watch(IFACE.speed, '1', { [FIELD.speed]: h.speed }, () => d.clear('speed'), true),
+            this.watch(IFACE.signs, '1', { [FIELD.cruise]: h.cruise, [FIELD.limit]: h.limit }, () => d.clear(['cruise', 'limit']), true)
+        ];
     }
     // chassis.SpeedAcceleration drivingDirection, watched only while a
     // speed-cover test wants it: the car's own confirmed standstill. With
@@ -332,6 +351,8 @@ class Sources030 {
         this.direction = null;
         this.unwatchView = this.unwatchStreet = null;
         this.view030.enable(false);
+        this.unwatchDock = null;
+        this.dock.enable(false);
         this.subs.splice(0).forEach((s) => s.shutdown());
     }
 }

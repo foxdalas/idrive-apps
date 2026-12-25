@@ -108,6 +108,53 @@ shown it can be covered too; the app's own call card then shows the call
 setting to give way to all BMW HUD content as before. The setting needs
 Cluster renderer with `over_stock` support; an older renderer ignores it.
 
+## Speed row (experimental)
+
+The G65's dock row: the speed with its unit, the set speed with its
+function's icon and the speed limit, in the G65's place, size, faces and
+colours. Off by default; it is on the classic list only (About → Classic
+list). **Do not rely on it.** No car has shown yet that it sends an app
+these numbers, and KOMBI draws its own speed right below, which stays: the
+row covers nothing and has nothing to do with the test below.
+
+The row is in x 180-520, y 236-286 of the 800 x 480 slot and KOMBI's speed
+starts at y 286. It shows only beside what the HUD draws anyway (a turn, a
+road, the position), never asks for the HUD itself, and goes with a BMW
+warning like everything else.
+
+| What | From | Shows only if |
+| --- | --- | --- |
+| Speed, unit | StatusDisplayXADAndSpeed `statusDisplaySpeed` | the unit is km/h or mph, the value is one, and the message counter moved within 0.6 s |
+| Set speed, icon | TrafficSignDisplayControl `displayDriverAssistanceLongitudinal` | the same within 1 s; the car says it shows one; it is certainly ACC or the speed limiter; no takeover is asked for; its unit flag agrees with the speed's unit |
+| Limit | TrafficSignDisplayControl `displaySpeedLimitAndNoPassingRestriction` | a plain European sign, no condition (rain, time, exit, trailer), sure, in the speed's unit; the same service's counter moved within 1 s |
+
+Anything else is an empty place, at once: missing, old, invalid, unknown or
+contradicting. The numbers need Cluster renderer's 3D lease, so they are
+gone within 0.5 s if the app itself stops, and nothing read after a stall of
+the app counts for 0.3 s. The app only subscribes to these fields; it reads
+or sets nothing else there. DisplayDataServer2 has the same numbers but
+nothing to tell an old one by, so it is not used.
+
+`displaySpeedLimit` may be the limit or an index of 5 km/h steps, where 20
+means 100. A value that is no multiple of five proves the index, and the
+app then shows no limit until it is started again; values below 30 count
+only once one of 30 or more has been seen.
+
+The status line says what is missing (`Speed row: limit no signal`), and the
+HUD log has `dockrow` events with the same. Neither ever holds a speed.
+
+Motion is the G65's and runs in the renderer: ACC fades in over 599 ms after
+467 ms and its gauge sweeps after 633 ms; a new set speed nudges 6 px up or
+down in 50 ms and returns in 300 ms, or shrinks to 0.9 and back when the
+limit assistant set it; the block and the sign fade out in 500 ms when the
+car says they are over. Different from the G65: which of these a change is
+comes from the number, as 030 does not say; cruise control without distance
+control and hill descent show nothing, as 030 does not name them clearly;
+no "LIMIT", repeal, error or US signs; and the row does not show without
+anything else on the HUD.
+
+The faces and icons are in `hud/dock030.bin`, baked by `tools/bake-dock.py`.
+
 ## Hide BMW speed (test)
 
 A test, not a feature. The setting is off whenever the app starts and is
@@ -375,9 +422,8 @@ Notes on what each can and cannot tell:
   sends it, whether only with ACC on, and the scale and zero of its
   numbers. The offline tools fit `sceneX` against `gapX` and count the
   seconds it had a car while the road view was withheld.
-- **Type 7.** Recorded only. `SpeedLimit030.current()` gives a limit for
-  a later version to draw (invalidFlag 0, a unit of km/h or mph, a value
-  of 1 to 254), and nothing calls it. Which raw values mean "no limit" is
+- **Type 7.** Recorded only. The Speed row reads the same field by its own,
+  stricter rules (`dockdata030.js`), whether or not this records. Which raw values mean "no limit" is
   not established.
 
 The recorder sends one record every 150 ms at the soonest, counts and
@@ -788,11 +834,14 @@ These counts do not measure optically visible changes or distinct cars.
 | `road reduced`, `road hidden` | BMW requested reduced display or withdrawal; on a route the generic lane follows a reduced one |
 | `route calculating`, `route ready` | The route card stands in for the first turn, and has gone |
 | `road warning` | A highlighted warning, lane warning or takeover request stopped the schematic |
+| `dockrow on`, `off`, `built`, `shown` | The Speed row was switched, made, and confirmed by the renderer |
+| `dockrow no-speed`, `no-cruise`, `no-limit` | That number is missing, old, invalid or unclear; never which number |
+| `dockrow lapsed`, `refused`, `error` | The row was taken down: the 3D lease ran out, the renderer refused a part, or it failed |
 | `renderer disconnected` | All app layers need a new connection and fresh decision |
 
 KOMBI owns the base HUD. The app can request the ordinary popup slot
-`0x323`. Vehicle speed, speed limit signs and factory alerts stay in
-BMW's scene. A reported grant of `0x01000400` in `0x323` cannot establish
+`0x323`. BMW's speed, speed limit signs and factory alerts stay in
+BMW's scene, also with the Speed row on. A reported grant of `0x01000400` in `0x323` cannot establish
 what was legible on the windshield. Full example scenes are available in
 the desktop gallery only and have no display connection.
 
@@ -821,7 +870,7 @@ perspective, vehicles, route carpet, ACC) is 3D, and so is ours: see
 
 | Element | G65 reference | High3 adaptation |
 | --- | --- | --- |
-| Primary panel | ManeuverPanelView at (487,115), 286 x 65: arrow at (7,7) 52 x 52, text from 65, 221 wide, line 2 at 28; soft blur background, no outline | Same place, size and tokens. The background is the G65's blur (core inset 20 px, a ramp of 28 px that reaches 8 px outside). The arrow is the G65 file for the manoeuvre (`maneuver/`, `_row` set, roundabouts by side and the nearest exit angle), baked at 52 px. Line 1 the distance (BMW Numerals UI 24/33) with its unit (BMW TN UI Medium 24/33, textcolors_unit); line 2 the street (BMW TN UI 22/30). Ours: the arrow dimmed to textcolors_secondary in the preannouncement, the line boxes laid out as Compose does with the fonts' hhea metrics, and a manoeuvre with no G65 file drawn with our own arrow. No route shields: the street is text |
+| Primary panel | ManeuverPanelView at (487,115), 286 x 65: arrow at (7,7) 52 x 52, text from 65, 221 wide, line 2 at 28; soft blur background, no outline | Same place, size and tokens. The background is the G65's blur (core inset 20 px, a ramp of 28 px that reaches 8 px outside). The arrow is the G65 file for the manoeuvre (`maneuver/`, `_row` set, roundabouts by side and the nearest exit angle), baked at 52 px. Line 1 the distance (BMW Numerals UI 24/33) with its unit (BMW TN UI Medium 24/33, textcolors_unit); line 2 the street (BMW TN UI 22/30). Ours: the arrow dimmed to textcolors_secondary in the preannouncement, the line boxes laid out as Compose does with the fonts' hhea metrics, and a manoeuvre with no G65 file drawn with our own arrow. Road signs before the street: see `roadicons030.js` below |
 | Secondary panel | At (466,72), 0.75 scale, its own dimmer text colour | Same place and scale (about the panel's top left corner, which the entrance animation confirms), the arrow baked at 39 px. Its label is the gap to it when the distances to the destination measure one, otherwise its own distance as navigation formats it, in textcolors_secondary |
 | New turn | 500 ms, linear: fade in, 75 to 100 percent, from 21 px left and 43 px up; the secondary panel the same way at its scale | The same, for both panels at once |
 | Replacement | The first panel fades in place; the secondary one flies 21 px right and 43 px down to the first one's place, growing to its size, and fades; the new ones come in over them, 500 ms | The same, at any distance. One replaced half way leaves from where it is. The motion setting turns it off |
@@ -911,6 +960,15 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   previous queries. A phone step expires after three seconds. Confirmed
   lane recommendations follow the step until a change or an explicit clear.
 - Up to two explicit numbered road icons can become shields when they fit.
+- Road signs (`roadicons030.js`), before the street in both panels: the G65 draws
+  the finished pictures navigation gives it, and 030 has the same. A leading
+  road icon of a description has a resource handle, and
+  `NavigationUtils.resolveResource`, a read-only question, returns its
+  picture. The module asks for each sign once, one at a time, reads the PNG
+  and scales it to the G65's 28 px height. No sign is made up: until its
+  picture is there, or if it is refused or not a PNG, the road stays text.
+  The log has the outcome (`roadicon shown`, `refused`, `svg`, ...), never
+  the road. No car has shown yet what it answers.
   Lane rows use reported solid and dashed separators, closure marks
   and special lane labels where available.
   As in the G65, a second manoeuvre appears whenever BMW lists two,
@@ -1094,6 +1152,9 @@ node test/overlay034.js
 node test/fit030.js
 node test/boot.js
 node test/hud_log.js
+node test/dockdata.js
+node test/dockrow.js
+node test/roadicons.js
 node test/controller.js
 node test/ui.js
 node test/settings_model.js
@@ -1113,7 +1174,8 @@ node tools/overlay-film.js
 mgu-render (`test/settings_fake.js`) and a host rasteriser for its draw
 list (`test/settings_raster.js`) into `docs/media/settings`.
 `tools/bake-settings-faces.py` bakes its larger faces from the donor
-set's BMW TN UI Medium.
+set's BMW TN UI Medium. `tools/bake-dock.py <fonts> <svg> <out>` bakes the
+speed row's digits, units and icons.
 
 Open `index.html` in the output directory for the gallery. Its
 `motion.gif` is `tools/overlay-film.js`: a made-up drive past two turns

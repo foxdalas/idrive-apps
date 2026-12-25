@@ -118,7 +118,11 @@ for (const iface of [LAT, COORD, 'de.bmw.dass.driverassistanceapplications.Assis
         assert.ok(g && typeof g === 'object' && g.instances === '1' && !g.methods, iface + ': instance 1, no methods');
         for (const k of Object.keys(g.attributes || {})) assert.strictEqual(g.attributes[k], 's', iface + '.' + k);
     }
-    assert.deepStrictEqual(manifest.proxies[SIGN], { instances: '1', attributes: { displaySpeedLimitAndNoPassingRestriction: 's' } });
+    // The dock row reads two notifiers more (dockdata030.js).
+    const DOCK = require('../package/javascript/dockdata030');
+    assert.deepStrictEqual(manifest.proxies[SIGN], { instances: '1', attributes: { [DOCK.FIELD.cruise]: 's', [DOCK.FIELD.limit]: 's' } });
+    assert.deepStrictEqual(manifest.proxies[DOCK.IFACE.speed], { instances: '1', attributes: { [DOCK.FIELD.speed]: 's' } });
+    assert.strictEqual(DOCK.IFACE.signs, SIGN);
     for (const iface of MAPS) assert.deepStrictEqual(manifest.proxies[iface], { instances: '1', broadcasts: ['linksFrame'] });
     assert.deepStrictEqual(manifest.proxies['de.bmw.environmentalmodel.LaneBoundariesLegacy'].broadcasts,
         ['LaneMarkingEGOLeftHandGeometry', 'LaneMarkingEGORightHandGeometry', 'LaneMarkingEGOLeftHandProperty', 'LaneMarkingEGORightHandProperty']);
@@ -138,7 +142,7 @@ for (const iface of [LAT, COORD, 'de.bmw.dass.driverassistanceapplications.Assis
     // method was added for the recording.
     const methods = Object.keys(manifest.proxies).filter((k) => manifest.proxies[k].methods).sort();
     assert.deepStrictEqual(methods, ['de.bmw.infotainment.dataprivacy.privacysettings.PrivacySettings',
-        'de.bmw.infotainment.hmi.usecasemanagement.UseCaseRegistry', 'de.bmw.infotainment.navigation.guiding.GuidanceEventList',
+        'de.bmw.infotainment.hmi.usecasemanagement.UseCaseRegistry', 'de.bmw.infotainment.navigation.guiding.GuidanceEventList', 'de.bmw.infotainment.navigation.navigationutils.NavigationUtils',
         'de.bmw.infotainment.telematic.oap.AppBookmarks', 'de.bmw.infotainment.telematic.oap.PrivateEntryPoint',
         'de.bmw.infotainment.telematic.oap.WakeUpOnDemand', 'de.bmw.infotainment.telematic.oap.WodControl',
         'de.bmw.infotainment.telematic.provisioning.Provisioning', 'org.genivi.nodestatemanager.Consumer']);

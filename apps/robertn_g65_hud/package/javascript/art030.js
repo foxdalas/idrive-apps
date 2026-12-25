@@ -195,7 +195,8 @@ class Art030 {
     // ManeuverPanelView's two panels, each a picture of its own: the first
     // manoeuvre's (302 x 81, the panel at (8,8)) and, for a confirmed
     // second one, its panel at 0.75 (227 x 61, at (6,6)); second: null.
-    panels(m, street) {
+    // signs: the road signs of both (roadicons030.js line()), each or null.
+    panels(m, street, signs) {
         if (m.kind === 'calculating') return { first: this.calculating(m.beat), second: null };
         const one = (t, scale, line1, line2, text) => {
             const { cv, past } = G65.panelCanvas(scale);
@@ -203,23 +204,26 @@ class Art030 {
                 arrows.drawArrow(c, t, cx, cy, (t.kind === 'roundabout' ? .76 : .63) * k, WHITE, DIM, this), text);
             return cv;
         };
-        const road = (t) => street !== false && t.road || '';
-        const lines = (number, unit, name) => (number ? [[number, unit], name] : [name, '']);
+        const road = (t) => {
+            const s = signs && signs[t === m ? 0 : 1];
+            return street === false ? '' : s && s.icons.length ? s : t.road || '';
+        };
+        const lines = (number, unit, t) => (number ? [[number, unit], road(t)] : [street !== false && t.road || '', '']);
         const own = (t) => (t.dist != null && t.dist !== '' && t.unit ? String(t.dist) : '');
-        const first = one(m, 1, ...lines(own(m), m.unit, road(m)));
+        const first = one(m, 1, ...lines(own(m), m.unit, m));
         const next = m.then && !m.then.unreliable && m.then.kind !== 'follow' ? m.then : null;
         if (!next) return { first, second: null };
         // Its distance as navigation formats it; without one, the measured
         // gap to it, when the distances to the destination give it.
         const gap = own(next) ? '' : Number.isFinite(next.gap) && next.gap >= 1 ? gapLabel(next.gap, m.unit, m.uk) : '';
-        const label = gap ? [gap, road(next)] : lines(own(next), next.unit, road(next));
+        const label = gap ? [gap, road(next)] : lines(own(next), next.unit, next);
         return { first, second: one(next, G65.SECONDARY_AT.scale, label[0], label[1], G65.SECOND) };
     }
 
     // Both at rest in the turn layer, for a renderer that cannot move them
     // (overlay030.js) and for the preview.
-    turn(m, street) {
-        const cv = new Canvas(G65.TURN.w, G65.TURN.h), { first, second } = this.panels(m, street);
+    turn(m, street, signs) {
+        const cv = new Canvas(G65.TURN.w, G65.TURN.h), { first, second } = this.panels(m, street, signs);
         const past = G65.overshoot(G65.BLUR.panel), k = G65.SECONDARY_AT.scale;
         if (second) cv.blit(second, G65.SECONDARY_AT.x - past * k, G65.SECONDARY_AT.y - past * k);
         cv.blit(first, G65.PRIMARY.x - past, G65.PRIMARY.y - past);

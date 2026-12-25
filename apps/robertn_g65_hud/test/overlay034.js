@@ -102,6 +102,38 @@ assert.deepStrictEqual([O.ease(0), O.ease(1)], [0, 1]);
     near(h.look('first0').alpha, 1); assert(!h.look('first1').on);
     h.ctx.cleanup();
 }
+// Road signs come before the street in both panels, once there are pictures
+// of them: the pixels change, nothing plays.
+{
+    const h = start();
+    const sign = (key, w, rgba) => ({ key, w, h: 28, rgba: Buffer.concat(Array(w * 28).fill(Buffer.from(rgba))) });
+    const blue = sign('a8', 40, [0, 0, 255, 255]), green = sign('e52', 50, [0, 128, 0, 255]), wide = sign('w', 215, [255, 0, 0, 255]);
+    let there = false;
+    h.hud.roadIcons = { stop() {}, line: (l) => ({ icons: there ? l.signs : [], text: there ? 'Ulm' : 'A8 E52 Ulm' }) };
+    h.nav.show = Object.assign({}, A, { road: 'A8 E52 Ulm', roadLine: { signs: [blue, green] }, then: Object.assign({}, B, { roadLine: { signs: [blue] } }) });
+    h.tick(); h.run(1000);
+    const px = (x, y, second) => { const c = O.CELL[second ? 'second0' : 'first0'], o = ((c.y + y) * O.SHEET.w + c.x + x) * 4; return Array.from(h.glass.sheet.d.slice(o, o + 3)); };
+    const seen = () => [px(8 + 65 + 2 + 20, 8 + 33 + 14), px(8 + 65 + 2 + 40 + 6 + 25, 8 + 33 + 14)];
+    assert.notDeepStrictEqual(seen(), [[0, 0, 255], [0, 128, 0]]);
+    const n = h.glass.log.length;
+    there = true;
+    h.tick();
+    assert.deepStrictEqual(seen(), [[0, 0, 255], [0, 128, 0]]);
+    assert.deepStrictEqual(px(6 + Math.round(67 * .75) + 15, 6 + Math.round(33 * .75) + 10, true), [0, 0, 255], 'and in the second, at its scale');
+    // 2 px round each and 2 between them: nothing of a sign there.
+    assert.deepStrictEqual([72, 73, 74, 75, 114, 115, 120, 121].map((x) => px(x, 55)[2] > 200 || px(x, 55)[1] > 100), [false, false, false, true, true, false, false, true]);
+    assert(h.glass.log.slice(n).every((m) => m.op === 'frame'), 'only pixels');
+    // Longer than the line: it fades out by x 270, as text does.
+    h.nav.show = Object.assign({}, A, { road: 'A8 E52 Ulm', roadLine: { signs: [wide] } });
+    h.tick();
+    assert(px(8 + 255, 55)[0] > 240 && px(8 + 269, 55)[0] < 40 && px(8 + 272, 55)[0] < 5, 'faded: ' + [px(263, 55), px(277, 55)]);
+    // Street names off: no signs either.
+    h.ctx.settings.set('street', false);
+    h.nav.show = Object.assign({}, A, { road: 'A8 E52 Ulm', roadLine: { signs: [blue, green] } });
+    h.tick();
+    assert.notDeepStrictEqual(seen()[0], [0, 0, 255]);
+    h.ctx.cleanup();
+}
 // The lane row and its arrow.
 {
     const h = start();

@@ -22,6 +22,7 @@ const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
 const { Canvas } = require('./kit/canvas');
+const { resize } = require('./roadicons030');
 const { token } = require('./tokens030');
 const { G65_FRAME } = require('./frame030');
 // A G65 position in the slot.
@@ -284,11 +285,13 @@ function panelCanvas(scale) {
 
 // One manoeuvre panel at (x, y), scale 1 (primary) or 0.75 (secondary):
 // 286 x 65, no outline, drawn over its background (panelCanvas). line1: [number,
-// unit] or a plain label; line2: the street or ''. text: the panel's text
+// unit] or a plain label; line2: the street or '', or { icons, text } with
+// the road signs before it (roadicons030.js line()). text: the panel's text
 // colour (the content token unless given; the second panel has its own).
 // Two lines: line 1 in a 37 px box from y 2, the unit 6 px after the
 // number; the street in one from y 28. One line: from y 17, the unit 2 px
 // after. A line that reaches x 260 fades to black by x 270.
+const SIGN = { pad: 2, gap: 2, top: 33 };
 const TEXT = { x: 65, right: 278, box: 37, top: 2, second: 29, single: 17, gap: 6, singleGap: 2, fade: [260, 270] };
 function maneuverPanel(cv, g, m, x, y, scale, line1, line2, ink, fallback, text) {
     const k = scale, content = text || C.content;
@@ -296,16 +299,22 @@ function maneuverPanel(cv, g, m, x, y, scale, line1, line2, ink, fallback, text)
     const box = 52 * k, ix = x + 7 * k, iy = y + 7 * k;
     if (entry) icon(cv, g.pack, entry[k === 1 ? 'primary' : 'secondary'], ix, iy, ink);
     else if (fallback) fallback(cv, ix + box / 2, iy + box / 2, k);
-    const f = g.faces, two = !!line2, tx = x + TEXT.x * k;
+    const signs = line2 && line2.icons || [], street = line2 && line2.icons ? line2.text : line2;
+    const f = g.faces, two = !!street || signs.length > 0, tx = x + TEXT.x * k;
     const base = (face, top) => y + face.baseline(top + (TEXT.box - face.lineHeight) / 2) * k;
     // A line longer than its box is clipped, not shortened: the end fades.
-    const clipped = (t, top) => {
-        const width = f.medium.measure(t) * k, room = (TEXT.right - TEXT.x) * k;
+    // icons: drawn before the text, which starts `lead` further on.
+    const clipped = (t, top, icons, lead) => {
+        const past = (lead || 0) * k, width = (t ? f.medium.measure(t) * k : 0) + past, room = (TEXT.right - TEXT.x) * k;
+        const draw = (on, wide) => {
+            if (icons) icons(on);
+            if (t) f.medium.draw(on, t, tx + past, base(f.medium, top), wide - past, content, false, k);
+        };
         if (!Number.isFinite(width)) return;
         const y0 = Math.floor(y + top * k), y1 = Math.ceil(y + Math.min(PRIMARY.h, top + TEXT.box) * k);
-        if (width <= (TEXT.fade[0] - TEXT.x) * k) { f.medium.draw(cv, t, tx, base(f.medium, top), room, content, false, k); return; }
+        if (width <= (TEXT.fade[0] - TEXT.x) * k) { draw(cv, room); return; }
         const line = new Canvas(cv.w, cv.h);
-        f.medium.draw(line, t, tx, base(f.medium, top), Infinity, content, false, k);
+        draw(line, Infinity);
         const from = x + TEXT.fade[0] * k, to = x + TEXT.fade[1] * k;
         for (let py = Math.max(0, y0); py < Math.min(cv.h, y1); ++py) for (let px = Math.floor(tx); px < Math.min(cv.w, Math.ceil(to)); ++px) {
             const i = (py * cv.w + px) * 4, a = line.d[i + 3] * (1 - clamp((px + .5 - from) / (to - from))) / 255;
@@ -318,7 +327,25 @@ function maneuverPanel(cv, g, m, x, y, scale, line1, line2, ink, fallback, text)
         const n = f.number.draw(cv, line1[0], tx, base(f.number, top), room, content, true, k);
         if (n && line1[1]) f.medium.draw(cv, line1[1], tx + n + (two ? TEXT.gap : TEXT.singleGap) * k, base(f.medium, top), room - n, content, true, k);
     } else if (line1) clipped(line1, top);
-    if (two) clipped(line2, TEXT.second);
+    if (!two) return;
+    // The signs: 28 high in the middle of their 37 px line, 2 px of room
+    // round each, 2 px between them and to the text's own 2.
+    const places = [];
+    let at = 0;
+    for (const s of signs) {
+        places.push([s, at + SIGN.pad]);
+        at += s.w + 2 * SIGN.pad + SIGN.gap;
+    }
+    clipped(street, TEXT.second, signs.length ? (on) => {
+        for (const [s, dx] of places) {
+            const w = Math.max(1, Math.round(s.w * k)), h = Math.round(s.h * k), pic = k === 1 ? s : resize(s, w, h);
+            const ox = Math.round(tx + dx * k), oy = Math.round(y + SIGN.top * k);
+            for (let j = 0; j < h; ++j) for (let i = 0; i < w; ++i) {
+                const o = (j * w + i) * 4;
+                if (pic.rgba[o + 3]) on._blend(ox + i, oy + j, pic.rgba.slice(o, o + 4), 1);
+            }
+        }
+    } : null, signs.length ? at + SIGN.gap + SIGN.pad : 0);
 }
 
 // The own-lane arrow, 19 x 20: an upward dart with a notched rear, filled

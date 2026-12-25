@@ -10,6 +10,9 @@ fades in and out. The panels have the G65's soft dark background and no
 outline any more. Needs the Cluster renderer that Road view needs; with
 an older one the panels are drawn as before, without motion.
 
+Road numbers show as navigation's own signs in the turn panels, where it
+has a picture of them; otherwise they stay text.
+
 **Own lane marker** is now on by default and drawn as the G65 has it: a
 blue arrow over the lanes, with a paler copy that runs to the lane to
 take. Only BMW's own route has it. **Next junction lanes** is now off by
@@ -25,6 +28,13 @@ road when it is not sure of the lane; the recording is to show whether
 this source could fill that gap.
 
 None of this has been tested on a car.
+New and off by default: **Speed row (experimental)**, on the classic
+settings list. It draws the G65's dock row: your speed, the speed you set
+for cruise control with its icon, and the speed limit, with the G65's
+animations. It stands right above BMW's own speed, which stays, so trust
+that one. Whether a car sends an app these numbers is not known yet. What is
+missing, old or unclear is left out at once, and the status line says what
+that is. Not yet tested on a car.
 
 The 3D road view now draws the painted lane lines, as the G65 does:
 dashed, solid and double lines, kerbs and road edges. Dashes come towards

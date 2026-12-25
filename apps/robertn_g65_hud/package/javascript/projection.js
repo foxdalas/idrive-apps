@@ -8,12 +8,14 @@ const { Art030 } = require('./art030');
 const { HudClaim } = require('./kit/hud_claim');
 const { navKey } = require('./hud_nav');
 const { Trace } = require('./trace030');
+const { RoadIcons } = require('./roadicons030');
 const { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip, laneView, forgetCall, bendRaster } = require('./context030');
 const motion = require('./motion030');
 const Nav = require('./nav');
 const G65 = require('./g65030');
 const { Overlay } = require('./overlay030');
 const Dock = require('./dock030');
+const { DockRow } = require('./dockrow030');
 const Cover = require('./cover030');
 const { token } = require('./tokens030');
 const { Drive3D } = require('./scene3d/drive');
@@ -45,6 +47,9 @@ const STATES = {
     vehicle: 'Vehicle is switching modes', busy: 'Another display is in use', error: 'Drawing stopped',
     context: 'Road information', turn: 'Turn guidance', marker: 'Position'
 };
+
+// The dock row's numbers as the status line names them.
+const ROW_NAMES = [['speed', 'speed'], ['cruise', 'set speed'], ['limit', 'limit']], ROW_NOTE_MS = 60000;
 
 function decision(hud) {
     if (!hud.setting('projection')) return { state: 'off' };
@@ -128,11 +133,16 @@ class Projection {
         const client = this.client = new ClusterRender(ctx.spec.id, process.env.HUD_CLUSTER_SOCKET || DEFAULT_PATH);
         // The G65's panels, lane row and chevrons, moved by the renderer.
         this.overlay = new Overlay(client, this.log);
+        this.roadIcons = new RoadIcons(ctx.signals, this.log, (event) => this._event(event));
         // The G65 3D driving scene: the road view (no 2D road any more).
         this.drive3d = new Drive3D(client, this.log, setImmediate);
+        // The G65's speed, set speed and limit in its dock band (a test).
+        this.dockRow = new DockRow(client, this.log, (name) => this._event('dockrow.' + name));
+        this.rowNoted = Object.create(null);
         client.on('ready', () => {
             this.overlay.reset();
             if (client.g65) this.drive3d.ready();
+            this.dockRow.ready();
             // A new connection may be a newer renderer: refusals start over.
             this.plain.clear();
             this.skipped.clear();
@@ -163,6 +173,8 @@ class Projection {
             this.sources.roadView(false);
             this.sources.drivingView(false);
             this.drive3d.disconnected();
+            this.dockRow.disconnected();
+            this.sources.dockRow(false);
             if (this.directions) this.directions.camera();
             this.overlay.reset();
             this._clear();
@@ -314,10 +326,12 @@ class Projection {
         this.sources.stop();
         this.calls.stop();
         this.adas.stop();
+        this.roadIcons.stop();
         if (this.directions) this.directions.stop();
         this.client.close();
         // A closed client says nothing of it: no step of the scene follows.
         this.drive3d.disconnected();
+        this.dockRow.disconnected();
         this.pictures.clear();
         HudClaim.standing(this.ctx.spec.id, false);
     }
@@ -350,6 +364,7 @@ class Projection {
             // The 3D scene's assistance state: only while the scene can draw it.
             this.sources.drivingView(this._contextWanted('roadView') && !this.drive3d.off);
             if (this._contextWanted('roadView')) this.drive3d.warm();
+            this.sources.dockRow(this._contextWanted('dockRow') && !this.dockRow.unable());
             const traffic = this.sources.traffic;
             if (!traffic.active || !this.setting('recordRoad')) traffic.trace = null;
             else if (!traffic.trace) traffic.trace = new Trace();
@@ -445,6 +460,7 @@ class Projection {
                     r.source === p.turn.src && r.phone === p.turn.projected));
             }
             if (!['warning','waiting-alerts'].includes(p.state)) this.resumeRoute = null;
+            this.dockRow.settle();
             this._scene3d(p, now);
             // The context picture carries the panels only: the road is the
             // 3D scene, and a bend's chevrons are an overlay of their own.
@@ -460,6 +476,7 @@ class Projection {
             } else this._remove('context');
             this.overlay.tick(now);
             this._dock();
+            this._dockRow(p, now);
             this._speedTest();
             // The speed-test cover's renderer lease is 500 ms: no idle ticks while it is up.
             this.idleUntil = this._quiet(p) && !this.coverAllowed ? now + (this.sources.traffic.trace ? 100 : QUIET_MS) : 0;
@@ -604,13 +621,15 @@ class Projection {
     // resume: the same step back after a gap, shown with no entrance.
     _turn(m, now, resume) {
         const street = this.setting('street'), over = this.overlay;
+        // The road signs there are pictures of, for both panels.
+        const signs = [m, m.then].map((t) => (street && t && t.roadLine ? this.roadIcons.line(t.roadLine) : null));
         const key = m.kind === 'calculating' ? 'calculating/' + m.beat :
-            navKey(m.lanes ? Object.assign({}, m, { lanes: null }) : m) + '/' + street;
+            navKey(m.lanes ? Object.assign({}, m, { lanes: null }) : m) + '/' + street + '/' + JSON.stringify(signs.map((s) => s && s.icons.map((i) => i.key)));
         const laneKey = this._laneKey(m), lanes = laneKey ? this._lanes(m) : null;
         const pic = this._picture('turn', TURN, over.able ? 'overlay' : key,
-            () => (over.able ? Buffer.alloc(TURN.w * TURN.h * 4) : this.art.turn(m, street)));
+            () => (over.able ? Buffer.alloc(TURN.w * TURN.h * 4) : this.art.turn(m, street, signs)));
         if (over.able) {
-            if (!this.panels || this.panels.key !== key) this.panels = Object.assign({ key }, this.art.panels(m, street));
+            if (!this.panels || this.panels.key !== key) this.panels = Object.assign({ key }, this.art.panels(m, street, signs));
             if (!this.lane || this.lane.key !== laneKey) this.lane = { key: laneKey, row: lanes ? G65.lanePicture(this.art, lanes) : null };
             over.turn({ key: motion.step(m), first: this.panels.first, then: m.then ? motion.step(m.then) : null, second: this.panels.second,
                 row: this.lane.row, lanes }, now, pic.shown, !!resume || !this.setting('motion'));
@@ -684,6 +703,27 @@ class Projection {
         const pic = this._picture('dock', Dock.DOCK, 'dock|' + colour.join(), () => Dock.band(colour));
         const a = turn.alpha == null || turn.alpha > motion.MIN ? 1 : motion.MIN;
         if (pic.alpha !== a) this._opacity(pic, a);
+    }
+    // The dock row stands only beside what the HUD draws anyway: it never
+    // asks for the HUD itself. A BMW warning takes it away with the rest.
+    _dockRow(p, now) {
+        const on = !!this.setting('dockRow'), s = this.sources;
+        if (on !== !!this.rowOn) this._event(on ? 'dockrow.on' : 'dockrow.off');
+        this.rowOn = on;
+        const warning = s.traffic.status === 'warning' || !!(s.view030 && s.view030.warning());
+        const active = on && !QUIET.has(p.state) && !warning;
+        const view = active && s.dock.active ? s.dock.view(now) : null;
+        this.dockRow.frame({ active: !!view, view, motion: !!this.setting('motion') }, now);
+        const unable = active ? this.dockRow.unable() : '';
+        this.rowMissing = !active ? '' : unable || (!view ? 'waiting' : ROW_NAMES.filter(([k]) => view.why[k])
+            .map(([k, name]) => name + ' ' + view.why[k]).join(', '));
+        if (!view) return;
+        // Which number is missing, never one: each once a minute at most.
+        for (const [k] of ROW_NAMES) {
+            if (!view.why[k] || view.why[k] === 'checking' || now - this.rowNoted[k] < ROW_NOTE_MS) continue;
+            this.rowNoted[k] = now;
+            this._event('dockrow.no-' + k);
+        }
     }
     // "Hide BMW speed (test)", never saved. It fails closed: the box shows
     // only on positive evidence that the car stands (a fresh, valid Road
@@ -853,6 +893,7 @@ class Projection {
     statusText() {
         if (this.failed) return STATES.error;
         if (this.speedTestOn && COVER_GATES[this.coverGate]) return 'Speed test: ' + this.coverGate;
+        if (this.rowMissing && this.drawn()) return 'Speed row: ' + this.rowMissing;
         if (this.pictures.size && !this.drawn()) return ({
             'wait.popup': 'BMW pop-up active', 'wait.list': 'BMW list active',
             'wait.roadbook': 'Waiting for BMW guidance', 'wait.unknown': 'Checking HUD availability',

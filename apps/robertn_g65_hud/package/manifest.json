@@ -138,6 +138,12 @@
         "queryContent"
       ]
     },
+    "de.bmw.infotainment.navigation.navigationutils.NavigationUtils": {
+      "instances": "Main_Instance",
+      "methods": [
+        "resolveResource"
+      ]
+    },
     "de.bmw.infotainment.navigation.projectedmodeguiding.ProjectedModeGuiding": {
       "instances": "Main_Instance",
       "attributes": {
@@ -230,9 +236,16 @@
         "DataFrontVehicleExtended": "s"
       }
     },
+    "de.bmw.dass.driverassistanceapplications.StatusDisplayXADAndSpeed": {
+      "instances": "1",
+      "attributes": {
+        "statusDisplaySpeed": "s"
+      }
+    },
     "de.bmw.dass.driverassistanceapplications.TrafficSignDisplayControl": {
       "instances": "1",
       "attributes": {
+        "displayDriverAssistanceLongitudinal": "s",
         "displaySpeedLimitAndNoPassingRestriction": "s"
       }
     },

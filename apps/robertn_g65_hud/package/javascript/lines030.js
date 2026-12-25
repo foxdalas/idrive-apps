@@ -48,6 +48,13 @@ function sandType(v, left) {
     default: return null;
     }
 }
+// CommonMeasurementStatus: 0 to 3 measured, 4 and 5 predicted, not seen now.
+const predicted = (s) => s === 4 || s === 5 || s === 'ELEMENT_PREDICTED' || s === 'ELEMENT_PREDICTED_PARTLY_OCCLUDED';
+// A probability the mask calls valid (its bit 0) and that is 0: the car
+// itself says that the line, or its type, is not there. Any other value
+// counts: no drive has recorded these numbers, nor a filled status, so an
+// unfilled status is no reason to drop a line with a valid place.
+const absent = (mask, p) => Number.isInteger(mask) && (mask & 1) === 0 && Number.isFinite(p) && p <= 0;
 const RAD = Math.PI / 180;
 // A line may start ahead of the car (up to REACH metres): where it would
 // run beside the car, back along its own bend.
@@ -57,15 +64,18 @@ function beside(x, y, angle, k) {
 }
 // The lines of a message by their place: { left, right, nextLeft,
 // nextRight }, each { type, y, length } or null. edges: the valid entries
-// (geometry030.js), [{ i, y, length }].
+// (geometry030.js), [{ i, y, length }]. A line that is only predicted has a
+// place and no type: it confirms none.
 function linesOf(v, edges) {
     const props = Array.isArray(v.laneBoundaryPropertiesFront) ? v.laneBoundaryPropertiesFront : [];
     const side = (left) => edges.filter((e) => (left ? e.y > 0 : e.y < 0)).sort((a, b) => Math.abs(a.y) - Math.abs(b.y))
         .slice(0, 2).map((e) => {
             const p = props[e.i], info = p && typeof p === 'object' ? p.typeInfo : null;
-            return { type: sandType(info && info.type, left), y: e.y, length: e.length };
+            const said = info && !absent(info.laneBoundaryTypeInfoInvalidFlags, info.existenceProbability) &&
+                !predicted(v.laneBoundaryFront[e.i].statusMeasurement);
+            return { type: said ? sandType(info.type, left) : null, y: e.y, length: e.length };
         });
     const l = side(true), r = side(false);
     return { left: l[0] || null, right: r[0] || null, nextLeft: l[1] || null, nextRight: r[1] || null };
 }
-module.exports = { flags, valid, TYPES, typeCode, sandType, linesOf, beside, RAD, REACH };
+module.exports = { flags, valid, absent, predicted, TYPES, typeCode, sandType, linesOf, beside, RAD, REACH };

@@ -46,6 +46,20 @@ assert.deepStrictEqual([r.lines.left.type, r.lines.right], ['SOLID', null]);
 r = G.inspect(2, message([entry(0, 1.7, 0, 0, 40, { modelQualifier: 2 }), entry(0, -1.7, 0, 0, 40)], []));
 assert.deepStrictEqual([r.lines.left, r.lines.right.type], [null, null]);
 
+// What the car says is not there is not drawn; what it leaves unsaid
+// (the status, on a car nobody has read it from) is no such statement.
+const said = (o, t, len) => { const m = message([entry(0, 1.7, 0, 0.005, len || 40, o), entry(0, -1.7, 0, 0.005, 40)], [2, 1]);
+    Object.assign(m.laneBoundaryPropertiesFront[0].typeInfo, t); return G.inspect(2, m); };
+for (const o of [{}, { statusMeasurement: 255 }, { statusMeasurement: 2, existenceProbability: 0.4 }, { existenceProbability: 40 }])
+    assert.deepStrictEqual([said(o).lines.left.type, said(o).shape.k], ['SOLID', 0.005], JSON.stringify(o));
+r = said({ existenceProbability: 0 });
+assert.deepStrictEqual([r.lines.left, r.lines.right.type, r.shape], [null, 'DASHED', undefined]);
+assert.strictEqual(said({ laneBoundaryInvalidFlags: 255, existenceProbability: 0 }).lines.left, null);
+assert.strictEqual(said({}, { existenceProbability: 0 }).lines.left.type, null, 'a line, its type not there');
+assert.strictEqual(said({}, { laneBoundaryTypeInfoInvalidFlags: 255, existenceProbability: 0 }).lines.left.type, 'SOLID');
+for (const s of [4, 5, 'ELEMENT_PREDICTED']) assert.deepStrictEqual([said({ statusMeasurement: s }).lines.left.type, said({ statusMeasurement: s }).lines.left.y], [null, 1.7]);
+for (const len of [1e20, 1001, Infinity]) assert.strictEqual(said({}, {}, len).lines.left, null, 'length ' + len);
+
 // 3. The types, by number and name; a double line by its side. ----------------
 const T = (v) => [L.sandType(v, true), L.sandType(v, false)];
 assert.deepStrictEqual([0, 1, 2, 3, 4, 6, 8, 9, 10, 11, 12, 255, -1, 'SOLID', 'SIGNAL_UNFILLED', undefined].map((v) => T(v)[0]),

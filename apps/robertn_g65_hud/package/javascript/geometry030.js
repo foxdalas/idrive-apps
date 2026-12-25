@@ -2,7 +2,7 @@
 'use strict';
 const { RoadProbe } = require('./roadprobe030');
 const { RoadRecord, IFACE: REC, EVENT: REC_EVENT } = require('./roadrecord030');
-const { flags, linesOf, beside, RAD, REACH } = require('./lines030');
+const { flags, linesOf, beside, absent, RAD, REACH } = require('./lines030');
 // Read-only observations. Only a wholly valid clothoid (inspect below)
 // bends the 3D road (scene3d/bend.js), and only a line the camera sees
 // is painted on it (lines030.js); nothing else is drawn from here.
@@ -87,10 +87,11 @@ function inspect(index, v) {
     v.laneBoundaryFront.slice(0,4).forEach((edge, i) => {
         const params = edge && edge.parametersSegment1, base = edge && edge.baseSegment1;
         if (!edge || !flags.line(edge.laneBoundaryInvalidFlags)) worse(16, edge ? edge.laneBoundaryInvalidFlags : undefined);
+        else if (absent(edge.laneBoundaryInvalidFlags, edge.existenceProbability)) worse(23, 0);
         else if (!params) worse(17);
         else if (params.commonClothoidParametersInvalidFlags != null &&
                  !flags.pair(params.commonClothoidParametersInvalidFlags)) worse(18, params.commonClothoidParametersInvalidFlags);
-        else if (!Number.isFinite(params.validLength) || params.validLength<=0) worse(19);
+        else if (!Number.isFinite(params.validLength) || params.validLength<=0 || params.validLength>SHAPE.maxLength) worse(19);
         else if (!base) worse(20);
         else if (!flags.pair(base.commonClothoidBaseInvalidFlags)) worse(21, base.commonClothoidBaseInvalidFlags);
         else {

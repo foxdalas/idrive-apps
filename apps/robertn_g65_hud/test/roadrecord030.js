@@ -299,7 +299,7 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
         segments: [Object.assign({ invalid_flags: seg, curvature: -0.0041239, curvature_change: 0.0000123, angle: 0.0123, valid_length: 80.24 }, o)] } } });
     c.roadModel(model(252, 240));
     const row = formed(c.next(now));
-    assert.strictEqual(row, '9,1,0,1,252,240,-1,252,-4124,1230,123,802,125,-31,-3000,1,1390,-1,-1,-1,-1,-1');
+    assert.strictEqual(row, '9,1,0,1,252,240,-1,252,-4124,1230,123,802,125,-31,-3000,1,1390,-1,-1,-1,-1,-1,-1,-1');
     assert.strictEqual(R.decodeGeo(row).values.curvature, -4124);
     // A record of version 3 ended at the speed: read as before.
     assert.deepStrictEqual(R.decodeGeo('9,1,0,1,252,240,-1,252,-4124,1230,123,802,125,-31,-3000,1,1390'), R.decodeGeo(row));
@@ -313,9 +313,9 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     c.roadModel(model(252, 240)); now += R.CLOTHOID_FRESH_MS + 1;
     assert.strictEqual(c.next(now), null, 'too old');
     for (const v of [null, {}, { egoLane: {} }, { egoLane: { centerLine: { segments: [] } } }, 'x']) { c.roadModel(v); c.laneBoundaries(v); assert.strictEqual(c.next(now), null); }
-    const edge = (flags, y) => ({ laneBoundaryInvalidFlags: flags, modelQualifier: 0, pointSegment1: { commonPoint2DInvalidFlags: 252, x: 0, y },
+    const edge = (flags, y, more) => ({ laneBoundaryInvalidFlags: flags, modelQualifier: 0, pointSegment1: { commonPoint2DInvalidFlags: 252, x: 0, y },
         baseSegment1: { commonClothoidBaseInvalidFlags: 252, angle: 0, curvature: 0.001 },
-        parametersSegment1: { commonClothoidParametersInvalidFlags: 252, curvatureChange: 0, validLength: 60 } });
+        parametersSegment1: { commonClothoidParametersInvalidFlags: 252, curvatureChange: 0, validLength: 60 }, ...more });
     const seen = [];
     for (let n = 0; n < 6; n++) {
         c.laneBoundaries({ laneBoundaryFront: [edge(255, 5), edge(254, 1.8), null, edge(254, -1.7)] });
@@ -333,6 +333,12 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
         info(255, { markingPattern: { markingPatternInvalidFlags: 255, lengthMarking: 9 } })] };
     // Whichever entry's turn it is first.
     assert.deepStrictEqual([beside(both), beside(both)].sort((a, b) => a[0] - b[0]), [[1, 1, 2, 30, 3, 1], [2, 255, -1, -1, 3, 1]]);
+    // The measurement's status and the two probabilities, on either scale.
+    const judged = (o, t, m) => { c.laneBoundaries({ laneBoundaryFront: [edge(m || 254, 1.7, o)], laneBoundaryPropertiesFront: [
+        { typeInfo: Object.assign({ laneBoundaryTypeInfoInvalidFlags: 252, type: 2 }, t) }] }); const d = R.decodeGeo(formed(c.next(now))).values; return [d.status, d.odds]; };
+    assert.deepStrictEqual(judged({ statusMeasurement: 4, existenceProbability: 0.87 }, { existenceProbability: 0 }), [4, 87000]);
+    assert.deepStrictEqual(judged({ statusMeasurement: 'SIGNAL_UNFILLED', existenceProbability: 63 }, { existenceProbability: 1 }), [255, 163100]);
+    assert.deepStrictEqual(judged({ statusMeasurement: 'ELEMENT_MEASURED' }, { laneBoundaryTypeInfoInvalidFlags: 255, existenceProbability: 1 }), [2, 999999]);
     now += 1001;
     assert.deepStrictEqual([beside(both), beside(both)].sort((a, b) => a[0] - b[0]), [[1, 1, -1, 30, -1, -1], [2, 255, -1, -1, -1, -1]]);
 

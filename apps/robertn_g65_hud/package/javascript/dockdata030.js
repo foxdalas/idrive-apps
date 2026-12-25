@@ -182,7 +182,7 @@ class DockData030 {
         // counter trusted. Only a whole, valid one later than that ends it.
         const asks = kind === 'cruise' && object(v) && object(v.dispXCC) ? v.dispXCC.driverTakeOverRequest : null;
         if (!counted(v)) {
-            if (asks === true) this.takeover.ask(trusted(this.counters.cruise), now);
+            if (asks === true) this._ask(null, now);
             else if (kind === 'cruise') this.takeover.broken();
             this.values[kind] = null;
             this.state[kind] = 'not valid';
@@ -191,12 +191,7 @@ class DockData030 {
         const take = sequence(this.counters, kind, v.counter, now, true);
         // The first one after a pause (or ever).
         if (kind === 'cruise' && take === 'learn' && this.counters.cruise.altN === 1) this.takeover.paused();
-        if (asks === true) {
-            const known = trusted(this.counters.cruise);
-            this.takeover.ask(known === null ? v.counter : known, now);
-            // One that comes with a pause is as unsure.
-            if (kind === 'cruise' && take === 'learn' && known !== null) this.takeover.paused();
-        }
+        if (asks === true) this._ask(v.counter, now);
         const plain = kind === 'cruise' && asks === false && !!cruiseCodes(v);
         // The same counter with the same word is a repeat, with another not.
         if (kind === 'cruise' && !(plain && (take === 'new' || take === 'dup'))) this.takeover.broken();
@@ -212,6 +207,13 @@ class DockData030 {
         }
         this.values[kind] = d && Object.assign(d, { at: now });
         this.state[kind] = d ? '' : 'not valid';
+    }
+    _ask(counter, now) {
+        const w = this.counters.cruise, known = trusted(w);
+        this.takeover.ask(known === null ? counter : known, now);
+        // Before the counter is trusted again after a pause it is as unsure
+        // as if the pause had come within the request.
+        if (w && !w.trusted && known !== null) this.takeover.paused();
     }
     /** BMW asks the driver to take over: its warning, nothing of ours. */
     warning() { return this.active && this.takeover.on; }

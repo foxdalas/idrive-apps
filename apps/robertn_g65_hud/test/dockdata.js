@@ -244,14 +244,16 @@ for (const k of [2, 3, 4, 7]) {
     }
     // Once in doubt, always until a run: a request said again after a pause,
     // or first said there, one without a counter in between.
-    for (const how of ['again', 'first', 'uncounted', 'the very first']) {
+    for (const how of ['again', 'first', 'learning', 'learning, uncounted', 'uncounted', 'the very first']) {
         r.d.clear(['cruise']);
         let c = 90;
         if (how !== 'the very first') for (; c < 98; ++c) { r.now += 50; at(c); }
-        if (how !== 'first') for (let i = 0; i < (how === 'the very first' ? 1 : 3); ++i) { r.now += 50; at(c++, {}, ask); }
+        const later = how === 'first' || how.startsWith('learning');
+        if (!later) for (let i = 0; i < (how === 'the very first' ? 1 : 3); ++i) { r.now += 50; at(c++, {}, ask); }
         r.now += 1100;
-        if (how !== 'the very first') at(c++, {}, ask);
-        if (how === 'uncounted') r.h.cruise({ dispXCC: ask });
+        if (how.startsWith('learning')) { at(c); if (how === 'learning') at(c, {}, ask); c++; }
+        else if (how !== 'the very first') at(c++, {}, ask);
+        if (how.endsWith('uncounted')) r.h.cruise({ dispXCC: ask });
         const from = c;
         for (let i = 0; i < CLEAR_RUN - 2; ++i) { r.now += 50; at(c++); assert.strictEqual(r.d.warning(), true, how + ' ' + (c - from)); }
         for (let i = 0; i < 6; ++i) { r.now += 50; at(c++); }
@@ -304,6 +306,10 @@ for (const k of [2, 3, 4, 7]) {
     const news = (list) => feed(list).filter((x) => x === 'new').length, range = (n, f) => Array.from({ length: n }, (_, i) => f(i));
     // Frozen after a jump: no step on, no proof.
     assert.strictEqual(news([[99, 0], [100, 50], [5000, 100], [5001, 150], [5002, 200], [5002, 700], [5002, 1100], [5002, 1900]]), 1);
+    // Nor does time make the same one new, past 65535 either.
+    for (const c of [100, 65530])
+        assert.deepStrictEqual(feed([[c - 1, 0], [c, 50], [c + 20, 100], [c + 20, 150], [c + 20, 200], [c + 20, 900], [c + 21, 950]]),
+            ['learn', 'new', 'old', 'old', 'old', 'old', 'new']);
     // Small jumps, over and over, at once and drop by drop.
     assert(news(range(100, (i) => [i * 8, i])) <= 3);
     let last = 0;

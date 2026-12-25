@@ -132,9 +132,10 @@ function sequence(counters, kind, c, now, strict) {
         return trust(LOST);
     }
     if (c === w.c) return 'dup';
+    // Said again: time alone does not make it new.
+    if (c === w.alt) return 'old';
     const left = room(w, now);
     if (strict ? within(c, w.c, left) : ahead(c, w.c)) return trust(strict ? left - distance(c, w.c) : LOST);
-    if (c === w.alt) return 'old';
     if (w.alt === null) { w.altN = 1; w.first = c; w.from = now; } else count(w.alt);
     w.alt = c;
     if (w.altN < w.need || (strict && now - w.from < RELEARN_MS)) return 'old';

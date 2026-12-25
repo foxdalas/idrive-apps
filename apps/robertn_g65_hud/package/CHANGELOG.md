@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.12
+
 Fixed: the lanes beside the car's own are now drawn. The car sends their
 middles as 0 and places them by their order, from left to right, so the road
 view had dropped every one. Not yet tested on a car.

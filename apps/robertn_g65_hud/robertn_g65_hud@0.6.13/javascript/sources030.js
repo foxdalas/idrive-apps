@@ -183,7 +183,12 @@ class Sources030 {
         const self = this, d = this.view030, road = DV.IFACE.road, event = DV.EVENT.street;
         return { now: this.now, log: this.ctx && this.ctx.log, get subs() { return self.subs; },
             speed: () => (self.traffic ? self.traffic.speed() : null), turning: this.turning,
-            shown: this.shown, load: this.load, watch: (name, instance, handlers, reset, periodic, up) => {
+            shown: this.shown, load: this.load, route: this.route,
+            // A query on a source the recorder watches, over that same connection.
+            call: (iface, method, params, ms) => {
+                const sub = self.subs.filter((s) => s.iface === iface && s.proxy).pop();
+                return sub ? self.ctx.signals.call(sub.proxy, method, params, ms) : Promise.reject(new Error('not connected'));
+            }, watch: (name, instance, handlers, reset, periodic, up) => {
             if (name !== road || !handlers[event]) return this.watch(name, instance, handlers, reset, periodic, up);
             const own = handlers[event];
             return this.watch(name, instance, Object.assign({}, handlers, { [event]: (v) => { own(v); d.shared(v); } }),

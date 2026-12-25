@@ -484,6 +484,9 @@ function Tracker() {
     const reset = (now) => { epoch++; currentRoad = ''; currentShield = currentSecond = currentLine = null; turn = null; dart = null; lanes.reset(); turnKey = ''; lapsedKey = ''; lapsedAt = -Infinity; keyAt = -Infinity; stepUid = null; route.resetAt = now; };
     const self = {
         nativeRoute: () => routing() && guide() === 'BMW',
+        /** For the road recording: 0 no route, 1 BMW's, 2 a phone's, 3 BMW works one out, -1 nothing heard yet. */
+        route: () => (route.state === null && route.provider === null && route.carplay === null && route.aa === null ? -1 :
+            routing() ? (guide() === 'BMW' ? 1 : 2) : route.state === 1 || route.state === 'CALCULATING_ROUTE' ? 3 : 0),
         session: () => epoch + '/' + routing(),
         /** A field of one of the sources (navlog.js's names): guidance / phone / carplay / androidauto; 'available'. */
         field(src, name, v, now) {
@@ -1186,6 +1189,7 @@ function start(ctx, log, opts) {
             } catch (e) { return { show: null, giveWay: false }; }
         },
         routing: () => T.routing(),
+        route: () => T.route(),
         stop() { P.stop(); },
     };
 }

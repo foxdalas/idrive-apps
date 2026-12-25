@@ -9,7 +9,7 @@
 // (hud/dock030.bin, tools/bake-dock.py). A new value is a uniform or two,
 // and everything that moves is a renderer animation: nothing is sent per
 // frame. A mesh layer of ours is under the renderer's 3D lease, so if the
-// app stalls the numbers are gone within 500 ms; without that lease in the
+// app stalls the numbers are gone within 1200 ms; without that lease in the
 // renderer the row is not drawn at all.
 //
 // Fades follow the G65 only where the car says that something ends. A value

@@ -6,14 +6,13 @@ Check the settings and display with the vehicle parked.
 
 | What to install | Components from this branch |
 | --- | --- |
-| Windshield directions | G65 HUD 0.6.12 and Cluster renderer 0.11.17 |
+| Windshield directions | G65 HUD 0.6.13 and Cluster renderer 0.11.17 |
 | Cluster card and ETA | Maps on cluster (card preview) 0.11.11, waze-on-cluster 0.20.1 and Cluster renderer 0.11.17 |
 | Both | All four components with one shared renderer |
 
 ## Cluster renderer 0.11.17
 
-G65 HUD remains at 0.6.12. Update only Cluster renderer if you already
-have this HUD version. During a brief app stall the last 3D frame can
+During a brief app stall the last 3D frame can
 stay visible for up to 1.2 seconds without a renewal. When the scene
 returns while the HUD slot is still held, the renderer can reuse the
 slot. Existing rules for BMW warnings and pop-ups still apply.
@@ -42,7 +41,13 @@ in front. The app does not replace BMW warning graphics.
 If KOMBI disables the HUD slot, the renderer hides the layer immediately.
 It waits for an enabled slot with its own scene mapped before resuming.
 
-## G65 HUD 0.6.12
+## G65 HUD 0.6.13
+
+With **Record road data in logs** enabled, the HUD checks which map and
+camera data the car provides with and without route guidance. Recorder
+version 11 logs road type, path shape summaries and lane information
+when available. These checks are read-only and do not change the display.
+Availability on this car still needs testing. Keep the logs private.
 
 Road view uses the order of lanes reported by BMW to place adjacent lanes.
 It draws each lane 3.5 m wide and keeps the road visible when the car
@@ -58,7 +63,7 @@ matching camera alert of its own when **Show over BMW HUD content** is on.
 Unconfirmed cameras stay out of the panel.
 
 The app prepares turn graphics in small steps and reuses unchanged pictures.
-Road recording is optional. Version 10 includes turn and lane details and a
+Road recording is optional. Version 11 includes turn and lane details and a
 minute-by-minute summary of CPU usage, memory and timing. It omits street
 names, but turn sequences and distances may reveal your route. Keep the
 log archive private.
@@ -147,7 +152,7 @@ Priority BMW messages can still interrupt the display.
 ## Road replay (optional)
 
 When parked, enable **Record road data in logs** alongside Road view.
-With **Record road** enabled, version 10 can also log nearby objects,
+With **Record road** enabled, version 11 can also log nearby objects,
 including pedestrians and cyclists, and traffic light codes. These are
 diagnostic readings only. The HUD does not draw them. Their availability
 and units on this car are unconfirmed.
@@ -157,11 +162,11 @@ speed and heading changes, map curvature statistics and the detected
 speed limit to the diagnostic journal. These records can reveal driving
 patterns. They omit absolute GPS headings, geographic coordinates and
 map link IDs. The experimental speed row can display a speed limit independently of recording.
-With BMW camera alerts enabled, version 10 also records counts of nearby
+With BMW camera alerts enabled, version 11 also records counts of nearby
 navigation events when BMW content appears. Use the journal for replay.
 The renderer no longer writes road samples to its rotating log file.
 
-Only G65 HUD 0.6.12 and Cluster renderer 0.11.17
+Only G65 HUD 0.6.13 and Cluster renderer 0.11.17
 are needed for recording. Switch recording off after the trip.
 The setting persists. The diagnostic journal can include relative
 positions, relative speed, selected ACC gap, anonymous track numbers,
@@ -188,4 +193,4 @@ See the [offline replay tool](https://github.com/foxdalas/idrive-apps/tree/card-
 
 ## Corresponding source
 
-[G65 HUD source](https://github.com/foxdalas/idrive-apps/tree/06bec0c32bbce0a241cf8eb1bcd3394d898102a5) and [Cluster renderer source](https://github.com/foxdalas/idrive-apps/tree/efe9a48eb68d6ff7cb429e5120aa9a80ba75bc16) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud` or `node release/release.js build cluster-render` at the respective commit with the project build dependencies. Maps and Waze remain at the [previous preview](https://github.com/foxdalas/idrive-apps/tree/ba6e35720f01e520e37a3c0e357f50fef5197068). The Store tree unpacks the artifacts and points the native component manifest at the prebuilt files. See LICENSE and bundled third-party notices.
+[G65 HUD source](https://github.com/foxdalas/idrive-apps/tree/8ac5983120a23de572de0ce1156cf7ef4c2b4d2b) and [Cluster renderer source](https://github.com/foxdalas/idrive-apps/tree/efe9a48eb68d6ff7cb429e5120aa9a80ba75bc16) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud` or `node release/release.js build cluster-render` at the respective commit with the project build dependencies. Maps and Waze remain at the [previous preview](https://github.com/foxdalas/idrive-apps/tree/ba6e35720f01e520e37a3c0e357f50fef5197068). The Store tree unpacks the artifacts and points the native component manifest at the prebuilt files. See LICENSE and bundled third-party notices.

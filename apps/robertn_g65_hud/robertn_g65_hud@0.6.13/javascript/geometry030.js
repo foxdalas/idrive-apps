@@ -2,6 +2,7 @@
 'use strict';
 const { RoadProbe } = require('./roadprobe030');
 const { RoadRecord, IFACE: REC, EVENT: REC_EVENT } = require('./roadrecord030');
+const { IFACE: MAP, EVENT: MAP_EVENT } = require('./maproad030');
 const { flags, linesOf, beside, absent, RAD, REACH } = require('./lines030');
 // Read-only observations. Only a wholly valid clothoid (inspect below)
 // bends the 3D road (scene3d/bend.js), and only a line the camera sees
@@ -405,7 +406,8 @@ class Geometry {
         this.shapes = new Shapes(this.now, owner.log);
         const probe = this.probe = new RoadProbe(this.now);
         // The second part of the recording (roadrecord030.js, geo16).
-        const record = this.record = new RoadRecord({now:this.now,speed:owner.speed,subs:()=>owner.subs,turning:owner.turning,shown:owner.shown,load:owner.load});
+        const record = this.record = new RoadRecord({now:this.now,speed:owner.speed,subs:()=>owner.subs,turning:owner.turning,shown:owner.shown,load:owner.load,route:owner.route,call:owner.call});
+        const map = record.map, mapOffers = record.mapOffers;
         const observe = [(v)=>{ probe.roadSegment(v); record.road.arrive(0); },
             (v)=>{ probe.roadModel(v); record.roadModel(v); },
             (v)=>{ probe.laneBoundaries(v); record.laneBoundaries(v); }];
@@ -422,9 +424,12 @@ class Geometry {
             }};
             // Same eventgroup as roadSegmentUpdate: does the producer send anything?
             if (i === 0) hooks.egoVehiclePositionUpdate = () => { probe.position(); record.road.arrive(1); };
+            // On RoadModel's connection: what kind of lanes the car sees beside it.
+            if (i === 1) hooks[MAP_EVENT.sides] = (v) => map.sides(v);
             return owner.watch(name,'1',hooks,(why)=>{ this.values[i]={at:this.now(),k:-4}; this.shapes.lost(i); down(why);
-                if (i === 0 && why !== 'error') record.road.offer.down(); },true,
-            () => { up(); if (i === 0) record.road.offer.up(); });
+                if (i === 1) map.lost('sides');
+                if (i < 2 && why !== 'error') (i ? mapOffers.sides : record.road.offer).down(); },true,
+            () => { up(); if (i < 2) (i ? mapOffers.sides : record.road.offer).up(); });
         }).concat(legacy.map(([i,name,field,n]) => {
             const [down,up] = state(i);
             const hooks = {[field]:(v)=>{ probe.legacy(n,v); if (!n) record.pairs.take(0,v); }};
@@ -451,13 +456,24 @@ class Geometry {
             // The object list drops itself when it comes too fast.
             part.drop = stop;
             return stop;
-        })]);
+        }),
+        // The map's and the camera's other sources (maproad030.js).
+        ...[['link','Main_Instance',[(v)=>map.currentLink(v)],[0]],['path','Main_Instance',[(v)=>map.mpp(v)],[1]],
+            ['position','1',[(v)=>map.position(v)],[4]],['ccp','1',MAP_EVENT.ccp.map((_,i)=>(v)=>map.place(i,v)),[6]],
+            ['lanes','1',[(v)=>map.lanes(v)],[7]]].map(([what,instance,take,parts]) => {
+            const stop = owner.watch(MAP[what],instance,[].concat(MAP_EVENT[what]).reduce((h,event,i)=>Object.assign(h,{[event]:take[i]}),{}),
+                (why)=>{ map.lost(what); if (why !== 'error') mapOffers[what].down(); },true,()=>mapOffers[what].up());
+            parts.forEach((n)=>{ map.parts[n].drop = stop; });
+            return stop;
+        }),
+        owner.watch(MAP.match,'Main_Instance',{[MAP_EVENT.match]:(v)=>map.match(v)},()=>{ map.matched = -1; },true,()=>{}),
+        ()=>map.close()]);
     }
     // Subscribe calls that threw (kit/signals.js res.failed), per interface.
     _failures() {
         const subs = Array.isArray(this.owner.subs) ? this.owner.subs : [];
         feeds.map(([name])=>name).concat(legacy.map(([,name])=>name)).forEach((name,i) => {
-            if (subs.some((s)=>s && s.iface===name && Array.isArray(s.failed) && s.failed.length))
+            if (subs.some((s)=>s && s.iface===name && Array.isArray(s.failed) && s.failed.some((f)=>f !== MAP_EVENT.sides)))
                 this.probe.subscribeFailed(i);
         });
     }

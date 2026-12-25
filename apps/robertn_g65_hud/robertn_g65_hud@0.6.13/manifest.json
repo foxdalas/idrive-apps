@@ -179,7 +179,8 @@
     "de.bmw.infotainment.navigation.positioning.Positioning": {
       "instances": "Main_Instance",
       "attributes": {
-        "rawPositionData": "rs"
+        "rawPositionData": "rs",
+        "currentLocation": "rs"
       }
     },
     "de.bmw.dass.pad.communication.RoadOutputAssistedDrivingView": {
@@ -192,7 +193,8 @@
     "de.bmw.environmentalmodel.DAADataServer": {
       "instances": "1",
       "broadcasts": [
-        "RoadModel"
+        "RoadModel",
+        "LaneInformation"
       ]
     },
     "de.bmw.environmentalmodel.LaneBoundaries": {
@@ -326,6 +328,43 @@
         "displayLaneMarkings": "s",
         "displaySteeringWheel": "s"
       }
+    },
+    "de.bmw.environmentalmodel.Lanes": {
+      "instances": "1",
+      "broadcasts": [
+        "LanesDetection"
+      ]
+    },
+    "de.bmw.infotainment.navigation.currentlinkinfo.CurrentLinkInfo": {
+      "instances": "Main_Instance",
+      "attributes": {
+        "currentLinkInfo": "rs"
+      }
+    },
+    "de.bmw.infotainment.navigation.mapdata.MapData": {
+      "instances": "Main_Instance",
+      "attributes": {
+        "mpp": "rs"
+      },
+      "methods": [
+        "getDataAttributesForLinks"
+      ]
+    },
+    "de.bmw.infotainment.navigation.foresight.LanePosition": {
+      "instances": "1",
+      "broadcasts": [
+        "egoLane"
+      ]
+    },
+    "de.bmw.infotainment.navigation.externalize.adasng.CCP": {
+      "instances": "1",
+      "broadcasts": [
+        "laneNumber",
+        "roadClass",
+        "urbanFlag",
+        "roundaboutFlag",
+        "rampFlag"
+      ]
     }
   },
   "services": {

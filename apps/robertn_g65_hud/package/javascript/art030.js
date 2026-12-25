@@ -220,6 +220,18 @@ class Art030 {
         return { first, second: one(next, G65.SECONDARY_AT.scale, label[0], label[1], G65.SECOND) };
     }
 
+    // What the first turn needs and is kept from then on, made before it, a
+    // step at a time: at once it held that turn up.
+    * warming() {
+        G65.get();
+        yield;
+        G65.panelCanvas(1);
+        yield;
+        G65.panelCanvas(G65.SECONDARY_AT.scale);
+        yield;
+        G65.ccpArrow();
+    }
+
     // Both at rest in the turn layer, for a renderer that cannot move them
     // (overlay030.js) and for the preview.
     turn(m, street, signs) {

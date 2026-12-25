@@ -32,13 +32,16 @@
 //     its dashes, and how many lanes SichtAbsicht had, usable or not.
 //     With source 3 (FRONT), GapVehicleAhead: the car ahead as the car's
 //     sensors have it, raw, beside the one SichtAbsicht shows (the types
-//     end at 9: the renderer takes no other)
+//     end at 9: the renderer takes no other). With source 4 (TURN), the
+//     turn this HUD shows, no street in it, and with source 5 (LOAD),
+//     what this app costs the head unit (load030.js)
+// 6: sources 4 and 5 of type 9.
 // 5: source 3 of type 9, the last three of type 1, all of type 8 after
 // the version.
 // 4: the last five of type 9. 3: type 9; whole-millisecond ages in type 1 (the app's clock has
 // fractions, and the renderer drops a record with one).
 const { typeCode } = require('./lines030');
-const VERSION = 5;
+const VERSION = 6;
 const GEO_MS = 150, GEO_FIELDS = 24, GEO_BYTES = 128;
 // A left and a right sample this close together are one cycle's (the
 // source sends about every 59 ms); one pair is recorded every PAIR_MS,
@@ -87,6 +90,20 @@ const TYPES = {
 const FRONT = { name: 'car ahead', fields: ['source', 'offer', 'gaps', 'data', 'extended', 'gapQualifier', 'measured', 'gap', 'vehicle',
     'eventQualifier', 'extendedQualifier', 'gapX', 'gapY', 'speedX', 'speedY', 'changes', 'object', 'moves', 'width', 'age',
     'sceneX', 'sceneY', 'speed'] };
+// Type 9 with source 4: the turn on the HUD, to play a drive back with.
+// state: 0 none, 1 a turn, 2 the route being worked out, 3 again. step
+// counts the turns; gap: metres from it to the one after. lane1 to lane6:
+// the direction to follow, times 10, plus one more the lane has (both
+// 0 to 9 as DIRS), plus 100 when highlighted, 200 when closed.
+const TURN = { name: 'turn shown', fields: ['source', 'state', 'step', 'kind', 'dir', 'metres', 'phase', 'exit', 'exitAngle', 'side',
+    'thenKind', 'thenDir', 'gap', 'lanes', 'recommended', 'own', 'bar', 'lane1', 'lane2', 'lane3', 'lane4', 'lane5', 'lane6'] };
+// Type 9 with source 5 (load030.js): over `seconds`, the ticks and those
+// with a road, the process's CPU in thousandths of a core; a tick's mean in
+// us, how many took 5, 20 and 50 ms, the longest in 0.1 ms; the same mean
+// and longest of its four parts; the timer's worst lateness in ms and how
+// often it was 25 ms or more; bytes a second to the renderer; MB of memory.
+const LOAD = { name: 'load', fields: ['source', 'seconds', 'ticks', 'road', 'cpu', 'mean', 'over5', 'over20', 'over50', 'worst',
+    'decide', 'turn', 'scene', 'rest', 'decideWorst', 'turnWorst', 'sceneWorst', 'restWorst', 'late', 'lates', 'sent', 'rss', 'heap'] };
 // available: 0 nothing heard yet, 1 offered, 2 not offered.
 // subscription: 0 not made yet, 1 made and no call threw (the binding
 // reports no acknowledgement beyond that), 2 the first event's subscribe
@@ -597,6 +614,56 @@ class FrontVehicle {
     }
 }
 
+// 9, source 4. The turn the HUD shows: at once when it changes, else every
+// TURN_MS while there is one, for its distance.
+const TURN_MS = 2000, TURN_CHANGE_MS = 450;
+const KINDS = ['turn', 'keep', 'lanechange', 'branch', 'roundabout', 'destination', 'transport', 'follow', 'calculating'];
+const DIRS = ['STRAIGHT_ON', 'SLIGHT_LEFT', 'LEFT', 'HARD_LEFT', 'UTURN_LEFT', 'SLIGHT_RIGHT', 'RIGHT', 'HARD_RIGHT', 'UTURN_RIGHT', 'NONE',
+    'BRANCH_LEFT', 'BRANCH_RIGHT', 'HIGHWAY_IN_LEFT', 'HIGHWAY_IN_RIGHT', 'HIGHWAY_IN_STRAIGHT', 'HIGHWAY_OUT_LEFT', 'HIGHWAY_OUT_RIGHT',
+    'HIGHWAY_OUT_STRAIGHT', 'FORK_LEFT', 'FORK_RIGHT', 'TRIPLE_FORK_LEFT', 'TRIPLE_FORK_RIGHT', 'TRIPLE_FORK_STRAIGHT', 'OVERPASS', 'UNDERPASS',
+    'CENTER', 'NOT_DIGITIZED', 'FERRY', 'CAR_TRAIN'];
+const PHASES = ['NONE', 'PREANNOUNCEMENT', 'ANNOUNCEMENT', 'HIGH_GUIDING', 'HIGH_GUIDING_DETAIL'];
+const laneCode = (l) => {
+    if (!l) return -1;
+    const way = (d) => { const i = DIRS.indexOf(d); return i < 0 || i > 9 ? 9 : i; };
+    const follow = l.follows && l.follows[0] || l.follow;
+    return way(follow) * 10 + way((l.others || []).find((d) => d !== follow)) + (l.hi ? 100 : 0) + (l.info === 'BLOCKED' ? 200 : 0);
+};
+const metre = (x) => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? Math.min(CAP, Math.round(x)) : -1);
+class ShownTurn {
+    // shown(): { turn, metres, calculating, recalc }, or none.
+    constructor(now, shown) {
+        this.now = now;
+        this.shown = shown;
+        this.step = 0;
+        this.id = this.key = null;
+        this.sentAt = -Infinity;
+    }
+    next(now) {
+        const p = this.shown && this.shown();
+        if (!p) return null;
+        const t = p.turn, state = !t ? 0 : p.calculating ? 2 : p.recalc ? 3 : 1, then = t && t.then, l = t && t.lanes;
+        const list = l && Array.isArray(l.lanes) ? l.lanes : [], angle = t && t.exitAngle;
+        const what = !t ? [-1, -1] : [KINDS.indexOf(t.kind), DIRS.indexOf(t.dir)];
+        const id = t ? what.concat(whole(t.uid, Number.MAX_SAFE_INTEGER), whole(t.exit, 99)).join() : null;
+        if (id !== this.id) {
+            this.id = id;
+            if (t) this.step = (this.step + 1) % 1000;
+        }
+        const rest = [t ? PHASES.indexOf(t.phase) : -1, t ? whole(t.exit, 99) : -1, Number.isFinite(angle) ? Math.max(-360, Math.min(360, Math.round(angle))) : 999,
+            t && t.side ? (t.side === 'left' ? 0 : 1) : -1, then ? KINDS.indexOf(then.kind) : -1, then ? DIRS.indexOf(then.dir) : -1, then ? metre(then.gap) : -1,
+            Math.min(99, list.length), l ? whole(l.rec, 99) : -1, l ? whole(l.ccp, 99) : -1];
+        for (let i = 0; i < 6; i++) rest.push(laneCode(list[i]));
+        // The route being worked out is one state: its dots do not count.
+        const key = [state, this.step].concat(rest).join(), waited = now - this.sentAt;
+        if (waited >= 0 && waited < (key !== this.key ? TURN_CHANGE_MS : t ? TURN_MS : OFFER_MS)) return null;
+        this.key = key;
+        this.sentAt = now;
+        rest.splice(10, 0, l && Number.isFinite(l.bar) ? Math.max(0, Math.min(100, Math.round(l.bar * 100))) : -1);
+        return [9, 4, state, this.step].concat(what, metre(p.metres), rest).join(',');
+    }
+}
+
 // The raw yaw rate, its qualifier (YawRateProvision's plus 100, its Float
 // times 1000) and the steering angle's Float times 100, as sent.
 function rawTurning(t) {
@@ -615,7 +682,8 @@ function tiltState(t) {
         s.interval === null ? -1 : count(Math.round(s.interval)));
 }
 // opts: now(), speed() (m/s or null), subs() (the binding's
-// subscriptions), turning (turning030.js, or none).
+// subscriptions), turning (turning030.js, or none), shown() (the turn on
+// the HUD) and load(now) (load030.js take()), or neither.
 class RoadRecord {
     constructor(opts) {
         const now = this.now = opts.now, subs = opts.subs || (() => []);
@@ -629,6 +697,8 @@ class RoadRecord {
         this.maps = [new MapCurvature(now, subs, 0), new MapCurvature(now, subs, 1)];
         this.sign = new SpeedLimit030(now, subs);
         this.front = new FrontVehicle(now, opts.speed, subs);
+        this.shown = new ShownTurn(now, opts.shown);
+        this.load = opts.load || (() => null);
         this.queue = [];
         this.sentAt = this.helloAt = null;
         this.stat = false;
@@ -636,11 +706,11 @@ class RoadRecord {
     }
     roadModel(v) { this.masks.roadModel(v); this.clothoids.roadModel(v); }
     laneBoundaries(v) { this.masks.laneBoundaries(v); this.clothoids.laneBoundaries(v); }
-    // The car ahead when due (once a second at most), else a Legacy pair
+    // The car ahead when due (once a second at most) or the turn, else a Legacy pair
     // and a clothoid in turn, or whichever there is.
     _sample(now) {
-        const front = this.front.next(now);
-        if (front) return front;
+        const own = this.front.next(now) || this.shown.next(now);
+        if (own) return own;
         const from = this.bend ? [this.clothoids, this.pairs] : [this.pairs, this.clothoids];
         for (const source of from) {
             const record = source.next(now);
@@ -663,6 +733,8 @@ class RoadRecord {
             this.road.due(now, this.queue);
             this.maps.forEach((m) => m.due(now, this.queue));
             this.sign.due(now, this.queue);
+            const load = this.load(now);
+            if (load) this.queue.push([9, 5].concat(load).join(','));
         }
         // Counts and samples take turns, so neither waits on the other.
         const sample = !this.queue.length || this.stat ? this._sample(now) : null;
@@ -677,7 +749,7 @@ class RoadRecord {
 // or null when it is none of this version's.
 function decodeGeo(text) {
     if (typeof text !== 'string' || text.length > GEO_BYTES || !/^[1-9](,(0|-?[1-9]\d{0,5})){1,23}$/.test(text)) return null;
-    const f = text.split(',').map(Number), t = f[0] === 9 && f[1] === 3 ? FRONT : TYPES[f[0]];
+    const f = text.split(',').map(Number), t = f[0] === 9 && f[1] >= 3 ? [FRONT, TURN, LOAD][f[1] - 3] : TYPES[f[0]];
     // Before version 4 type 9 ended at the speed.
     if (f[0] === 9 && f[1] < 3 && f.length === 17) f.push(-1, -1, -1, -1, -1, -1, -1);
     // Before version 5 type 1 ended at the speed and type 8 was the version.
@@ -688,6 +760,6 @@ function decodeGeo(text) {
     t.fields.forEach((name, i) => { values[name] = f[i + 1]; });
     return { type: f[0], name: t.name, values };
 }
-module.exports = { RoadRecord, FrontVehicle, FRONT, LegacyPairs, Clothoids, Turning, MaskCounts, RoadOutput, MapCurvature, SpeedLimit030, Offer, subscription, decodeGeo,
+module.exports = { RoadRecord, FrontVehicle, FRONT, ShownTurn, TURN, LOAD, KINDS, DIRS, PHASES, LegacyPairs, Clothoids, Turning, MaskCounts, RoadOutput, MapCurvature, SpeedLimit030, Offer, subscription, decodeGeo,
     TYPES, IFACE, EVENT, VERSION, GEO_MS, GEO_FIELDS, GEO_BYTES, MATCH_MS, PAIR_MS, LONE_MS, MASK_MS, OFFER_MS, MAP_MS, SIGN_MS,
     SIGN_CHANGE_MS, MAP_RATE, MAP_VALUES, YAW_NONE, NO_VALUE, CLOTHOID_FRESH_MS };

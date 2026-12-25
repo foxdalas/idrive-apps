@@ -77,9 +77,11 @@ function geoSummary(records) {
         clothoids: [clothoid(), clothoid()],
         turn: { raw: { min: null, max: null }, qualifiers: {}, steering: { min: null, max: null }, tilt: null },
         ahead: { records: 0, available: 0, subscription: 0, arrivals: [0, 0, 0], objects: {}, moves: {}, cars: 0, alone: 0,
-            both: 0, scale: null, zero: null, r2: null, changes: 0 } };
+            both: 0, scale: null, zero: null, r2: null, changes: 0 },
+        route: { records: 0, turns: 0, kinds: {} },
+        load: { minutes: 0, cpu: 0, mean: 0, worst: 0, part: '', over50: 0, late: 0, sent: 0, rss: 0 } };
     const beside = [0, 0, 0, 0, 0, 0];
-    let seq = null;
+    let seq = null, step = null;
     for (const text of records) {
         const ok = typeof text === 'string' && text.length <= 128 && /^[1-9](,(0|-?[1-9]\d{0,5})){1,23}$/.test(text);
         const f = ok ? text.split(',').map(Number) : [], t = T[f[0]];
@@ -104,6 +106,30 @@ function geoSummary(records) {
             if (sceneX <= 0) continue;
             const y = sceneX / 10;
             [1, x, y, x * x, x * y, y * y].forEach((n, i) => { beside[i] += n; });
+            continue;
+        }
+        // Source 4: the turn this HUD showed. step counts them.
+        if (f[0] === 9 && f[1] === 4 && f.length === 24) {
+            const r = out.route;
+            out.records++;
+            out.types['9 turn shown'] = (out.types['9 turn shown'] || 0) + 1;
+            r.records++;
+            if (f[2] === 1 && f[3] !== step) { r.turns++; r.kinds[f[4]] = (r.kinds[f[4]] || 0) + 1; }
+            if (f[2] === 1) step = f[3];
+            continue;
+        }
+        // Source 5: what the app cost, a minute a record. cpu: the highest,
+        // in thousandths of a core; mean: the highest, in us; worst in ms.
+        if (f[0] === 9 && f[1] === 5 && f.length === 24) {
+            const l = out.load, parts = f.slice(15, 19);
+            out.records++;
+            out.types['9 load'] = (out.types['9 load'] || 0) + 1;
+            l.minutes++; l.over50 += f[9];
+            [['cpu', 5], ['mean', 6], ['late', 19], ['sent', 21], ['rss', 22]].forEach(([k, i]) => { l[k] = Math.max(l[k], f[i]); });
+            if (f[10] / 10 > l.worst) {
+                l.worst = f[10] / 10;
+                l.part = ['decide', 'turn', 'scene', 'rest'][parts.indexOf(Math.max(...parts))];
+            }
             continue;
         }
         if (!t || f.length !== t[1].length + 1 || (f[0] === 3 && f[1] > 3) || (f[0] === 6 && f[1] > 1) ||

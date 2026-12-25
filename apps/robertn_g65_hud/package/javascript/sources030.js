@@ -182,7 +182,8 @@ class Sources030 {
     recorder() {
         const self = this, d = this.view030, road = DV.IFACE.road, event = DV.EVENT.street;
         return { now: this.now, log: this.ctx && this.ctx.log, get subs() { return self.subs; },
-            speed: () => (self.traffic ? self.traffic.speed() : null), turning: this.turning, watch: (name, instance, handlers, reset, periodic, up) => {
+            speed: () => (self.traffic ? self.traffic.speed() : null), turning: this.turning,
+            shown: this.shown, load: this.load, watch: (name, instance, handlers, reset, periodic, up) => {
             if (name !== road || !handlers[event]) return this.watch(name, instance, handlers, reset, periodic, up);
             const own = handlers[event];
             return this.watch(name, instance, Object.assign({}, handlers, { [event]: (v) => { own(v); d.shared(v); } }),

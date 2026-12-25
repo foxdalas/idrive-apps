@@ -163,6 +163,7 @@ class Sprite {
         this.staleAt = null;   // its cell's pixels wait since then
         this.blank = false;    // transparent until they are sent
         this.atOnce = false;   // then shown without its fade
+        this.picture = null;   // what its cell holds
         this.tracks = new Map();
         this.own = {};
         this.ref = client.sprite(Object.assign({ target: 'hud', klass: 'content', class: 'content', z, visible: 0, fs: row ? ROW_FS : FS }, rect));
@@ -385,15 +386,21 @@ class Overlay {
         this._start(now);
         this._late(now);
     }
+    // A picture into its layer's cell. The very same one, as on nearly every
+    // tick, is there already and is not compared again. pic: a canvas, never
+    // drawn on again, or G65.lanePicture's row.
+    _put(s, pic) {
+        if (s.picture === pic) return;
+        if (this.client.patch(this.sheet, s.cell, pic.px || G65.bytes(pic))) s.picture = pic;
+    }
     _panel(p, key, cv, now, still) {
-        const cell = (i) => p.slots[i].cell;
         if (p.next && p.next.key === key) {
-            if (key !== null) this.client.patch(this.sheet, cell(p.next.to), G65.bytes(cv));
+            if (key !== null) this._put(p.slots[p.next.to], cv);
             if (still) p.next.still = true;
             return;
         }
         if (!p.next && p.key === key) {
-            if (key !== null) this.client.patch(this.sheet, cell(p.cur), G65.bytes(cv));
+            if (key !== null) this._put(p.slots[p.cur], cv);
             if (still && p.cur >= 0) p.slots[p.cur].rest();
             return;
         }
@@ -403,7 +410,7 @@ class Overlay {
         if (to >= 0) {
             const s = p.slots[to];
             if (s.leaving) { s.leaving = false; s.hide(); }
-            this.client.patch(this.sheet, s.cell, G65.bytes(cv));
+            this._put(s, cv);
             s.show(true);
         }
         p.next = p.cur < 0 && to < 0 ? null : { key, to, at: now, still };
@@ -520,7 +527,7 @@ class Overlay {
         const waited = this.job;
         this.job = null;
         if (row) {
-            this.client.patch(this.sheet, this.row.cell, row.px);
+            this._put(this.row, row);
             if (this._stale(this.row)) {
                 this.job = { row, lanes, still: still || !!waited && waited.still, motionless };
                 return;

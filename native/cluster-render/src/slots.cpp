@@ -1217,7 +1217,11 @@ bool SlotManager::yields(int i, int64_t now_ms)
 
 void SlotManager::want(int i, bool wanted, bool contend, bool guide_hold, bool yield, bool preload, bool remember)
 {
-    if (wanted && !t_[i].wanted && specs_[i].guarded_hud())
+    // The quiet interval before a request is for a HUD that is not ours. One
+    // still shown (its linger) stays: every layer of the client hidden for a
+    // moment, as when its 3D lease lapses, cost the slot for seconds.
+    if (wanted && !t_[i].wanted && specs_[i].guarded_hud() &&
+        !(t_[i].requested && (t_[i].status.state == TargetState::Shown || t_[i].status.state == TargetState::Lingering)))
         t_[i].hud_settle = true;
     t_[i].wanted = wanted && !t_[i].refused;
     if (!wanted)
@@ -3311,6 +3315,10 @@ void SlotManager::tick(int64_t now_ms)
                 drop_scene(i);
             }
         }
+        // Wanted again within its linger: shown, before the checks of whose
+        // the HUD is, which hold for a shown target only.
+        if (up && t.wanted && spec.guarded_hud() && t.requested && t.status.state == TargetState::Lingering)
+            set(i, TargetState::Shown, Holder::Us, "", now_ms);
         const TargetState s = t.status.state;
 
         if (!up) {

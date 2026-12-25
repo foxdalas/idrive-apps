@@ -11,7 +11,9 @@
  * each arbitration. A release is confirmed confirm_ms after it (the car:
  * about 35 ms). A load (preload) is fetched after grant_ms and kept
  * unmapped; an unmap keeps the fetch; a remap maps a kept fetch after
- * grant_ms. */
+ * grant_ms. With bank set (a slot of ours, the HUD's 0x323), the navigation
+ * slots 0x300-0x302 are reported disabled while it shows ours and enabled
+ * again once it does not, as the 030 does. */
 #ifndef CRS_FAKE_PORT_H
 #define CRS_FAKE_PORT_H
 
@@ -40,6 +42,7 @@ public:
     std::vector<uint64_t> promoted;        /* scenes of ours shown since, told at the next tick */
     std::map<uint64_t, uint64_t> slot_of;  /* scene -> the slot it was asked for */
     std::vector<SlotInfo> table;           /* one row per mapping, oldest first */
+    uint64_t bank = 0;                     /* the slot whose showing ours disables 0x300-0x302; 0: none */
 
     bool available() const override { return up; }
     /* Like the KOMBI's (Dcsm2Port): the first request after the display
@@ -270,8 +273,16 @@ private:
     }
     void report()
     {
-        if (m)
-            m->on_slots(table, now);
+        if (!m)
+            return;
+        std::vector<SlotInfo> rows = table;
+        bool ours = false;
+        for (const SlotInfo &s : rows)
+            ours = ours || (bank && s.slot == bank && s.map_status == 1 && slot_of.count(s.content));
+        for (SlotInfo &s : rows)
+            if (ours && s.slot >= 0x300 && s.slot <= 0x302)
+                s.status = 0;
+        m->on_slots(rows, now);
     }
 };
 

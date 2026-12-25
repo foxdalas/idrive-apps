@@ -803,7 +803,8 @@ projection stops, the renderer goes, or the lease lapses part way, no step
 follows and what was made is dropped.
 
 A Cluster renderer that leases 3D composites (hello `scene_lease`) hides
-the scene when 500 ms pass without a renewal. While connected the client
+the scene when 1200 ms pass without a renewal, as the G65 empties its own
+after 1200 ms without data (500 ms before renderer 0.11.17). While connected the client
 renews it every 200 ms (`scene_refresh`, skipped right after a heartbeat,
 which renews it too); also without a scene, since such a renderer wakes
 every millisecond once a leasing client's deadline passes with nothing
@@ -1207,7 +1208,7 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   copy of the donor data. Its absence disables only the road view.
 - `projection.js` sends a turn with optional lanes and context, a separate
   context picture without a turn or an optional marker. When traffic
-  heartbeats stop for 500 ms, the renderer removes only the moving context.
+  heartbeats stop for 1200 ms, the renderer removes only the moving context.
   After 2500 ms without any heartbeat it removes all app layers. An
   observed BMW warning withdraws the whole optional composition.
 - A failed first load can be retried up to three times while the original

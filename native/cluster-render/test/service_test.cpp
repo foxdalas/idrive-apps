@@ -4960,7 +4960,7 @@ static size_t count_of(const std::string &s, const std::string &what)
 
 /* The 3D lease (PROTOCOL.md "3D lease"): a G65 HUD client whose hello has
  * scene_lease 1 and that renews neither by scene_refresh nor by hud_alive
- * for 500 ms has its 3D composites hidden, not dropped, and is told
+ * for 1200 ms has its 3D composites hidden, not dropped, and is told
  * (scene_expired with an epoch); updates to them read after that, its
  * heartbeat and a refresh without the epoch included, are refused and
  * show nothing; scene_refresh with the epoch shows them as they were. Its
@@ -4972,7 +4972,7 @@ static void scene_lease()
     Raw raw(r.path);
     raw.send("{\"op\":\"hello\",\"app\":\"robertn_g65_hud\",\"proto\":1,\"g65_split\":1,\"scene_lease\":1}");
     r.pump(20);
-    ok("lease: the hello reply gives scene_lease 500", raw.events().find("\"scene_lease\":500") != std::string::npos);
+    ok("lease: the hello reply gives scene_lease 1200", raw.events().find("\"scene_lease\":1200") != std::string::npos);
     ok("lease: and scene_discard 1", raw.events().find("\"scene_discard\":1") != std::string::npos);
     raw.send("{\"op\":\"canvas\",\"ref\":1,\"target\":\"hud\",\"w\":800,\"h\":240}");
     raw.send("{\"op\":\"layer\",\"ref\":2,\"target\":\"hud\",\"kind\":\"mesh\",\"canvas\":1,\"w\":800,\"h\":240}");
@@ -4990,15 +4990,15 @@ static void scene_lease()
     ok("lease: no error so far", raw.events().find("\"ev\":\"error\"") == std::string::npos);
 
     /* the producer stalls after a last refresh: still shown just short of
-     * 500 ms, hidden by about 500 ms */
+     * 1200 ms, hidden by about 1200 ms */
     raw.send("{\"op\":\"scene_refresh\"}");
     r.pump(5);
-    r.pump(460);
+    r.pump(1160);
     v = lease_view(r);
-    ok("lease: shown 460 ms into a stall", v.mesh_on == 2 && raw.events().find("scene_expired") == std::string::npos);
+    ok("lease: shown 1160 ms into a stall", v.mesh_on == 2 && raw.events().find("scene_expired") == std::string::npos);
     r.pump(45);
     v = lease_view(r);
-    ok("lease: hidden by 510 ms into the stall", v.mesh_on == 0 && v.mesh_off == 3);
+    ok("lease: hidden by 1210 ms into the stall", v.mesh_on == 0 && v.mesh_off == 3);
     ok("lease: hidden, not dropped", r.svc->compositor().layers().size() == 4);
     ok("lease: the client told, with the epoch",
        raw.events().find("{\"ev\":\"scene_expired\",\"epoch\":1}") != std::string::npos);
@@ -5061,10 +5061,10 @@ static void scene_lease()
     }
     v = lease_view(r);
     ok("lease: hud_alive renews it", v.mesh_on == 2 && raw.events().find("scene_expired") == std::string::npos);
-    r.pump(520);
+    r.pump(1220);
     ok("lease: a second stall, a new epoch",
        lease_view(r).mesh_on == 0 && raw.events().find("{\"ev\":\"scene_expired\",\"epoch\":2}") != std::string::npos);
-    r.pump(1000);
+    r.pump(300);
     ok("lease: hidden, the client is not released before its heartbeat expiry",
        r.svc->compositor().layers().size() == 4 && lease_view(r).nav_on == 1);
 
@@ -5096,7 +5096,7 @@ static void scene_lease()
     old.send("{\"op\":\"hello\",\"app\":\"robertn_g65_hud\",\"proto\":1,\"g65_split\":1}");
     old.send("{\"op\":\"layer\",\"ref\":3,\"target\":\"hud\",\"kind\":\"mesh\",\"y\":46,\"w\":800,\"h\":240}");
     old.send("{\"op\":\"scene_refresh\"}");
-    r2.pump(700);
+    r2.pump(1400);
     ev = old.events();
     ok("lease: without scene_lease nothing is hidden",
        lease_view(r2).mesh_on == 1 && ev.find("scene_expired") == std::string::npos);
@@ -5124,7 +5124,7 @@ static void scene_keep()
     raw.send("{\"op\":\"scene_refresh\"}");
     r.pump(20);
     ok("keep: shown", lease_view(r).mesh_on == 3 && lease_view(r).mesh_off == 1);
-    r.pump(520);
+    r.pump(1220);
     ok("keep: hidden by the lapse, and told", lease_view(r).mesh_on == 0 && lease_view(r).mesh_off == 4 &&
        raw.events().find("{\"ev\":\"scene_expired\",\"epoch\":1}") != std::string::npos);
     /* queued before the client knew, and its catching up */
@@ -5147,7 +5147,7 @@ static void scene_keep()
     for (const crs::Layer *l : r.svc->compositor().layers())
         opacity += l->params.opacity == 0.5f;
     ok("keep: the updates are taken while hidden", opacity == 1);
-    r.pump(1500);
+    r.pump(1000);
     ok("keep: still hidden without an answer", lease_view(r).mesh_on == 0);
     /* a refused set changes nothing, nor what the refresh brings back */
     raw.in.clear();
@@ -5164,7 +5164,7 @@ static void scene_keep()
     raw.send("{\"op\":\"set\",\"ref\":2,\"visible\":0}");
     r.pump(20);
     ok("keep: plain updates again", lease_view(r).mesh_on == 2);
-    r.pump(520);
+    r.pump(1220);
     raw.send("{\"op\":\"set\",\"ref\":2,\"visible\":1}");
     raw.send("{\"op\":\"scene_refresh\",\"epoch\":2}");
     r.pump(20);
@@ -5183,10 +5183,10 @@ static void scene_lease_quiet()
     raw.send("{\"op\":\"hello\",\"app\":\"robertn_g65_hud\",\"proto\":1,\"g65_split\":1,\"scene_lease\":1}");
     r.pump(20);
     raw.send("{\"op\":\"hud_alive\"}");
-    r.pump(10);
-    const int renewed = r.svc->timeout_ms(r.now);
-    ok("lease quiet: renewed, woken by the lease's deadline", renewed > 400 && renewed <= 500);
     r.pump(700);
+    const int renewed = r.svc->timeout_ms(r.now);
+    ok("lease quiet: renewed, woken by the lease's deadline", renewed > 400 && renewed <= 520);
+    r.pump(600);
     const int quiet = r.svc->timeout_ms(r.now);
     ok("lease quiet: past it with nothing to hide, no 1 ms wake", quiet < 0 || quiet > 100);
     ok("lease quiet: nothing told", raw.events().find("scene_expired") == std::string::npos);
@@ -5195,9 +5195,9 @@ static void scene_lease_quiet()
     ok("lease quiet: a composite made unrenewed is hidden as it comes",
        lease_view(r).mesh_off == 1 && raw.events().find("{\"ev\":\"scene_expired\",\"epoch\":1}") != std::string::npos);
     raw.send("{\"op\":\"scene_refresh\",\"epoch\":1}");
-    r.pump(10);
+    r.pump(700);
     const int again = r.svc->timeout_ms(r.now);
-    ok("lease quiet: renewed, shown and the lease's timer back", lease_view(r).mesh_on == 1 && again > 400 && again <= 500);
+    ok("lease quiet: renewed, shown and the lease's timer back", lease_view(r).mesh_on == 1 && again > 400 && again <= 520);
 }
 
 /* A turn that comes, ends and comes again beside the client's own 3D
@@ -5460,18 +5460,18 @@ static void lease_after_stall()
             raw.send("{\"op\":\"scene_refresh\"}");   /* in time: 100 ms after the last one read */
         raw.send("{\"op\":\"set\",\"ref\":3,\"opacity\":0.5}");
         usleep(20000);
-        r.now += 450;   /* the service itself away 450 ms: 550 since the renewal it read */
+        r.now += 1110;   /* the service itself away 1110 ms: 1210 since the renewal it read */
         r.pump(10);
         const LeaseView v = lease_view(r);
         if (renewal) {
             ok("lease after a stall: the renewal queued in time is read first, no lapse",
                raw.events().find("scene_expired") == std::string::npos && v.mesh_on == 1 && v.mesh_off == 0 &&
                    raw.events().find("\"ev\":\"error\"") == std::string::npos);
-            /* and the lease runs from that pass: 500 ms on, nothing sent, it lapses */
-            r.pump(400);
-            ok("lease after a stall: still held 400 ms on", raw.events().find("scene_expired") == std::string::npos);
-            r.pump(200);
-            ok("lease after a stall: a client then silent lapses 500 ms after the pass",
+            /* and the lease runs from that pass: 1200 ms on, nothing sent, it lapses */
+            r.pump(1100);
+            ok("lease after a stall: still held 1100 ms on", raw.events().find("scene_expired") == std::string::npos);
+            r.pump(110);
+            ok("lease after a stall: a client then silent lapses 1200 ms after the pass",
                raw.events().find("scene_expired") != std::string::npos && lease_view(r).mesh_off == 1);
         } else {
             ok("lease after a stall: no renewal among what was queued, lapsed at that pass",
@@ -5483,7 +5483,7 @@ static void lease_after_stall()
 /* A pass slower than the lease (a scene's shaders compiled in it): a
  * renewal is as old as when it was read, not as the pass's start, so the
  * next pass, with nothing more to read, declares no lapse. A client silent
- * for the lease after that still lapses, and moving vehicles' 500 ms run
+ * for the lease after that still lapses, and moving vehicles' lease runs
  * from the pass's start as ever. */
 static void lease_slow_pass()
 {
@@ -5494,8 +5494,8 @@ static void lease_slow_pass()
         g65_rig(r);
         int calls = 0;
         bool slow = false;
-        /* a slow pass: 600 ms gone by the time it reads the renewal */
-        r.svc->server().clock = [&]() { return r.now + (slow && calls++ ? 600 : 0); };
+        /* a slow pass: 1210 ms gone by the time it reads the renewal */
+        r.svc->server().clock = [&]() { return r.now + (slow && calls++ ? 1210 : 0); };
         Raw raw(r.path);
         raw.send("{\"op\":\"hello\",\"app\":\"robertn_g65_hud\",\"proto\":1,\"g65_split\":1,\"scene_lease\":1}");
         raw.send("{\"op\":\"layer\",\"ref\":3,\"target\":\"hud\",\"kind\":\"mesh\",\"y\":46,\"w\":800,\"h\":240}");
@@ -5510,7 +5510,7 @@ static void lease_slow_pass()
         slow = true;
         r.svc->after_poll(fds, first, r.now);
         slow = false;
-        r.now += 600;
+        r.now += 1210;
         r.pump(5);
         const bool lapsed = raw.events().find("scene_expired") != std::string::npos;
         if (!renewal) {
@@ -5518,8 +5518,8 @@ static void lease_slow_pass()
             continue;
         }
         ok(("lease in a slow pass: held after " + what).c_str(), !lapsed && lease_view(r).mesh_on == 1);
-        r.pump(450);
-        ok(("lease in a slow pass: still held 455 ms on after " + what).c_str(),
+        r.pump(1150);
+        ok(("lease in a slow pass: still held 1155 ms on after " + what).c_str(),
            raw.events().find("scene_expired") == std::string::npos);
         r.pump(60);
         ok(("lease in a slow pass: then silent, lapsed after " + what).c_str(),
@@ -5552,7 +5552,7 @@ static void lease_hold_refuses_pixels()
     frame(7);
     r.pump(50);
     ok("lease hold: before the lapse the frames are taken", raw.events().find("\"ev\":\"error\"") == std::string::npos);
-    for (int k = 0; k < 7; k++) {   /* the heartbeat kept, the lease not: hud_alive renews both, so none */
+    for (int k = 0; k < 14; k++) {   /* the heartbeat kept, the lease not: hud_alive renews both, so none */
         r.pump(100);
     }
     ok("lease hold: lapsed", raw.events().find("scene_expired") != std::string::npos);

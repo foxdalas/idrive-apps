@@ -100,7 +100,7 @@ const REFRESH_MS = 200;
 // A renewal at least this often in the byte stream while the lease is
 // held: a scene build (about 1 MB) takes the renderer 600-700 ms to read
 // on a loaded head unit (the drive of 24 Dec 2026, HUD 0.6.1), longer
-// than the 500 ms lease, and a renewal queued only after the build came
+// than the 3D lease, and a renewal queued only after the build came
 // too late: the renderer hid the scene it was still making.
 const RENEW_BYTES = 32 * 1024;
 const REFRESH = (() => {

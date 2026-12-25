@@ -198,7 +198,8 @@ The `robertn_g65_hud` client checks the hello reply for `backend: "id7"`,
 `guarded_hud: 2`, `g65_hud: 1` and an 800×480 HUD. From 0.1.4 it sends
 `g65_split: 1` in hello and requires that capability in the reply. It sends
 `hud_alive` every 500 ms even when idle, or every 100 ms while showing
-moving traffic. After 500 ms without a renewal during traffic display the
+moving traffic. After 500 ms without a renewal during traffic display
+(1200 ms for a client with the [3D lease](#3d-lease)) the
 service removes the 224×80 context layer and sends `hud_context_expired`
 with its `ref`. The client must use a new layer with fresh data to resume.
 After 2500 ms without a renewal the service drops all layers and releases
@@ -310,16 +311,17 @@ as long as the dedicated ETA image is ready and its target is granted.
 
 A standalone HUD client can lease its 3D composites separately from its
 heartbeat by sending `scene_lease: 1` in hello. The reply then carries
-`scene_lease: 500`, the lease in ms; it is 0 for other clients. Older
-services leave the field out.
+`scene_lease: 1200`, the lease in ms; it is 0 for other clients. The G65
+empties its driving scene after the same 1200 ms without data. Services
+before 0.11.17 say 500, older ones leave the field out.
 
 The client's 3D composites are its mesh layers, its layers drawn in a
 canvas, and its layers that bind a canvas. Each `scene_refresh` or
 `hud_alive` renews their lease. A client that is still producing sends one
-of these well inside 500 ms, for example every 100 to 250 ms while its 3D
+of these well inside the lease, for example every 100 to 250 ms while its 3D
 scene is shown.
 
-When 500 ms pass with no renewal, the service hides every 3D composite of
+When the lease passes with no renewal, the service hides every 3D composite of
 the client. It does not drop them, so their objects, geometry and canvases
 stay ready. It sends `scene_expired` with a new `epoch`. While the lease
 is held, the service refuses each update to a 3D composite that it reads,
@@ -342,7 +344,7 @@ pass of the service that comes late, because the service itself was held
 up, finds the client's `hud_alive` or `scene_refresh` waiting in the
 socket and reads it before it declares a lapse, so a client that renewed
 in time is not hidden and made to rebuild for the service's own delay.
-The lease can outlive its 500 ms this way by less than the time between
+The lease can outlive its 1200 ms this way by less than the time between
 that pass and the one before it (the service's stall), never by more: a
 pass on time finds nothing waiting and judges at the deadline, and a
 renewal read late renews from the moment it is read, as any other, also

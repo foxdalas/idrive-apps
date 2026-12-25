@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+The standalone HUD goes dark far less on an overloaded head unit. On
+25 Dec 2026, in the minute and a half from 19:00:50, its app stood still 27
+times for 0.7 to 2 s:
+- after 12 of the 14 times the HUD was then given up, for 2 to 10 s, as if a
+  BMW pop-up had come. Wanted again within its linger, the HUD is now known
+  as ours. A real pop-up still has it at once;
+- the 3D lease is 1200 ms, not 500: the time after which the G65 empties its
+  driving scene when no data comes. 15 of the 27 were shorter.
+
+That minute played back through the app and this service on a computer: the
+scene is dark for 6 s, not 87 s. Not yet tried on a car.
+
 ## 0.11.16
 
 The standalone HUD no longer flickers when the head unit is overloaded.

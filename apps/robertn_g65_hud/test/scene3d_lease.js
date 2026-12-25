@@ -197,7 +197,7 @@ const lapses = (log) => (log.match(/3D lease lapsed after (\d+) ms/g) || []).map
     try {
         h.start();
         await until(() => h.client.ready && ctx.handlers.rawPositionData, 'ready');
-        assert.strictEqual(h.client.lease, 500, 'the service leases 3D composites');
+        assert.strictEqual(h.client.lease, 1200, 'the service leases 3D composites');
         ctx.clear();
         ctx.emit('VehicleCondition', { statusConditionVehicle: 10 });
         await until(() => h.programme.state === 'no-marker', 'idle');
@@ -211,14 +211,14 @@ const lapses = (log) => (log.match(/3D lease lapsed after (\d+) ms/g) || []).map
         assert.deepStrictEqual(expired, [], 'no lapse while the app runs');
         assert.deepStrictEqual(lapses(service.log()), []);
         assert(h.drive3d.shown);
-        // The app stalls for 900 ms: the service hides the scene 500 ms
+        // The app stalls for 1600 ms: the service hides the scene 1200 ms
         // after the last renewal and says so with an epoch.
         const t = Date.now();
-        while (Date.now() - t < 900) { /* stall */ }
+        while (Date.now() - t < 1600) { /* stall */ }
         await until(() => expired.length === 1, 'scene_expired', 1000);
         const lapse = lapses(service.log());
         assert.strictEqual(lapse.length, 1);
-        assert(lapse[0] >= 500 && lapse[0] < 700, 'hidden ' + lapse[0] + ' ms after the last renewal');
+        assert(lapse[0] >= 1200 && lapse[0] < 1400, 'hidden ' + lapse[0] + ' ms after the last renewal');
         // Resumed by the epoch: made again and shown, nothing refused as a
         // failure.
         await until(() => /3D lease renewed at epoch 1/.test(service.log()), 'refresh with the epoch', 2000);

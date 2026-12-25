@@ -5597,6 +5597,7 @@ struct OverRig {
         calls.clear();
     }
     void run(int ms) { for (int d = 0; d < ms; d += 10) m.tick(now += 10); }
+    TargetState state() const { return m.status(0).state; }
     void owner(uint64_t id, bool over) { m.hud_instruction(0, id, true, over); }
     // 23 Dec, 14:48:36: BMW guidance in 300 and its HUD navigation in 302.
     void route(bool nav_mapped)
@@ -5654,6 +5655,44 @@ struct OverRig {
     }
     bool hidden_before_callback = false;
 };
+
+/* 25 Dec 2026, 19:00-19:02 (030): every layer of the HUD app hidden for a
+ * moment (its 3D lease lapsed), wanted again within the linger. The HUD is
+ * ours all along, the navigation bank disabled by it, not by a pop-up. */
+static void hud_hidden_moment()
+{
+    const auto table = [](OverRig &r, uint32_t popup) {
+        r.m.on_slots({{0x300, 0}, {0x301, 0}, {0x302, 0},
+                      popup ? SlotInfo{0x321, 2, OverRig::popup, 0, 1} : SlotInfo{0x321, 1},
+                      {0x322, 1}, {0x323, 2, kPanelScene, 0, 1}}, r.now);
+    };
+    for (int gap : {0, 10, 300, 1500}) {
+        OverRig r;
+        r.window_gone();
+        r.m.on_slots({{0x300, 1}, {0x301, 1}, {0x302, 1}, {0x321, 1}, {0x322, 1}, {0x323, 1}}, r.now);
+        r.m.want(0, true, false, false, true);
+        r.run(1700);
+        r.m.on_shown(kPanelScene, r.now);
+        table(r, 0);
+        r.run(5000);
+        ok("hud hidden for a moment: shown before it", r.state() == TargetState::Shown && has(joined(), "request hud"));
+        r.m.want(0, false, false, false, true);
+        r.run(gap);
+        r.m.want(0, true, false, false, true);
+        r.run(5000);
+        ok("hud hidden for a moment: still ours, not taken for a pop-up",
+           r.state() == TargetState::Shown && r.m.requested(0) && joined().empty());
+        /* A real pop-up during the next moment is given way to. */
+        r.m.want(0, false, false, false, true);
+        r.run(gap);
+        r.m.on_turn_visibility(OverRig::popup, 1);
+        table(r, 1);
+        r.m.want(0, true, false, false, true);
+        r.run(10);
+        ok("hud hidden for a moment: a pop-up that came meanwhile has the HUD",
+           !r.m.requested(0) && has(joined(), "release hud"));
+    }
+}
 
 static void hud_over_off_unchanged()
 {
@@ -7129,6 +7168,7 @@ int main()
     hud_roadbook_030();
     hud_slot_disabled();
     hud_roadbook_unmapped_neighbour();
+    hud_hidden_moment();
     hud_over_off_unchanged();
     hud_over_route_302();
     hud_over_route_refused();

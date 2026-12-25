@@ -57,7 +57,7 @@ const yields = (log) => (log.match(/INCIDENT target hud lost: yielded to a pop-u
         // A lapsed 3D lease: the app stalls, the renderer hides the scene,
         // it is answered and made again.
         const t = Date.now();
-        while (Date.now() - t < 900) { /* stall */ }
+        while (Date.now() - t < 1600) { /* stall */ }
         await until(() => /3D lease renewed at epoch 1/.test(service.log()), 'lease answered', 2000);
         await until(() => h.drive3d.shown, 'shown after the lapse', 6000);
         await wait(2500);

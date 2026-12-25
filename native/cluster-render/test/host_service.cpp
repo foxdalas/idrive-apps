@@ -49,6 +49,7 @@ int main(int argc, char **argv)
     if (high3) {
         h.yield_slots = {0x300, 0x321, 0x322};
         h.yield_ms = 1500;
+        port.bank = h.slot;
     }
     p.scene_files = argc == 3;
     sc.targets = {m, p, h};

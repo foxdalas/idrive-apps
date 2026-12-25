@@ -169,7 +169,7 @@ function guidance(turn, metres) {
 const RETRY_MS = 5000, FAIL_TRIES = 3, HEALTHY_MS = 60000, ID_LINES = 12, BEND_LOG_MS = 10000, BEND_LINES = 40, LINE_LINES = 60;
 const CLEANUP_MS = 200, CLEANUP_TRIES = 3;
 // A road drawn from a sample this new was not drawn before the app stood
-// still: a lease lapses 500 ms after the last renewal.
+// still: a lease lapses 1200 ms after the last renewal (500 before 0.11.17).
 const ANSWER_FRESH_MS = 300;
 
 const typesOf = (l) => [l.left, l.right, l.nextLeft, l.nextRight].join();

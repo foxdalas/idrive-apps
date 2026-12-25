@@ -133,7 +133,7 @@ const count = (log, re) => (log.match(re) || []).length;
         targets.length = 0;
         // Three in a row, as on the road.
         for (let n = 1; n <= 3; n++) {
-            stall(900);
+            stall(1600);
             await until(() => count(service.log(), /3D lease lapsed/g) === n, 'lapse ' + n, 2000);
             const t = Date.now();
             await until(() => count(service.log(), /3D lease renewed at epoch \d+: client \d+'s composites shown again/g) === n && h.drive3d.shown,

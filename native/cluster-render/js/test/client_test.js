@@ -921,7 +921,7 @@ async function main() {
         raw.on('data', (d) => { got += d.toString('latin1'); });
         await new Promise((r) => raw.once('connect', r));
         msg({ op: 'hello', app: 'robertn_g65_hud', proto: 1, g65_split: 1, scene_lease: 1 });
-        await until(() => got.indexOf('"scene_lease":500') >= 0, 1000);
+        await until(() => got.indexOf('"scene_lease":1200') >= 0, 1000);
         msg({ op: 'hud_alive' });
         await sleep(800);
         const wakes = () => log.split('\n').filter((l) => /^wake /.test(l)).map((l) => +l.slice(5));

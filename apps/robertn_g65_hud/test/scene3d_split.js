@@ -2,7 +2,7 @@
 'use strict';
 // A lapsed 3D lease answered while our later writes are held back, on the
 // real host renderer (High3, guarded HUD) with a turn on the HUD: the app
-// stalls 900 ms, the renderer hides the scene (scene_expired), and every
+// stalls 1600 ms, the renderer hides the scene (scene_expired), and every
 // write after the answer (scene_refresh with the epoch) reaches it only
 // 60 or 140 ms later. No layer of the old scene may show again, and the
 // new scene shows only from a sample newer than the last one drawn.
@@ -89,7 +89,7 @@ async function run(mode, delay) {
         stale = h.drive3d.sample;
         if (mode === 'stale') clearInterval(feed);
         const t = Date.now();
-        while (Date.now() - t < 900) { /* stall */ }
+        while (Date.now() - t < 1600) { /* stall */ }
         if (mode === 'inactive') ctx.emit('requestWarnBrakeCoordinatorDisplay', { requestDisplaySymbol: 2 });
         await until(() => answered, 'lapse answered', 2000);
         assert(answered.discard && !answered.built, 'answered with discard after the old scene went');

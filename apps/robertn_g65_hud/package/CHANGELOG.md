@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+Documentation only: with Cluster renderer 0.11.17 the 3D scene stays up to
+1200 ms through a stall of the app, as on the G65.
+
 ## 0.6.12
 
 Fixed: the lanes beside the car's own are now drawn. The car sends their

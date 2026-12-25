@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
-// The app stalls past the 500 ms 3D lease at the two moments of the drive
+// The app stalls past the 1200 ms 3D lease at the two moments of the drive
 // of 25 Dec 2026 (HUD 0.6.8) that took the road and the G65 panels away
 // for the rest of it, on the real host renderer:
 //   16:20:38  the turn's overlay is made while the lapse waits for its
@@ -57,7 +57,7 @@ async function run(name, fn) {
         const d = h.drive3d, later = d.later;
         let left = at;
         d.later = (step) => later(() => {
-            if (d.scene.partial && left && !--left) stall(900);
+            if (d.scene.partial && left && !--left) stall(1600);
             step();
         });
         await until(() => lapses(service.log()) === 1, 'the lapse', 8000);
@@ -69,7 +69,7 @@ async function run(name, fn) {
         await wait(500);
         const step = F.turn('RIGHT', '500');
         step.intersection.uid = 76;
-        stall(900);
+        stall(1600);
         ctx.emit('guidanceState', 'ACTIVE');
         ctx.emit('conclusiveDart', { maneuver: step });
         h._tick();

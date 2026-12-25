@@ -24,7 +24,7 @@ function push(ms,delta,id=25) {
     car.objectId=id;
     car.positionX+=delta;
     car.width+=delta;
-    car.positionY+=delta;
+    car.positionY+=delta/10;
     s.lanes[0].width+=delta;
     t.push(s);
 }

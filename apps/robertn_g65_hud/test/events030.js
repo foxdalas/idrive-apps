@@ -16,7 +16,7 @@ function camera(kind, dist, unit, extra) {
 function reply(...events) { return { GuidanceEventListError: 0, viewContent: [{ eventsInView: events }] }; }
 function scene(ms) {
     return { sourceTimeStamp: { seconds: 17 + Math.floor(ms / 1000), nanoSeconds: (ms % 1000) * 1e6 }, displayState: 1,
-        egoVehicle: { laneId: 7, positionY: .1 }, lanes: [{ laneId: 7, available: true, centerY: .2, width: 3.6 }],
+        egoVehicle: { laneId: 7, positionY: .1 }, lanes: [{ laneId: 7, available: true, centerY: 0, width: 3.6 }],
         detectedObjects: [{ objectId: 25, classification: 'CAR_WITHOUT_TRAILER', laneId: 7,
             positionX: 24, positionY: .2, length: 4.5, width: 1.8, height: 1.5, highlighting: 'NONE' }] };
 }
@@ -80,8 +80,11 @@ function roads() {
         { displayState: 'DO_NOT_DISPLAY' }, { displayState: 3 }, { sourceTimeStamp: {} }, { lanes: {} },
         { lanes: first.lanes.concat(first.lanes) }, { detectedObjects: [{}] }, { detectedObjects: Array(257).fill(null) }])
         assert(!sceneFrame(v && Object.assign(scene(0), v)).road);
-    for (const changed of [{ available: false }, { laneId: 8 }, { width: 0 }, { width: NaN }, { centerY: 4 }]) {
+    for (const changed of [{ available: false }, { laneId: 8 }, { width: 0 }, { width: NaN }]) {
         const s = scene(100); Object.assign(s.lanes[0], changed); assert(!sceneFrame(s).road);
+    }
+    for (const positionY of [.6, -.6, NaN, undefined]) {
+        const s = scene(100); s.egoVehicle.positionY = positionY; assert(!sceneFrame(s).road);
     }
     for (const changed of [{ highlighting: 2 }, { highlighting: 'WARNING' }, { highlighting: 3 }]) {
         const s = scene(100); Object.assign(s.detectedObjects[0], changed); assert(!sceneFrame(s).road);

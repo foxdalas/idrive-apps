@@ -47,18 +47,19 @@ assert.strictEqual(p.update({ x: 0, y: 5, heading: 0, source: 'LOW', path: null 
 
 // SichtAbsicht view → lanes in the ego lane frame (left positive), the
 // road model, the pose.
-const view = { width: 3.52, sign: 1, offset: 0.3, sides: [{ id: 2, center: 3.4, width: 3.3 }], cars: [] };
-assert.deepStrictEqual(lanesOf(view).map((l) => [l.centre, l.width]), [[3.4, 3.3], [0, 3.5]].map((a) => a.map((v) => Math.round(v / 0.05) * 0.05)));
+const view = { width: 2.8, sign: 1, offset: 0.24, sides: [{ id: 2, center: 3.1, width: 3.3 }, { id: 5, center: -2.8, width: 2.8 }], cars: [] };
+assert.deepStrictEqual(lanesOf(view).map((l) => [l.centre, l.width]), [[3.5, 3.5], [0, 3.5], [-3.5, 3.5]], 'the G65 lane, whatever was measured');
+view.sides.pop();
 const gaps = new Gaps(log);
 const dyn = new DynamicRoad(gaps);
 let u = dyn.update(view);
 const rows = road.build(u.model);
 assert.deepStrictEqual([rows.lanes.length, rows.markings.length, rows.highlight.length, rows.ramps.length], [4, 6, 0, 0]);
 assert.strictEqual(rows.markings[0][9] % 100, road.MARK.Unknown);
-assert.deepStrictEqual(u.pose.pose, [0, 0.3, -0]);   // lane centre 0.3 m left of the ego
+assert.deepStrictEqual(u.pose.pose, [0, 0.3, -0]);   // the same share of the lane: 0.24 of 2.8 is 0.3 of 3.5
 assert.strictEqual(u.pose.keys, null);
-assert.deepStrictEqual(dyn.update(Object.assign({}, view, { width: 3.51 })), {});      // nothing moved
-u = dyn.update(Object.assign({}, view, { offset: 0.6 }));
+assert.deepStrictEqual(dyn.update(Object.assign({}, view, { width: 2.81 })), {});      // nothing moved
+u = dyn.update(Object.assign({}, view, { offset: 0.48 }));
 assert.ok(!u.model && u.pose.keys, 'an offset move streams pose keys only');
 near(u.pose.keys[0][2], 0.3); near(u.pose.keys[4][2], 0.6);
 assert.ok(lines.filter((l) => /030 gap: road: the camera has named no line/.test(l)).length === 1, 'each gap once');

@@ -22,7 +22,7 @@ function scene(ms) {
     return { scene: { sourceTimeStamp: { seconds: 17 + Math.floor(ms / 1000), nanoSeconds: (ms % 1000) * 1e6 }, displayState: 1,
         egoVehicle: { laneId: 7, positionY: .1, absoluteVelocityX: 0,
             lsaState: { laneMarkingDisplayLeft: 1, laneMarkingDisplayRight: 1, lsaManeuver: 0 } },
-        lanes: [{ laneId: 7, available: true, centerY: .2, width: 3.6 }], detectedObjects: [] } };
+        lanes: [{ laneId: 7, available: true, centerY: 0, width: 3.6 }], detectedObjects: [] } };
 }
 const yields = (log) => (log.match(/INCIDENT target hud lost: yielded to a pop-up/g) || []).length;
 

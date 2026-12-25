@@ -83,7 +83,7 @@ console.log('PASS recorded stalls stay on the glass without stale or ghost vehic
 
 function scene(ms) {
     return { scene: { sourceTimeStamp: { seconds: 17 + Math.floor(ms / 1000), nanoSeconds: (ms % 1000) * 1e6 }, displayState: 1,
-        egoVehicle: { laneId: 7, positionY: .1 }, lanes: [{ laneId: 7, available: true, centerY: .2, width: 3.6 }],
+        egoVehicle: { laneId: 7, positionY: .1 }, lanes: [{ laneId: 7, available: true, centerY: 0, width: 3.6 }],
         detectedObjects: [{ objectId: 25, classification: 'CAR_WITHOUT_TRAILER', laneId: 7,
             positionX: 24 - (ms % 4000) / 400, positionY: .2, length: 4.5, width: 1.8, height: 1.5, highlighting: 'NONE' }] } };
 }

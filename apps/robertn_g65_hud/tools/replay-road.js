@@ -19,21 +19,23 @@ function decode(line) {
     if (seq<0 || at<0 || !reasons[reason] || f.some(n=>Math.abs(n)>3600000)) return null;
     if (reason) return f.length===4 ? {seq,at,reason:reasons[reason]} : null;
     if (f.length!==20+8*f[19] || f[19]<0 || f[19]>4) return null;
-    const lanes=[{laneId,available:true,width:width/100,centerY:offset/100}];
-    for (const i of [13,16]) if (f[i]) lanes.push({laneId:f[i],available:true,
-        width:f[i+2]/100,centerY:(offset+f[i+1])/100});
+    const lanes=[{laneId,available:true,width:width/100}];
+    // As the car sends them: from left to right, a place a share of the lane.
+    for (const i of [13,16]) if (f[i]) lanes[f[i+1]>0 ? 'unshift' : 'push']({laneId:f[i],available:true,width:f[i+2]/100});
+    const within=(lane,y)=>{const i=[13,16].find((n)=>f[n]===lane), w=i ? f[i+2] : width;
+        return Math.max(-.5,Math.min(.5,(y-offset-(i ? f[i+1] : 0))/w));};
     const detectedObjects=[];
     for (let i=20;i<f.length;i+=8) {
         const [id,lane,kind,x,y,w,v,highlighting]=f.slice(i,i+8);
         if (kind<0 || kind>6) return null;
         // Height/length were checked on ingress. The renderer uses only width.
         detectedObjects.push({objectId:id,laneId:lane,classification:[0,2,3,4,5,6,8][kind],
-            positionX:x/100,positionY:y/100,width:w/100,highlighting,
+            positionX:x/100,positionY:within(lane,y),width:w/100,highlighting,
             absoluteVelocityX:v===-10001 ? undefined : v/100,height:1.5,length:kind<2 ? 2 : 4});
     }
     const s=stamp+4000000;
     return {seq,at,scene:{sourceTimeStamp:{seconds:Math.floor(s/1000),nanoSeconds:(s%1000)*1e6},displayState:1,
-        egoVehicle:{laneId,positionY:0,absoluteVelocityX:0,
+        egoVehicle:{laneId,positionY:Math.max(-.5,Math.min(.5,-offset/width)),absoluteVelocityX:0,
             lsaState:{laneMarkingDisplayLeft:left,laneMarkingDisplayRight:right,lsaManeuver:change},
             accState:{accState:acc,followingState:follow,desiredDistanceSteps:gap}},lanes,detectedObjects}};
 }

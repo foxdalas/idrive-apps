@@ -9,15 +9,16 @@ const {Trace} = require('../package/javascript/trace030');
 const {measure} = require('../package/javascript/geometry030');
 const {longitudinal} = require('../package/javascript/assistance030');
 const {replay,decode} = require('../tools/replay-road');
-function sample(ms,lane,change,sign,kind=3) {
+function sample(ms,lane,change,kind=3) {
     const s=scene(ms), car=s.detectedObjects[0];
-    const makeLane=i=>({laneId:i,available:true,width:3.6,centerY:sign*(i-lane)*3.6});
-    s.lanes=[makeLane(lane),makeLane(lane-1),makeLane(lane+1)];
+    // As the car sends them: from left to right, every middle 0.
+    const makeLane=i=>({laneId:i,available:true,width:3.6,centerY:0});
+    s.lanes=[lane-1,lane,lane+1].map(makeLane);
     Object.assign(s.egoVehicle,{laneId:lane,positionY:0,absoluteVelocityX:15,
         lsaState:{lsaManeuver:change,laneMarkingDisplayLeft:1,laneMarkingDisplayRight:2},
         accState:{accState:'ACTIVE',followingState:'FOLLOWING',desiredDistanceSteps:'THREE_STEPS'}});
-    s.detectedObjects=s.lanes.map((l,i)=>Object.assign({},car,{laneId:l.laneId,objectId:78912345+i,
-        classification:i?3:kind,absoluteVelocityX:14,positionX:[18,13,30][i],positionY:l.centerY,
+    s.detectedObjects=[lane,lane-1,lane+1].map((n,i)=>Object.assign({},car,{laneId:n,objectId:78912345+i,
+        classification:i?3:kind,absoluteVelocityX:14,positionX:[18,13,30][i],positionY:0,
         highlighting:i?0:1,width:!i&&kind<3?.8:1.9,length:!i&&kind<3?2:4.5}));
     return s;
 }
@@ -34,15 +35,14 @@ function test(){
     }
     assert.deepStrictEqual(batches,['0',undefined,'50;100;150']);
     const art = new Art030();
-    // Lane 6 is left of lane 7, 8 right of it: Y grows to the left.
+    // Lane 6 is left of lane 7, 8 right of it, by their places in the list.
     {
-        const sign=-1;
         let now=0;
         const t=new Traffic030(()=>now, { playout: 0 }), log=[], photos=[];
         t.enable(true);t.trace=new Trace();
         function send(lane,change,kind=3) {
             now+=50;
-            t.push(sample(now,lane,change,sign,kind));
+            t.push(sample(now,lane,change,kind));
             log.push('G65 road16 '+t.trace.take());
             const road=t.view(true);
             photos.push(road && context(art,layout(road,null,true)));
@@ -80,12 +80,12 @@ function test(){
         assert(!decode('1,2,0,0'));
         assert.strictEqual(replay(log.slice(0,4).concat(log.slice(5)).join('\n'),()=>{}).gaps,1);
         now+=50;
-        const warn=sample(now,7,0,sign);
+        const warn=sample(now,7,0);
         warn.egoVehicle.accState.accState='TAKE_OVER_REQUEST';
         t.push(warn);assert(!t.view(true));
         send(7,0);assert.strictEqual(send(7,0).cars.length,3);
         now+=300;{const held=t.view(true);assert(held && !held.cars.length && !held.acc && !held.change);}
-        const bad=sample(now+=50,7,0,sign);
+        const bad=sample(now+=50,7,0);
         bad.egoVehicle.lsaState.laneMarkingDisplayRight=255;
         t.push(bad);assert(!t.view(true));
     }
@@ -101,7 +101,7 @@ function test(){
     assert.strictEqual(measure(2,Object.assign({laneBoundaryFront:[{laneBoundaryInvalidFlags:0,
         parametersSegment1:{validLength:10},baseSegment1:{commonClothoidBaseInvalidFlags:0,curvature:0}}]},base)),100000);
     for(let i=0;i<3;i++){assert.strictEqual(measure(i,base),-2);assert.strictEqual(measure(i,{eventDataQualifier:1}),-3);}
-    console.log('PASS opposite axes, identity, LSA, ACC, seven models, pixel replay, clock gaps, warnings and 3 geometry sources');
+    console.log('PASS lanes by their order, identity, LSA, ACC, seven models, pixel replay, clock gaps, warnings and 3 geometry sources');
 }
 if(require.main===module) test();
 module.exports={sample};

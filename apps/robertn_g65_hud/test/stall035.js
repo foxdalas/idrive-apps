@@ -25,13 +25,23 @@ s.run(NATIVE, () => { now += 1; });
 s.run(NATIVE, () => { now += 5500; cpu += 20; });
 s.beat();
 const row = take(), d = decodeGeo([9].concat(row).join(','));
-assert.deepStrictEqual(d, { type: 9, name: 'stall', values: { source: 10, ms: 5251, where: 2, longest: 5500, cpu: 20, call: 2, age: 17 } });
+assert.deepStrictEqual(d, { type: 9, name: 'stall', values: { source: 10, ms: 5251, where: 2, longest: 5500, cpu: 20, call: 2, age: 17, steps: 2, total: 5501 } });
 now += 4000 + BEAT_MS;
 s.beat();
 assert.deepStrictEqual(take().slice(0, 4), [10, 4000, 0, 0], 'in no step timed');
 s.run(TICK, () => { now += 3; s.run(SCENE, () => { now += 3000; }); });
 s.beat();
-assert.strictEqual(take()[2], SCENE, 'the inner step is named');
+{
+    const inner = take();
+    assert.strictEqual(inner[2], SCENE, 'the inner step is named');
+    assert.deepStrictEqual(inner.slice(7), [1, 3003], 'and counted with the one it is in');
+}
+for (let i = 0; i < 100; i++) s.run(TICK, () => { now += 20; });
+s.beat();
+{
+    const many = take();
+    assert.deepStrictEqual([many[2], many[7], many[8]], [0, 100, 2000], 'many short steps');
+}
 assert.throws(() => s.run(TICK, () => { throw new Error('x'); }), /x/);
 assert.strictEqual(s.run(TICK, () => 7), 7);
 for (let i = 0; i < 9; i++) { now += 5000; s.beat(); }

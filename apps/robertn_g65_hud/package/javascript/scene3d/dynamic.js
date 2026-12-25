@@ -3,13 +3,16 @@
 // The DYNAMIC road from SichtAbsicht (030 sid 64265), through the app's
 // validated playout buffer (traffic030.js view(false)).
 //
-// SichtAbsicht gives lanes as (centerY, width) in metres beside the ego
-// lane, with no curvature, length, boundary type or path, so the road is
+// SichtAbsicht gives the lanes from left to right (traffic030.js) and the
+// car's place as a share of its lane. Every lane is drawn LANE metres wide,
+// as the G65's generated ones are and as all else in the scene (cars beside,
+// lane-keeping lines, arrow) takes them to be: the measured width swings by
+// centimetres from one sample to the next. There is no curvature, length, boundary type or path, so the road is
 // straight, lane-relative, built in the ego lane's frame, and moved
 // sideways by the ego's offset from the lane centre. The type of the ego
 // lane's lines is the camera's (lines.js); one it does not know is the
 // G65's UNKNOWN, which paints nothing. The road geometry (uniform rows)
-// changes only when the lane set, a line's type or a width (by 5 cm)
+// changes only when the lane set or a line's type
 // changes; the offset is streamed as the road pose value, interpolated
 // between samples as the G65 LOW source is (egopose.js), and skipped
 // when it moved by less than 5 mm.
@@ -24,14 +27,13 @@ const { EgoPose } = require('./egopose');
 const { LENGTH } = require('./scenetype');
 const { PIECES } = require('./bend');
 
-const BEHIND = 200, WIDTH_STEP = 0.05, OFFSET_STEP = 0.005;
-const q = (v) => Math.round(v / WIDTH_STEP) * WIDTH_STEP;
+const BEHIND = 200, OFFSET_STEP = 0.005, LANE = 3.5;
 
 // Lanes (left to right) in the ego lane frame: [{ centre, width }].
 function lanesOf(r) {
     const sign = r.sign || 0;
-    const list = [{ centre: 0, width: q(r.width), ego: true }];
-    if (sign) for (const s of r.sides || []) list.push({ centre: q(sign * s.center), width: q(s.width) });
+    const list = [{ centre: 0, width: LANE, ego: true }];
+    if (sign) for (const s of r.sides || []) list.push({ centre: sign * s.center > 0 ? LANE : -LANE, width: LANE });
     return list.sort((a, b) => b.centre - a.centre);
 }
 // A straight road model (road.js) for those lanes; split: ahead of the
@@ -64,6 +66,7 @@ class DynamicRoad {
         this.pose = new EgoPose();
         this.key = null;
         this.offset = null;
+        this.lane = null;
         this.heading = 0;
         this.split = false;
     }
@@ -88,7 +91,10 @@ class DynamicRoad {
             out.model = model(lanes, LENGTH.DYNAMIC, split, seen);
         }
         // Ego lateral position in the lane frame (left positive): −offset.
-        const y = -(r.offset || 0);
+        const y = -(r.offset || 0) * LANE / r.width || 0;
+        // Another lane is another frame: the pose is there at once, not led
+        // over from where it was in the old one.
+        if (r.lane !== this.lane) { this.lane = r.lane; this.pose.reset(); }
         // The ego's heading in the lane frame is the lane's from the ego, reversed.
         if (this.offset === null || Math.abs(y - this.offset) >= OFFSET_STEP || heading !== this.heading) {
             this.offset = y;

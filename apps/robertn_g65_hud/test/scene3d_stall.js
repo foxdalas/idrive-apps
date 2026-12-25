@@ -21,7 +21,7 @@ function scene(ms) {
     return { scene: { sourceTimeStamp: { seconds: 17 + Math.floor(ms / 1000), nanoSeconds: (ms % 1000) * 1e6 }, displayState: 1,
         egoVehicle: { laneId: 7, positionY: .1, absoluteVelocityX: 0,
             lsaState: { laneMarkingDisplayLeft: 1, laneMarkingDisplayRight: 1, lsaManeuver: 0 } },
-        lanes: [{ laneId: 7, available: true, centerY: .2, width: 3.6 }], detectedObjects: [] } };
+        lanes: [{ laneId: 7, available: true, centerY: 0, width: 3.6 }], detectedObjects: [] } };
 }
 function stall(ms) { const t = Date.now(); while (Date.now() - t < ms) { /* the app does nothing else */ } }
 const lapses = (log) => (log.match(/3D lease lapsed/g) || []).length;

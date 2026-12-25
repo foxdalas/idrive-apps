@@ -27,7 +27,7 @@
 // requested speed false means km/h, and whether displaySpeedLimit is the
 // number or an index of 5 km/h steps (see limitOf). The CRC is not
 // checked: its profile is not known.
-const { decoder, sequence, trusted, ahead, soon, COUNTER_MOD } = require('./drivingview030');
+const { decoder, sequence, trusted, ahead, soon, after, COUNTER_MOD } = require('./drivingview030');
 const { Takeover } = require('./takeover030');
 
 const IFACE = { speed: 'de.bmw.dass.driverassistanceapplications.StatusDisplayXADAndSpeed',
@@ -212,8 +212,9 @@ class DockData030 {
         const w = this.counters.cruise, known = trusted(w);
         this.takeover.ask(known === null ? counter : known, now);
         // Before the counter is trusted again after a pause it is as unsure
-        // as if the pause had come within the request.
-        if (w && !w.trusted && known !== null) this.takeover.paused();
+        // as if the pause had come within the request. So is one too far on
+        // to be trusted: what comes next may be from before it.
+        if (known !== null && (!w.trusted || (counter !== null && after(counter, known)))) this.takeover.paused();
     }
     /** BMW asks the driver to take over: its warning, nothing of ours. */
     warning() { return this.active && this.takeover.on; }

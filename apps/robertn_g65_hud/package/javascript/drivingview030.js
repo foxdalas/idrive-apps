@@ -71,15 +71,18 @@ const WARN_HOLD_MS = 2000;
 // a few old messages, said over and over or read late in a burst, look like
 // a restart every time; a provider does not. So a counter is new only when
 // it ran on no faster than messages can come, also after a pause, against
-// the counter trusted before it (base). Another sequence is taken over only
+// the counter trusted before it (base). One refused for that stays so when
+// it is said again: time alone makes nothing new. Another sequence is taken over only
 // after RELEARN_MS of it, going on no faster either, and each time takes
 // RELEARN_MORE times more samples than the last.
 const COUNTER_MOD = 65536, COUNTER_STEP = 256, SEQ_GAP_MS = 1000, COUNTER_RELEARN = 3, RELEARN_MORE = 4, RELEARN_MS = 1000;
 // No cyclic message comes more often than every FASTEST_MS; a few may have
 // been lost and the next ones read at once.
-const FASTEST_MS = 10, LOST = 8;
+const FASTEST_MS = 10, LOST = 8, REFUSED_MAX = 256;
 const distance = (c, base) => (c - base + COUNTER_MOD) % COUNTER_MOD;
 const ahead = (c, base) => { const d = distance(c, base); return d >= 1 && d <= COUNTER_STEP; };
+// Later than base, however far.
+const after = (c, base) => within(c, base, COUNTER_MOD);
 // Later than base, by no more than room.
 const within = (c, base, room) => { const d = distance(c, base); return d >= 1 && d < COUNTER_MOD / 2 && d <= room; };
 // Later than base, which came ms ago, and by no more than that allows.
@@ -91,6 +94,10 @@ const room = (w, now) => {
     const ms = now - w.at;
     return (ms < FASTEST_MS ? w.over : Math.min(LOST, w.over)) + ms / FASTEST_MS;
 };
+const refuse = (w, c) => {
+    w.refused.add(c);
+    if (w.refused.size > REFUSED_MAX) w.refused.delete(w.refused.values().next().value);
+};
 // The newest counter trusted, or null.
 const trusted = (w) => !w ? null : w.trusted ? w.c : w.base;
 // The E2E counter watermark of a field, in counters[kind]: 'new', 'dup',
@@ -99,7 +106,7 @@ function sequence(counters, kind, c, now, strict) {
     const w = counters[kind];
     if (!w || now < w.seen || now - w.seen >= SEQ_GAP_MS) {
         counters[kind] = { c, seen: now, trusted: false, alt: null, altN: 1, first: c, from: now,
-            at: w && now >= w.at ? w.at : now, over: w ? w.over : LOST,
+            at: w && now >= w.at ? w.at : now, over: w ? w.over : LOST, refused: w ? w.refused : new Set(),
             base: strict ? trusted(w) : null, need: w ? w.need : COUNTER_RELEARN };
         return 'learn';
     }
@@ -126,7 +133,8 @@ function sequence(counters, kind, c, now, strict) {
         if (w.altN < 2) return 'learn';
         if (w.base === null) return trust(LOST);
         const left = room(w, now);
-        if (within(c, w.base, left)) return trust(left - distance(c, w.base));
+        if (within(c, w.base, left) && !w.refused.has(c)) return trust(left - distance(c, w.base));
+        refuse(w, c);
         if (w.altN < w.need || now - w.from < RELEARN_MS) return 'learn';
         w.need *= RELEARN_MORE;
         return trust(LOST);
@@ -135,7 +143,8 @@ function sequence(counters, kind, c, now, strict) {
     // Said again: time alone does not make it new.
     if (c === w.alt) return 'old';
     const left = room(w, now);
-    if (strict ? within(c, w.c, left) : ahead(c, w.c)) return trust(strict ? left - distance(c, w.c) : LOST);
+    if (strict ? within(c, w.c, left) && !w.refused.has(c) : ahead(c, w.c)) return trust(strict ? left - distance(c, w.c) : LOST);
+    if (strict) refuse(w, c);
     if (w.alt === null) { w.altN = 1; w.first = c; w.from = now; } else count(w.alt);
     w.alt = c;
     if (w.altN < w.need || (strict && now - w.from < RELEARN_MS)) return 'old';
@@ -639,5 +648,5 @@ class DrivingView030 {
     }
 }
 module.exports = { DrivingView030, IFACE, EVENT, FIELD, Clock, stampOf, objectId, street, laneLayerVisible, arrowDisplay,
-    algState, laneChange, swaChange, emergency, lcwSide, hooStyle, keepLane, decoder, sequence, trusted, ahead, soon, COUNTER_MOD, MOTORWAY, RAMP,
+    algState, laneChange, swaChange, emergency, lcwSide, hooStyle, keepLane, decoder, sequence, trusted, ahead, soon, after, COUNTER_MOD, MOTORWAY, RAMP,
     TIMED_MS, LATE_MS, FIELD_MS, COUNTER_STEP, SEQ_GAP_MS, COUNTER_RELEARN, STREET_MS, STREET_MIN_MS, WARN_HOLD_MS, LOG_LIMIT, RATE_SAMPLES, SILENT_MS };

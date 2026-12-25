@@ -267,7 +267,10 @@ class Traffic030 {
         this.offsetAt = now;
         this.stray = null;
         this.epoch.clear();
-        if (this.warned.on) this.warned.mark = said;
+        if (this.warned.on) {
+            this.warned.mark = said;
+            this.warned.unsure = false;
+        }
     }
     push(v) {
         if (!this.active) return;
@@ -292,8 +295,10 @@ class Traffic030 {
         // A takeover request, before anything decides whether there is a
         // road to draw: a hidden or reduced frame asks as well.
         const request = takeoverOf(scene);
-        if (request === true) this.asked.ask(this.mark, now);
-        else if (request === null || said === null || frame.status === 'invalid') this.asked.broken();
+        if (request === true) {
+            this.asked.ask(this.mark, now);
+            if (stray) this.asked.paused();     // of when, nobody knows
+        } else if (request === null || said === null || frame.status === 'invalid') this.asked.broken();
         else {
             const run = this.asked.release(said, now);
             if (run) this._restarted(run, now);
@@ -314,11 +319,12 @@ class Traffic030 {
             const lane = !!ego && !!assistanceWarning(ego), before = this.warned.on ? this.warnedBy : { ego: false, objects: false };
             this.warnedBy = { ego: before.ego || lane, objects: before.objects || !lane || (Array.isArray(objects) && objects.some(highlighted)) };
             this.warned.ask(this.mark, now);
+            if (stray) this.warned.paused();
         }
         else if (this.warned.on) {
             const speaks = frame.status !== 'invalid' && frame.status !== 'hidden' && said !== null &&
                 (!this.warnedBy.ego || !!ego) && (!this.warnedBy.objects || Array.isArray(objects));
-            if (speaks && newer && (this.warned.mark === null || said > this.warned.mark)) this.warned.clear();
+            if (speaks && newer && !this.warned.unsure && (this.warned.mark === null || said > this.warned.mark)) this.warned.clear();
             // Or a long run of a new clock; a request has its own.
             else if (!speaks || frame.status === 'reduced' || this.asked.on) this.warned.broken();
             else {

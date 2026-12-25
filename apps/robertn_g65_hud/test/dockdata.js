@@ -261,6 +261,17 @@ for (const k of [2, 3, 4, 7]) {
         r.now += 50; at(c++, {}, ask); r.now += 50; at(c++);
         assert.strictEqual(r.d.warning(), false, 'the next is an ordinary one');
     }
+    // A request too far on to be trusted: the next one is before it.
+    for (const c of [100, 65530]) {
+        r.d.clear(['cruise']);
+        const go = (n, over) => { r.now += 50; at((c + n) & 65535, {}, over); };
+        go(-1); go(0); go(20, ask);
+        for (let i = 1; i < CLEAR_RUN; ++i) { go(i); assert.strictEqual(r.d.warning(), true, 'only a run ends it: ' + i); }
+        for (let i = CLEAR_RUN; i < CLEAR_RUN * 2 + 40; ++i) go(i);
+        assert.strictEqual(r.d.warning(), false);
+        go(CLEAR_RUN * 2 + 40, ask); go(CLEAR_RUN * 2 + 38, ask); go(CLEAR_RUN * 2 + 41);
+        assert.strictEqual(r.d.warning(), false, 'a late one does not put it in doubt');
+    }
     // Its own request, after two restarts, does not wait for its numbers.
     r.d.clear(['cruise']);
     for (const from of [9000, 6000, 3000]) for (let i = 0; i < 20; ++i) { r.now += 50; at(from + i); }
@@ -310,6 +321,11 @@ for (const k of [2, 3, 4, 7]) {
     for (const c of [100, 65530])
         assert.deepStrictEqual(feed([[c - 1, 0], [c, 50], [c + 20, 100], [c + 20, 150], [c + 20, 200], [c + 20, 900], [c + 21, 950]]),
             ['learn', 'new', 'old', 'old', 'old', 'old', 'new']);
+    // Two of them in turn neither; the real one goes on past them.
+    assert.deepStrictEqual(feed([[99, 0], [100, 50], [120, 100], [121, 150], [120, 200], [121, 250], [120, 300], [101, 350], [120, 600], [121, 650], [102, 700]]),
+        ['learn', 'new', 'old', 'old', 'old', 'old', 'old', 'new', 'old', 'old', 'new']);
+    const on = feed([[99, 0], [100, 50], [120, 60], [121, 61]].concat(range(60, (i) => [101 + i, 100 + i * 50]))).slice(4);
+    assert.deepStrictEqual(range(60, (i) => i).filter((i) => on[i] !== 'new'), [19, 20], 'only those two are lost');
     // Small jumps, over and over, at once and drop by drop.
     assert(news(range(100, (i) => [i * 8, i])) <= 3);
     let last = 0;

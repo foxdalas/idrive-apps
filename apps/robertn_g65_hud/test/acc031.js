@@ -163,8 +163,16 @@ for (const [a, f] of [['TAKE_OVER_REQUEST', 'NOT_FOLLOWING'], ['ACTIVE', 'TAKE_O
         assert.strictEqual(x.takeover(), false);
         say(x, old + 400, 3, 0);
         assert.strictEqual(x.takeover(), true, 'a request always counts');
+        for (let i = 1; i < T.CLEAR_RUN; ++i) { next(4); assert.strictEqual(x.takeover(), true, 'of when, nobody knows: a run'); }
         next(4);
-        assert.strictEqual(x.takeover(), false, 'and the clock is still the new one');
+        assert.strictEqual(x.takeover(), false);
+        for (let i = 0; i < 20; ++i) next(4);
+        assert(x.view(false), 'and the clock is still the new one');
+        say(x, old + 9000, 4, 0, (o) => { o.egoVehicle.lsaState = { laneMarkingDisplayLeft: 4 }; });
+        next(4);
+        assert.strictEqual(x.status, 'warning', 'a lane warning too');
+        for (let i = 0; i < T.CLEAR_RUN + 20; ++i) next(4);
+        assert(x.view(false));
         // The clock really went on: a run of it is believed again.
         next(3);
         for (let i = 1; i <= T.CLEAR_RUN; ++i) { assert.strictEqual(x.takeover(), true); now += 50; say(x, old + 5000 + i * 50, 4, 0); }

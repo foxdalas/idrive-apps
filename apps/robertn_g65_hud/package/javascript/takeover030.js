@@ -35,7 +35,8 @@ class Takeover {
         this.on = true;
         this.broken();
     }
-    // The source paused: what it says next may be from before the request,
+    // The source paused, or it is not clear when the request was made: what
+    // comes next may be from before the request,
     // and only a long run tells, whatever else comes until it is over.
     paused() { if (this.on) this.unsure = true; }
     // A whole, valid message that says there is no request. When it ended

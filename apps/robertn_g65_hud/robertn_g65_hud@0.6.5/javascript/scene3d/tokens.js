@@ -45,7 +45,7 @@ function iconSets() {
 }
 // The token for a ColorTokens path, in the profile's order.
 function token(pack, path) {
-    let o = pack.data().interfaces['sHUD_Driving.Interface_ColorTokens'];
+    let o = pack.used().interfaces['sHUD_Driving.Interface_ColorTokens'];
     for (const k of path.split('.')) o = o && o[k];
     const scene = Array.isArray(o) ? (o.length === 3 ? o.concat([1]) : o) : null;
     const a = tokens030.token(path.toLowerCase().replace(/\./g, '_'));

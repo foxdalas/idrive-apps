@@ -129,7 +129,9 @@ function prelude(lay) {
     const defs = Object.keys(lay.macros).map((n) => '#define ' + MACRO[n] + ' ' + lay.macros[n]);
     return decl.concat(defs).join('\n') + '\n';
 }
-// One `M` body from a mesh (pack.js shape: attrs as Float32Arrays).
+// One `M` body from a mesh (pack.js shape: attrs as Float32Arrays), a
+// component at a time: a car is some 6,000 vertices of 10 numbers, and
+// this runs when it is first seen. Little-endian hosts, as pack.js.
 function geometryBody(ref, part, mesh, lay) {
     const n = mesh.vertices, idx = mesh.indices;
     const phys = ['position'].concat(ORDER).filter((p) => p === 'position' || lay.mask & MASK[p]);
@@ -141,20 +143,20 @@ function geometryBody(ref, part, mesh, lay) {
     b.writeUInt32LE(n, 8);
     b.writeUInt32LE(idx.length, 12);
     b[16] = lay.mask;
-    let o = 17;
+    const out = new Float32Array(floats);
+    let o = 0;
     for (const p of phys) {
         const w = WIDTH[p], cols = lay.slots[p] || [];
-        for (let v = 0; v < n; ++v) for (let c = 0; c < w; ++c) {
-            let x = 0;
-            if (c < cols.length) {
-                const a = mesh.attrs[cols[c][0]];
-                if (a) x = a.data[v * a.comps + 'xyzw'.indexOf(cols[c][1])];
-            }
-            b.writeFloatLE(x, o);
-            o += 4;
+        for (let c = 0; c < cols.length; ++c) {
+            const a = mesh.attrs[cols[c][0]];
+            if (!a) continue;
+            const data = a.data, step = a.comps, from = 'xyzw'.indexOf(cols[c][1]);
+            for (let v = 0; v < n; ++v) out[o + v * w + c] = data[v * step + from];
         }
+        o += w * n;
     }
-    for (let i = 0; i < idx.length; ++i) { b.writeUInt16LE(idx[i], o); o += 2; }
+    Buffer.from(out.buffer).copy(b, 17);
+    Buffer.from(Uint16Array.from(idx).buffer).copy(b, 17 + floats * 4);
     return b;
 }
 // Uniform vectors a shader's declarations take (PROTOCOL.md "Instance

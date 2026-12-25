@@ -113,7 +113,7 @@ class Projection {
         this.calls = new Calls030(ctx, () => this._queueNav(), () => Nav.mono());
         const client = this.client = new ClusterRender(ctx.spec.id, process.env.HUD_CLUSTER_SOCKET || DEFAULT_PATH);
         // The G65 3D driving scene: the road view (no 2D road any more).
-        this.drive3d = new Drive3D(client, this.log);
+        this.drive3d = new Drive3D(client, this.log, setImmediate);
         client.on('ready', () => {
             if (client.g65) this.drive3d.ready();
             // A new connection may be a newer renderer: refusals start over.
@@ -304,6 +304,8 @@ class Projection {
         this.adas.stop();
         if (this.directions) this.directions.stop();
         this.client.close();
+        // A closed client says nothing of it: no step of the scene follows.
+        this.drive3d.disconnected();
         this.pictures.clear();
         HudClaim.standing(this.ctx.spec.id, false);
     }
@@ -335,6 +337,7 @@ class Projection {
             this.sources.standstill(this._contextWanted('hideSpeedTest'));
             // The 3D scene's assistance state: only while the scene can draw it.
             this.sources.drivingView(this._contextWanted('roadView') && !this.drive3d.off);
+            if (this._contextWanted('roadView')) this.drive3d.warm();
             const traffic = this.sources.traffic;
             if (!traffic.active || !this.setting('recordRoad')) traffic.trace = null;
             else if (!traffic.trace) traffic.trace = new Trace();

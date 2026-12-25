@@ -47,7 +47,7 @@
 // fractions, and the renderer drops a record with one).
 const { typeCode } = require('./lines030');
 const { stalls } = require('./stall030');
-const VERSION = 9;
+const VERSION = 10;
 const GEO_MS = 150, GEO_FIELDS = 24, GEO_BYTES = 128;
 // A left and a right sample this close together are one cycle's (the
 // source sends about every 59 ms); one pair is recorded every PAIR_MS,
@@ -144,14 +144,16 @@ const POPUP = { name: 'BMW pop-up', fields: ['source', 'popup', 'error', 'events
 // frame refused, or an object of it left out; all: how many since the last
 // such record, idForm: why the last one (traffic030.js sceneFrame).
 const REST = { name: 'beside', fields: ['source', 'what', 'all', 'no', 'idForm', 'available', 'kind', 'centre', 'y', 'width', 'highlight',
-    'egoY', 'own', 'ownWidth', 'lanes', 'speed'] };
+    'egoY', 'own', 'ownWidth', 'lanes', 'speed', 'place'] };
 // Type 9 with source 10: the app stood still (stall030.js) for so many ms;
 // where: 0 in no step it times, 1 a HUD tick, 2 a native SOME/IP call (call:
 // the how manieth since the start), 3 a step of making the 3D scene, 4 a
 // signal's handler; longest: the longest step in that time; cpu: ms of
 // processor time the app used in it; age: s since its start. The last four
 // come again after each reconnection: the same age is the same stall.
-const STALL = { name: 'stall', fields: ['source', 'ms', 'where', 'longest', 'cpu', 'call', 'age'] };
+// steps, total: how many steps it timed in that time and their ms together:
+// many short ones name none in where.
+const STALL = { name: 'stall', fields: ['source', 'ms', 'where', 'longest', 'cpu', 'call', 'age', 'steps', 'total'] };
 // available: 0 nothing heard yet, 1 offered, 2 not offered.
 // subscription: 0 not made yet, 1 made and no call threw (the binding
 // reports no acknowledgement beyond that), 2 the first event's subscribe
@@ -849,7 +851,7 @@ class SceneRest {
             this.refused = 0;
             this.sentAt = now;
             return [9, 9, 2, Math.min(9999, n), 0, this.why, -1, -1, NO_VALUE, NO_VALUE, NO_VALUE, -1, NO_VALUE, NO_VALUE, NO_VALUE, -1,
-                cms(this.speed ? this.speed() : null)].join(',');
+                cms(this.speed ? this.speed() : null), NO_VALUE].join(',');
         }
         const w = this.view, waited = now - this.sentAt;
         if (!w || now < w.at || now - w.at > REST_FRESH_MS || waited >= 0 && waited < REST_MS) return null;
@@ -866,12 +868,15 @@ class SceneRest {
         const t = this.turn++, lane = lanes.length && (!objects.length || t % 2 === 0), from = lane ? lanes : objects;
         const i = (lanes.length && objects.length ? t >> 1 : t) % from.length, x = from[i], y0 = Number.isFinite(ego.positionY) ? ego.positionY : 0;
         const cm = (m) => scaled(m, 100), form = x.laneId === ego.laneId ? 3 : !lane && lanes.some((l) => l.laneId === x.laneId) ? 4 : idForm(x.laneId);
+        // Where the lane, or the object's, is in the list, from the own one:
+        // below 0 before it, which is to the left.
+        const at = s.lanes.findIndex((l) => l && l.laneId === x.laneId), place = own && at >= 0 ? at - s.lanes.indexOf(own) : NO_VALUE;
         const row = [9, 9, lane ? 0 : 1, from.length, i, form, lane ? (x.available === true ? 1 : x.available === false ? 0 : 2) : -1,
             lane ? -1 : typeof x.classification === 'string' ? 99 : whole(x.classification, 255), cm(lane ? x.centerY : x.positionX),
             cm(Number.isFinite(lane ? x.centerY : x.positionY) ? (lane ? x.centerY : x.positionY) - y0 : null), cm(x.width),
             lane ? -1 : x.highlighting === 'NONE' ? 0 : x.highlighting === 'FOLLOWING' ? 1 : whole(x.highlighting, 255),
             cm(ego.positionY), cm(own && Number.isFinite(own.centerY) ? own.centerY - y0 : null), cm(own && own.width), all.length,
-            cms(this.speed ? this.speed() : null)];
+            cms(this.speed ? this.speed() : null), place];
         this.sentAt = now;
         return row.join(',');
     }
@@ -1037,6 +1042,9 @@ function decodeGeo(text) {
     if (f[0] === 9 && f[1] < 3 && f.length === 17) f.push(-1, -1, -1, -1, -1, -1, -1);
     // Before version 5 type 1 ended at the speed and type 8 was the version.
     if (f[0] === 1 && f.length === 21) f.push(NO_VALUE, -1, NO_VALUE);
+    // Before version 10 sources 9 and 10 ended earlier.
+    if (f[0] === 9 && f[1] === 9 && f.length === 17) f.push(NO_VALUE);
+    if (f[0] === 9 && f[1] === 10 && f.length === 8) f.push(-1, -1);
     if (f[0] === 8 && f.length === 2) return { type: 8, name: t.name, values: { version: f[1] } };
     if (!t || f.length !== t.fields.length + 1) return null;
     const values = {};

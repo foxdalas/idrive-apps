@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## 0.6.12
+
+Fixed: the lanes beside the car's own are now drawn. The car sends their
+middles as 0 and places them by their order, from left to right, so the road
+view had dropped every one. Not yet tested on a car.
+
+Fixed: in a lane change the road now moves under the car by the whole width
+of a lane and goes on into the new one, when the car reports that lane too.
+It had moved by about a third of that and then vanished for a second.
+
+Changed: lanes are drawn 3.5 m wide, as on the G65, instead of following each
+change in the measured width, so the road is rebuilt far less often.
+
+Changed: **Record road data in logs** also keeps each lane's place in the
+car's list and, when the app stood still, how many steps it took meanwhile.
+
 ## 0.6.11
 
 Changed: the app writes its log in the background. Three times on one day

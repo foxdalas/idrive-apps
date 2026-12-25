@@ -22,7 +22,7 @@ class Stalls {
     }
     _clear() {
         this.at = this.cpu = null;
-        this.longest = this.where = this.call = 0;
+        this.longest = this.where = this.call = this.steps = this.total = this.depth = 0;
     }
     enable(on) {
         if (on === this.on) return;
@@ -43,8 +43,11 @@ class Stalls {
         if (where === NATIVE) this.calls++;
         if (!this.on) return fn();
         const call = this.calls, from = this.now();
+        this.depth++;
         try { return fn(); } finally {
             const took = this.now() - from;
+            // Off and on again within the step: it counts as none.
+            if (this.depth && !--this.depth) { this.steps++; this.total += took; }
             if (took > this.longest * 1.1) { this.longest = took; this.where = where; this.call = call; }
         }
     }
@@ -55,12 +58,12 @@ class Stalls {
             this.no++;
             this.rows.push([10, Math.min(999999, Math.round(late)), known ? this.where : 0, Math.min(999999, Math.round(this.longest)),
                 Math.min(999999, Math.round(used / 1000)), known && this.where === NATIVE ? Math.min(9999, this.call) : -1,
-                Math.min(999999, Math.round((now - this.start) / 1000))]);
+                Math.min(999999, Math.round((now - this.start) / 1000)), Math.min(99999, this.steps), Math.min(999999, Math.round(this.total))]);
             if (this.rows.length > KEPT) this.rows.shift();
         }
         this.at = now;
         this.cpu = cpu.user + cpu.system;
-        this.longest = this.where = this.call = 0;
+        this.longest = this.where = this.call = this.steps = this.total = 0;
     }
     // The oldest kept stall after number `no`: { no, row }, or null. It stays:
     // the renderer has dropped the app over it, and what goes out before the

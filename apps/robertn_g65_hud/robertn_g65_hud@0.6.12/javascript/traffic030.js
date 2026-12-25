@@ -7,7 +7,19 @@
 const { states, assist, longitudinal, relativeSpeed } = require('./assistance030');
 const { Takeover } = require('./takeover030');
 const FRESH_MS = 300;
-// SichtAbsicht's Y (centerY, positionY) grows to the left: 1 as the road
+// SichtAbsicht sends the lanes from left to right, and a lane's place in
+// that list is all there is of its place on the road: centerY is 0 for each
+// one, on every drive, and the stock HMI does not read it either (nor
+// guesses from the IDs). positionY, the car's and an object's, is a share of
+// the lane's width from the middle of its own lane: over the drives of 23 to
+// 25 Dec 2026 (55908 samples) it never left -0.5..0.5, and in a lane change it
+// runs to one end and goes on from the other in the next lane. More than
+// EDGE is no place in the lane.
+const EDGE = .55;
+// In a lane change the road goes on, seen from the next lane, if the car is
+// where it was within STEP metres.
+const STEP = 1.5;
+// positionY grows to the left: 1 as the road
 // frame of the scene has it. On the drive of 25 Dec 2026 the ego lane's
 // offset had the sign of the camera's (LaneBoundariesLegacy: the middle
 // between the left and the right line, left positive) in each of its five
@@ -83,17 +95,20 @@ function sceneFrame(s) {
     const matches = lanes.filter((l) => l && l.laneId === ego.laneId);
     const lane = matches[0];
     if (matches.length !== 1 || lane.available !== true || !range(lane.width, 2, 6) ||
-        !range(lane.centerY, -50, 50) || !Number.isFinite(ego.positionY) ||
-        Math.abs(ego.positionY - lane.centerY) > lane.width / 2) return { status: 'geometry' };
+        !range(ego.positionY, -EDGE, EDGE)) return { status: 'geometry' };
     const state = states(ego);
     if ((ego.lsaState && (state.left < 0 || state.right < 0 || state.change < 0)) ||
         (ego.accState && (state.acc < 0 || state.follow < 0))) return { status: 'invalid', why: 3 };
-    const sides = lanes.filter((l) => l && l.available === true && id(l.laneId) && l.laneId !== lane.laneId &&
-        range(l.width, 2, 6) && range(l.centerY, -50, 50) &&
-        Math.abs(Math.abs(l.centerY-lane.centerY) - (l.width+lane.width)/2) < .45)
-        .map((l) => ({ id:l.laneId, center:l.centerY-lane.centerY, width:l.width }));
-    if (sides.some((a) => lanes.filter((b) => b && b.laneId === a.id).length !== 1 ||
-        sides.some((b) => b !== a && a.center*b.center > 0))) sides.length = 0;
+    // The lane before the car's own in the list is the left one, the lane
+    // after it the right one. center: metres from the middle of the own lane.
+    const own = lanes.indexOf(lane), sides = [];
+    for (const left of [1, -1]) {
+        const l = lanes[own - left];
+        if (l && l.available === true && id(l.laneId) && range(l.width, 2, 6) &&
+            lanes.filter((o) => o && o.laneId === l.laneId).length === 1)
+            sides.push({ id:l.laneId, center:left*(l.width+lane.width)/2, width:l.width });
+    }
+    const offset = -ego.positionY*lane.width;
     const cars = [], neighbors = [], known = new Map();
     for (const o of objects) if (o) known.set(o.objectId, (known.get(o.objectId) || 0) + 1);
     let why = 0;
@@ -108,11 +123,11 @@ function sceneFrame(s) {
         const small = kind === 'cycle' || kind === 'motorbike';
         const side = sides.find((l) => l.id === o.laneId);
         if (!kind || (!side && o.laneId !== lane.laneId) || o.positionX <= 0 || o.positionX > 160 ||
-            Math.abs(o.positionY-lane.centerY-(side ? side.center : 0)) > (side || lane).width/2 ||
+            Math.abs(o.positionY) > EDGE ||
             !range(o.width, small ? .2 : 1, small ? 1.4 : 3.5) || !range(o.length, small ? .7 : 2, small ? 3.3 : 30) ||
             !range(o.height, .8, 5)) continue;
         (side ? neighbors : cars).push({ id:o.objectId, kind, lane:o.laneId, x:o.positionX,
-            lateral:o.positionY-ego.positionY, v:relativeSpeed(o, ego), width:o.width,
+            lateral:offset+(side ? side.center : 0)+o.positionY*(side || lane).width, v:relativeSpeed(o, ego), width:o.width,
             following:o.highlighting === 1 || o.highlighting === 'FOLLOWING' });
     }
     neighbors.sort((a,b) => a.x-b.x || a.id-b.id);
@@ -124,7 +139,14 @@ function sceneFrame(s) {
     return { why, stamp: t.seconds * 1000 + t.nanoSeconds / 1e6,
         status: cars.length ? 'vehicles' : objects.length ? 'objects' : 'lanes',
         road: { lane: lane.laneId, width: lane.width, cars: cars.slice(0, 2), sides, neighbors,
-                offset: lane.centerY-ego.positionY, state } };
+                offset, state } };
+}
+// The car went over to a lane beside its own: how far to the left that lane
+// lies, in metres, or null when the samples do not say so.
+function across(before, road) {
+    const to = before.sides.find((l) => l.id === road.lane), from = road.sides.find((l) => l.id === before.lane);
+    const step = to ? to.center : from ? -from.center : null;
+    return step !== null && before.road && Math.abs(road.offset - step - before.offset) < STEP ? step : null;
 }
 
 function same(a, b) {
@@ -397,8 +419,11 @@ class Traffic030 {
 
         let previous = this.samples[this.samples.length - 1];
         const lane = frame.road.lane;
-        // A gap longer than the outage, or a new lane, starts a new history.
-        if (previous && (previous.lane !== lane || stamp - previous.stamp > OUTAGE_MS)) {
+        // step: the new lane beside the last one, from which the same road
+        // goes on. A gap longer than the outage, or a new lane that is not
+        // known to be beside it, starts a new history.
+        const step = !previous || previous.lane === lane ? 0 : stamp - previous.stamp < FRESH_MS ? across(previous, frame.road) : null;
+        if (previous && (step === null || stamp - previous.stamp > OUTAGE_MS)) {
             if (previous.lane !== lane) this.samples.length = 0;
             else this.clear('timing');
             previous = undefined;
@@ -412,7 +437,10 @@ class Traffic030 {
         // Vehicles and lane edges continue only across contiguous samples.
         const near = continuous && stamp - previous.stamp < FRESH_MS ? previous : null;
         const car = target(frame, near && near.car);
-        const tracked = !!near && same(near.car, car);
+        // Every car the last sample had, by its lane.
+        const had = near ? [near.car].concat(near.adjacent).filter(Boolean) : [];
+        const was = step ? had.find((o) => same(o, car) && o.lane === car.lane) : near && near.car;
+        const tracked = !!near && same(was, car);
         if (near && near.car && !tracked) {
             if (car) this.counts.switches++;
             else this.counts.losses++;
@@ -427,16 +455,16 @@ class Traffic030 {
             if (this.status !== 'timing') this.status = 'wait';
         }
         const r = frame.road, state = r.state;
-        if (car) car.since = tracked ? near.car.since : stamp;
+        if (car) car.since = tracked ? was.since : stamp;
         const adjacent = [];
         for (const l of r.sides) {
             const candidate = r.neighbors.find((o) => o.lane === l.id && !o.following);
             if (!candidate) continue;
-            const old = near && near.adjacent.find((o) => same(candidate,o) && l.id === o.lane);
+            const old = had.find((o) => same(candidate,o) && l.id === o.lane);
             candidate.since = old ? old.since : stamp;
             adjacent.push(candidate);
         }
-        const sample = { stamp, arrived: now, lane, width:r.width, car, adjacent, state, offset:r.offset, sides:r.sides };
+        const sample = { stamp, arrived: now, lane, width:r.width, car, adjacent, state, offset:r.offset, step:step || 0, sides:r.sides };
         sample.changeSince = near && near.state.change === state.change ? near.changeSince : stamp;
         this.samples.push(sample);
         // Keep what the render point still needs: one sample before it for
@@ -451,12 +479,12 @@ class Traffic030 {
         this.status = tracked ? 'vehicles' : frame.status === 'vehicles' ? 'objects' : frame.status;
         // A vehicle is drawn once a second contiguous sample confirms it.
         const cars = tracked ? [car] : [];
-        const sides = near ? sample.sides.filter((l) => near.sides.some((a) =>
-            a.id === l.id && Math.abs(l.center-a.center) < .5)) : [];
+        const sides = near ? sample.sides.filter((l) => near.sides.concat({ id:near.lane, center:0 }).some((a) =>
+            a.id === l.id && Math.abs(l.center-a.center+sample.step) < .5)) : [];
         for (const o of adjacent) {
             if (o.since !== stamp && sides.some((l) => l.id === o.lane)) cars.push(o);
         }
-        const acc = !!(tracked && car.following && near.car.following && state.acc === 1 &&
+        const acc = !!(tracked && car.following && was.following && state.acc === 1 &&
             state.follow === 1 && near.state.acc === 1 && near.state.follow === 1);
         const gap = acc && state.gap > 0 ? state.gap : 0;
         const before = near && near.road;
@@ -467,7 +495,7 @@ class Traffic030 {
         const asks = (s) => s.acc === 1 && s.follow === 2;
         const go = !!(near && asks(state) && asks(near.state));
         const latest = this.road;
-        sample.road = this.road = { width:sample.width, cars, sign:LEFT, sides, offset:LEFT*r.offset,
+        sample.road = this.road = { lane, width:sample.width, cars, sign:LEFT, sides, offset:LEFT*r.offset,
             left:state.left, right:state.right, acc, gap, assist:mode, go,
             assistGap:mode && near.state.gap === state.gap && state.gap > 0 ? state.gap : 0,
             change:state.change > 0 && near && near.state.change === state.change ? state.change : 0,
@@ -607,15 +635,15 @@ class Traffic030 {
         const rate = (f) => p ? (f(a) - f(p)) * 1000 / (a.stamp - p.stamp) : 0;
         const ra = filtered(samples, i, identity, roadLimits);
         const rb = live ? filtered(samples, i + 1, identity, roadLimits) : null;
-        const width = live ? mix(ra.width, rb.width, t) : ra.width + rate((s) => s.width) * ahead;
-        const offset = live ? mix(ra.offset, rb.offset, t) : ra.offset + rate((s) => s.offset) * ahead;
+        // Seen from a's lane until b's time comes, whatever lane b is in.
+        const width = live ? b.step ? ra.width : mix(ra.width, rb.width, t) : ra.width + (a.step ? 0 : rate((s) => s.width) * ahead);
+        const offset = live ? mix(ra.offset, rb.offset - b.step, t) :
+            ra.offset + rate((s) => s === p ? s.offset + a.step : s.offset) * ahead;
         const cars = [];
         if (show) for (const car of ref.cars.filter(kept)) {
-            const inLane = car.lane === a.lane;
-            const get = (s) => inLane ? s.car : s.adjacent.find((o) => o.lane === car.lane && same(o, car));
             const select = (s) => {
-                const o = get(s);
-                return o && same(o, car) && o.lane === car.lane && s.stamp >= car.since ? o : null;
+                const o = [s.car].concat(s.adjacent).find((c) => same(c, car) && c.lane === car.lane);
+                return o && s.stamp >= car.since ? o : null;
             };
             const x = filtered(samples, i, select, bodyLimits);
             if (!x) continue;

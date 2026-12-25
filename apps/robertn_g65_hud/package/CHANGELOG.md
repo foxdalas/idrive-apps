@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.3
+
 The optional road recording (Record road data in the log) now records
 the left and right lane boundaries together. Since 0.6.0 those records
 were lost: the renderer refused them because one number in them had a

@@ -1,0 +1,693 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+'use strict';
+// Road recording, second part (recordRoad only): what the first probe
+// (roadprobe030.js, one curve16 record every 900 ms) could not carry.
+// Collected and logged; nothing of it is drawn or decided on.
+//
+// Each record is one geo16 field of a heartbeat: integers separated by
+// commas, the first its type, at most 24 of them and 128 bytes, one
+// record every GEO_MS at the soonest (the renderer takes one per 140 ms
+// and checks the same form). Numbers only, as the car sent them or
+// counted here: no geographic coordinates, link or object IDs, offsets or names.
+// -1 is "not there" wherever a raw value or code is expected.
+//
+//  1  LaneBoundariesLegacy, the ego lane's left and right boundary of one
+//     cycle, raw (the catalogue gives no scale, offset or sign), with the
+//     turning of the car beside it: from GNSS, and the raw yaw rate and
+//     steering angle
+//  2  RoadModel: of the samples of an interval, how many had exactly 0 in
+//     egoLane.invalidFlags, and numSegments by value
+//  3  LaneBoundaries front entry i: the same for laneBoundaryInvalidFlags,
+//     and modelQualifier by value
+//  4  LaneBoundaries: entries per sample, and samples with clean entries
+//  5  RoadOutputAssistedDrivingView: offered, subscribed, arrivals
+//  6  map curvature (MapApiLinksSD, MapApiLinksSDLow): offered, frames, a
+//     histogram of the curvature values
+//  7  the speed limit the car's sign recognition displays
+//  8  this recorder's version, and what the icon's tilt has made of the
+//     raw yaw rate and steering angle (turning030.js)
+//  9  the clothoid RoadModel (ego lane, first segment) and LaneBoundaries
+//     (front entries, first segment) carry, with the raw masks beside it,
+//     the line's type, its type by LaneBoundariesLegacy, the pattern of
+//     its dashes, and how many lanes SichtAbsicht had, usable or not.
+//     With source 3 (FRONT), GapVehicleAhead: the car ahead as the car's
+//     sensors have it, raw, beside the one SichtAbsicht shows (the types
+//     end at 9: the renderer takes no other)
+// 5: source 3 of type 9, the last three of type 1, all of type 8 after
+// the version.
+// 4: the last five of type 9. 3: type 9; whole-millisecond ages in type 1 (the app's clock has
+// fractions, and the renderer drops a record with one).
+const { typeCode } = require('./lines030');
+const VERSION = 5;
+const GEO_MS = 150, GEO_FIELDS = 24, GEO_BYTES = 128;
+// A left and a right sample this close together are one cycle's (the
+// source sends about every 59 ms); one pair is recorded every PAIR_MS,
+// and a side alone only after LONE_MS without a pair.
+const MATCH_MS = 30, PAIR_MS = 170, LONE_MS = 1000;
+const MASK_MS = 10000, OFFER_MS = 30000, MAP_MS = 60000, SIGN_MS = 60000, SIGN_CHANGE_MS = 2000, HELLO_MS = 60000;
+const YAW_BASE_MS = 200, YAW_FRESH_MS = 2500, YAW_NONE = 99999;
+// A links frame can carry 10000 curvatures: only this many are looked at,
+// and a feed faster than MAP_RATE frames in MAP_MS is dropped for the
+// rest of the recording (the binding decodes each whole frame).
+const MAP_VALUES = 2000, MAP_RATE = 40;
+const MAP_BINS = [0.0001, 0.0003, 0.001, 0.003, 0.01];
+const CAP = 99999;
+// A clothoid that waited longer than this for its turn is left out.
+const CLOTHOID_FRESH_MS = 300;
+
+// What each record's fields are, in order, for the decoders.
+const SIDE = ['alive', 'cHL', 'positionY', 'length', 'angle', 'curvature', 'curvaturechange', 'age'];
+const TYPES = {
+    1: { name: 'LaneBoundariesLegacy ego pair', fields: ['seq'].concat(SIDE.map((f) => 'left.' + f), SIDE.map((f) => 'right.' + f),
+        ['yaw', 'yawUnit', 'speed', 'yawRaw', 'yawQualifier', 'steering']) },
+    2: { name: 'RoadModel masks', fields: ['seconds', 'seen', 'egoZero', 'segmentZero', 'bothZero', 'numSegments0', 'numSegments1',
+        'numSegments2', 'numSegments3', 'numSegments4', 'numSegments5', 'numSegmentsOther'] },
+    3: { name: 'LaneBoundaries front entry', fields: ['entry', 'seconds', 'seen', 'present', 'zero', 'model0', 'model1', 'model2',
+        'model255', 'modelOther', 'clean'] },
+    4: { name: 'LaneBoundaries front', fields: ['seconds', 'seen', 'entriesMin', 'entriesMax', 'anyClean', 'twoClean'] },
+    5: { name: 'RoadOutputAssistedDrivingView', fields: ['seconds', 'available', 'ups', 'downs', 'subscription', 'roadSegmentUpdate',
+        'egoVehiclePositionUpdate'] },
+    6: { name: 'map curvature', fields: ['source', 'seconds', 'available', 'subscription', 'frames', 'eventDataQualifier',
+        'extendedQualifier', 'poolMax', 'refsMax', 'values', 'negative', 'zero', 'positive', 'below1e-4', 'below3e-4', 'below1e-3',
+        'below3e-3', 'below1e-2', 'from1e-2', 'bad', 'min', 'max'] },
+    7: { name: 'displayed speed limit', fields: ['seconds', 'available', 'subscription', 'arrivals', 'changes', 'displaySpeedLimit',
+        'unit', 'invalidFlag'] },
+    8: { name: 'recorder version', fields: ['version', 'source', 'proven', 'still', 'laneSlope', 'laneZero', 'laneR2', 'laneLeft', 'laneStraight',
+        'laneRight', 'gnssSlope', 'gnssZero', 'gnssR2', 'gnssLeft', 'gnssStraight', 'gnssRight', 'steering', 'steerGain', 'steerR2',
+        'steerLeft', 'steerStraight', 'steerRight', 'interval'] },
+    9: { name: 'road clothoid', fields: ['source', 'entry', 'model', 'flags', 'baseFlags', 'parameterFlags', 'pointFlags',
+        'curvature', 'change', 'angle', 'length', 'x', 'y', 'yaw', 'yawUnit', 'speed',
+        'lineType', 'legacyType', 'dash', 'lanes', 'available', 'status', 'odds'] }
+};
+// Type 9 with source 3. offer: ten times `available`, plus `subscription`.
+// The three events' arrivals since the last record; changes: of the object
+// followed (its ID stays unread otherwise). sceneX (dm), sceneY (cm): the
+// car SichtAbsicht shows ahead; FRONT_NONE, a view without one, or
+// FRONT_WITHHELD, no view.
+const FRONT = { name: 'car ahead', fields: ['source', 'offer', 'gaps', 'data', 'extended', 'gapQualifier', 'measured', 'gap', 'vehicle',
+    'eventQualifier', 'extendedQualifier', 'gapX', 'gapY', 'speedX', 'speedY', 'changes', 'object', 'moves', 'width', 'age',
+    'sceneX', 'sceneY', 'speed'] };
+// available: 0 nothing heard yet, 1 offered, 2 not offered.
+// subscription: 0 not made yet, 1 made and no call threw (the binding
+// reports no acknowledgement beyond that), 2 the first event's subscribe
+// call threw, 3 the second's, 4 both, 5 the proxy could not be built,
+// 6 dropped by this recorder for its rate.
+const IFACE = {
+    legacy: 'de.bmw.environmentalmodel.LaneBoundariesLegacy',
+    road: 'de.bmw.dass.pad.communication.RoadOutputAssistedDrivingView',
+    maps: ['de.bmw.infotainment.navigation.foresight.MapApiLinksSD', 'de.bmw.infotainment.navigation.foresight.MapApiLinksSDLow'],
+    sign: 'de.bmw.dass.driverassistanceapplications.TrafficSignDisplayControl',
+    front: 'de.bmw.dass.GapVehicleAhead'
+};
+const EVENT = {
+    legacy: ['LaneMarkingEGOLeftHandGeometry', 'LaneMarkingEGORightHandGeometry'],
+    property: ['LaneMarkingEGOLeftHandProperty', 'LaneMarkingEGORightHandProperty'],
+    road: ['roadSegmentUpdate', 'egoVehiclePositionUpdate'],
+    map: 'linksFrame',
+    sign: 'displaySpeedLimitAndNoPassingRestriction',
+    front: ['GapVehicleDrivingAhead', 'DataFrontVehicle', 'DataFrontVehicleExtended']
+};
+const ENUMS = {
+    EVENT_DATA_AVAILABLE: 0, EVENT_DATA_AVAILABLE_REDUCED: 1, EVENT_DATA_NOT_AVAILABLE: 2,
+    NORMAL_OPERATION: 0, NOT_AVAILABLE_NO_MAPDATA: 100, NOT_AVAILABLE_NO_POSITIONING: 101, INVALID: 255,
+    LANE_BOUNDARY_MODEL_AVAILABLE: 0, LANE_BOUNDARY_MODEL_AVAILABLE_REDUCED: 1, LANE_BOUNDARY_MODEL_NOT_AVAILABLE: 2,
+    SIGNAL_UNFILLED: 255, KM_H: 0, MPH: 1, NICHT_VERFUEGBAR: 2
+};
+const whole = (x, most) => (Number.isInteger(x) && x >= 0 && x <= most ? x : -1);
+const code = (x) => whole(typeof x === 'string' && Object.prototype.hasOwnProperty.call(ENUMS, x) ? ENUMS[x] : x, 255);
+const count = (n) => Math.min(CAP, n);
+const seconds = (now, since) => Math.min(CAP, Math.max(0, Math.round((now - since) / 1000)));
+
+// 1. The ego lane's two boundaries as LaneBoundariesLegacy sends them:
+// two events, each with its own alive counter. Raw fields only.
+const LEGACY = [['EGOLeftHandGeometry', 'EGOLeftHand'], ['EGORightHandGeometry', 'EGORightHand']];
+function legacyFields(side, v) {
+    const [event, name] = LEGACY[side];
+    return [whole(v['aliveLaneMarking' + event], 15), whole(v['cHLLaneMarking' + event], 15),
+        whole(v['positionYLaneMarking' + name], 1023), whole(v['lengthLaneMarking' + name], 63),
+        whole(v['angleLaneMarking' + name], 1023), whole(v['curvatureLaneMarking' + name], 1023),
+        whole(v['curvaturechangeLaneMarking' + name], 4095)];
+}
+const NO_SIDE = [-1, -1, -1, -1, -1, -1, -1, -1];
+class LegacyPairs {
+    // turning(): [yaw, yawUnit, speed, yawRaw, yawQualifier, steering].
+    constructor(now, turning) {
+        this.now = now;
+        this.turning = turning;
+        this.sides = [null, null];
+        this.seq = 0;
+        this.pairAt = null;
+        this.pending = null;
+        this.started = now();
+    }
+    take(side, v) {
+        if (!v || typeof v !== 'object') return;
+        const now = this.now(), other = this.sides[1 - side];
+        const mine = this.sides[side] = { f: legacyFields(side, v), at: now, used: false };
+        if (!other || other.used || now < other.at || now - other.at > MATCH_MS) return;
+        // One cycle's pair. Between two recorded ones the rest go unrecorded.
+        mine.used = other.used = true;
+        if (this.pairAt !== null && now >= this.pairAt && now - this.pairAt < PAIR_MS) return;
+        this.pairAt = now;
+        this.pending = this._row(now);
+    }
+    _row(now) {
+        const side = (s) => (s && now >= s.at && now - s.at <= 999 ? s.f.concat(Math.round(now - s.at)) : NO_SIDE);
+        return side(this.sides[0]).concat(side(this.sides[1]), this.turning());
+    }
+    // Numbered as it is handed out: a pair replaced while it waited is
+    // no gap in the log.
+    _number(row) {
+        this.seq = (this.seq + 1) % 100000;
+        return [1, this.seq].concat(row).join(',');
+    }
+    // The pair waiting, or a side that has had no partner for LONE_MS.
+    next(now) {
+        const row = this.pending;
+        this.pending = null;
+        if (row) return this._number(row);
+        // Its partner can come no more (MATCH_MS), and no pair for LONE_MS.
+        const lone = this.sides.some((s) => s && !s.used && now - s.at > MATCH_MS && now - s.at <= 999);
+        const last = this.pairAt === null ? this.started : this.pairAt;
+        if (!lone || (now >= last && now - last < LONE_MS)) return null;
+        this.pairAt = now;
+        const alone = this._row(now);
+        this.sides.forEach((s) => { if (s) s.used = true; });
+        return this._number(alone);
+    }
+}
+// The car's turning, from what is subscribed anyway: the change of the
+// GNSS heading (navigation.positioning rawPositionData, a Double whose
+// unit the catalogue does not give) per second, times 1000. yawUnit 1:
+// a heading above 2 pi was seen, so it is degrees and the change is
+// taken the short way round; 0: not seen, the plain difference. Coarse
+// (the fix comes about once a second) and noise while standing: it is
+// there for the sign and rough size of a bend, beside the speed.
+class Turning {
+    constructor(now, speed) {
+        this.now = now;
+        this.speed = speed;
+        this.base = null;
+        this.rate = null;
+        this.degrees = false;
+    }
+    heading(h) {
+        if (typeof h !== 'number' || !Number.isFinite(h)) return;
+        const now = this.now(), b = this.base;
+        if (Math.abs(h) > 6.2832) this.degrees = true;
+        if (!b || now < b.at || now - b.at > YAW_FRESH_MS) { this.base = { h, at: now }; return; }
+        if (now - b.at < YAW_BASE_MS) return;
+        let d = h - b.h;
+        if (this.degrees) d -= 360 * Math.round(d / 360);
+        const rate = Math.round(d * 1000000 / (now - b.at));
+        this.rate = { v: Math.max(-YAW_NONE + 1, Math.min(YAW_NONE - 1, rate)), at: now };
+        this.base = { h, at: now };
+    }
+    lost() { this.base = this.rate = null; }
+    // [yaw, yawUnit, speed in cm/s].
+    fields() {
+        const now = this.now(), r = this.rate, fresh = r && now >= r.at && now - r.at <= YAW_FRESH_MS;
+        const v = this.speed ? this.speed() : null;
+        return [fresh ? r.v : YAW_NONE, this.degrees ? 1 : 0,
+            typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(9999, Math.round(v * 100)) : -1];
+    }
+}
+
+// 2 to 4. Exact counts per sample: an interval's AND and OR of a mask
+// (the first probe) cannot show whether any one sample was 0.
+class MaskCounts {
+    constructor(now) {
+        this.now = now;
+        this._reset(now());
+    }
+    _reset(at) {
+        this.since = at;
+        this.model = { seen: 0, ego: 0, segment: 0, both: 0, segments: [0, 0, 0, 0, 0, 0, 0] };
+        this.front = { seen: 0, min: -1, max: -1, any: 0, two: 0 };
+        this.entries = [0, 1, 2, 3].map(() => ({ present: 0, zero: 0, q: [0, 0, 0, 0, 0], clean: 0 }));
+    }
+    roadModel(v) {
+        if (!v || typeof v !== 'object') return;
+        const m = this.model, ego = v.egoLane || {}, line = ego.centerLine || {};
+        m.seen++;
+        const seg = Array.isArray(line.segments) && line.segments[0];
+        const e = ego.invalidFlags === 0, s = !!seg && seg.invalid_flags === 0;
+        if (e) m.ego++;
+        if (s) m.segment++;
+        if (e && s) m.both++;
+        const n = line.numSegments;
+        m.segments[Number.isInteger(n) && n >= 0 && n <= 5 ? n : 6]++;
+    }
+    laneBoundaries(v) {
+        if (!v || typeof v !== 'object') return;
+        const f = this.front, list = Array.isArray(v.laneBoundaryFront) ? v.laneBoundaryFront : [];
+        f.seen++;
+        f.min = f.min < 0 ? list.length : Math.min(f.min, list.length);
+        f.max = Math.max(f.max, list.length);
+        let clean = 0;
+        for (let i = 0; i < 4 && i < list.length; i++) {
+            const edge = list[i], c = this.entries[i];
+            if (!edge || typeof edge !== 'object') continue;
+            c.present++;
+            const zero = edge.laneBoundaryInvalidFlags === 0, q = code(edge.modelQualifier);
+            if (zero) c.zero++;
+            c.q[q === 0 ? 0 : q === 1 ? 1 : q === 2 ? 2 : q === 255 ? 3 : 4]++;
+            if (zero && q === 0 && (edge.baseSegment1 || {}).commonClothoidBaseInvalidFlags === 0 &&
+                (edge.parametersSegment1 || {}).commonClothoidParametersInvalidFlags === 0) { c.clean++; clean++; }
+        }
+        if (clean) f.any++;
+        if (clean > 1) f.two++;
+    }
+    due(now, out) {
+        if (now >= this.since && now - this.since < MASK_MS) return;
+        const s = seconds(now, this.since), m = this.model, f = this.front;
+        if (m.seen) out.push([2, s, count(m.seen), count(m.ego), count(m.segment), count(m.both)].concat(m.segments.map(count)).join(','));
+        if (f.seen) {
+            this.entries.forEach((c, i) => out.push([3, i, s, count(f.seen), count(c.present), count(c.zero)]
+                .concat(c.q.map(count), count(c.clean)).join(',')));
+            out.push([4, s, count(f.seen), f.min, f.max, count(f.any), count(f.two)].join(','));
+        }
+        this._reset(now);
+    }
+}
+// 9. The clothoids themselves. On the drive of 24 Dec 2026 no mask was
+// ever 0: they were all ones without a model, and 252 (lane), 240
+// (segment) and 254 (boundary) with one. That reads as unused high bits
+// always set, which nothing in the catalogue confirms; so the numbers are
+// recorded with their raw masks whenever a mask is not all ones, and what
+// they are worth is decided offline. geometry030.js stays strict.
+const EMPTY = 255, NO_VALUE = 999999;
+// A signed number as sent, times `scale`; NO_VALUE when it is none.
+const scaled = (x, scale) => (typeof x === 'number' && Number.isFinite(x) ?
+    Math.max(-NO_VALUE + 1, Math.min(NO_VALUE - 1, Math.round(x * scale))) : NO_VALUE);
+// CommonMeasurementStatus by number, -1 for none that is known.
+const STATUS = ['ELEMENT_MEASURED_FIRST_TIME_ELEMENT_NEW', 'ELEMENT_MEASURED_FIRST_TIME_ELEMENT_NEW_PARTLY_OCCLUDED', 'ELEMENT_MEASURED',
+    'ELEMENT_MEASURED_PARTLY_OCCLUDED', 'ELEMENT_PREDICTED', 'ELEMENT_PREDICTED_PARTLY_OCCLUDED'];
+const status = (v) => (v === 'SIGNAL_UNFILLED' ? EMPTY : typeof v === 'string' ? STATUS.indexOf(v) : whole(v, 255));
+// A probability whose scale is not known, in three digits: 0 to 100 for
+// 0 to 1, 101 to 200 for above 1 to 100, 999 where the mask or the number
+// says there is none.
+const odds = (mask, p) => (!Number.isInteger(mask) || mask & 1 || !Number.isFinite(p) || p < 0 ? 999 :
+    p <= 1 ? Math.round(p * 100) : 100 + Math.max(1, Math.min(100, Math.round(p))));
+class Clothoids {
+    constructor(now, turning) {
+        this.now = now;
+        this.turning = turning;
+        this.held = [null, null];
+        // Beside the clothoids: Legacy's line types and SichtAbsicht's lanes.
+        this.types = [null, null];
+        this.scene = null;
+        this.entry = this.after = 0;
+        this.last = 1;
+    }
+    // Legacy's own type of the ego lane's left (0) or right (1) line.
+    property(side, v) {
+        const name = side ? 'typeLaneMarkingEGORightHand' : 'typeLaneMarkingEGOLeftHand';
+        this.types[side] = { v: whole(v && v[name], 15), at: this.now() };
+    }
+    lanes(v) {
+        const s = v && v.scene !== undefined ? v.scene : v, l = s && Array.isArray(s.lanes) ? s.lanes : null;
+        this.scene = l && { all: Math.min(99, l.length), usable: Math.min(99, l.filter((x) => x && x.available === true).length), at: this.now() };
+    }
+    // [lineType, legacyType, dash (dm), lanes, available, status, odds]
+    _beside(entry, props, edge) {
+        const now = this.now(), fresh = (x) => x && now >= x.at && now - x.at < 1000 ? x : null;
+        const p = props && typeof props === 'object' ? props.typeInfo || {} : {}, m = p.markingPattern || {};
+        const l = entry === 0 || entry === 1 ? fresh(this.types[entry]) : null, s = fresh(this.scene);
+        const dash = Number.isFinite(m.lengthMarking) && m.markingPatternInvalidFlags !== EMPTY ? whole(Math.round(m.lengthMarking * 10), 9999) : -1;
+        return [p.type === 'SIGNAL_UNFILLED' ? EMPTY : p.type === undefined ? -1 : typeof p.type === 'string' ? typeCode(p.type) : whole(p.type, 255),
+            l ? l.v : -1, dash, s ? s.all : -1, s ? s.usable : -1,
+            edge ? status(edge.statusMeasurement) : -1,
+            edge ? odds(edge.laneBoundaryInvalidFlags, edge.existenceProbability) * 1000 +
+                odds(p.laneBoundaryTypeInfoInvalidFlags, p.existenceProbability) : -1];
+    }
+    _hold(source, head, k, change, angle, length, point, props, edge) {
+        const p = point && typeof point === 'object' ? point : {};
+        this.held[source - 1] = { at: this.now(), row: [9, source].concat(head, whole(p.commonPoint2DInvalidFlags, 255), scaled(k, 1e6),
+            scaled(change, 1e8), scaled(angle, 1e4), scaled(length, 10), scaled(p.x, 100), scaled(p.y, 100), this.turning(),
+            this._beside(source === 2 ? head[0] : -1, props, edge)) };
+    }
+    roadModel(v) {
+        const ego = (v && v.egoLane) || {}, line = ego.centerLine || {}, seg = Array.isArray(line.segments) && line.segments[0];
+        if (!seg || (ego.invalidFlags === EMPTY && seg.invalid_flags === EMPTY)) { this.held[0] = null; return; }
+        this._hold(1, [0, whole(line.numSegments, 255), whole(ego.invalidFlags, 255), whole(seg.invalid_flags, 255), -1],
+            seg.curvature, seg.curvature_change, seg.angle, seg.valid_length, line.startPoint);
+    }
+    // One filled front entry a message, the four in turn.
+    laneBoundaries(v) {
+        const list = v && Array.isArray(v.laneBoundaryFront) ? v.laneBoundaryFront : [];
+        for (let n = 0; n < 4; n++) {
+            const i = (this.entry + n) % 4, e = list[i];
+            if (!e || typeof e !== 'object' || e.laneBoundaryInvalidFlags === EMPTY) continue;
+            const base = e.baseSegment1 || {}, params = e.parametersSegment1 || {};
+            this._hold(2, [i, code(e.modelQualifier), whole(e.laneBoundaryInvalidFlags, 255), whole(base.commonClothoidBaseInvalidFlags, 255),
+                whole(params.commonClothoidParametersInvalidFlags, 255)], base.curvature, params.curvatureChange, base.angle,
+            params.validLength, e.pointSegment1, (Array.isArray(v.laneBoundaryPropertiesFront) ? v.laneBoundaryPropertiesFront : [])[i], e);
+            this.after = (i + 1) % 4;
+            return;
+        }
+        this.held[1] = null;
+    }
+    // The newest of the two sources in turn, each message once.
+    next(now) {
+        for (const i of [1 - this.last, this.last]) {
+            const h = this.held[i];
+            this.held[i] = null;
+            if (!h || now < h.at || now - h.at > CLOTHOID_FRESH_MS) continue;
+            this.last = i;
+            if (i === 1) this.entry = this.after;
+            return h.row.join(',');
+        }
+        return null;
+    }
+}
+// What the binding says of one subscription (kit/signals.js): the proxy
+// built or not, each subscribe call thrown or not. No acknowledgement.
+function subscription(subs, iface, events) {
+    const s = (Array.isArray(subs) ? subs : []).filter((x) => x && x.iface === iface).pop();
+    if (!s) return 0;
+    if (s.error) return 5;
+    const failed = Array.isArray(s.failed) ? s.failed : [];
+    const a = failed.includes(events[0]), b = events.length > 1 && failed.includes(events[1]);
+    return a && b ? 4 : b ? 3 : a ? 2 : 1;
+}
+// 3, 5 to 7 share this: the availability callback and its changes.
+class Offer {
+    constructor() { this.state = 0; this.ups = this.downs = 0; }
+    up() { if (this.state !== 1) { this.state = 1; this.ups++; } }
+    down() { if (this.state !== 2) { this.state = 2; this.downs++; } }
+    took() { this.ups = this.downs = 0; }
+}
+// 5. RoadOutputAssistedDrivingView: is it offered, did the subscribe
+// calls go through, does either event ever arrive.
+class RoadOutput {
+    constructor(now, subs) {
+        this.now = now;
+        this.subs = subs;
+        this.offer = new Offer();
+        this.counts = [0, 0];
+        this.since = now();
+        this.sent = null;
+    }
+    arrive(i) { this.counts[i]++; }
+    due(now, out) {
+        const sub = subscription(this.subs(), IFACE.road, EVENT.road), key = this.offer.state + '/' + sub;
+        // At once when the offer or the subscription changes, else per interval.
+        if (key === this.sent && now >= this.since && now - this.since < OFFER_MS) return;
+        out.push([5, seconds(now, this.since), this.offer.state, count(this.offer.ups), count(this.offer.downs), sub,
+            count(this.counts[0]), count(this.counts[1])].join(','));
+        this.sent = key;
+        this.since = now;
+        this.counts = [0, 0];
+        this.offer.took();
+    }
+}
+// 6. The map's curvature along its links, as a candidate to compare the
+// sensed lane with: only how many values of which size and sign. Which
+// link, where on it and where the car is stay unread.
+class MapCurvature {
+    constructor(now, subs, source) {
+        this.now = now;
+        this.subs = subs;
+        this.source = source;
+        this.offer = new Offer();
+        this.dropped = false;
+        this.drop = null;        // set by the owner: ends the subscription
+        this._reset(now());
+    }
+    _reset(at) {
+        this.since = at;
+        this.frames = 0;
+        this.q = [-1, -1];
+        this.pool = this.refs = 0;
+        this.n = this.neg = this.zero = this.pos = this.bad = 0;
+        this.bins = [0, 0, 0, 0, 0, 0];
+        this.min = this.max = null;
+    }
+    frame(v) {
+        if (this.dropped) return;
+        if (++this.frames > MAP_RATE) {
+            this.dropped = true;
+            if (this.drop) this.drop();
+            return;
+        }
+        if (!v || typeof v !== 'object') return;
+        this.q = [code(v.eventDataQualifier), code(v.extendedQualifier)];
+        const a = v.linkAttributes || {}, pool = Array.isArray(a.curvatureOnLinkPool) ? a.curvatureOnLinkPool : [];
+        this.pool = Math.max(this.pool, pool.length);
+        this.refs = Math.max(this.refs, Array.isArray(a.curvatureOnLinkRefs) ? a.curvatureOnLinkRefs.length : 0);
+        for (let i = 0; i < pool.length && this.n + this.bad < MAP_VALUES; i++) {
+            const k = pool[i] && pool[i].curvaturePerMeter;
+            if (typeof k !== 'number' || !Number.isFinite(k)) { this.bad++; continue; }
+            this.n++;
+            if (k < 0) this.neg++; else if (k > 0) this.pos++; else this.zero++;
+            const size = Math.abs(k);
+            if (size > 0) {
+                let b = 0;
+                while (b < MAP_BINS.length && size >= MAP_BINS[b]) b++;
+                this.bins[b]++;
+            }
+            if (this.min === null || k < this.min) this.min = k;
+            if (this.max === null || k > this.max) this.max = k;
+        }
+    }
+    due(now, out) {
+        if (now >= this.since && now - this.since < MAP_MS) return;
+        const sub = this.dropped ? 6 : subscription(this.subs(), IFACE.maps[this.source], [EVENT.map]);
+        const micro = (k) => (k === null ? 0 : Math.max(-CAP, Math.min(CAP, Math.round(k * 1000000))));
+        if (this.offer.state || sub || this.frames)
+            out.push([6, this.source, seconds(now, this.since), this.offer.state, sub, count(this.frames), this.q[0], this.q[1],
+                count(this.pool), count(this.refs), count(this.n), count(this.neg), count(this.zero), count(this.pos)]
+                .concat(this.bins.map(count), count(this.bad), micro(this.min), micro(this.max)).join(','));
+        this._reset(now);
+    }
+}
+// 7. The speed limit the car's own sign recognition shows the driver.
+// Recorded only; the speed row reads the field itself (dockdata030.js). Which values mean "none" is not established:
+// until a drive shows it, only invalidFlag 0, a unit of km/h or mph and
+// 1 to 254 count as a limit.
+class SpeedLimit030 {
+    constructor(now, subs) {
+        this.now = now;
+        this.subs = subs || (() => []);
+        this.offer = new Offer();
+        this.raw = [-1, -1, -1];
+        this.arrivals = this.changes = 0;
+        this.since = now();
+        this.sent = null;
+        this.sentAt = null;
+    }
+    feed(v) {
+        this.arrivals++;
+        const raw = v && typeof v === 'object' ? [whole(v.displaySpeedLimit, 255), code(v.displaySpeedLimitUnit), whole(v.invalidFlag, 255)] :
+            [-1, -1, -1];
+        if (raw.join() !== this.raw.join()) this.changes++;
+        this.raw = raw;
+    }
+    lost() { this.raw = [-1, -1, -1]; }
+    // { value, unit: 'km/h' | 'mph' } or null.
+    current() {
+        const [value, unit, invalid] = this.raw;
+        return this.offer.state === 1 && invalid === 0 && (unit === 0 || unit === 1) && value >= 1 && value <= 254 ?
+            { value, unit: unit ? 'mph' : 'km/h' } : null;
+    }
+    due(now, out) {
+        const sub = subscription(this.subs(), IFACE.sign, [EVENT.sign]), key = this.offer.state + '/' + sub + '/' + this.raw.join();
+        const waited = this.sentAt === null || now < this.sentAt ? Infinity : now - this.sentAt;
+        if (waited < (key === this.sent ? SIGN_MS : SIGN_CHANGE_MS)) return;
+        if (!this.offer.state && !sub && !this.arrivals) return;
+        out.push([7, seconds(now, this.since), this.offer.state, sub, count(this.arrivals), count(this.changes)].concat(this.raw).join(','));
+        this.sent = key;
+        this.sentAt = this.since = now;
+        this.arrivals = this.changes = 0;
+    }
+}
+
+// 9, source 3. The car ahead from GapVehicleAhead, to compare with the one
+// SichtAbsicht shows, and for when that shows no road. Recorded only: no
+// unit, offset or scale is in the catalogue, and whether this car sends it
+// at all, or only with ACC on, is not known.
+const FRONT_MS = 1000, FRONT_FRESH_MS = 1000, FRONT_NONE = -1, FRONT_WITHHELD = -2;
+const FRONT_ENUMS = {
+    gapQualifier: { FUNKTION_VERFUEGBAR: 1, FUNKTION_VERFUEGBAR__MINUS__EINGESCHRAENKT: 3, FUNKTION_MELDET_FEHLER: 6,
+        FUNKTION_NICHT_VERFUEGBAR: 14, SIGNAL_UNBEFUELLT: 15 },
+    measured: { KEIN_ELEMENT_GEMESSEN: 0, NEUES_ELEMENT__GEMESSEN: 1, ELEMENT__GEMESSEN: 2, ELEMENT__GEMESSEN__MINUS__TEILWEISE_VERDECKT: 3,
+        ELEMENT_PRAEDIZIERT: 4, FUNKTIONSSCHNITTSTELLE_IST_NICHT_VERFUEGBAR: 13, FUNKTION_MELDET_FEHLER: 14, SIGNAL_UNBEFUELLT: 15 },
+    vehicle: { TYP_UNBEKANNT: 0, EINSPURIGES_FAHRZEUG: 1, ZWEISPURIGES_FAHRZEUG: 2, SIGNAL_UNGUELTIG: 3 },
+    eventQualifier: { EVENT_DATA_AVAILABLE: 0, EVENT_DATA_AVAILABLE_REDUCED: 1, EVENT_DATA_NOT_AVAILABLE: 2 },
+    extendedQualifier: { NORMAL_OPERATION_MODE: 0, POWER_UP_OR_DOWN: 1, SENSOR_NOT_CALIBRATED: 2, SENSOR_BLOCKED: 3, SENSOR_MISALIGNED: 4,
+        BAD_SENSOR_ENVIRONMENTAL_CONDITION: 5, REDUCED_FIELD_OF_VIEW: 6, INPUT_NOT_AVAILABLE: 7, INTERNAL_REASON: 8, EXTERNAL_DESTORTION: 9,
+        BEGINNING_BLOCKAGE: 10, SELFTEST: 11, STANDBY: 12, EXTERNAL_FAILURE: 13, EVENT_DATA_INVALID_OR_TIMEOUT: 15 },
+    object: { PEDESTRIAN: 0, CYCLIST: 1, BIKE_MOTORBIKE_MOPED: 2, CAR_WITH_OR_WITHOUT_TRAILER: 3, TRUCK_BUS_VAN: 4,
+        OTHER_VEHICLE_CUSTOMARY_ROAD_USER_ACCORDING_TO_SCENE_CATALOGUE: 5, ROAD_BOUNDARY: 6, BRIDGE: 7, UNKNOWN: 8,
+        FUNKTIONSSCHNITTSTELLE_IST_NICHT_VERFUEGBAR: 253, FUNKTION_MELDET_FEHLER: 254, SIGNAL_UNBEFUELLT: 255 },
+    moves: { STATIONARY_OR_PARKING_OBJECT: 0, STOPPED_OBJECT_MOVEMENT_DIRECTION_WAS_ONCOMING: 1,
+        STOPPED_OBJECT_MOVEMENT_DIRECTION_WAS_SAME_AS_EGOVEHICLE: 2, STOPPED_OBJECT_MOVEMENT_DIRECTION_WAS_UNKNOWN: 3,
+        MOVING_OBJECT_MOVEMENT_DIRECTION_ONCOMMING: 4, MOVING_OBJECT_MOVEMENT_DIRECTION_SAME_AS_EGOVEHICLE: 5,
+        MOVING_OBJECT_MOVEMENT_DIRECTION_UNKNOWN: 6, FUNKTIONSSCHNITTSTELLE_IST_NICHT_VERFUEGBAR: 253, FUNKTION_MELDET_FEHLER: 254,
+        SIGNAL_UNBEFUELLT: 255 }
+};
+const named = (what, x) => whole(typeof x === 'string' && Object.prototype.hasOwnProperty.call(FRONT_ENUMS[what], x) ? FRONT_ENUMS[what][x] : x, 255);
+class FrontVehicle {
+    constructor(now, speed, subs) {
+        this.now = now;
+        this.speed = speed;
+        this.subs = subs;
+        this.offer = new Offer();
+        this.counts = [0, 0, 0];
+        this.parts = [null, null, null];
+        this.id = null;
+        this.changes = 0;
+        this.view = null;
+        this.sent = null;
+        this.sentAt = -Infinity;
+    }
+    // i: 0 GapVehicleDrivingAhead, 1 DataFrontVehicle, 2 its extension.
+    take(i, v) {
+        if (!v || typeof v !== 'object') return;
+        this.counts[i]++;
+        const at = this.now();
+        if (i === 0) this.parts[0] = { at, f: [named('gapQualifier', v.qualifierFunctionVehicleDrivingAhead),
+            named('measured', v.statusMeasurementVehicleDrivingAhead), whole(v.gapVehicleDrivingAhead, 255),
+            named('vehicle', v.vehicleTypeVehicleDrivingAhead)] };
+        else if (i === 1) {
+            this.parts[1] = { at, f: [named('eventQualifier', v.qualifierEventDataFunctionFrontVehicle),
+                named('extendedQualifier', v.qualifierExtendedFunctionFrontVehicle), whole(v.frontVehicleGapX, 65535),
+                whole(v.frontVehicleGapY, 65535), whole(v.frontVehicleSpeedX, 65535), whole(v.frontVehicleSpeedY, 65535)] };
+            const id = whole(v.frontVehicleObjectID, 255);
+            if (this.id !== null && id !== this.id) this.changes++;
+            this.id = id;
+        } else this.parts[2] = { at, f: [named('object', v.frontVehicleExtendedObjectType), named('moves', v.frontVehicleExtendedStatusMove),
+            whole(v.frontVehicleExtendedWidth, 255)] };
+    }
+    lost() { this.parts = [null, null, null]; this.id = null; }
+    // SichtAbsicht's car ahead: the one it marks as followed, else the
+    // nearest in the ego lane.
+    scene(v) {
+        const s = v && v.scene !== undefined ? v.scene : v, at = this.now(), ego = s && s.egoVehicle;
+        if (!s || !(s.displayState === 1 || s.displayState === 'DISPLAY') || !ego || !Array.isArray(s.detectedObjects)) {
+            this.view = { at, f: [FRONT_WITHHELD, FRONT_WITHHELD] };
+            return;
+        }
+        const follows = (o) => o.highlighting === 1 || o.highlighting === 'FOLLOWING';
+        const cars = s.detectedObjects.filter((o) => o && Number.isFinite(o.positionX) && Number.isFinite(o.positionY) && o.positionX > 0 &&
+            (follows(o) || o.laneId === ego.laneId)).sort((a, b) => follows(b) - follows(a) || a.positionX - b.positionX);
+        this.view = { at, f: cars.length ? [Math.min(9999, Math.round(cars[0].positionX * 10)),
+            scaled(cars[0].positionY - (Number.isFinite(ego.positionY) ? ego.positionY : 0), 100)] : [FRONT_NONE, FRONT_NONE] };
+    }
+    // A record a second while anything arrives, else one per OFFER_MS, or
+    // when the offer or the subscription changes.
+    next(now) {
+        const bad = EVENT.front.map((e) => subscription(this.subs(), IFACE.front, [e]));
+        const offer = this.offer.state * 10 + (bad.includes(5) ? 5 : bad.includes(0) ? 0 : bad.includes(2) ? 2 : 1);
+        const some = this.counts.some((n) => n > 0), waited = now - this.sentAt;
+        if (!offer && !some) return null;
+        if (waited >= 0 && waited < (some || offer !== this.sent ? FRONT_MS : OFFER_MS)) return null;
+        const fresh = (p, n) => (p && now >= p.at && now - p.at < FRONT_FRESH_MS ? p.f : Array(n).fill(-1));
+        const d = this.parts[1], v = this.speed ? this.speed() : null, view = this.view;
+        const row = [9, 3, offer].concat(this.counts.map(count), fresh(this.parts[0], 4), fresh(d, 6), count(this.changes), fresh(this.parts[2], 3),
+            d ? Math.min(9999, Math.max(0, Math.round(now - d.at))) : -1,
+            view && now >= view.at && now - view.at < FRONT_FRESH_MS ? view.f : [FRONT_WITHHELD, FRONT_WITHHELD],
+            typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(9999, Math.round(v * 100)) : -1);
+        this.sent = offer;
+        this.sentAt = now;
+        this.counts = [0, 0, 0];
+        this.changes = 0;
+        return row.join(',');
+    }
+}
+
+// The raw yaw rate, its qualifier (YawRateProvision's plus 100, its Float
+// times 1000) and the steering angle's Float times 100, as sent.
+function rawTurning(t) {
+    const r = t ? t.raw() : null;
+    if (!r) return [NO_VALUE, -1, NO_VALUE];
+    return [scaled(r.yaw, r.float ? 1000 : 1), whole(r.qualifier, 115), scaled(r.steering, 100)];
+}
+// What the tilt has made of them, by the lane, by GNSS, and the steering
+// (its scale: 1 or 57 for degrees or radians, signed; 0 not proven). Slopes
+// in 1e-6 deg/s a unit, zeros in the raw unit (a Float's times 1000).
+function tiltState(t) {
+    const s = t.state(), k = s.source === 2 ? 1000 : 1, few = (n) => Math.min(999, n);
+    const line = (l, n) => [scaled(l ? l.slope : null, 1e6), scaled(l ? l.zero : null, k), l ? Math.round(l.r2 * 100) : -1].concat(n.map(few));
+    return [s.source, s.proven, scaled(s.still, k)].concat(line(s.lane, s.laneN), line(s.gnss, s.gnssN), Math.trunc(s.steering),
+        scaled(s.steer ? 1 / s.steer.slope : null, 1), s.steer ? Math.round(s.steer.r2 * 100) : -1, s.steerN.map(few),
+        s.interval === null ? -1 : count(Math.round(s.interval)));
+}
+// opts: now(), speed() (m/s or null), subs() (the binding's
+// subscriptions), turning (turning030.js, or none).
+class RoadRecord {
+    constructor(opts) {
+        const now = this.now = opts.now, subs = opts.subs || (() => []);
+        this.turning = new Turning(now, opts.speed);
+        this.pairs = new LegacyPairs(now, () => this.turning.fields().concat(rawTurning(opts.turning)));
+        this.tilt = opts.turning || null;
+        this.tiltSeen = 0;
+        this.clothoids = new Clothoids(now, () => this.turning.fields());
+        this.masks = new MaskCounts(now);
+        this.road = new RoadOutput(now, subs);
+        this.maps = [new MapCurvature(now, subs, 0), new MapCurvature(now, subs, 1)];
+        this.sign = new SpeedLimit030(now, subs);
+        this.front = new FrontVehicle(now, opts.speed, subs);
+        this.queue = [];
+        this.sentAt = this.helloAt = null;
+        this.stat = false;
+        this.bend = false;
+    }
+    roadModel(v) { this.masks.roadModel(v); this.clothoids.roadModel(v); }
+    laneBoundaries(v) { this.masks.laneBoundaries(v); this.clothoids.laneBoundaries(v); }
+    // The car ahead when due (once a second at most), else a Legacy pair
+    // and a clothoid in turn, or whichever there is.
+    _sample(now) {
+        const front = this.front.next(now);
+        if (front) return front;
+        const from = this.bend ? [this.clothoids, this.pairs] : [this.pairs, this.clothoids];
+        for (const source of from) {
+            const record = source.next(now);
+            if (record) { this.bend = source === this.pairs; return record; }
+        }
+        return null;
+    }
+    // The next record, or null: none due, or the last went under GEO_MS ago.
+    next() {
+        const now = this.now();
+        if (this.sentAt !== null && now >= this.sentAt && now - this.sentAt < GEO_MS) return null;
+        const changed = this.tilt ? this.tilt.changed : 0;
+        if (this.helloAt === null || now < this.helloAt || now - this.helloAt >= HELLO_MS || changed !== this.tiltSeen) {
+            this.helloAt = now;
+            this.tiltSeen = changed;
+            this.queue.push([8, VERSION].concat(this.tilt ? tiltState(this.tilt) : []).join(','));
+        }
+        if (this.queue.length < 16) {
+            this.masks.due(now, this.queue);
+            this.road.due(now, this.queue);
+            this.maps.forEach((m) => m.due(now, this.queue));
+            this.sign.due(now, this.queue);
+        }
+        // Counts and samples take turns, so neither waits on the other.
+        const sample = !this.queue.length || this.stat ? this._sample(now) : null;
+        const record = sample || this.queue.shift();
+        if (!record) return null;
+        this.stat = !sample;
+        this.sentAt = now;
+        return record;
+    }
+}
+// Offline: one "G65 geo16" record as { type, name, values: { field: n } },
+// or null when it is none of this version's.
+function decodeGeo(text) {
+    if (typeof text !== 'string' || text.length > GEO_BYTES || !/^[1-9](,(0|-?[1-9]\d{0,5})){1,23}$/.test(text)) return null;
+    const f = text.split(',').map(Number), t = f[0] === 9 && f[1] === 3 ? FRONT : TYPES[f[0]];
+    // Before version 4 type 9 ended at the speed.
+    if (f[0] === 9 && f[1] < 3 && f.length === 17) f.push(-1, -1, -1, -1, -1, -1, -1);
+    // Before version 5 type 1 ended at the speed and type 8 was the version.
+    if (f[0] === 1 && f.length === 21) f.push(NO_VALUE, -1, NO_VALUE);
+    if (f[0] === 8 && f.length === 2) return { type: 8, name: t.name, values: { version: f[1] } };
+    if (!t || f.length !== t.fields.length + 1) return null;
+    const values = {};
+    t.fields.forEach((name, i) => { values[name] = f[i + 1]; });
+    return { type: f[0], name: t.name, values };
+}
+module.exports = { RoadRecord, FrontVehicle, FRONT, LegacyPairs, Clothoids, Turning, MaskCounts, RoadOutput, MapCurvature, SpeedLimit030, Offer, subscription, decodeGeo,
+    TYPES, IFACE, EVENT, VERSION, GEO_MS, GEO_FIELDS, GEO_BYTES, MATCH_MS, PAIR_MS, LONE_MS, MASK_MS, OFFER_MS, MAP_MS, SIGN_MS,
+    SIGN_CHANGE_MS, MAP_RATE, MAP_VALUES, YAW_NONE, NO_VALUE, CLOTHOID_FRESH_MS };

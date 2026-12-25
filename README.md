@@ -6,7 +6,7 @@ Check the settings and display with the vehicle parked.
 
 | What to install | Components from this branch |
 | --- | --- |
-| Windshield directions | G65 HUD 0.6.5 and Cluster renderer 0.11.13 |
+| Windshield directions | G65 HUD 0.6.6 and Cluster renderer 0.11.13 |
 | Cluster card and ETA | Maps on cluster (card preview) 0.11.11, waze-on-cluster 0.20.1 and Cluster renderer 0.11.13 |
 | Both | All four components with one shared renderer |
 
@@ -26,9 +26,16 @@ in front. The app does not replace BMW warning graphics.
 If KOMBI disables the HUD slot, the renderer hides the layer immediately.
 It waits for an enabled slot with its own scene mapped before resuming.
 
-## G65 HUD 0.6.5
+## G65 HUD 0.6.6
 
-The HUD now prepares the road view in short steps so its timers can run
+This preview adds animated turn panels, lane markings and colour themes.
+Road view can show a straight placeholder without cars when BMW withholds
+lane geometry. The placeholder does not describe the actual road.
+When the app receives a driver takeover request, it hides its graphics.
+The experimental speed row starts off. BMW's own speed stays visible.
+This build has been tested offline only.
+
+Since 0.6.5 the HUD prepares the road view in short steps so its timers can run
 during the build. Turning off the projection cancels a pending build.
 Tested offline. We have not confirmed whether this prevents the pauses
 observed in the car.
@@ -61,8 +68,7 @@ The new page and controller mapping have not been verified in a car.
 Road view can use driver assistance signals for lane markings, lane
 change arrows, emergency corridors and warning bands. The app checks
 that the counters advance before using coordinated display signals.
-Availability on the car remains unverified. Object ID matching is for
-diagnostics only. **Calls on the HUD** starts on.
+Availability on the car remains unverified. The app checks object IDs on each drive before highlighting a car. **Calls on the HUD** starts on.
 
 The renderer keeps a turn and the road together when the HUD slot
 remains granted without competing BMW content. It checks queued
@@ -82,8 +88,7 @@ included. No separate graphics pack is required. Maps is optional.
    interruption. Leave **Hide BMW speed (test)** off during normal use.
 3. **BMW camera alerts** requires a confirmed event and an enabled signal.
    **Road view (experimental)** starts off. It indicates BMW lane searches,
-   changes and confirmed ACC following. Adjacent traffic requires two
-   matching opposite changes. Lateral calibration is experimental.
+   changes and confirmed ACC following. Adjacent traffic can appear immediately. Lateral calibration is experimental.
    Do not initiate manoeuvres for this check.
    Missing graphics cannot rule out a vehicle or camera.
 4. After a normal BMW pop-up, the renderer can now resume navigation
@@ -107,21 +112,20 @@ Priority BMW messages can still interrupt the display.
 ## Road replay (optional)
 
 When parked, enable **Record road data in logs** alongside Road view.
-With **Record road** enabled, version 3 logs lane measurements, local curve start points,
+With **Record road** enabled, version 4 logs lane marking types, lane measurements, local curve start points,
 speed and heading changes, map curvature statistics and the detected
 speed limit to the diagnostic journal. These records can reveal driving
 patterns. They omit absolute GPS headings, geographic coordinates and
-map link IDs. The HUD does not display the recorded speed limit.
+map link IDs. The experimental speed row can display a speed limit independently of recording.
 The rotating file may omit samples. Use the journal for a full capture.
 
-Only G65 HUD 0.6.5 and Cluster renderer 0.11.13
+Only G65 HUD 0.6.6 and Cluster renderer 0.11.13
 are needed for recording. Switch recording off after the trip.
 The setting persists. The rotating renderer log can include relative
 positions, relative speed, selected ACC gap, anonymous track numbers,
 marking states and limited curvature diagnostics. Maps can export
 these records using Save logs. Save soon after stopping and keep
-the archive private. The experimental bend setting is
-off by default. It requires valid new lane measurements. Direction
+the archive private. Bend the road is on by default within Road view. It requires valid new lane measurements. Direction
 and scale have not been verified on the car.
 See the [offline replay tool](https://github.com/foxdalas/idrive-apps/tree/card-preview-source/apps/robertn_g65_hud#experimental-traffic-and-local-recording).
 
@@ -142,4 +146,4 @@ See the [offline replay tool](https://github.com/foxdalas/idrive-apps/tree/card-
 
 ## Corresponding source
 
-[G65 HUD and Cluster renderer source](https://github.com/foxdalas/idrive-apps/tree/681612bd52fad0d7f2176f8c5562d3c384d516a7) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud cluster-render` with the project build dependencies. Maps and Waze remain at the [previous preview](https://github.com/foxdalas/idrive-apps/tree/ba6e35720f01e520e37a3c0e357f50fef5197068). The Store tree unpacks the artifacts and points the native component manifest at the prebuilt files. See LICENSE and bundled third-party notices.
+[G65 HUD source](https://github.com/foxdalas/idrive-apps/tree/f3e4613b7967ac0479f6f37db8c797367e332a9a) and [Cluster renderer source](https://github.com/foxdalas/idrive-apps/tree/681612bd52fad0d7f2176f8c5562d3c384d516a7) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud` or `node release/release.js build cluster-render` at the respective commit with the project build dependencies. Maps and Waze remain at the [previous preview](https://github.com/foxdalas/idrive-apps/tree/ba6e35720f01e520e37a3c0e357f50fef5197068). The Store tree unpacks the artifacts and points the native component manifest at the prebuilt files. See LICENSE and bundled third-party notices.

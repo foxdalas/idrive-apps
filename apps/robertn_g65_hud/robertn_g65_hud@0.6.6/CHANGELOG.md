@@ -1,0 +1,630 @@
+# Changelog
+
+## Unreleased
+
+## 0.6.6
+
+The turn panels, the lane row and the bend chevrons now move as the G65's
+do, and the renderer plays it, so the motion no longer depends on how busy
+the app is. A new turn grows into its place; when a turn is passed, the
+next one flies down from the small panel and takes over; the lane row
+fades in and out. The panels have the G65's soft dark background and no
+outline any more. Needs the Cluster renderer that Road view needs; with
+an older one the panels are drawn as before, without motion.
+
+Road numbers show as navigation's own signs in the turn panels, where it
+has a picture of them; otherwise they stay text.
+
+**Own lane marker** is now on by default and drawn as the G65 has it: a
+blue arrow over the lanes, with a paler copy that runs to the lane to
+take. Only BMW's own route has it. **Next junction lanes** is now off by
+default, as the G65 shows no such row there.
+
+The car's icon alone no longer takes the HUD on a route while there is no
+turn to show. A BMW warning is no longer lifted by a road frame that is
+older than it.
+
+A panel is never shown with the previous turn's picture when the renderer
+is slow to take the new one: the old panel then goes, and the new one
+comes in once its picture has arrived.
+
+**Hide BMW speed (test)** now also gives way when the car's speed comes in
+a frame that has no road to draw. It takes the car's word that it stands
+only from messages that count on without a gap, not from a few old ones
+said again and again.
+
+**Record road data** also records the car ahead as the car's own sensors
+report it. Nothing of it is shown. BMW hides the cars together with the
+road when it is not sure of the lane; the recording is to show whether
+this source could fill that gap.
+
+None of this has been tested on a car.
+
+New and off by default: **Speed row (experimental)**, on the classic
+settings list. It draws the G65's dock row: your speed, the speed you set
+for cruise control with its icon, and the speed limit, with the G65's
+animations. It stands right above BMW's own speed, which stays, so trust
+that one. Whether a car sends an app these numbers is not known yet. What is
+missing, old or unclear is left out at once, and the status line says what
+that is. It never asks for the HUD by itself. Not yet tested on a car.
+
+When the car asks you to take over, everything of ours now goes at once,
+the turn and the car icon too, until the car takes the request back. Before,
+only the road went. The app hears of it with Road view or the speed row on.
+Not yet tested on a car.
+
+The 3D road view now draws the painted lane lines, as the G65 does:
+dashed, solid and double lines, kerbs and road edges. Dashes come towards
+the car as it drives. The car's camera had reported the lines all along;
+the app threw every report away because it misread the marks that say
+which values are valid, and it never asked for the kind of line.
+
+The road also bends the way the lane ahead does. **Bend the road** is now
+on by default; it can be switched off on the classic settings list.
+Neighbouring lanes and the cars on them appear at once. Before, the app
+first waited for two lane changes to learn which side is left.
+
+The places and bends of the lines were checked against the recording of
+the drive of 25 Dec 2026. That recording does not hold the kind of line,
+so whether the car reports it is not known yet: without it the lane stays
+unpainted. The road recording now includes it. Not yet tested on a car.
+
+**Position without a route** shows the G65's own car icon, in 3D with its
+shadow, at its place in the scene. The flat arrow over a wide blue bar is
+gone: the G65 has no such bar. The icon now also stands there on a route
+from the start, not only once the road has been seen.
+
+The car icon leans into bends, as the G65's does. BMW's data does not say
+in which unit or direction it reports the turning, so the app works it out
+on each drive from the lane ahead and the GPS heading. The icon stays
+level until that fits, which takes some bends each way. Not yet tested on
+a car.
+
+The road view's animations now follow the G65's more closely. The green
+distance carpet and the lane lines speed up and slow down as they grow.
+The road dims under the big lane change arrow, and shifts gently for an
+emergency corridor. When ACC asks you to drive off, waves run out over
+the carpet; this is BMW's own prompt and does not mean the way is clear.
+
+The car a lane change waits for, and the car a lane change warning is
+about, can now be marked on the road. BMW's data does not say whether its
+two sources number cars the same way, so the app checks this on each
+drive and marks a car only while it holds. Not yet tested on a car.
+
+**Colours** is a new group on the settings page: the G65 themes Efficient,
+Sport, Pure and Personal, the last with its 20 colours. A theme sets the
+light under a turn and the colours of the 3D road, at once. The HUD now
+starts with Efficient, the G65's own default, so the light under a turn is
+a deeper blue than before; Personal with colour 1 is the old light. The 3D
+road and what lies on it now use the theme's colours, as on the G65: the
+road is lighter than before. Not yet tested on a car.
+
+**Hide BMW speed (test)** can now show its box when the car stands. It
+relied on the road view for the car's speed, and BMW withholds that view
+when the car crawls or stands. It now also uses the car's own standstill
+signal. The status line says why the box is or is not shown, and so does
+the HUD log. It is still only a test: it goes off when the car moves. Not
+yet tested on a car.
+
+The road no longer disappears for long stretches on a route. BMW withholds
+its road view when it is not sure of the lane, for 31 % of the drive of
+25 Dec 2026. As the G65 does without road geometry, the HUD then shows a
+plain straight lane. It is not the real road: no cars and no bends. BMW's
+warnings still clear it at once. Not yet tested on a car.
+
+While a route is being calculated, the HUD shows a card in the G65 style
+instead of BMW's own message. The app had nothing to show between the
+start of a route and its first turn, so it gave the HUD back and BMW's
+route panel came forward. The logs of 25 Dec 2026 show that panel appear
+0.1 seconds after the app let go; they do not record what it said. Not
+yet tested on a car.
+
+## 0.6.5
+
+The app no longer stands still while it makes the 3D road view. It read
+and checked all of the view's data and sent the whole view in one go, and
+again after every interruption; meanwhile it could not tell the renderer
+that it was still there. It now reads only the data it uses, prepares it
+before the first road appears, and makes the view in short steps. In a
+test on a computer the longest single piece of work fell from about 145 ms
+to about 25 ms of processor time. What is drawn is unchanged.
+
+The logs of the drive of 25 Dec 2026 show the app silent for 2.5 seconds
+twice, once right after the view was made again. That this work was the
+cause is likely but not proven. Not yet tested on a car.
+
+## 0.6.4
+
+The 3D road view now shows what was missing on the car: the own-position
+icon, the lane keeping lines, the route ribbon, the ACC carpet and the car
+ahead. Up to 0.6.3 only the road itself appeared. The head-up display
+refused some of the data because it was not complete, dropped values that
+were sent as a movement but did not move, and kept only one of several
+movements that shared a number. The view also starts from the normal
+distance when it appears on the way to a turn, and closes in as the turn
+comes nearer.
+
+Long street names on the turn card are abbreviated (Carretera to Ctra.),
+then drawn slightly smaller, and only then cut, keeping the road number at
+the end. A name without a distance uses both lines.
+
+Found in the logs and photos of the drives of 24 and 25 Dec 2026. Tested
+with the app's tests and a preview that now follows the display's rules,
+not yet on a car. The 3D view can still disappear for about a second when
+the head unit is busy.
+
+## 0.6.3
+
+The optional road recording (Record road data in the log) now records
+the left and right lane boundaries together. Since 0.6.0 those records
+were lost: the renderer refused them because one number in them had a
+fraction. It also records the road's curve as the car sends it. On the
+drive of 24 Dec 2026 the car did send a road model, but marked it in a
+way the app takes for "invalid"; the next recording is to show whether
+the numbers can be trusted. Nothing on the HUD changes: the 3D road
+still bends only from data the car marks fully valid. Tested on a
+computer, not yet in a car.
+
+## 0.6.2
+
+Road view's 3D road no longer vanishes right after it appears. On the
+head unit the Cluster renderer takes longer to read a new 3D scene than
+the half second it waits for the app's "still alive" signal, so it hid
+the scene while it was still being made (the drive of 24 Dec 2026 on
+0.6.1). The app now repeats that signal inside the scene as it sends it.
+If the renderer hides the scene anyway, the app now always answers it,
+removes the old scene (trying again up to three times if that fails) and
+makes it again from new data; before, the 3D road could stay away until
+the next reconnection. The HUD log (Maps →
+Logs) now also names the 3D scene's states: made, shown, hidden by the
+renderer, answered, and why it stopped. Tested on a computer, not yet
+in a car.
+
+## 0.6.1
+
+Stopping road recording now closes each map subscription only once,
+even if the HUD already stopped that feed because updates arrived too
+quickly. Tested on a computer. Still to be checked in a car.
+
+## 0.6.0
+
+The HUD does less work on the head unit. With Road view it sends the
+Cluster renderer about 60% fewer bytes and a quarter of the socket
+writes while driving, and with nothing on the HUD it wakes about half
+as often. A new distance on the turn card takes about a fifteenth of
+the drawing it took. Nothing on the HUD looks different.
+
+A new settings page on the central display, drawn by mgu-render inside
+the app's own page: the settings in six groups, switches and choices
+that move as you change them, help for the setting in focus, and a live
+picture of the head-up display with your settings (your current turn
+and lanes while a route runs, an example otherwise). Touch and the iDrive
+controller both work. mgu-render stays optional: the page needs
+mgu-render with its wide page layout, touch routing and images, and
+without them, or whenever the renderer stops, reports an error or does
+not confirm the page, the app opens the familiar settings list, which
+stays under About → Classic list. The page is light on the head unit:
+its picture of the head-up display redraws and sends only the part a
+change touches (a tenth to a fifth of it for one setting or a new
+distance), and each frame of its motion takes a quarter of the work to
+build.
+
+Experimental Road view can bend its road: a new setting, **Bend the road
+(experimental)**, off by default, on the classic settings list (About →
+Classic list). With it on, when the car reports a
+valid and new lane shape, the road, the lanes, the cars and the ACC and
+lane cues follow it smoothly, and the road eases back to straight when
+the shape stops being valid. It is unverified on a car and may bend the
+wrong way. With it off the road stays straight as before. Either way the
+app's log now names the field and the value the car sent when a shape is
+rejected, and the bend it would draw.
+
+**Record road data in logs** records more, for working out the shape of
+the road and for a speed limit later on. With Cluster renderer 0.11.11 it
+also logs: the left and right edge of your lane as the car's older lane
+signal sends them, five times a second, beside how the car is turning;
+exact counts of how often the newer road signals were fully valid; whether
+the assisted driving view's road data is offered at all; how curved the
+map says the roads around are; and the speed limit the car reads from
+signs. Numbers only: no positions, road or link names, or identifiers.
+Nothing of it appears on the HUD, the speed limit included, and nothing
+is recorded unless you turn recording on with Road view.
+`tools/check-recording.html` and `tools/replay-road.js` read the new
+records. Tested on a computer with made-up values; nothing of it has been
+recorded in a car yet, and some of these signals may not be available to
+an app.
+
+On the head unit the app now measures how much it still has to send to
+the Cluster renderer. The head unit's Node.js does not report it the way
+newer versions do, so the limits on it never applied in the car: a
+3D road scene could pile up without bound, and the app's "still alive"
+messages had no limit either. Now both work in the car: the scene stops
+queueing past 4 MB and the "still alive" messages keep going behind it,
+stopping only when the renderer has stopped reading. Tested on a
+computer with the head unit's Node.js 8 and with Node.js 18, not yet in a
+car.
+
+## 0.4.0
+
+Experimental Road view uses fresh driver assistance signals for lane
+markings, lane change arrows, the emergency corridor, lane change
+warning bands and the motorway lane layer. A steering takeover or lane
+departure warning temporarily hides the road. The app does not highlight
+cars by assistance object ID because the IDs have not been verified on
+the car. Road view remains off by default.
+
+Optional road recording now logs source availability, sample timing and
+the reasons for discarding lane geometry. It also checks older lane
+marking feeds. Turn recording off after the test.
+
+## 0.3.0
+
+With the Cluster renderer that is installed now, the HUD keeps drawing
+the turn and lanes in the new layout instead of stopping; standing over
+BMW's own HUD content, the dock band and the speed test need the
+matching renderer.
+
+The call card never shows a caller from an earlier call, never comes
+back after the call ended, and goes if the phone stops reporting the
+call. With Calls on the HUD off, the app reads nothing about calls.
+Turning the setting off and on, a late name after a call ended, or
+another call's events can no longer bring back an old caller or keep a
+finished call on screen.
+
+The second manoeuvre's panel now always shows a distance when navigation
+gives one: the distance between the two turns when it can be measured,
+otherwise its own distance. Its text is in the G65's dimmer colour.
+
+New **Hide BMW speed (test)**, off by default and off again at every
+start: while the car stands, a black box with a TEST label covers the
+cluster's own speed on the HUD, to find out whether the app can draw
+there. It needs the car to confirm that it stands and the turn to be on
+screen, and switches itself off when the car moves. A speed reading
+that reaches the app late never counts as standing, motion removes the
+box the moment it is reported, and once the car moved the box stays off
+until you turn the setting on again. Needs the matching Cluster renderer.
+
+Bend chevrons and the dock band now appear at once, as in the G65,
+instead of fading in. The turn panel and lanes still animate in.
+
+The HUD now draws the G65's own manoeuvre panels and lane row, in the
+G65's own places, its whole HUD picture set just above the cluster's own
+speed: its arrows and lane icons, the BMW TN UI and BMW
+Numerals UI fonts at the G65 sizes, its panel backgrounds and lane
+backplates, the countdown bar beside the lanes and the own-lane arrow
+below them, at full G65 size. The second manoeuvre sits above the first,
+smaller, as in the G65, and a new manoeuvre enters from there. Needs the
+matching Cluster renderer.
+
+New **Calls on the HUD** (on by default): a call card in the G65 style
+shows a ringing, dialled, active or held call with the caller and the
+call time. During a route it sits left of the turn arrow, which stays.
+Names and numbers are never written to the log.
+
+Colours now come from the G65's own HUD design tokens: lane arrows,
+the own-lane arrow, the countdown bar, the dock band, the dark halo,
+bend warnings, secondary text and the Road view scene. Lanes you should
+not take are drawn in the G65's grey-blue.
+
+While a turn is shown, the G65's dock band glows faintly across the
+HUD behind the lane arrows, as in the G65. It stays above the
+cluster's own speed and speed limit. Needs the matching Cluster renderer.
+
+Bend chevrons now use the G65's own artwork for each of the four
+tightness steps, included in the app.
+
+**Own lane marker (experimental)** is now the G65's own-lane arrow: it
+starts under your lane and glides over 2.5 s to the lane navigation
+wants you in. With motion off it goes there at once.
+The app installs again. 0.2.8 asked the head unit to read two
+navigation profiles that on iDrive 7 030 can only be written, and the app
+manager refused the whole update (generateSomeipInterfaces), keeping the
+older version. The request is gone and a test now checks every manifest
+attribute against what 030 offers. Bend chevrons show the default
+tightness until another curvature source is wired.
+The app now carries the G65 head-up display's 3D scene: its road, vehicle,
+ribbon and assistance models and textures, converted from the G65 scene and
+checked against their hashes before use.
+
+The 3D scene draws the G65's camera view and its generic road (one lane
+from behind the car to 150 m ahead), faded in and out with the G65's
+scene types and masked at the top of the frame as in the G65.
+
+With driving assistance on, the 3D road shows the lanes the car reports:
+your lane and the lanes beside it, following the car sideways smoothly
+between reports. The car does not say what kind of line separates the
+lanes, so no lane lines are painted (as in the G65 for unknown lines).
+
+The G65 ego icon floats above the road, leaning into turns, tinted green
+while the assistance holds the car and yellow to red ahead of a sharp
+bend; with ACC on, the G65 distance carpet runs from the icon to the
+car ahead, growing and fading as in the G65.
+
+The car the ACC follows appears on the 3D road as the G65 draws it: the
+G65 model of its class (car, van, truck, motorbike or bicycle) with its
+ground shadow and the green ACC bracket; it blinks red on a takeover
+request.
+
+With route guidance, the G65 blue route ribbon runs along your lane from
+the car, growing ahead and fading in and out as in the G65, with a white
+point at the destination and a running light during lane changes. The 3D
+camera moves as the G65's does: it swings down towards a turn as you
+approach it, previews the next turn, and widens the outer lane lines.
+
+Lane keeping shows as the G65 draws it: a line on each edge of your lane,
+growing ahead and fading in and out, white on standby, green while the
+car keeps the lane and yellow when it warns, wider in the turn and
+preview views. An automatic lane change shows the G65 lane-change arrow
+(grey while the car waits for a gap, green while it changes lanes). The
+G65 lane-change warning bands, emergency-corridor band and hands-off
+walls are ready but stay hidden: the car's feed for them is not read yet.
+
+Road view is now the G65 3D scene on the HUD, in place of the 2D road
+picture: the road and lanes, the car ACC follows, the ACC carpet, the
+lane lines and the route ribbon, with the G65 camera moving towards a
+turn. Camera, bend and call panels stay where they were, over it. The
+bend warning now tints the 3D icon yellow to red. The scene is removed
+while BMW shows a warning or another app uses the HUD.
+
+The 3D scene is drawn with the Cluster renderer's 3D pipeline: smoothed
+edges (four samples a pixel), and only the parts of the scene in use
+cost the display anything.
+
+In the 3D road view the car ACC follows, its ACC carpet and the lane
+lines now show (they never appeared on the car), and a car whose data
+has run out goes at once instead of staying on the road. If the 3D scene
+fails or the Cluster renderer refuses it, only the 3D road goes; the
+rest of the HUD keeps running. The app reports the road view as shown
+only once the HUD really shows it.
+
+The 3D road view now looks as the G65 scene draws it: the dark blue
+road, lane lines with the G65's dash pattern, the edges fading into the
+screen's border, the narrower route ribbon, the slimmer lane-keeping
+lines and lane change arrow, the brighter ACC car, and the icon's shadow
+under it. A test compares the scene with reference pictures of the G65
+scene.
+
+With a Cluster renderer that leases the 3D road, the road is hidden
+within half a second if the app stops responding, instead of standing
+frozen on the HUD, and comes back by itself once the app runs again,
+drawn from new data: the old, frozen picture never shows again.
+
+When the 3D road is made again while a turn is on the HUD (after a
+renderer hiccup or a pause of the app), the HUD no longer gives way to
+BMW's own content for a moment and the turn stays.
+
+## 0.2.8
+
+The turn's approach phase now follows BMW navigation's guiding step, as
+in the G65, within one phase of what the distance shows. Bend chevrons
+hide when the turn is right ahead and for 3 s after it is passed.
+
+Bend chevrons now appear only within 200 m, stay 3 s after the bend,
+and do not appear while ACC is regulating, as in the G65.
+
+Bend chevrons get steeper for tighter bends, in four steps as in the G65,
+from the curve radius BMW navigation prepares for the driver assistance.
+Where the car sends no radius, the usual chevrons stay, and a radius is
+never carried over to another route.
+
+The app log records how much faster than BMW navigation's estimated
+speed you approach a bend, the G65's bend speed warning level. It is
+not shown on the HUD until it has been checked in a car.
+
+Turns, bend chevrons and camera notices have a soft dark halo behind
+them, as in the G65, so they stay legible over BMW content on the HUD.
+
+The following manoeuvre now shows next to the turn whenever navigation
+lists one, however far away, slightly larger, with the distance between
+the two when it is known, as the G65's second panel does.
+
+Lane arrows are larger, 32 px as in the G65, below the turn. Rows of
+seven lanes are reduced to fit. This needs the next Cluster renderer.
+
+A new turn replaces the previous one in a single 500 ms animation, as in
+the G65: the old arrow moves down to the right and grows as it fades
+while the new one comes in, also close to the turn. Turn off Motion to
+skip it.
+
+When BMW navigation recalculates the route, the HUD keeps the last turn
+for 3 s and then clears until the new route's first turn, as the G65
+does, instead of showing a circular arrow for up to 20 s.
+
+For diagnosing missing speed camera notices, the app log now records
+how many events BMW navigation returns for each query, and once per
+route what a camera query with unreliable events and alerts returns.
+Nothing new is shown on the HUD.
+
+## 0.2.7
+
+Road view flickers far less. It is drawn 0.4 s behind the car's
+camera data and moves smoothly between two received frames, so a late
+frame no longer blanks the lanes and the car ahead. After a short gap
+the picture continues without fading in again. A vehicle disappears as
+soon as the next received frame no longer has it. When frames stop
+coming, vehicles keep moving for at most 0.2 s while they fade out, and
+are never drawn more than 0.3 s past their data.
+
+New setting **Show over BMW HUD content**, on by default. G65 turns now
+stand over BMW's own HUD navigation, BMW pop-ups such as camera alerts
+and the media list instead of waiting for them to go. The car decides:
+if it keeps BMW's content in front, the app gives way until that content
+goes, and the status says "BMW refused, yielding". BMW safety warnings
+always stay. Switch the setting off for the previous behaviour.
+
+The lane row can show the lanes of the following junction, smaller,
+beside the current ones, and a countdown bar that empties as you
+approach the junction. The bar appears only on BMW navigation, once
+its value moves steadily, and disappears when it stops. An optional
+blue marker under your own lane (Own lane marker, off by default)
+appears only when BMW navigation reports a lane position that has
+proven consistent and zero-based on the route, and hides 3 s after BMW
+stops confirming it. The next junction's lanes go 10 s after BMW last
+sent them. Each can be switched off separately.
+
+Bend chevrons now cover S-bends, shown as the first bend's chevrons
+followed by the opposite ones, and stay while you are inside a bend,
+without a distance.
+
+While BMW navigation recalculates the route, the HUD shows a
+recalculation symbol in place of the turn instead of going blank, for
+up to 20 s, until the new route's first turn arrives.
+
+Road view shows more ACC states: the selected gap as green bars ahead
+of your car while ACC regulates without a vehicle ahead, grey bars on
+standby and dimmer while you override it. Contradictory states and the
+drive-off request draw nothing. Takeover requests stay BMW's own
+warning. ACC status in road view switches all ACC cues off.
+
+Lane arrows that combine several directions, lane class labels and lane
+separators are no longer cut off at the top or bottom of the lane row.
+
+## 0.2.6
+
+Keep the turn arrow and lane row through a step that lapses for one
+poll. They become transparent for up to 2 s and return without a new
+entrance. A failed camera or curve query no longer delays the turn
+poll. A lane row that arrives just before its new step is kept. A
+camera panel survives one timed-out poll, and a failed camera query is
+retried sooner. In road view, a late frame hides its vehicles at once
+but no longer wipes the road. A fresh frame within 1 s continues
+without a new fade-in. The road timing baseline follows slow clock
+drift. The renderer lease is renewed even while a picture is being
+written.
+
+Use less CPU while nothing is shown: repeated vehicle notifications no
+longer run a display update, and the update rate drops from 20 to 4
+per second until there is a route, a road view or a picture.
+
+## 0.2.5
+
+Scale the lane and vehicles independently. Smooth the distance response
+of motorcycles. Check all four front boundaries and include field-level
+diagnostics when geometry recording is enabled.
+
+## 0.2.4
+
+Save diagnostic archives from HUD log through the optional Maps logging
+service and show the running HUD version. Wait for steady road data
+after dropouts and skip standalone cursor-only popups with Position off.
+
+## 0.2.3
+
+Keep landmark and junction queries enabled after a temporary BMW
+timeout. Withdraw the HUD and report rejected image updates during
+turn transitions and interruptions.
+
+## 0.2.2
+
+Update guidance as soon as a navigation event burst arrives. Shorten
+close-range entrances and restore interrupted turns at full brightness.
+Dampen small fluctuations in road and vehicle geometry with motion on.
+Ease the lane-change cue, vehicle entrance and confirmed ACC gap marks.
+Abbreviate long street labels and preserve trailing route numbers when
+space permits.
+
+## 0.2.1
+
+Animate confirmed maneuver changes and new lane recommendations.
+Synchronize side boundaries with observed traffic. Add camera entrances,
+the G65 European ferry icon, and optional BMW tunnel, border and toll
+symbols. Record short HUD grants interrupted by another window.
+
+## 0.2.0
+
+Road view adjusts perspective on approach and briefly widens between
+confirmed close turns when motion is enabled. BMW guidance can show a
+named intermediate junction. Lane guidance adds reported separators,
+closed lanes and special lane labels. Show up to two numbered road
+shields when space permits.
+
+## 0.1.9
+
+Reduce CPU use in Road view by reusing the static road and panel artwork.
+Compare changed pixels in whole words and preserve the original color
+rounding when composing a frame.
+
+## 0.1.8
+
+Adapt the turn cue to four approach phases. Enlarge the distance in the
+last 80 m when it fits. Keep the same HUD layers through phase changes.
+Report phase transitions without street names or distances.
+
+## 0.1.7
+
+Show road numbers from labelled guidance icons and the distance between
+two close turns when available. Improve street fitting, roundabout exits,
+lane emphasis and turn transitions. Road view can show a reported BMW
+bend before the next maneuver. Camera alerts take priority.
+
+## 0.1.6
+
+Show independent lane edges, seven vehicle classes and confirmed ACC
+following with the selected gap. Distinguish lane search from an active
+BMW change. After two verified opposite changes, show lateral positions
+and up to two adjacent vehicles. Improve transitions between turns.
+Add an optional local road recording for offline replay.
+
+## 0.1.5
+
+Load the HUD log page before opening it. Send the eight recent events
+first, keep them visible if the QR preview fails and refresh after an
+HMI reconnect. Show when a BMW pop-up or list is active.
+
+Resume guidance when a BMW route delivers its first readable turn late.
+Keep confirmed road or camera information available while the first
+turn is missing, without requesting navigation priority for it.
+With the matching renderer, recover after the compact roadbook moves
+back into the background.
+
+In experimental Road view, follow one confirmed vehicle in the current
+lane. Smooth fresh samples with animation enabled, use four rear views
+from the G65 windshield assets and clear withdrawn or stale detections.
+Keep camera alerts in place while the lane signal changes.
+
+## 0.1.4
+
+Use one native settings page for turns, street names, lanes, BMW camera
+alerts, optional road view and position, motion and startup. Preserve
+disabled settings on upgrade. Remove instrument layouts, engine readouts,
+themes, calibration and sample scenes from the installed app.
+
+Open HUD log to see recent display events or copy them with a phone
+using an offline QR code, even when Maps is absent.
+
+Keep the turn and lanes through short traffic update gaps. Start the
+entrance when the renderer reports a grant. Show a delayed close turn
+immediately. Retire withdrawn lane data and ignore late duplicate sources.
+Use the included HUD digits for roundabout exits and numbered stops.
+
+## 0.1.3
+
+On the touch screen, show instrument position and size relative to the
+centred layout. Use the same drawn chevron as other selectors in Readouts.
+Keep kW and Nm capitalisation. The windshield renderer is unchanged.
+
+## 0.1.2
+
+Use the G65 turn entrance and road labels, fit the lane arrows below
+the street, and correct the text baseline. Show only supported readouts
+in the layouts and centre previews. The idle marker now starts off.
+
+Request BMW speed and section camera events separately from guidance.
+An optional test view shows a schematic of the current lane and detected
+vehicles when suitable position data is available. Both require Cluster
+renderer 0.10.14. Speed, signs and alerts remain with the instrument cluster.
+
+## 0.1.1
+
+The instruments can receive the gearbox programme, engine power and
+torque, tyre pressures and tyre temperatures on equipped cars. The app
+clears these readings when their provider disconnects and waits for
+confirmed pressure and temperature units before displaying tyre data.
+
+## 0.1.0
+
+A separate windshield app for the 030 High3 HUD. Choose G65 guidance or
+a dashboard, follow the drive mode, and adjust street names, lanes and
+the position marker. The app uses the head unit's vehicle and navigation
+services and does not require Maps on cluster. The instrument cluster
+continues to draw the base HUD and all factory warnings.

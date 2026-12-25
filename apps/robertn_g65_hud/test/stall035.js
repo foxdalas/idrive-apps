@@ -6,34 +6,41 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { Stalls, BEAT_MS, TICK, NATIVE, SCENE } = require('../package/javascript/stall030');
-const { FileLog } = require('../package/javascript/kit/file_log');
+const { FileLog, LIMIT, QUEUE } = require('../package/javascript/kit/file_log');
 const { decodeGeo } = require('../package/javascript/roadrecord030');
 
 let now = 0, cpu = 0;
 const s = new Stalls(() => now, { cpuUsage: () => ({ user: cpu * 1000, system: 0 }) });
 s.run(TICK, () => { now += 5000; });
 s.beat();
-assert.strictEqual(s.take(), null, 'nothing is timed without the recording');
+let seen = 0;
+const take = () => { const n = s.after(seen); if (n) seen = n.no; return n && n.row; };
+assert.strictEqual(take(), null, 'nothing is timed without the recording');
 s.on = true;
 for (let i = 0; i < 20; i++) { now += BEAT_MS; s.beat(); }
 now += 900 + BEAT_MS;
 s.beat();
-assert.strictEqual(s.take(), null, 'on time, or under a second late');
+assert.strictEqual(take(), null, 'on time, or under a second late');
 s.run(NATIVE, () => { now += 1; });
 s.run(NATIVE, () => { now += 5500; cpu += 20; });
 s.beat();
-const row = s.take(), d = decodeGeo([9].concat(row).join(','));
+const row = take(), d = decodeGeo([9].concat(row).join(','));
 assert.deepStrictEqual(d, { type: 9, name: 'stall', values: { source: 10, ms: 5251, where: 2, longest: 5500, cpu: 20, call: 2, age: 17 } });
 now += 4000 + BEAT_MS;
 s.beat();
-assert.deepStrictEqual(s.take().slice(0, 4), [10, 4000, 0, 0], 'in no step timed');
+assert.deepStrictEqual(take().slice(0, 4), [10, 4000, 0, 0], 'in no step timed');
 s.run(TICK, () => { now += 3; s.run(SCENE, () => { now += 3000; }); });
 s.beat();
-assert.strictEqual(s.take()[2], SCENE, 'the inner step is named');
+assert.strictEqual(take()[2], SCENE, 'the inner step is named');
 assert.throws(() => s.run(TICK, () => { throw new Error('x'); }), /x/);
 assert.strictEqual(s.run(TICK, () => 7), 7);
 for (let i = 0; i < 9; i++) { now += 5000; s.beat(); }
 assert.strictEqual(s.rows.length, 4);
+assert.strictEqual(s.after(0).no, s.no - 3, 'a new recorder says the kept ones again');
+s.enable(false);
+s.enable(true);
+assert.strictEqual(s.after(0), null, 'nothing of the recording before');
+s.enable(false);
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'g65-log-')), file = path.join(dir, 'a.log');
 const sync = fs.appendFileSync, append = fs.appendFile;
@@ -50,16 +57,35 @@ const until = (f) => new Promise((ok) => { const go = () => (f() ? ok() : setTim
     await until(() => !log.writing);
     assert.strictEqual(fs.readFileSync(file, 'utf8'), 'next\n');
     assert.strictEqual(fs.statSync(file + '.1').size, 256 * 1024 + 1);
-    // Flash that does not answer: the queue is bounded, the end is written.
-    fs.appendFile = () => {};
-    const stuck = new FileLog(path.join(dir, 'b.log'));
+    // Flash that does not answer: the queue is bounded in bytes, and the end
+    // is written whatever the queue holds, in a file its readers still take.
+    const full = path.join(dir, 'b.log'), stat = fs.stat;
+    fs.stat = () => {};
+    sync.call(fs, full, 'x'.repeat(LIMIT - 1) + '\n');
+    const stuck = new FileLog(full);
     stuck.write('first\n');
-    await until(() => stuck.writing);
-    for (let i = 0; i < 400; i++) stuck.write('y'.repeat(1023) + '\n');
-    assert(stuck.queue.length <= 256 * 1024 && stuck.lost > 0);
+    for (let i = 0; i < 400; i++) stuck.write('\u044f'.repeat(512) + '\n');
+    assert(Buffer.byteLength(stuck.unwritten()) <= QUEUE && stuck.lost > 0);
     fs.appendFileSync = sync;
     stuck.finish();
-    assert(fs.readFileSync(path.join(dir, 'b.log'), 'utf8').startsWith('first\ny'));
+    stuck.write('app.stop\n');
+    fs.stat = stat;
+    const end = fs.readFileSync(full, 'utf8');
+    assert(end.startsWith('first\n') && /WARN \d+ log lines lost\napp\.stop\n$/.test(end), 'said what is lost, and the end');
+    assert(fs.statSync(full).size <= LIMIT && fs.statSync(full + '.1').size === LIMIT);
+    // A write that fails: its lines are counted, and said with the next.
+    const bad = new FileLog(path.join(dir, 'd.log'));
+    fs.appendFile = (f, t, done) => setImmediate(() => done(new Error('EIO')));
+    bad.write('one\n');
+    bad.write('two\n');
+    bad.write('three\n');
+    await until(() => !bad.writing);
+    assert.strictEqual(bad.lost, 3);
+    fs.appendFile = append;
+    bad.write('four\n');
+    await until(() => !bad.writing);
+    assert(/^four\n\S+ WARN 3 log lines lost\n$/.test(fs.readFileSync(path.join(dir, 'd.log'), 'utf8')));
+    assert.strictEqual(bad.lost, 0);
     // No folder to write in: nothing thrown.
     fs.appendFile = append;
     const none = new FileLog(path.join(dir, 'no', 'c.log'));

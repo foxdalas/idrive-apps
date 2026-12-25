@@ -149,7 +149,8 @@ const REST = { name: 'beside', fields: ['source', 'what', 'all', 'no', 'idForm',
 // where: 0 in no step it times, 1 a HUD tick, 2 a native SOME/IP call (call:
 // the how manieth since the start), 3 a step of making the 3D scene, 4 a
 // signal's handler; longest: the longest step in that time; cpu: ms of
-// processor time the app used in it; age: s since its start.
+// processor time the app used in it; age: s since its start. The last four
+// come again after each reconnection: the same age is the same stall.
 const STALL = { name: 'stall', fields: ['source', 'ms', 'where', 'longest', 'cpu', 'call', 'age'] };
 // available: 0 nothing heard yet, 1 offered, 2 not offered.
 // subscription: 0 not made yet, 1 made and no call threw (the binding
@@ -966,6 +967,7 @@ class RoadRecord {
         this.own = this.first = 0;
         this.load = opts.load || (() => null);
         this.queue = [];
+        this.stalled = 0;
         this.sentAt = this.helloAt = null;
         this.stat = false;
         this.bend = false;
@@ -1014,8 +1016,8 @@ class RoadRecord {
             this.sign.due(now, this.queue);
             const load = this.load(now);
             if (load) this.queue.push([9, 5].concat(load).join(','));
-            const stall = stalls.take();
-            if (stall) this.queue.push([9].concat(stall).join(','));
+            const stall = stalls.after(this.stalled);
+            if (stall) { this.stalled = stall.no; this.queue.push([9].concat(stall.row).join(',')); }
         }
         // Counts and samples take turns, so neither waits on the other.
         const sample = !this.queue.length || this.stat ? this._sample(now) : null;

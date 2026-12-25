@@ -57,11 +57,11 @@ log.event = (event) => {
 });
 
 // crashes otherwise only reach DLT; keep the reason next to the app's log
-process.on('uncaughtException', (e) => { fileLog('FATAL', 'uncaught: ' + (e && e.stack || e)); process.exit(1); });
+process.on('uncaughtException', (e) => { fileLogs.finish(); fileLog('FATAL', 'uncaught: ' + (e && e.stack || e)); process.exit(1); });
 process.on('exit', (code) => {
+    fileLogs.finish();     // from here each line is written at once
     log.event(code ? 'app.failed' : 'app.stop');
     fileLog(code ? 'FATAL' : 'INFO', 'exit code ' + code + ' rss=' + Math.round(process.memoryUsage().rss / 1048576) + 'MB');
-    fileLogs.finish();
 });
 
 /* ---------------- settings (persisted in data/settings.json) ---------------- */

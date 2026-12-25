@@ -98,11 +98,11 @@ function sceneFrame(s) {
     for (const o of objects) if (o) known.set(o.objectId, (known.get(o.objectId) || 0) + 1);
     let why = 0;
     for (const o of objects) {
-        // A marking we do not know may be a warning: no road then.
-        if (o && [0, 1, 'NONE', 'FOLLOWING'].indexOf(o.highlighting) < 0) return { status: 'invalid', why: 4 };
+        // A marking we do not know, or cannot read, may be a warning: no road then.
+        if (!o || [0, 1, 'NONE', 'FOLLOWING'].indexOf(o.highlighting) < 0) return { status: 'invalid', why: 4 };
         // An object without a place, or two under one ID, is left out alone:
         // the G65 leaves its slot empty and keeps the road.
-        if (!o || !id(o.objectId) || known.get(o.objectId) > 1 || !id(o.laneId) ||
+        if (!id(o.objectId) || known.get(o.objectId) > 1 || !id(o.laneId) ||
             !Number.isFinite(o.positionX) || !Number.isFinite(o.positionY)) { why = 5; continue; }
         const kind = typeOf(o.classification);
         const small = kind === 'cycle' || kind === 'motorbike';

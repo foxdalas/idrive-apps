@@ -353,6 +353,7 @@ class Projection {
     }
     stop() {
         this.started = false;
+        stalls.enable(false);
         clearTimeout(this.tickTimer);
         this.tickTimer = null;
         if (this.navTick) clearImmediate(this.navTick);
@@ -416,7 +417,8 @@ class Projection {
             if (!traffic.active || !this.setting('recordRoad')) traffic.trace = null;
             else if (!traffic.trace) traffic.trace = new Trace();
             this.sources.recordGeometry(!!traffic.trace);
-            stalls.enable(!!traffic.trace);
+            // Not by the trace: that ends while the renderer is gone, as after a stall.
+            stalls.enable(!!(this.setting('recordRoad') && this.setting('roadView') && this.setting('projection')));
             if (!!this.load !== !!(traffic.trace && this.client.geo16))
                 this.load = this.load ? null : new Load030(() => Nav.mono(), () => this.client.sentBytes);
             // The lane clothoid the 3D road bends by: only while the scene can draw it.

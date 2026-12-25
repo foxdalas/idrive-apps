@@ -10,6 +10,7 @@ const { Traffic030 } = require('./traffic030');
 const { Turning030 } = require('./turning030');
 const DV = require('./drivingview030');
 const Dock = require('./dockdata030');
+const { Alive } = require('./alive030');
 
 function value(frame, name) {
     const raw = frame && frame[name];
@@ -65,11 +66,6 @@ function nearStandstill(v) {
     return code(v.qualifierSpeedVehicleCentreOfGravity, SECURED) === 1 && v.speedVehicleCentreOfGravity === 0 ? 'standing' : 'invalid';
 }
 const NEAR_FRESH_MS = 1000;
-// Its alive counter runs 0 to 14 and round again. A step on is at most
-// half a round (messages may be lost); more is a step back. After one, or
-// a pause, only a whole round on counts as alive again: a few old messages
-// said over and over always step back within that.
-const ALIVE_ROUND = 15, ALIVE_STEP = 7;
 class Sources030 {
     constructor(ctx, changed, clock) {
         this.ctx = ctx;
@@ -283,33 +279,20 @@ class Sources030 {
         }
     }
     _forgetStand() {
-        this.direction = this.near = this.alive = null;
-        this.aliveAt = 0;
-        this.owed = 1;   // steps on before a message counts
+        this.direction = this.near = null;
+        this.alive = new Alive();
     }
-    // A message counts from the second value of its alive counter on: one
-    // that repeats is no news, but what it takes back is taken back.
+    // A standstill counts once the message's alive counter has gone a whole
+    // round, one by one (alive030.js), and only while it goes on so: this
+    // allows our box over BMW's speed. What a message takes back is taken
+    // back at once, whatever its counter.
     _vehicleSpeed(v) {
-        const near = nearStandstill(v), n = v ? v.aliveSpeedVehicle : null, now = this.now();
+        const near = nearStandstill(v), now = this.now();
         if (near === 'moving') this.rolled = true;
-        const alive = Number.isInteger(n) && n >= 0 && n < 15 ? n : null;
-        const step = alive === null || this.alive === null ? 0 : (alive - this.alive + ALIVE_ROUND) % ALIVE_ROUND;
-        const age = now - this.aliveAt;
-        let news = false;
-        if (alive === null) this.owed = ALIVE_ROUND;
-        else if (this.alive === null) this.aliveAt = now;
-        else if (step > ALIVE_STEP || !(age >= 0 && age < NEAR_FRESH_MS)) {
-            this.owed = ALIVE_ROUND;
-            this.aliveAt = now;
-        } else if (step) {
-            this.aliveAt = now;
-            if (this.owed) this.owed--;
-            news = !this.owed;
-        }
-        this.alive = alive;
+        const news = this.alive.take(v ? v.aliveSpeedVehicle : null, now) && this.alive.proven;
         if (near !== 'standing') this.near = near;
         else if (news) this.near = near;
-        else if (this.owed || this.near !== 'standing') this.near = null;
+        else if (!this.alive.proven || this.near !== 'standing') this.near = null;
         if (news || near !== 'standing') this.nearAt = now;
     }
     // 'standing', 'invalid', 'moving' or null: vehicleSpeed's last word,
@@ -321,6 +304,8 @@ class Sources030 {
         const other = now - this.traffic.unrestAt;
         return this.near === 'standing' && other >= 0 && other < NEAR_FRESH_MS ? null : this.near;
     }
+    // The car asks the driver to take over, or warns of leaving the lane.
+    assistWarning() { return this.view030.warning() || this.dock.warning(); }
     // Any source said the car moves since the last unlatch().
     moved() { return this.rolled || this.traffic.moved; }
     unlatch() { this.rolled = this.traffic.moved = false; }
@@ -335,12 +320,12 @@ class Sources030 {
             // the speed-cover test rests on, or an assistant's takeover
             // warning that begins, ticks at once.
             if (periodic) {
-                const had = this.traffic.road, stood = this.traffic.standing(), warned = this.view030.warning();
+                const had = this.traffic.road, stood = this.traffic.standing(), warned = this.assistWarning();
                 const rested = !!this.unwatchDirection && this.rest() === 'standing', moved = this.moved();
                 fn(v);
                 if (withdrawn(had, this.traffic.road) || (stood && !this.traffic.standing()) ||
                     (rested && this.rest() !== 'standing') || (this.unwatchDirection && !moved && this.moved()) ||
-                    (!warned && this.view030.warning())) this.changed();
+                    (!warned && this.assistWarning())) this.changed();
                 return;
             }
             // A repeated notification that changes nothing the HUD decides

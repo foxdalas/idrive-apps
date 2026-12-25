@@ -65,15 +65,18 @@ const WARN_HOLD_MS = 2000;
 // again and trusted only from its second forward sample: the first one may
 // be a late packet. A trusted stream that is replaced without an outage (a
 // provider restart) is taken over after COUNTER_RELEARN forward samples of
-// the new sequence with none of the old one between them.
-const COUNTER_MOD = 65536, COUNTER_STEP = 256, SEQ_GAP_MS = 1000, COUNTER_RELEARN = 3;
+// the new sequence with none of the old one between them. Each takeover
+// makes the next one RELEARN_MORE times longer: a few old messages said
+// over and over look like a restart every time, a provider does not.
+const COUNTER_MOD = 65536, COUNTER_STEP = 256, SEQ_GAP_MS = 1000, COUNTER_RELEARN = 3, RELEARN_MORE = 4;
 const ahead = (c, base) => { const d = (c - base + COUNTER_MOD) % COUNTER_MOD; return d >= 1 && d <= COUNTER_STEP; };
 // The E2E counter watermark of a field, in counters[kind]: 'new', 'dup',
 // 'old' or 'learn' (not yet trusted).
 function sequence(counters, kind, c, now) {
     const w = counters[kind];
     if (!w || now < w.seen || now - w.seen >= SEQ_GAP_MS) {
-        counters[kind] = { c, seen: now, trusted: false, alt: null, altN: 0 };
+        counters[kind] = { c, seen: now, trusted: false, alt: null, altN: 0,
+            need: w ? w.need : COUNTER_RELEARN };
         return 'learn';
     }
     w.seen = now;
@@ -90,7 +93,8 @@ function sequence(counters, kind, c, now) {
     if (w.alt !== null && ahead(c, w.alt)) w.altN++;
     else if (c !== w.alt) w.altN = 1;
     w.alt = c;
-    if (w.altN < COUNTER_RELEARN) return 'old';
+    if (w.altN < w.need) return 'old';
+    w.need *= RELEARN_MORE;
     w.c = c;
     w.alt = null;
     return 'new';

@@ -173,6 +173,9 @@ assert(ROW.x >= 0 && ROW.x + ROW.w <= 520);
 {
     const h = harness({ roadView: false, positionMarker: true }), { hud, client } = h, seen = [];
     Object.assign(client, { caps: preview.recorder(() => 0).caps, lease: 500, expiredEpoch: null, send: () => true, sendBinary: () => true });
+    // The scene is made in this turn of the event loop.
+    hud.drive3d.later = null;
+    hud.drive3d.ready();
     assert.strictEqual(h.ctx.settings.get('dockRow'), false);
     h.ctx.log.event = (e) => seen.push(e);
     const src = hud.sources, watched = [];
@@ -208,6 +211,31 @@ assert(ROW.x >= 0 && ROW.x + ROW.w <= 520);
     assert.strictEqual(hud.dockRow.layer, null);
     src.traffic.status = 'down';
     drive(2);
+    assert(hud.dockRow.layer);
+    // The car asks the driver to take over.
+    const xcc = (over) => dock()[1].handlers.displayDriverAssistanceLongitudinal({ counter: ++n, invalidFlag: 0, dispXCC: { driverTakeOverRequest: over } });
+    xcc(true); xcc(true);
+    drive(1);
+    assert.strictEqual(hud.dockRow.layer, null, 'a takeover request');
+    xcc(false);
+    drive(2);
+    assert(hud.dockRow.layer);
+    // Never alone: no turn to show, or no scene.
+    const { directions } = hud, was = directions.routing, view = directions.view;
+    directions.routing = () => true;
+    directions.view = () => ({ show: null, giveWay: true });
+    drive(4);
+    assert.strictEqual(hud.programme.state, 'no-turn');
+    assert.strictEqual(hud.dockRow.layer, null, 'no turn: not for the row');
+    directions.routing = was; directions.view = view;
+    drive(4);
+    assert(hud.dockRow.layer);
+    hud.drive3d.fail('a test');
+    drive(4);
+    assert.strictEqual(hud.programme.state, 'marker');
+    assert.strictEqual(hud.dockRow.layer, null, 'no scene: no row');
+    hud.drive3d.ready();
+    drive(12);
     assert(hud.dockRow.layer);
     for (let i = 0; i < 14; ++i) h.tick();
     assert.deepStrictEqual(cells('' + hud.dockRow.sent['speed.u_cell'].replace(/[[\]]/g, '').replace(/,/g, ' ')), [], 'silent: gone');

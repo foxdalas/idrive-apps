@@ -125,6 +125,7 @@ class DockData030 {
         // By field: 'no signal', 'not valid' or '' (a message that counts).
         this.state = { speed: 'no signal', cruise: 'no signal', limit: 'no signal' };
         this.alive = -Infinity;
+        this.takeover = false;
         this.viewed = null;
         this.settled = -Infinity;
     }
@@ -146,7 +147,7 @@ class DockData030 {
             this.values[k] = null;
             this.counters[k] = undefined;
             this.state[k] = 'no signal';
-            if (k === 'cruise') this.alive = -Infinity;
+            if (k === 'cruise') { this.alive = -Infinity; this.takeover = false; }
         }
     }
     // Codes only, for a drive to calibrate them: never a speed.
@@ -170,13 +171,20 @@ class DockData030 {
             this.state.limit = d ? '' : 'not valid';
             return;
         }
+        // The car asks the driver to take over. Any message that is not an
+        // old one can say so, a new valid one alone ends it: silence, or one
+        // that cannot be read, does not.
+        const asks = kind === 'cruise' && object(v) && object(v.dispXCC) ? v.dispXCC.driverTakeOverRequest : null;
         if (!counted(v)) {
+            if (asks === true) this.takeover = true;
             this.values[kind] = null;
             this.state[kind] = 'not valid';
             return;
         }
         const take = sequence(this.counters, kind, v.counter, now);
+        if (asks === true && (take === 'new' || take === 'learn')) this.takeover = true;
         if (take !== 'new') return;
+        if (asks === false && v.invalidFlag === 0) this.takeover = false;
         if (kind === 'cruise') this.alive = now;
         const d = kind === 'speed' ? speedOf(v) : cruiseOf(v);
         if (kind === 'speed') this._note(kind, [v.unitSpeed, typeof v.displayedValueSpeed, Number.isInteger(v.displayedValueSpeed), !!d]);
@@ -188,6 +196,8 @@ class DockData030 {
         this.values[kind] = d && Object.assign(d, { at: now });
         this.state[kind] = d ? '' : 'not valid';
     }
+    /** BMW asks the driver to take over: its warning, nothing of ours. */
+    warning() { return this.active && this.takeover; }
     _fresh(kind, now) {
         const v = this.values[kind];
         if (!v) return null;

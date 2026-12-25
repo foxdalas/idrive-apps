@@ -71,7 +71,7 @@ const rabbit = (r, c, state) => ({ x: c.x, y: 0, lane: laneOf(r, c), classificat
 // says. So each run proves it (IdProof): an ID counts once it has been
 // found on the side its state names in ID_PROOF samples running, and as
 // long as it is; one found on the other side ends that role for the run.
-const ID_PROOF = 5;
+const ID_PROOF = 5, ID_GAP_MS = 1000;
 // The car ACC follows: FOLLOWING, in the ego lane, not faded out.
 function mainCar(r) {
     const side = (c) => (r.sides || []).some((l) => l.id === c.lane);
@@ -99,6 +99,11 @@ function idMatches(r, v, main) {
 class IdProof {
     constructor() {
         this.off = { alg: null, lcw: null };
+        this.reset();
+    }
+    // A gap: a car has to show again that its ID is the same one. What a
+    // run has shown to be wrong stays so.
+    reset() {
         this.seen = new Map();
         this.stamp = null;
     }
@@ -106,6 +111,7 @@ class IdProof {
     // [{ role, id, side, lane, proven }].
     update(rows, stamp) {
         if (stamp === this.stamp) return [];
+        if (this.stamp !== null && !(stamp > this.stamp && stamp - this.stamp < ID_GAP_MS)) this.seen.clear();
         this.stamp = stamp;
         const next = new Map(), out = [];
         for (const m of rows) {
@@ -228,7 +234,9 @@ class Drive3D {
     }
     // Up: the scene has something to show, the ego icon at least, and the
     // renderer shows its frame layer. Shown: with a road.
-    get up() { return !!(this.built && this.wanted && this.accepted); }
+    // Present: it has something to show, on the display already or not.
+    get present() { return !!(this.built && this.wanted); }
+    get up() { return this.present && this.accepted; }
     get shown() { return this.up && this.type !== 'EMPTY'; }
     reset() {
         this.built = false;
@@ -244,6 +252,7 @@ class Drive3D {
         this.iconKey = this.ribKey = this.camKey = this.idKey = null;
         this.streetVisible = false;
         this.laneLayer = false;
+        this.ids.reset();
         this.road.reset();
         this.bend.reset();
         this.lines.reset();

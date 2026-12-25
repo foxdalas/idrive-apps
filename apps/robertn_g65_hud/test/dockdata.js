@@ -137,6 +137,38 @@ for (const bad of [null, undefined, 7, {}, { counter: -1, displayedValueSpeed: 5
     assert.deepStrictEqual([r.d.view().speed, r.d.view().why.speed], [null, 'checking'], 'a queue read after a stall is no news');
     assert(r.run(SETTLE_MS, [60]).speed);
 }
+// A few old messages said over and over: nothing of them stays.
+for (const k of [2, 3, 4, 7]) {
+    const r = rig();
+    r.h.limit(limit(80));
+    let v;
+    for (let i = 0; i < 400; ++i) { r.now += 50; r.h.speed(speed(1 + i % k, 94)); r.h.cruise(cruise(1 + i % k)); v = r.d.view(); }
+    assert.deepStrictEqual([v.speed, v.cruise, v.limit], [null, null, null], k + ' in turn');
+}
+// The car asks the driver to take over: a warning until a newer message
+// takes it back, whatever comes late, unreadable or not at all.
+{
+    const r = rig(), ask = { driverTakeOverRequest: true };
+    r.run(200, [50], []);
+    assert.strictEqual(r.d.warning(), false);
+    r.h.cruise(cruise(++r.n, {}, ask));
+    assert.strictEqual(r.d.warning(), true, 'at once');
+    r.h.cruise(cruise(r.n - 2)); r.h.cruise(cruise(r.n)); r.h.cruise(null); r.h.cruise(cruise(++r.n, { invalidFlag: 1 }));
+    r.now += 5000;
+    assert.strictEqual(r.d.warning(), true, 'late, repeated, unreadable, invalid, silent');
+    r.h.cruise(cruise(++r.n));
+    assert.strictEqual(r.d.warning(), true, 'the first after a silence may be an old one');
+    r.h.cruise(cruise(++r.n));
+    assert.strictEqual(r.d.warning(), false);
+    r.h.cruise({ dispXCC: ask });
+    assert.strictEqual(r.d.warning(), true, 'even without a counter');
+    r.d.clear(['cruise', 'limit']);
+    assert.strictEqual(r.d.warning(), false, 'the provider went away');
+    r.h.cruise(cruise(7, {}, ask));
+    assert.strictEqual(r.d.warning(), true, 'the very first message');
+    r.d.enable(false);
+    assert.strictEqual(r.d.warning(), false);
+}
 // Codes for the developers, never a speed.
 {
     const r = rig();

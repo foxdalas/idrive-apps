@@ -239,6 +239,20 @@ assert(!d.laneLayer && d.lastOut.colorize[2] === 0, 'unknown street: none');
     for (let k = 0; k < 2 * ID_PROOF; ++k) step(both);
     assert.deepStrictEqual(slots(), [true, false], 'a reconnect is the same run');
 }
+// After a gap nothing is proven any more; a source that was wrong stays off.
+{
+    const p = new IdProof(), row = (o) => Object.assign({ role: 'lcw', id: 5, side: 'LEFT', lane: 'LEFT', ok: true, car: {} }, o);
+    const prove = (from) => { for (let k = 0; k < ID_PROOF; ++k) p.update([row()], from + k * 40); };
+    prove(1000);
+    assert(p.holds(row()));
+    p.update([row()], 1000 + ID_PROOF * 40 + 60000);
+    assert(!p.holds(row()), 'a minute later');
+    prove(100000);
+    assert(p.holds(row()));
+    p.update([row({ role: 'alg', lane: 'RIGHT' })], 100500);
+    p.reset();
+    assert(!p.holds(row()) && p.off.alg === 5);
+}
 // IdProof by itself: per ID, on its side only.
 {
     const p = new IdProof(), car = {};

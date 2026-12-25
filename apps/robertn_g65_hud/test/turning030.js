@@ -139,6 +139,25 @@ for (const [slope, zero, steer] of [[0.005, 32768, 1], [-0.005, 32768, -1], [0.0
     c.t.enable(true);
     assert(c.t.yaw);
 }
+// A few old messages said over and over are no news, whichever counter; a
+// lost one now and then does not matter.
+{
+    const c = car({ gnss: false });
+    c.run(60000);
+    assert(c.t.yaw && c.t.steer);
+    assert(Math.abs(c.t.view(c.now()).yawRate) > 0);
+    for (const loop of [[3, 4], [9, 14, 4], [1, 2, 3, 4, 5, 6]]) {
+        const s = new T.Signal('x', T.readSpeed), good = { yawVelocityVehicle: 34000, qualifierYawVelocityVehicle: 1 };
+        let at = 0, n = 0;
+        for (let i = 0; i < 12; ++i) s.take(Object.assign({ aliveYawVelocityVehicle: n++ % 15 }, good), at += 20);
+        assert.strictEqual(s.value(at), 34000);
+        n++;
+        s.take(Object.assign({ aliveYawVelocityVehicle: n++ % 15 }, good), at += 20);
+        assert.strictEqual(s.value(at), 34000, 'one lost');
+        for (let i = 0; i < 60; ++i) s.take(Object.assign({ aliveYawVelocityVehicle: loop[i % loop.length] }, good), at += 20);
+        assert.strictEqual(s.value(at), null, loop + ' in turn');
+    }
+}
 // Too fast to be worth it: dropped for the run.
 {
     const c = car({});
@@ -183,7 +202,7 @@ for (const [slope, zero, steer] of [[0.005, 32768, 1], [-0.005, 32768, -1], [0.0
     assert(!watches[T.IFACE.yaw]);
     s.turning.yaw = { slope: 0.005, zero: 32768, r2: 1, by: 1 };
     const say = (raw, alive) => watches[T.IFACE.speed].handlers.YawSpeedVehicle({ yawVelocityVehicle: raw, aliveYawVelocityVehicle: alive, qualifierYawVelocityVehicle: 1 });
-    say(34768, 1); say(34768, 2);
+    for (let i = 0; i < 9; ++i) say(34768, i);
     h.tick();
     near(seen[seen.length - 1].yawRate, 10, 1e-9);
     h.ctx.settings.set('roadView', false); h.ctx.settings.set('positionMarker', false);

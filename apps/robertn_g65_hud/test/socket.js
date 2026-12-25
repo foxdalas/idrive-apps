@@ -462,7 +462,15 @@ async function context030(h, ctx, host) {
 
 // A route with nothing to show leaves the HUD to whoever guides: the ego
 // icon alone neither takes it nor keeps it once a turn's hold is over.
+// The dock row is on and its numbers come: it does not either.
 async function yielding(h, ctx, host, states) {
+    ctx.settings.set('dockRow', true);
+    let counter = 0;
+    const numbers = setInterval(() => ctx.emit('statusDisplaySpeed', { length: 1, counter: ++counter, dataID: 1, cRC: 0,
+        displayedValueSpeed: 50, unitSpeed: 0 }, 'StatusDisplayXADAndSpeed'), 50);
+    try { await yieldingWith(h, ctx, host, states); } finally { clearInterval(numbers); }
+}
+async function yieldingWith(h, ctx, host, states) {
     ctx.settings.set('positionMarker', false);
     ctx.settings.set('roadView', true);
     ctx.settings.set('navDirections', 'route');
@@ -476,11 +484,11 @@ async function yielding(h, ctx, host, states) {
     await until(() => h.programme.state === 'no-turn', 'nothing to show');
     await wait(1500);
     // The panels' layers may stay, hidden, for the next turn.
-    const free = () => !h.drive3d.up && !h.drive3d.scene.built && !h.drawn() && !h.pictures.size && !h.overlay.active;
+    const free = () => !h.dockRow.layer && !h.drive3d.up && !h.drive3d.scene.built && !h.drawn() && !h.pictures.size && !h.overlay.active;
     assert(free() && !h.client.layers.size && !states.includes('acquiring') && !states.includes('shown'), 'never asked for: ' + states);
     for (const why of ['giveWay', 'mismatch']) {
         view = { show: turn };
-        await until(() => h.drawn() && h.drive3d.up, 'the turn, with the icon', 6000);
+        await until(() => h.drawn() && h.drive3d.up && h.dockRow.layer, 'the turn, with the icon and the row', 6000);
         view = { show: null, [why]: true };
         await until(() => h.held, 'the hold of a turn');
         // The turn's hold, then the renderer's own linger of 3 s.

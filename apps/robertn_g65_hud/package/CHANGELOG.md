@@ -27,8 +27,9 @@ is slow to take the new one: the old panel then goes, and the new one
 comes in once its picture has arrived.
 
 **Hide BMW speed (test)** now also gives way when the car's speed comes in
-a frame that has no road to draw, and no longer takes a few old messages
-said again and again for a car that stands.
+a frame that has no road to draw. It takes the car's word that it stands
+only from messages that count on without a gap, not from a few old ones
+said again and again.
 
 **Record road data** also records the car ahead as the car's own sensors
 report it. Nothing of it is shown. BMW hides the cars together with the
@@ -43,7 +44,8 @@ for cruise control with its icon, and the speed limit, with the G65's
 animations. It stands right above BMW's own speed, which stays, so trust
 that one. Whether a car sends an app these numbers is not known yet. What is
 missing, old or unclear is left out at once, and the status line says what
-that is. Not yet tested on a car.
+that is. It never asks for the HUD by itself, and goes at once, like the
+road view, when the car asks you to take over. Not yet tested on a car.
 
 The 3D road view now draws the painted lane lines, as the G65 does:
 dashed, solid and double lines, kerbs and road edges. Dashes come towards

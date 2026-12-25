@@ -24,6 +24,8 @@
 // Until then, and again when later samples no longer fit, there is no
 // value and the icon stays level. Each subscription only keeps its newest
 // message; the HUD tick samples it.
+const { sequence, COUNTER_MOD } = require('./drivingview030');
+const { Alive } = require('./alive030');
 const RAD = Math.PI / 180;
 const IFACE = { speed: 'de.bmw.chassis.SpeedAcceleration', yaw: 'de.bmw.chassis.YawRateProvision',
     steer: 'de.bmw.chassis.SteeringAngleProvision' };
@@ -75,17 +77,17 @@ class Fit {
     }
 }
 
-// The newest message of one source. Only one whose own counter moved is
-// news; a value counts with a good qualifier and for FRESH_MS.
+// The newest message of one source. Only one whose own counter goes on is
+// news, not a few old ones in turn (alive030.js, drivingview030.js); a value counts with a good qualifier and for FRESH_MS.
 class Signal {
     constructor(name, read) { this.name = name; this.read = read; this.clear(); this.since = null; this.gaps = 0; this.first = null; this.off = false; }
-    clear() { this.count = null; this.v = null; this.at = -Infinity; this.q = -1; }
+    clear() { this.alive = new Alive(); this.counters = {}; this.v = null; this.at = -Infinity; this.q = -1; }
     take(raw, now) {
         if (this.first === null) this.first = now;
         this.gaps++;
         const m = this.read(raw);
-        const news = m.count !== null && this.count !== null && m.count !== this.count;
-        this.count = m.count;
+        const news = m.round ? this.alive.take(m.count, now) && this.alive.running :
+            m.count !== null && sequence(this.counters, 'n', m.count, now) === 'new';
         this.q = m.q;
         if (!m.ok) this.v = null;
         else if (news) { this.v = m.v; this.at = now; }
@@ -98,13 +100,13 @@ class Signal {
 function readSpeed(m) {
     m = m || {};
     const v = m.yawVelocityVehicle, q = code(m.qualifierYawVelocityVehicle, GOOD), a = m.aliveYawVelocityVehicle;
-    return { v, q, count: Number.isInteger(a) && a >= 0 && a < 15 ? a : null,
+    return { v, q, round: true, count: a,
         ok: (q === 1 || q === 2) && Number.isInteger(v) && v >= 0 && v < 65535 };
 }
 const readFloat = (name, qualifier, available) => (m) => {
     m = m || {};
     const s = m[name] || {}, v = s[name], q = code(m[qualifier], GOOD), a = code(m[available], DATA);
-    return { v, q, count: Number.isInteger(m.counter) ? m.counter : null,
+    return { v, q, count: Number.isInteger(m.counter) && m.counter >= 0 && m.counter < COUNTER_MOD ? m.counter : null,
         ok: (q === 1 || q === 2) && (a === 0 || a === 1) && s.invalidFlag === false && Number.isFinite(v) && Math.abs(v) < 2000 };
 };
 const SOURCES = {
@@ -304,4 +306,4 @@ class Turning030 {
             steerN: this.steerFit.n, interval: this.signals.yaw.interval(now), changed: this.changed };
     }
 }
-module.exports = { Turning030, Fit, Signal, IFACE, EVENT, FRESH_MS, TAU_MS, SAMPLE_MS, NEED, NEED_ALL, INTERVALS, SWITCH_MS, GAIN, RAD };
+module.exports = { Turning030, Fit, Signal, readSpeed, IFACE, EVENT, FRESH_MS, TAU_MS, SAMPLE_MS, NEED, NEED_ALL, INTERVALS, SWITCH_MS, GAIN, RAD };

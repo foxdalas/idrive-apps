@@ -51,6 +51,9 @@ const STATES = {
 // The dock row's numbers as the status line names them.
 const ROW_NAMES = [['speed', 'speed'], ['cruise', 'set speed'], ['limit', 'limit']], ROW_NOTE_MS = 60000;
 
+// The assistants warn of leaving the lane, or ask the driver to take over.
+const warned = (s) => !!(s.view030 && s.view030.warning() || s.dock && s.dock.warning());
+
 function decision(hud) {
     if (!hud.setting('projection')) return { state: 'off' };
     if (!hud.client.ready) return { state: 'connecting' };
@@ -63,7 +66,7 @@ function decision(hud) {
     let road = hud.setting('roadView') && hud.sources.traffic.view(hud.setting('motion'), true) || null;
     // A takeover or lane departure warning from the lateral assistant
     // withdraws the road view, as SichtAbsicht's does: BMW's warning stays.
-    if (road && hud.sources.view030 && hud.sources.view030.warning()) road = null;
+    if (road && warned(hud.sources)) road = null;
     // SlopeHud drops JoyRoadbook while ACC regulates (keepDistanceState
     // not OFF or STANDBY), whether or not the ACC cues are drawn.
     const acc = !!(road && (road.acc || road.go || road.assist === 'active' || road.assist === 'override'));
@@ -506,7 +509,7 @@ class Projection {
             // keeps the scene it had.
             icon: !!(this.setting('roadView') || this.setting('positionMarker')) &&
                 (p.state !== 'no-turn' || !!this.held && this.drive3d.built),
-            cut: traffic.status === 'warning' || !!(this.sources.view030 && this.sources.view030.warning()), stamp: on ? traffic.stamp : null, turn: t, metres,
+            cut: traffic.status === 'warning' || warned(this.sources), stamp: on ? traffic.stamp : null, turn: t, metres,
             assist: on ? this.sources.view030.view(now) : null, geometry: on ? this.sources.shape() : null,
             lines: on ? this.sources.lines() : null, speed: on ? traffic.speed() : null, bendRoad: !!this.setting('roadBend'),
             turning: this.sources.turning.view(now), routing: !!t, projected: !!(t && t.projected),
@@ -521,7 +524,7 @@ class Projection {
     // It stays while BMW's road is taken up again, GENERIC_HOLD_MS at most.
     _generic(p, now) {
         const s = this.sources, t = s.traffic, may = !p.road && p.state === 'turn' && !p.calculating &&
-            !!this.setting('roadView') && !!t.active && !(s.view030 && s.view030.warning());
+            !!this.setting('roadView') && !!t.active && !warned(s);
         if (t.unstamped && !this.unstamped) this._event('road.unstamped');
         this.unstamped = t.unstamped;
         if (may && t.withholds()) this.genericAt = now;
@@ -709,12 +712,20 @@ class Projection {
     }
     // The dock row stands only beside what the HUD draws anyway: it never
     // asks for the HUD itself. A BMW warning takes it away with the rest.
+    // Something else of ours is on the renderer for this state. The row
+    // goes with that and never asks for the HUD by itself: not without a
+    // turn, not for a scene that could not be made.
+    _companion(p) {
+        if (this.drive3d.present) return true;
+        if (p.state === 'turn') return this.pictures.has('turn');
+        return this.pictures.has('context') || (p.state === 'context' && !!p.panel && this.overlay.active);
+    }
     _dockRow(p, now) {
         const on = !!this.setting('dockRow'), s = this.sources;
         if (on !== !!this.rowOn) this._event(on ? 'dockrow.on' : 'dockrow.off');
         this.rowOn = on;
-        const warning = s.traffic.status === 'warning' || !!(s.view030 && s.view030.warning());
-        const active = on && !QUIET.has(p.state) && !warning;
+        const warning = s.traffic.status === 'warning' || warned(s);
+        const active = on && !QUIET.has(p.state) && !warning && this._companion(p);
         const view = active && s.dock.active ? s.dock.view(now) : null;
         this.dockRow.frame({ active: !!view, view, motion: !!this.setting('motion') }, now);
         const unable = active ? this.dockRow.unable() : '';

@@ -45,7 +45,11 @@ const DEPTH = { Less: 'less', LessEqual: 'less_equal', Equal: 'equal', NotEqual:
 const CULL = { Disabled: 'none', BackFacing: 'back', FrontFacing: 'front' };
 // Protocol 1 bounds (PROTOCOL.md "Draw modes and instances").
 const BOUND = { part: 196605, layer: 393216, target: 786432 };
-const STUB_AFTER_MS = 10000, GEOMETRY_MS = 1000;
+// The renderer refuses a part's geometry within 1000 ms of the last as it
+// gets them, and a refusal costs the scene (drive.js fail()): the rest is for
+// a first message that waited longer on its way than the second.
+const STUB_AFTER_MS = 10000, GEOMETRY_MS = 1500;
+const mono = () => { const t = process.hrtime(); return t[0] * 1000 + t[1] / 1e6; };
 // The animations a layer plays at once (PROTOCOL.md "Animations").
 const ANIMATIONS = 16;
 // An animation is replaced by its last value this long after its end.
@@ -201,6 +205,10 @@ class Adapter {
         this.client = client;
         this.owner = owner;
         this.log = log || { info() {}, warn() {} };
+        // When a mesh is sent, read as it is sent: within a frame that comes
+        // before the tick or long after its start. A recording client (tools,
+        // tests) has the clock of what it plays.
+        this.clock = client.clock || mono;
         this.reset();
     }
     // A fresh connection: nothing the renderer had is there any more.
@@ -385,23 +393,25 @@ class Adapter {
         p.indices = mesh.indices.length;
         p.dirty = true;
         if (p.instances === 1 && p.count === 1) p.active = true;
-        this.pump(layer, no, Date.now());
+        this.pump(layer, no);
     }
     active(layer, no, on) {
         const p = layer.parts.get(no);
         if (!p || p.active === on) return;
         p.active = on;
-        if (!on) p.idleSince = Date.now();
-        this.pump(layer, no, Date.now());
+        if (!on) p.idleSince = this.clock();
+        this.pump(layer, no);
     }
     // Send what is due: the full mesh for an active part, a stub for one
-    // idle long enough, each at most once a second.
-    pump(layer, no, now) {
+    // idle long enough, each at most once in GEOMETRY_MS.
+    pump(layer, no) {
         const p = layer.parts.get(no);
         if (!p || !p.mesh || this.dry) return;
-        let want = p.active ? 'full' : p.loaded === 'full' && !this.caps.liveCount && now - p.idleSince >= STUB_AFTER_MS ? 'stub' : p.loaded;
+        let want = p.active ? 'full' : p.loaded === 'full' && !this.caps.liveCount && this.clock() - p.idleSince >= STUB_AFTER_MS ? 'stub' : p.loaded;
         if (!p.loaded && !p.active) want = null;
-        if (!want || (want === p.loaded && !(want === 'full' && p.dirty)) || now - p.sentAt < GEOMETRY_MS) return;
+        if (!want || (want === p.loaded && !(want === 'full' && p.dirty))) return;
+        const now = this.clock();
+        if (now - p.sentAt < GEOMETRY_MS) return;
         const cost = (want === 'full' ? p.indices : 3) * p.instances;
         const old = (p.loadedIndices || 0) * p.instances;
         let inLayer = 0;
@@ -419,7 +429,7 @@ class Adapter {
         p.sentAt = now;
     }
     tick(now) {
-        for (const l of this.layers.values()) for (const no of l.parts.keys()) this.pump(l, no, now);
+        for (const l of this.layers.values()) for (const no of l.parts.keys()) this.pump(l, no);
         for (const m of Array.from(this.moving)) {
             if (m.loop) continue;
             if (m.at === null) m.at = now;

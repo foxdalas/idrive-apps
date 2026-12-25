@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
-// What the HUD costs the head unit, for the road recording (recordRoad
-// only, geo16 type 9 source 5, roadrecord030.js): how long a tick takes and
+// What the HUD costs the head unit, for the exported log (geo16 type 9
+// source 5, roadrecord030.js), with the road recording or without: how long a tick takes and
 // in which part, how late the timer fires, the process's CPU, its memory
-// and what it writes to the renderer. One record a minute; without the
-// recording nothing is measured.
+// and what it writes to the renderer. One record a minute.
 const MINUTE_MS = 60000, LATE_MS = 25;
 // A tick's parts: the sources and what to show; the turn and its lanes;
 // the 3D scene; the rest.

@@ -1,0 +1,335 @@
+{
+  "id": "robertn_g65_hud",
+  "title": "G65 HUD",
+  "screens": [
+    {
+      "name": "MAIN",
+      "kind": "menu",
+      "title": "G65 HUD",
+      "settings": true,
+      "items": [
+        [
+          "text",
+          "STATUS",
+          "Waiting for Cluster renderer"
+        ]
+      ]
+    },
+    {
+      "name": "HUD_LOG",
+      "kind": "list",
+      "title": "HUD log",
+      "items": [
+        [
+          "button",
+          "LOG_REFRESH",
+          "Save logs"
+        ],
+        [
+          "text",
+          "LOG_LINE_0",
+          ""
+        ],
+        [
+          "text",
+          "LOG_LINE_1",
+          ""
+        ],
+        [
+          "text",
+          "LOG_LINE_2",
+          ""
+        ],
+        [
+          "text",
+          "LOG_LINE_3",
+          ""
+        ],
+        [
+          "text",
+          "LOG_LINE_4",
+          ""
+        ],
+        [
+          "text",
+          "LOG_LINE_5",
+          ""
+        ],
+        [
+          "text",
+          "LOG_LINE_6",
+          ""
+        ],
+        [
+          "text",
+          "LOG_LINE_7",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "SETTINGS",
+      "kind": "embed",
+      "title": "G65 HUD",
+      "widget": "LT_State_A4A_StockExchange"
+    }
+  ],
+  "settings": [
+    {
+      "key": "projection",
+      "type": "bool",
+      "default": true,
+      "label": "Show G65 HUD"
+    },
+    {
+      "key": "navDirections",
+      "type": "choice",
+      "default": "route",
+      "options": [
+        [
+          "route",
+          "Entire route"
+        ],
+        [
+          "near",
+          "Near turns"
+        ],
+        [
+          "off",
+          "Off"
+        ]
+      ],
+      "label": "Turn guidance"
+    },
+    {
+      "key": "street",
+      "type": "bool",
+      "default": true,
+      "label": "Street names"
+    },
+    {
+      "key": "lanes",
+      "type": "bool",
+      "default": true,
+      "label": "Lane guidance"
+    },
+    {
+      "key": "laneBargraph",
+      "type": "bool",
+      "default": true,
+      "label": "Lane countdown bar"
+    },
+    {
+      "key": "laneSecondRow",
+      "type": "bool",
+      "default": false,
+      "label": "Next junction lanes"
+    },
+    {
+      "key": "laneCcp",
+      "type": "bool",
+      "default": true,
+      "label": "Own lane marker"
+    },
+    {
+      "key": "bmwCameras",
+      "type": "bool",
+      "default": true,
+      "label": "BMW camera alerts"
+    },
+    {
+      "key": "calls",
+      "type": "bool",
+      "default": true,
+      "label": "Calls on the HUD"
+    },
+    {
+      "key": "hideSpeedTest",
+      "type": "bool",
+      "default": false,
+      "label": "Hide BMW speed (test)",
+      "transient": true
+    },
+    {
+      "key": "lightDrawing",
+      "type": "bool",
+      "default": false,
+      "label": "Lighter drawing (test)",
+      "transient": true,
+      "developer": true
+    },
+    {
+      "key": "dockRow",
+      "type": "bool",
+      "default": false,
+      "label": "Speed row (experimental)",
+      "developer": true
+    },
+    {
+      "key": "overStock",
+      "type": "bool",
+      "default": true,
+      "label": "Show over BMW HUD content"
+    },
+    {
+      "key": "roadView",
+      "type": "bool",
+      "default": false,
+      "label": "Road view (experimental)"
+    },
+    {
+      "key": "accStatus",
+      "type": "bool",
+      "default": true,
+      "label": "ACC status in road view"
+    },
+    {
+      "key": "roadBend",
+      "type": "bool",
+      "default": true,
+      "label": "Bend the road",
+      "developer": true
+    },
+    {
+      "key": "positionMarker",
+      "type": "bool",
+      "default": false,
+      "label": "Position marker without a route"
+    },
+    {
+      "key": "motion",
+      "type": "bool",
+      "default": true,
+      "label": "Animate guidance and traffic"
+    },
+    {
+      "key": "theme",
+      "type": "choice",
+      "default": "efficient",
+      "options": [
+        [
+          "efficient",
+          "Efficient"
+        ],
+        [
+          "sport",
+          "Sport"
+        ],
+        [
+          "pure",
+          "Pure"
+        ],
+        [
+          "personal",
+          "Personal"
+        ]
+      ],
+      "label": "G65 theme"
+    },
+    {
+      "key": "themeColour",
+      "type": "choice",
+      "default": "personal01",
+      "options": [
+        [
+          "personal01",
+          "Colour 1"
+        ],
+        [
+          "personal02",
+          "Colour 2"
+        ],
+        [
+          "personal03",
+          "Colour 3"
+        ],
+        [
+          "personal04",
+          "Colour 4"
+        ],
+        [
+          "personal05",
+          "Colour 5"
+        ],
+        [
+          "personal06",
+          "Colour 6"
+        ],
+        [
+          "personal07",
+          "Colour 7"
+        ],
+        [
+          "personal08",
+          "Colour 8"
+        ],
+        [
+          "personal09",
+          "Colour 9"
+        ],
+        [
+          "personal10",
+          "Colour 10"
+        ],
+        [
+          "personal11",
+          "Colour 11"
+        ],
+        [
+          "personal12",
+          "Colour 12"
+        ],
+        [
+          "personal13",
+          "Colour 13"
+        ],
+        [
+          "personal14",
+          "Colour 14"
+        ],
+        [
+          "personal15",
+          "Colour 15"
+        ],
+        [
+          "personal16",
+          "Colour 16"
+        ],
+        [
+          "personal17",
+          "Colour 17"
+        ],
+        [
+          "personal18",
+          "Colour 18"
+        ],
+        [
+          "personal19",
+          "Colour 19"
+        ],
+        [
+          "personal20",
+          "Colour 20"
+        ]
+      ],
+      "label": "Personal theme colour"
+    },
+    {
+      "key": "autoStart",
+      "type": "bool",
+      "default": true,
+      "label": "Start with the car"
+    },
+    {
+      "key": "recordRoad",
+      "type": "bool",
+      "default": false,
+      "label": "Record road data in logs"
+    }
+  ],
+  "stateIds": {
+    "MAIN": 1,
+    "HUD_LOG": 16,
+    "SETTINGS": 86
+  }
+}

@@ -34,6 +34,14 @@ assert.deepStrictEqual(r.keys[r.keys.length - 1].slice(1), C.PARAMS.PREVIEW);
 cs.update(dyn({ mode: 'HIGHWAY_CAM', remaining: 900, uid: 3 }), 0, 5000);
 r = cs.update(dyn(null), 0, 9000);
 assert.deepStrictEqual([r.state, r.ms], ['DEFAULT', 7000]);         // leaving HIGHWAY
+// A scene built on the way to a manoeuvre starts from the default view and
+// closes in on the way, as one that was there before.
+cs = new C.CameraStates();
+r = cs.update(dyn({ mode: 'MANEUVER_CAM', remaining: 1000, uid: 7 }), 0, 0);
+assert.deepStrictEqual([r.state, r.ms, r.keys[0].slice(1)], ['MANEUVER', 0, C.PARAMS.DEFAULT]);
+assert.strictEqual(cs.update(dyn({ mode: 'MANEUVER_CAM', remaining: 900, uid: 7 }), 100, 5000), null);
+r = cs.update(dyn({ mode: 'MANEUVER_CAM', remaining: 0, uid: 7 }), 900, 50000);
+r.keys[r.keys.length - 1].slice(1).forEach((v, k) => near(v, C.PARAMS.MANEUVER[k]));
 // Into MANEUVER: 80 ms segments as the car passes; x² for distance.
 cs = new C.CameraStates();
 cs.update(dyn(null), 0, 0);
@@ -83,7 +91,7 @@ assert.ok(loop.o.loop === 1 && /2500:1$/.test(loop.o.keys));
 sc.ribbon.update(Object.assign({}, route, { visible: false }), 300);
 before = c.ops.length;
 sc.ribbon.tick(1300);
-assert.ok(c.ops.slice(before).some((e) => e.o && e.o.name === 'u_Distance' && e.o.keys === '0:0'), 'faded out: grows again next time');
+assert.ok(c.ops.slice(before).some((e) => e.o && e.o.name === 'u_Distance' && preview.keysOf(e.o) === '0:0'), 'faded out: grows again next time');
 // The camera drives the boundary widths and the icon scale.
 before = c.ops.length;
 sc.road(require('../package/javascript/scene3d/road').staticModel(150));

@@ -404,7 +404,10 @@ The scene is our implementation of the G65 sHUD driving scene
 (`package/javascript/scene3d/`): the elements, their colours, sizes,
 lengths, fades and timings are the G65's; the shaders are our own GLSL ES 3.00 written from the G65
 maths. The CPU only sends what changed: lengths grow, opacities fade, the
-camera moves and the road follows the car by renderer animations. The
+camera moves and the road follows the car by renderer animations. A value
+that has reached its place is set as the uniform's own and its animation
+ended, so a display that comes to the scene late (after a BMW pop-up) shows
+the same picture. The
 whole scene is dropped while the HUD shows nothing of ours (off, another
 app, a BMW warning) and built again when the road returns.
 

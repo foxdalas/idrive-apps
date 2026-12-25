@@ -8,11 +8,21 @@ const Projection=require('../package/javascript/projection');
 const motion=require('../package/javascript/motion030');
 const stats=require('../tools/hud-stats');
 const art=new Art030();
-assert.strictEqual(art.fitStreet('Carrer Major',221),'Carrer Major');
-assert.strictEqual(art.fitStreet('Independence Boulevard',221),'Independence Blvd.');
-assert.strictEqual(art.fitStreet('Avenida de la Constitución',221),'Av. de la Constitución');
-assert(art.fitStreet('Carretera de Sant Feliu de Guíxols C-65',160).endsWith('… C-65'));
-assert(art.fitStreet('улица Академика Королёва',221).startsWith('ул.'));
+// Long street names on the card: whole, then abbreviated, then a little
+// smaller, and only then cut, the road number kept.
+{
+    const G65=require('../package/javascript/g65030'), face=G65.get().faces.standard, W=215;
+    const fit=(t,w)=>{ const f=G65.fitName(face,t,w||W); assert(face.measure(f.text)*f.scale<=(w||W)+1e-6,t+' fits'); return f; };
+    assert.deepStrictEqual(fit('Carrer Major'),{text:'Carrer Major',scale:1});
+    const wide=face.measure('Avenida de la Constitución');
+    assert.deepStrictEqual(fit('Avenida de la Constitución',wide-1),{text:'Av. de la Constitución',scale:1});
+    assert.strictEqual(fit('Independence Boulevard',face.measure('Independence Boulevard')-1).text,'Independence Blvd.');
+    const small=fit('Carrer Major',face.measure('C/ Major')*.9);
+    assert.strictEqual(small.text,'C/ Major');
+    assert(small.scale>=.82&&small.scale<1);
+    assert(fit('Carretera de Sant Feliu de Guíxols C-65',120).text.endsWith('… C-65'));
+    assert(fit('BV-5034 / Carretera de Santa Coloma').text.startsWith('BV-5034 / Ctra. de San'));
+}
 // One 500 ms panel animation at every distance, as in SlopeHud.
 for (const [near,urgent,ms] of [[true,true,500],[true,false,500],[false,false,500]]) {
     for (const track of motion.tracks(true,motion.duration(true,near,urgent)))

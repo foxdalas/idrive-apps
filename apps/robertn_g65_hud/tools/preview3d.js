@@ -11,6 +11,15 @@
 // MGU's GPU: no MSAA, no KOMBI compositing, no optics, other precision.
 // Use it to see the scene and to catch shader errors, not to sign off.
 //
+// What the car refuses or does not play is refused or not played here too
+// (the drives of 24 and 25 Dec 2026 lost the lane lines, the ribbon and
+// the icon to things this preview drew happily):
+//   an array uniform of another length than the shader declares is an error;
+//   an animation is its layer's by number, whatever part it plays;
+//   an animation that ends when it starts is never applied;
+//   with `late`, the display first draws the scene at tEnd: an animation
+//   already over by then was never applied either.
+//
 //   G65_CHROME=<headless chrome> node tools/preview3d.js   (writes previews)
 const fs = require('fs');
 const os = require('os');
@@ -120,7 +129,7 @@ function apply(e, T) {
     P.vao = vao; P.count = ni; return;
   }
   switch (o.op) {
-  case 'value': if (!values.has(o.ref)) values.set(o.ref, { v: o.v.split(' ').map(Number), anims: new Map() }); else { const v = values.get(o.ref); v.v = o.v.split(' ').map(Number); v.anims.clear(); } break;
+  case 'value': if (!values.has(o.ref)) values.set(o.ref, { v: o.v.split(' ').map(Number), anims: new Map() }); else values.get(o.ref).v = o.v.split(' ').map(Number); break;
   case 'asset': objs.set(o.ref, Object.assign({ kind: 'asset' }, o)); break;
   case 'canvas': { const c = Object.assign({ kind: 'canvas', seq: seq++ }, o); c.k = +o.samples === 4 ? 2 : 1; c.fb = gl.createFramebuffer(); c.tex = texture(o.w * c.k, o.h * c.k, 'rgba8', null); sampler(c.tex, c.k > 1 ? 'bilinear' : 'nearest');
     gl.bindFramebuffer(gl.FRAMEBUFFER, c.fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, c.tex, 0);
@@ -128,29 +137,46 @@ function apply(e, T) {
     c.copyFb = gl.createFramebuffer(); c.copy = texture(o.w, o.h, 'rgba8', null); sampler(c.copy, o.sampling, o.wrap, o.wrap);
     gl.bindFramebuffer(gl.FRAMEBUFFER, c.copyFb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, c.copy, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); objs.set(o.ref, c); canvases.push(c); break; }
-  case 'layer': { const l = Object.assign({ seq: seq++, parts: new Map(), uniforms: new Map(), binds: new Map(), links: new Map() }, o);
+  case 'layer': { const l = Object.assign({ seq: seq++, parts: new Map(), uniforms: new Map(), binds: new Map(), links: new Map(), played: new Map() }, o);
     if (o.kind === 'effect') { l.prog = prog(o.vs, o.fs, 'effect ' + o.ref); l.look = look(o); }
     objs.set(o.ref, l); layers.push(l); break; }
   case 'part': { const L = objs.get(o.ref); L.parts.set(o.part, { no: o.part, prog: prog(o.vs, o.fs, 'layer ' + o.ref + ' part ' + o.part), look: look(o), instances: o.instances || 1, drawn: o.count === undefined ? (o.instances || 1) : o.count, visible: o.visible === undefined ? 1 : o.visible, uniforms: new Map(), links: new Map(), binds: new Map(), anims: new Map() }); break; }
   case 'part_set': { const P = objs.get(o.ref).parts.get(o.part); if (o.count !== undefined) P.drawn = o.count; if (o.visible !== undefined) P.visible = o.visible; break; }
-  case 'uniform': { const L = objs.get(o.ref), P = o.part ? L.parts.get(o.part) : L; P.uniforms.set(o.name, { type: o.type, v: o.v.split(' ').map(Number) }); break; }
+  case 'uniform': { const L = objs.get(o.ref), P = o.part ? L.parts.get(o.part) : L; if (sized(P.prog, o)) P.uniforms.set(o.name, { type: o.type, v: o.v.split(' ').map(Number) }); break; }
   case 'link': { const L = objs.get(o.ref), P = o.part ? L.parts.get(o.part) : L; P.links.set(o.name, o.value); break; }
   case 'bind': { const L = objs.get(o.ref), P = o.part ? L.parts.get(o.part) : L; P.binds.set(o.sampler, o.asset); break; }
-  case 'animate': { if (values.has(o.ref)) values.get(o.ref).anims.set(o.anim, { keys: o.keys, t: e.t });
-    else { const L = objs.get(o.ref), P = o.part ? L.parts.get(o.part) : L; P.anims.set(o.anim, { name: o.name, keys: o.keys, t: e.t }); } break; }
-  case 'stop': if (values.has(o.ref)) values.get(o.ref).anims.delete(o.anim); break;
+  case 'animate': { if (values.has(o.ref)) values.get(o.ref).anims.set(o.anim, { keys: o.keys, t: e.t, loop: +o.loop });
+    else { const L = objs.get(o.ref); if (!L.played.has(o.anim) && L.played.size >= 16) errs.push('layer ' + o.ref + ': more than 16 animations'); L.played.set(o.anim, { part: o.part || 0, name: o.name, keys: o.keys, t: e.t, loop: +o.loop }); } break; }
+  case 'stop': { const a = values.has(o.ref) ? values.get(o.ref).anims : objs.get(o.ref).played; if (!a.delete(o.anim)) errs.push('stop ' + o.ref + ': no such animation ' + o.anim); break; }
   case 'set': { const L = objs.get(o.ref); if (L) Object.assign(L, o); break; }
   case 'drop': objs.delete(o.ref); break;
   }
 }
+// RAMSES sets an array uniform only whole.
+const WIDTHS = { [gl.FLOAT]: 1, [gl.FLOAT_VEC2]: 2, [gl.FLOAT_VEC3]: 3, [gl.FLOAT_VEC4]: 4 };
+function sized(p, o) {
+  for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) {
+    const u = gl.getActiveUniform(p, i), want = u.size * (WIDTHS[u.type] || 0), got = o.v.split(' ').length;
+    if (u.size > 1 && want && u.name.replace(/\[0\]$/, '') === o.name && got !== want) {
+      errs.push('layer ' + o.ref + ' part ' + o.part + ' ' + o.name + ': ' + got + ' numbers for ' + want);
+      return false;
+    }
+  }
+  return true;
+}
+// Whether the display ever applied the animation by T.
+function plays(a, T) {
+  const t = a.keys.trim().split(/\s+/).map((k) => +k.split(':')[0]), end = t[t.length - 1];
+  return end > t[0] && !(LATE && !a.loop && a.t + end <= T);
+}
 function valueAt(ref, T) {
   const v = values.get(ref); let cur = v.v;
-  for (const a of v.anims.values()) cur = sampleKeys(a.keys, T - a.t);
+  for (const a of v.anims.values()) if (plays(a, T)) cur = sampleKeys(a.keys, T - a.t);
   return cur;
 }
-function setUniforms(p, P, T) {
+function setUniforms(p, P, T, L) {
   const all = new Map(P.uniforms);
-  for (const a of (P.anims || new Map()).values()) all.set(a.name, { v: sampleKeys(a.keys, T - a.t) });
+  for (const a of L.played.values()) if (a.part === (P === L ? 0 : P.no) && plays(a, T)) all.set(a.name, { v: sampleKeys(a.keys, T - a.t) });
   for (const [n, ref] of P.links) all.set(n, { v: valueAt(ref, T) });
   const cnt = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
   for (let i = 0; i < cnt; i++) {
@@ -185,14 +211,14 @@ function drawLayer(l, fbH, T) {
     gl.clear(gl.DEPTH_BUFFER_BIT);
     for (const no of Array.from(l.parts.keys()).sort((a, b) => a - b)) {
       const P = l.parts.get(no); if (!P.vao || !P.visible || !P.drawn) continue;
-      gl.useProgram(P.prog); state(P.look); setUniforms(P.prog, P, T); binds(P.prog, P);
+      gl.useProgram(P.prog); state(P.look); setUniforms(P.prog, P, T, l); binds(P.prog, P);
       gl.bindVertexArray(P.vao); gl.drawElementsInstanced(gl.TRIANGLES, P.count, gl.UNSIGNED_SHORT, 0, P.drawn);
     }
   } else if (l.kind === 'effect') {
     gl.useProgram(l.prog); state(Object.assign({}, l.look, { depth: 0, cull: 'none' }));
     const w = l.w, h = l.h, x = l.x, y = l.y; // u_mvp: unit quad onto the rect, top-left origin, viewport = rect
     l.uniforms.set('u_mvp', { v: [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, -1, -1, 0, 1] });
-    setUniforms(l.prog, l, T); binds(l.prog, l);
+    setUniforms(l.prog, l, T, l); binds(l.prog, l);
     gl.bindVertexArray(quad); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 }
@@ -218,13 +244,14 @@ const px = new Uint8Array(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSI
 let s = ''; for (let i = 0; i < px.length; i += 30000) s += String.fromCharCode.apply(null, px.subarray(i, i + 30000));
 out.textContent = JSON.stringify({ errors: errs, glErr: gl.getError(), px: btoa(s) });
 `;
-// Renders the recorded ops at time tEnd (ms on the recorder's clock).
-function render(ops, tEnd) {
+// Renders the recorded ops at time tEnd (ms on the recorder's clock);
+// late: the display draws them for the first time then.
+function render(ops, tEnd, late) {
     const bin = chrome();
     if (!bin) throw new Error('no headless Chromium: set G65_CHROME');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'g65pv-'));
     const html = path.join(dir, 'p.html');
-    fs.writeFileSync(html, '<html><body><pre id="out"></pre><script>const NOCULL=' + (process.env.NOCULL ? 1 : 0) + ';const OPS=' + JSON.stringify(ops) + ';const T_END=' +
+    fs.writeFileSync(html, '<html><body><pre id="out"></pre><script>const NOCULL=' + (process.env.NOCULL ? 1 : 0) + ';const LATE=' + (late ? 1 : 0) + ';const OPS=' + JSON.stringify(ops) + ';const T_END=' +
         tEnd + ';' + EMULATOR + '</script></body></html>');
     const dom = execFileSync(bin, ['--headless', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
         '--disable-gpu-sandbox', '--allow-file-access-from-files', '--dump-dom', 'file://' + html],
@@ -248,7 +275,10 @@ function png(w, h, rgba) {
     for (let y = 0; y < h; ++y) rgba.copy(raw, y * (w * 4 + 1) + 1, y * w * 4, (y + 1) * w * 4);
     return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
-module.exports = { chrome, recorder, render, png };
+// The keys a message gives a uniform or a value: an animation's, or the
+// one of a value set at once.
+const keysOf = (o) => o.keys || '0:' + o.v.split(' ').join(',');
+module.exports = { chrome, recorder, render, png, keysOf };
 
 if (require.main === module) {
     const scenes = require('./preview3d-scenes');

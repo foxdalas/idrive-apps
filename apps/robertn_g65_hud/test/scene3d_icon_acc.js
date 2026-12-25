@@ -82,7 +82,7 @@ before = c.ops.length;
 sc.carpet.tick(1400);
 assert.strictEqual(c.ops.length, before);
 sc.carpet.tick(1500);
-assert.ok(c.ops.slice(before).some((e) => e.o && e.o.name === 'u_Distance' && e.o.keys === '0:0'));
+assert.ok(c.ops.slice(before).some((e) => e.o && e.o.op === 'stop' && e.o.ref === sc.carpet.layer.ref), 'back to its own length, 0');
 before = c.ops.length;
 const iconIn = { keepDistance: 'ACTIVE', lateral: lsaOn, accActive: true, yawRate: 0, steering: 0, warningLevel: 0 };
 sc.icon.update(iconIn, 2000);

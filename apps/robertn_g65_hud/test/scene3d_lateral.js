@@ -83,7 +83,7 @@ near(wl[1], 0.45, 1e-6);   // PREVIEW: 0.25 × 1.8
 sc.lateral.update(Object.assign({}, input, { lateral: { left: 'INACTIVE', right: 'INACTIVE', nextLeft: 'INACTIVE', nextRight: 'INACTIVE' } }), 3000);
 before = c.ops.length;
 sc.lateral.tick(3600);
-assert.ok(ops(before).some((o) => o.name === 'u_Distance' && o.keys === '0:0'));
+assert.ok(ops(before).some((o) => o.name === 'u_Distance' && preview.keysOf(o) === '0:0'));
 
 if (preview.chrome()) {
     const r = scenes.run(scenes.SCENES.find((x) => x.name === 'lsa-alc'));

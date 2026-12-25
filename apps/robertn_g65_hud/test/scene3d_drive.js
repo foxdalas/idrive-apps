@@ -91,9 +91,9 @@ assert.strictEqual(new Set(c.retired).size, made, 'refs retired');
     }
     assert.deepStrictEqual(seen[seen.length - 1], [1200, false], 'withdrawn on the same stamp');
     assert(!dd.scene.rabbits.slots[0].shown, 'no stale rabbit');
-    const op = rc.ops.filter((e) => e.o && e.o.op === 'animate' && e.o.name === 'u_GlobalOpacity' &&
+    const op = rc.ops.filter((e) => e.o && e.o.name === 'u_GlobalOpacity' &&
         e.o.ref === dd.scene.carpet.layer.ref).pop().o;
-    assert.strictEqual(op.keys, '0:0', 'the ACC carpet cut at once');
+    assert.strictEqual(preview.keysOf(op), '0:0', 'the ACC carpet cut at once');
     // A car Traffic030 has faded to nothing is not a rabbit.
     assert.deepStrictEqual(roles(Object.assign({}, road, { cars: [Object.assign({}, road.cars[0], { alpha: 0 })] })),
         [null, null, null, null]);

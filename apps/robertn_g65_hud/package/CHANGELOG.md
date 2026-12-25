@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+The 3D road view now shows what was missing on the car: the own-position
+icon, the lane keeping lines, the route ribbon, the ACC carpet and the car
+ahead. Up to 0.6.3 only the road itself appeared. The head-up display
+refused some of the data because it was not complete, dropped values that
+were sent as a movement but did not move, and kept only one of several
+movements that shared a number. The view also starts from the normal
+distance when it appears on the way to a turn, and closes in as the turn
+comes nearer.
+
+Long street names on the turn card are abbreviated (Carretera to Ctra.),
+then drawn slightly smaller, and only then cut, keeping the road number at
+the end. A name without a distance uses both lines.
+
+Found in the logs and photos of the drives of 24 and 25 Dec 2026. Tested
+with the app's tests and a preview that now follows the display's rules,
+not yet on a car. The 3D view can still disappear for about a second when
+the head unit is busy.
+
 ## 0.6.3
 
 The optional road recording (Record road data in the log) now records

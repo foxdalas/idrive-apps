@@ -192,7 +192,7 @@ class Carpet {
             const from = force ? 0 : this._at(this.opacity, now) || 0;
             const ms = force || (cut && !op) ? 0 : CFG.fadeMs;
             this.opacity = { from: ms ? from : op, to: op, start: now, ms };
-            a.animateUniform(this.layer, 1, 1, 'u_GlobalOpacity', anim.eased([from], [op], ms));
+            a.animateUniform(this.layer, 1, 'u_GlobalOpacity', anim.eased([from], [op], ms));
         }
         // Distance: 14 ms a metre, no restart within 3 m of its end.
         const L = t.on ? t.L : this._at(this.dist, now) || 0;
@@ -201,7 +201,7 @@ class Carpet {
         if (force || !this.dist || (Math.abs(L - this.dist.to) > (running ? CFG.tolerance : 0.01))) {
             const ms = Math.abs(L - cur) * CFG.growMsPerM;
             this.dist = { from: cur, to: L, start: now, ms };
-            a.animateUniform(this.layer, 1, 2, 'u_Distance', anim.linear([cur], [L], ms));
+            a.animateUniform(this.layer, 1, 'u_Distance', anim.linear([cur], [L], ms));
             // The G65 trims its geometry to L, so its fades are fractions
             // of L; ours runs longer, so they are rescaled to its length.
             const f = fades(L, t.source), k = L > 0 ? L / this.total : 1;
@@ -213,7 +213,7 @@ class Carpet {
             const from = this.colourAnim ? anim.sample(this.colourAnim.keys, now - this.colourAnim.start) : [0, 0, 0];
             this.sent.colour = ck;
             this.colourAnim = { keys: anim.eased(from, t.colour.concat([0]), force ? 0 : CFG.fadeMs), start: now };
-            a.animateUniform(this.layer, 1, 3, 'u_colorize', this.colourAnim.keys);
+            a.animateUniform(this.layer, 1, 'u_colorize', this.colourAnim.keys);
         }
     }
     // i: { keepDistance, lateral, scene, mask, target, stopLine, path }.
@@ -230,7 +230,7 @@ class Carpet {
         const o = this.opacity, d = this.dist;
         if (o && o.to === 0 && now >= o.start + o.ms && d && d.to !== 0) {
             this.dist = { from: 0, to: 0, start: now, ms: 0 };
-            this.s.adapter.animateUniform(this.layer, 1, 2, 'u_Distance', [[0, 0]]);
+            this.s.adapter.animateUniform(this.layer, 1, 'u_Distance', [[0, 0]]);
         }
     }
 }

@@ -195,7 +195,7 @@ class Ribbon {
     _opacity(to, ms, now, force) {
         const from = force ? to : this._at(this.opacity, now);
         this.opacity = { from, to, start: now, ms };
-        for (const no of ALL) this.s.adapter.animateUniform(this.layer, no, 1, 'u_GlobalOpacity', anim.eased([from], [to], ms));
+        for (const no of ALL) this.s.adapter.animateUniform(this.layer, no, 'u_GlobalOpacity', anim.eased([from], [to], ms));
     }
     _at(x, now) {
         if (!x) return 0;
@@ -210,7 +210,7 @@ class Ribbon {
         else if (running && target <= this.dist.to + CFG.tolerance) return;
         else ms = (target - cur) / CFG.growSpeed * 1000;
         this.dist = { from: ms ? cur : target, to: target, start: now, ms };
-        for (const no of ALL) this.s.adapter.animateUniform(this.layer, no, 2, 'u_Distance', anim.eased([this.dist.from], [target], ms));
+        for (const no of ALL) this.s.adapter.animateUniform(this.layer, no, 'u_Distance', anim.eased([this.dist.from], [target], ms));
     }
     // i: { visible, path: SAND [[x, y], …] from the ego, route: { short,
     // final (m) | null, secondaryStart (m) | null }, laneChange, points:
@@ -281,7 +281,7 @@ class Ribbon {
         if (lane !== this.lane) {
             this.lane = lane;
             const keys = lane ? [[0, 0], [CFG.laneChangeMs, lane]] : [[0, 0]];
-            for (const no of ROUTES) a.animateUniform(this.layer, no, 3, 'u_HighlightAnimation', keys, 'linear', !!lane);
+            for (const no of ROUTES) a.animateUniform(this.layer, no, 'u_HighlightAnimation', keys, 'linear', !!lane);
         }
         // Destinations on the ribbon as points (§7.5): two slots, the
         // first bright.
@@ -301,7 +301,7 @@ class Ribbon {
         const o = this.opacity;
         if (o && o.to === 0 && now >= o.start + o.ms && this.dist && this.dist.to !== 0) {
             this.dist = { from: 0, to: 0, start: now, ms: 0 };
-            for (const no of ALL) this.s.adapter.animateUniform(this.layer, no, 2, 'u_Distance', [[0, 0]]);
+            for (const no of ALL) this.s.adapter.animateUniform(this.layer, no, 'u_Distance', [[0, 0]]);
             this.key = null;
         }
     }

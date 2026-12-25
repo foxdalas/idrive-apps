@@ -200,11 +200,11 @@ class Icon {
             const from = this.sent[n] && this.sent[n].split(' ').map(Number);
             this.sent[n] = key;
             for (const l of [this.layer, this.shadowLayer]) {
-                // u_icon1/2 are always the renderer's animation, so a
-                // later set never fights a running one; they follow the
-                // camera's progress keys.
+                // u_icon1/2 go through the adapter's animations, so a later
+                // set never fights a running one; they follow the camera's
+                // progress keys.
                 if (n === 'u_icon0') a.uniform(l, 1, n, 'vec4', v[n]);
-                else a.animateUniform(l, 1, n === 'u_icon1' ? 1 : 3, n, this._camKeys(n, v[n]));
+                else a.animateUniform(l, 1, n, this._camKeys(n, v[n]));
             }
         }
         const c = this.state.colorize, ck = c.join(' ');
@@ -214,7 +214,7 @@ class Icon {
             const from = this.colorAnim ? anim.sample(this.colorAnim.keys, now - this.colorAnim.start) : c;
             this.sent.colorize = ck;
             this.colorAnim = { keys: anim.eased(from, c, first ? 0 : CFG.colorMs), start: now };
-            a.animateUniform(this.layer, 1, 2, 'u_colorize', this.colorAnim.keys);
+            a.animateUniform(this.layer, 1, 'u_colorize', this.colorAnim.keys);
         }
     }
     // Keys for a camera-linked vector: its value at each progress key.

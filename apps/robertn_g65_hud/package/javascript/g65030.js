@@ -321,6 +321,42 @@ function get() {
 
 const bytes = (cv) => Buffer.from(cv.d.buffer, cv.d.byteOffset, cv.d.byteLength);
 
+// A street name with its type (and a leading title) abbreviated.
+const TYPES = { avenida: 'Av.', avinguda: 'Av.', carretera: 'Ctra.', passeig: 'Pg.', calle: 'C/', carrer: 'C/', 'улица': 'ул.', 'проспект': 'пр-т' };
+const ENDS = { street: 'St.', avenue: 'Ave.', boulevard: 'Blvd.', road: 'Rd.', drive: 'Dr.' };
+function shortName(name) {
+    return name.replace(/(^|\/ )(Avenida|Avinguda|Carretera|Passeig|Calle|Carrer|улица|проспект) /gi, (all, at, w) => at + TYPES[w.toLowerCase()] + ' ')
+        .replace(/^(ул[.]|пр-т) Академика /i, '$1 акад. ')
+        .replace(/ (Street|Avenue|Boulevard|Road|Drive)$/i, (all, w) => ' ' + ENDS[w.toLowerCase()]);
+}
+// A name for a line `width` wide: { text, scale }. Whole if it fits, then
+// its type abbreviated, then drawn a little smaller, and only then cut, the
+// road number or compass direction at its end kept.
+const NAME_MIN = 0.82;
+function fitName(face, name, width) {
+    const whole = String(name || '').normalize('NFC').replace(/[\s\u200b]+/g, ' ').trim().slice(0, 256), short = shortName(whole);
+    if (!face.chars(whole)) return { text: whole, scale: 1 };
+    for (const text of [whole, short]) if (face.measure(text) <= width) return { text, scale: 1 };
+    for (const text of [whole, short]) {
+        const scale = width / face.measure(text);
+        if (scale >= NAME_MIN) return { text, scale };
+    }
+    const limit = width / NAME_MIN, tail = / (?:[A-Z]{0,3}-?\d{1,5}[A-Z]?|N|S|E|W|NE|NW|SE|SW)$/.exec(short);
+    const end = '\u2026' + (tail && face.measure('\u2026' + tail[0]) < limit * 0.55 ? tail[0] : '');
+    const head = Array.from(short.slice(0, short.length - (end.length - 1)));
+    while (head.length && !(face.measure(head.join('') + end) <= limit)) head.pop();
+    return { text: head.join('').trim() + end, scale: NAME_MIN };
+}
+// A name with the panel to itself, over two lines: as many words as the
+// first takes, the rest below; null when one line holds it.
+function twoLines(first, name, width) {
+    const words = String(name || '').replace(/[\s\u200b]+/g, ' ').trim().split(' ');
+    if (!first.chars(name) || first.measure(name) <= width || words.length < 2) return null;
+    let n = words.length - 1;
+    while (n > 1 && first.measure(words.slice(0, n).join(' ')) > width) --n;
+    return [words.slice(0, n).join(' '), words.slice(n).join(' ')];
+}
+
 // One manoeuvre panel at (x, y), scale 1 (primary) or 0.75 (secondary).
 // line1: [number, unit] or a plain label; line2: the street or ''.
 // text: the panel's text colour (the content token unless given; the
@@ -333,15 +369,21 @@ function maneuverPanel(cv, g, m, x, y, scale, line1, line2, ink, fallback, text)
     if (entry) icon(cv, g.pack, entry[k === 1 ? 'primary' : 'secondary'], ix, iy, ink);
     else if (fallback) fallback(cv, ix + box / 2, iy + box / 2, k);
     const tx = x + 65 * k, width = 221 * k - 6 * k, f = g.faces;
+    const split = !line2 && typeof line1 === 'string' ? twoLines(f.medium, line1, width / k) : null;
+    if (split) [line1, line2] = split;
     const two = !!line2;
     // One line: centred in the panel; two: line 1 at the top, line 2 at 28.
     const top1 = two ? 0 : (PRIMARY.h - f.number.lineHeight) / 2;
+    const street = (face, t, top) => {
+        const fit = fitName(face, t, width / k);
+        face.draw(cv, fit.text, tx, y + face.baseline(top) * k, width + 0.5, content, false, fit.scale * k);
+    };
     const base1 = y + f.number.baseline(top1) * k;
     if (Array.isArray(line1)) {
         const n = f.number.draw(cv, line1[0], tx, base1, width, content, true, k);
         if (n && line1[1]) f.medium.draw(cv, line1[1], tx + n + f.medium.glyphs.get(32).step * k, base1, width - n, unit, true, k);
-    } else if (line1) f.medium.draw(cv, line1, tx, y + f.medium.baseline(top1) * k, width, content, false, k);
-    if (two) f.standard.draw(cv, line2, tx, y + f.standard.baseline(28) * k, width, content, false, k);
+    } else if (line1) street(f.medium, line1, top1);
+    if (two) street(f.standard, line2, 28);
 }
 
 // The notched CCP arrow (19 x 20), tip up, centred on cx, top at y: the
@@ -439,5 +481,5 @@ function laneRow(art, lanes, frame, aim) {
     return bytes(cv);
 }
 
-module.exports = { G65_FRAME, O, load, Face, icon, panel, blendPanel, maneuverPanel, bytes, laneRow, ccpArrow, maneuverName, laneIcons, roundabouts, get, colourAt,
+module.exports = { G65_FRAME, O, load, Face, icon, panel, blendPanel, maneuverPanel, fitName, bytes, laneRow, ccpArrow, maneuverName, laneIcons, roundabouts, get, colourAt,
     TURN, PRIMARY, SECONDARY_AT, ROW, LANE, OFFSET, RADIUS, LANE_RADIUS, OUTLINE, C, FILE, DIGEST };

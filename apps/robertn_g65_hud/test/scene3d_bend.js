@@ -628,8 +628,11 @@ assert.ok(!none.d.bend.split && none.d.scene.state.bend === 0);
     assert.strictEqual(plain.notes.filter((m) => /^3D scene bend /.test(m)).length, 0);
     assert.ok(/^3D scene bend drawn: /.test(drive(3000, live).notes.filter((m) => /^3D scene bend /.test(m))[0]));
 }
-const poseKeys = (run) => run.c.ops.filter((e) => e.o && e.o.op === 'animate' && e.o.ref === run.d.scene.poseVal.ref)
-    .map((e) => ({ t: e.t, keys: e.o.keys.split(' ').map((k) => { const [ms, v] = k.split(':'); return [+ms].concat(v.split(',').map(Number)); }) }));
+// What moves or sets the pose; what only ends an animation where it ended is left out.
+const posed = (c, d) => c.ops.filter((e, i) => e.o && e.o.ref === d.scene.poseVal.ref && !e.o.type && e.o.op !== 'stop' &&
+    !(e.o.op === 'value' && c.ops[i + 1] && c.ops[i + 1].o && c.ops[i + 1].o.op === 'stop' && c.ops[i + 1].o.ref === e.o.ref));
+const poseKeys = (run) => posed(run.c, run.d)
+    .map((e) => ({ t: e.t, keys: preview.keysOf(e.o).split(' ').map((k) => { const [ms, v] = k.split(':'); return [+ms].concat(v.split(',').map(Number)); }) }));
 assert.ok(poseKeys(none).every((a) => a.keys.every((k) => k[4] === 0)), 'straight: bend 0 in every key');
 // A left bend arriving at 2 s, gone (invalid) at 6 s.
 const shapeAt = (t) => (t >= 2000 && t < 6000 ? { k: 0.006, c: 0, heading: 0.03, length: 90, at: t } : null);
@@ -677,7 +680,7 @@ const bentRun = drive(12000, shapeAt);
     // layers, parts, links and visibility (the bend moves vertices only;
     // the road's rows are more, in the same parts).
     const roads = new Set(Array.from(d.scene.roadLayers.values()).map((l) => l.ref));
-    const kinds = (run) => run.c.ops.filter((e) => e.o && ['layer', 'part', 'canvas', 'value', 'link', 'bind', 'set', 'part_set', 'drop'].includes(e.o.op) &&
+    const kinds = (run) => run.c.ops.filter((e) => e.o && ['layer', 'part', 'canvas', 'value', 'link', 'bind', 'set', 'part_set', 'drop'].includes(e.o.op) && !(e.o.op === 'value' && !e.o.type) &&
         !(e.o.op === 'part_set' && roads.has(e.o.ref))).map((e) => JSON.stringify(e.o));
     assert.deepStrictEqual(kinds(bentRun), kinds(drive(12000, null)), 'same scene objects and visibility');
 }
@@ -692,7 +695,7 @@ const bentRun = drive(12000, shapeAt);
     for (; now <= 4000; now += 50) d.frame(Object.assign({}, base, { stamp: now, geometry: g(), bendRoad: true }), now);
     assert.ok(d.scene.state.bend > 0.009);
     // The setting switched off while bent: straight at once; on again: it eases in from straight.
-    const pk = () => c.ops.filter((e) => e.o && e.o.op === 'animate' && e.o.ref === d.scene.poseVal.ref).pop().o.keys;
+    const pk = () => preview.keysOf(c.ops.filter((e) => e.o && ['animate', 'value'].includes(e.o.op) && e.o.ref === d.scene.poseVal.ref).pop().o);
     d.frame(Object.assign({}, base, { stamp: now, geometry: g() }), now);
     assert.ok(d.scene.state.bend === 0 && pk().split(' ').every((k) => +k.split(',')[3] === 0), 'off: straight');
     now += 50;
@@ -701,19 +704,19 @@ const bentRun = drive(12000, shapeAt);
     for (const end = now + 4000; now <= end; now += 50) d.frame(Object.assign({}, base, { stamp: now, geometry: g(), bendRoad: true }), now);
     assert.ok(d.scene.state.bend > 0.009);
     // The road withdrawn: it fades out as it was (no move during the fade).
-    const poses = () => c.ops.filter((e) => e.o && e.o.op === 'animate' && e.o.ref === d.scene.poseVal.ref);
+    const poses = () => posed(c, d);
     let n = poses().length;
     for (const end = now + 3000; now <= end; now += 50) d.frame(Object.assign({}, base, { road: null, stamp: now, geometry: g(), bendRoad: true }), now);
     assert.deepStrictEqual([d.type, poses().length], ['EMPTY', n]);
     // Back, without a shape: it starts straight, at once.
     d.frame(Object.assign({}, base, { stamp: now, bendRoad: true }), now);
     assert.deepStrictEqual([d.type, d.scene.state.bend, d.bend.k, d.bend.split], ['DYNAMIC', 0, 0, false]);
-    assert.ok(poses().length > n && poses().slice(n).every((e) => e.o.keys.split(' ').every((k) => +k.split(',')[3] === 0)));
+    assert.ok(poses().length > n && poses().slice(n).every((e) => preview.keysOf(e.o).split(' ').every((k) => +k.split(',')[3] === 0)));
     // The generic road (scene.pose) is straight too.
     d.scene.bend(0.01, 0, now);
     d.scene.pose([0, 0, 0], 0);
     assert.strictEqual(d.scene.state.bend, 0);
-    assert.strictEqual(poses().pop().o.keys, '0:0,0,0,0');
+    assert.strictEqual(preview.keysOf(poses().pop().o), '0:0,0,0,0');
     // Not drawing: all dropped; built again straight.
     now += 50;
     d.frame(Object.assign({}, base, { active: false }), now);

@@ -107,8 +107,8 @@ let op = last(at, L().rga.ref, 'u_Opacity', 2);
 assert(op && /:0\.5$/.test(op.keys), 'RGA fades in to 0.5: ' + (op && op.keys));
 at = c.ops.length;
 frame({ emergency: 'NONE' });
-op = last(at, L().rga.ref, 'u_Opacity', 2);
-assert(op && op.keys === '0:0', 'RGA gone');
+// (its own opacity is 0: ending the animations leaves it there)
+assert.strictEqual(ops(at).filter((o) => o.ref === L().rga.ref && o.op === 'stop').length, 2, 'RGA gone');
 
 // LCW band on the left with its rabbit; gone with the warning.
 at = c.ops.length;

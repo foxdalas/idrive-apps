@@ -217,10 +217,22 @@ var hudUid = process.getuid(), hudApp = 'var/opt/public/oap/oap_12201/data/apps/
 var hudFile = 'var/opt/public/oap/oap_' + hudUid + '/data/robertn_g65_hud.log';
 var hudAt = '2026-12-22T16:04:12.250Z HUD 0.1.4 ';
 mk(hudApp, JSON.stringify({userId: hudUid}));
+/* Every event the G65 HUD app may export passes: from its own list. */
+var hudCodes = [];
+(function () {
+    var src = fs.readFileSync(path.join(__dirname, '../../../../apps/robertn_g65_hud/package/javascript/hud_log.js'), 'utf8');
+    var allowed = new Function('return ' + /const ALLOWED = (\{[^}]*\});/.exec(src)[1])();
+    Object.keys(allowed).forEach(function (type) {
+        (type === 'layer' ? ['turn', 'lanes', 'context', 'marker'] : [type]).forEach(function (t) {
+            allowed[type].split(' ').forEach(function (c) { hudCodes.push(hudAt + t + '.' + c + '\n'); });
+        });
+    });
+})();
 mk(hudFile + '.1', hudAt + 'wait.roadbook\n');
 mk(hudFile, hudAt + 'turn.shown\n' + hudAt + 'mode.secretstreet\n' + hudAt + 'turn.shown extra\n' +
     '2026-12-22T16:04:13.000Z SDK_WARN ' + SECRETS.join(' ') + '\n' + hudAt + 'road.expired\n' +
-    hudAt + 'road.reduced\n' + hudAt + 'road.private\n' + hudAt + 'road.stale\n');
+    hudAt + 'road.reduced\n' + hudAt + 'road.private\n' + hudAt + 'road.stale\n' + hudAt + 'scene.secretstreet\n' +
+    hudCodes.join(''));
 mk('usr/bin/carplay.woc-patch.json', '{"patched":true,"proven":true,"trial":false,"ino":5,"size":3484912,"mtime":1794170822000}\n');
 mk('usr/bin/aapd.woc-patch.json', '{"patched":false,"proven":true,"ino":6,"size":7367952,"mtime":1794170823000}\n');
 /* boot recovery's state with its log, and the services' last shutdown marks */
@@ -316,7 +328,7 @@ assert.strictEqual(get('aa-boot-recovery.json'), fs.readFileSync(path.join(U, 'v
 assert.strictEqual(get('hud-coding.txt'), 'kombi_hud with_hud\nhud_res high_3\n');
 if (hudUid > 0) {
     assert.strictEqual(get('g65-hud.log'), hudAt + 'wait.roadbook\n' + hudAt + 'turn.shown\n' + hudAt + 'road.expired\n' +
-        hudAt + 'road.reduced\n' + hudAt + 'road.stale\n');
+        hudAt + 'road.reduced\n' + hudAt + 'road.stale\n' + hudCodes.join(''));
     console.log('ok   only timestamped HUD display events from this app, including the previous rotation');
 }
 fs.unlinkSync(path.join(U, hudFile + '.1'));

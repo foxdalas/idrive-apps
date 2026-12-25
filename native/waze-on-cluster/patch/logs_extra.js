@@ -513,13 +513,23 @@ function hudEvents() {
     if (!app || !Number.isSafeInteger(app.userId) || app.userId < 1) return null;
     var file = root + '/oap_' + app.userId + '/data/robertn_g65_hud.log';
     var events = [], header = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z HUD \d{1,3}\.\d{1,3}\.\d{1,3} /;
+    /* The app's own list (package/javascript/hud_log.js ALLOWED): the test
+     * compares the two. */
     var codes = {
         app: 'start ready stop disabled unsupported failed',
         renderer: 'ready unsupported disconnected refused',
+        grant: 'under-250ms under-1s at-least-1s',
         slot: 'idle waiting acquiring parked shown suspended blocked failed loading',
-        wait: 'roadbook popup list unknown occupied quiet',
+        wait: 'roadbook popup list unknown occupied quiet refused',
         mode: 'off connecting unsupported waiting-hud hud-off hud-mode waiting-alerts warning no-fix no-turn no-marker vehicle busy error context turn marker',
-        road: 'expired stale timing geometry down hidden reduced warning invalid'
+        phase: 'none preannouncement announcement high-guiding high-guiding-detail passed',
+        view: 'highway preview maneuver fixed',
+        guide: 'gs0 gs1 gs2 gs31 gs32 single first middle last pedestrian-zone restricted-area',
+        panel: 'single section inside tunnel border tollgate cleared',
+        junction: 'shown cleared',
+        bend: 'shown cleared',
+        road: 'expired stale timing geometry down hidden reduced warning invalid',
+        scene: 'built shown lapsed answered dropped refused error'
     };
     ['.1', ''].forEach(function (suffix) {
         var text = regular(file + suffix, 512 * 1024, app.userId);

@@ -7,6 +7,10 @@ card. Wait for the clock if it is busy and allow a fresh attempt on
 the next route. Fit both manoeuvres and their lanes to a host's
 available height without counting transparent padding.
 
+The exported log holds all of the G65 HUD app's display events again: the
+3D scene's (made, shown, lapsed, refused), the manoeuvre's phases, camera
+views, panels and how long the HUD was held were left out.
+
 ## 0.21.1
 
 Android Auto's map shows on the cluster and the HUD again when the phone is

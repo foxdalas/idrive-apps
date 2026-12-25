@@ -18,8 +18,8 @@ const GAPS = {
     'icon.yaw': 'icon: no yaw rate or steering angle this drive has proven yet (turning030.js); the icon stays level until one is',
     'acc.distanceBars': 'acc: no bars-triggered flag in 030',
     'acc.hoo': 'acc: hands-off (HOO/CP60) state only approximate from SichtAbsicht',
-    'rabbit.heading': 'rabbits: SichtAbsicht gives no object heading; rabbits face along the lane',
-    'rabbit.class': 'rabbits: 030 has no pedestrian, animal, K-car, tuk-tuk or SUV class',
+    'rabbit.heading': 'rabbits: SichtAbsicht gives no object heading (ObjectListSuAAR may: only recorded); rabbits face along the lane',
+    'rabbit.class': 'rabbits: SichtAbsicht has no pedestrian, animal, K-car, tuk-tuk or SUV class (ObjectListSuAAR has pedestrians: only recorded)',
     'rabbit.roles': 'rabbits: 030 names no ACC auxiliary target; that role stays empty',
     'rabbit.ids': 'rabbits: 030 does not say that the lane-guiding and lane change warning object IDs are SichtAbsicht\'s; each rabbit shows only while its ID is proven on the drive, logged as "3D scene ids"',
     'rabbit.target': 'rabbits: 030 has no ACC main-target id; the main target is the object SichtAbsicht marks FOLLOWING',
@@ -32,7 +32,7 @@ const GAPS = {
     'alc.target': 'alc: no lane-change target object or progression in 030; the big arrow stays on the next lane centre 20 m ahead',
     'street.distance': 'road: the ego position in its lane segment is unknown (Coordinate has no scale), so the distance to the next street type counts from the ego segment start',
     'lcw.nonAcute': 'lcw: the non-acute lane change warning has no G65 counterpart; not drawn',
-    'stopline': 'stop line and UCC: no stop line or traffic-light phase in 030'
+    'stopline': 'stop line and UCC: no stop line in 030; the codes of the traffic lights the camera sees are not known yet: only recorded'
 };
 class Gaps {
     constructor(log) {

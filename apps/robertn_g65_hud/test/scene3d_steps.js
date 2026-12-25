@@ -263,4 +263,29 @@ const sent = (c) => c.ops.map((e) => JSON.stringify([e.o, e.bin, e.b]));
     r.d.warm();
     assert.strictEqual(r.queue.length, 0, 'stays off');
 }
+// The lighter drawing under test switched on and off: the scene is made
+// again with it, nothing of the old one left, once a switch.
+{
+    const canvases = (r, from) => r.c.ops.slice(from).filter((e) => e.o && e.o.op === 'canvas').map((e) => [e.o.resolve, e.o.rest_ms, e.o.light]);
+    for (const caps of [1, undefined]) {
+        const r = rig();
+        r.c.caps = Object.assign({}, r.c.caps, { canvas_light: caps });
+        r.d.frame(base, 0); r.all(); r.d.frame(base, 50);
+        assert.deepStrictEqual(canvases(r, 0), [[undefined, undefined, undefined], [undefined, undefined, undefined]], 'as before');
+        const before = r.left(), at = r.c.ops.length, light = Object.assign({}, base, { light: true });
+        r.d.frame(light, 100); r.all(); r.d.frame(light, 150); r.d.frame(light, 200);
+        assert(r.d.built && !r.d.off);
+        const on = caps ? ['filter', 1000, undefined] : [undefined, undefined, undefined];
+        assert.deepStrictEqual(canvases(r, at), [on, on]);
+        assert.strictEqual(r.warn.filter((w) => /canvas_light/.test(w)).length, caps ? 0 : 1);
+        for (const ref of r.left()) assert(!before.has(ref), 'of the old scene: ' + ref);
+        const back = r.c.ops.length;
+        r.d.frame(base, 250);
+        r.turn(); r.d.frame(light, 300);   // switched again part way
+        r.all(); r.d.frame(light, 350);
+        assert.deepStrictEqual(canvases(r, back).slice(-2), [on, on]);
+        assert.strictEqual(r.left().size, before.size, 'one scene');
+        assert.deepStrictEqual(r.events.filter((e) => /light|full/.test(e)), ['scene.light', 'scene.full', 'scene.light']);
+    }
+}
 console.log('scene3d_steps: ok');

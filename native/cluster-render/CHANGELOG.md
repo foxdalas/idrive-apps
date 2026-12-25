@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+Experimental, off unless an app asks: a canvas can choose the lighter way
+to be drawn for itself. `resolve` `filter` averages its four samples with
+one filtered read instead of four, and `rest_ms` lets it rest while
+nothing in it moves; until now both were settings of the whole service in
+cluster-render.conf. The hello says `canvas_light` 1. The standalone HUD
+uses them for a test the driver switches on, to compare the picture on the
+windshield. Not yet tried on a car.
+
 ## 0.11.13
 
 Layers and mesh parts with the same shaders share one compiled program, and

@@ -161,6 +161,20 @@ anything else on the HUD.
 
 The faces and icons are in `hud/dock030.bin`, baked by `tools/bake-dock.py`.
 
+## Lighter drawing (test)
+
+A switch on the classic settings list, off at every start. The 3D road is
+drawn at four samples a pixel in two pictures of 800 x 240, sixty times a
+second. With the switch on, each picture's samples are averaged by one
+filtered read instead of four, and a picture in which nothing has moved for
+a second is not drawn again until something changes. It should look the
+same (an edge may differ by one step of 255). The display says nothing of
+its load, so the test is by eye: with the road shown, switch it on and off,
+look at the edges of the lines and cars, then stand still and drive off and
+see that nothing hangs. The scene is made again at each switch, so the
+road is away for about two seconds. The HUD log says `scene.light` or `scene.full`. Needs Cluster renderer 0.11.14; with
+an older one nothing changes.
+
 ## Hide BMW speed (test)
 
 A test, not a feature. The setting is off whenever the app starts and is
@@ -369,11 +383,13 @@ offsets or names are read into a record.
 | 5 | RoadOutputAssistedDrivingView, every 30 s and when it changes | `seconds`, `available`, availability changes to offered and to not offered, `subscription`, arrivals of roadSegmentUpdate and of egoVehiclePositionUpdate |
 | 6 | Map curvature, every 60 s, for MapApiLinksSD (source 0) and MapApiLinksSDLow (1), `linksFrame.linkAttributes.curvatureOnLinkPool` | `source`, `seconds`, `available`, `subscription`, `frames`, the last event and extended qualifier, the largest pool and refs array, values looked at, negative, zero, positive; values by size below 1e-4, 3e-4, 1e-3, 3e-3, 1e-2 and from 1e-2 1/m; not numbers; smallest and largest in 1e-6 1/m (clamped to ±99999) |
 | 7 | The speed limit the car's sign recognition displays (TrafficSignDisplayControl `displaySpeedLimitAndNoPassingRestriction`), when it changes (2 s apart at least) and every 60 s | `seconds`, `available`, `subscription`, `arrivals`, `changes`, `displaySpeedLimit`, unit (0 km/h, 1 mph, 2 not available), `invalidFlag` |
-| 8 | The recorder's version and what the icon's tilt has made of the raw yaw rate and steering angle, at the start, every minute and when either is proven or lost | `version` (6; 5 had no source 4 and 5 in type 9; 4 no source 3 in type 9, no `yawRaw` to `steering` in type 1 and nothing after `version` here; 3 no fields after `speed` in type 9); `source` (1 YawSpeedVehicle, 2 YawRateProvision), `proven` (0 no, 1 by the lane, 2 by GNSS, 3 by both), `still` (the raw value while the car stands); then the fit to the lane and the fit to GNSS, each: slope in 1e-6 deg/s a unit, zero in the raw unit, r² × 100, samples of left turns, straight on and right turns; then `steering` (1 degrees, 57 radians, negative: right is positive, 0 not proven), its gain for 1/m, r² × 100 and samples; `interval` of the yaw messages in ms. 999999 or -1: none |
+| 8 | The recorder's version and what the icon's tilt has made of the raw yaw rate and steering angle, at the start, every minute and when either is proven or lost | `version` (7; 6 had no source 6 and 7 in type 9; 5 no source 4 and 5; 4 no source 3 in type 9, no `yawRaw` to `steering` in type 1 and nothing after `version` here; 3 no fields after `speed` in type 9); `source` (1 YawSpeedVehicle, 2 YawRateProvision), `proven` (0 no, 1 by the lane, 2 by GNSS, 3 by both), `still` (the raw value while the car stands); then the fit to the lane and the fit to GNSS, each: slope in 1e-6 deg/s a unit, zero in the raw unit, r² × 100, samples of left turns, straight on and right turns; then `steering` (1 degrees, 57 radians, negative: right is positive, 0 not proven), its gain for 1/m, r² × 100 and samples; `interval` of the yaw messages in ms. 999999 or -1: none |
 | 9 | The road clothoid as sent, in turn with type 1: RoadModel's ego lane, first segment (source 1), and LaneBoundaries' front entries, first segment, the filled ones in turn (source 2). Only while a mask is not all ones (255) | `source`, `entry`, `model` (numSegments, or modelQualifier), `flags` (invalidFlags, or laneBoundaryInvalidFlags), `baseFlags` (invalid_flags, or the base's), `parameterFlags` (-1 for RoadModel), `pointFlags` of the start point; `curvature` in 1e-6, `change` in 1e-8, `angle` in 1e-4, `length` in 0.1, start point `x` and `y` in 0.01 of the unit sent; `yaw`, `yawUnit`, `speed` as in type 1. 999999: no number there. Then, for LaneBoundaries: `lineType`, the entry's `typeInfo.type` (0 unknown, 1 dashed, 2 solid, 3 dotted, 4 road edge, 5 to 8 double and multiple lines, 9 kerb, 10 snow edge, 11 structure, 255 not filled), `legacyType`, LaneBoundariesLegacy's own type of the ego's left or right line, `dash`, the length of a dash in 0.1 m; and SichtAbsicht's `lanes` and how many of them are `available`; `status`, the entry's `statusMeasurement` (0 to 3 measured, 4 and 5 predicted, 255 not filled), and `odds`, its existence probability × 1000 plus its type's: 0 to 100 for 0 to 1, 101 to 200 for above 1 to 100, 999 none. -1: not there |
 | 9, source 3 | The car ahead as the car's sensors have it (`de.bmw.dass.GapVehicleAhead`), raw, once a second while anything arrives, else every 30 s and when the offer changes | `source` (3), `offer` (ten times `available`, plus `subscription` for its three events: 1, or 2 when one failed), arrivals of GapVehicleDrivingAhead, DataFrontVehicle and DataFrontVehicleExtended; `gapQualifier`, `measured`, `gap`, `vehicle`; `eventQualifier`, `extendedQualifier`, `gapX`, `gapY`, `speedX`, `speedY`; `changes` of the object followed; `object` (3 car, 4 truck, bus or van, 1 and 2 two-wheelers, 0 pedestrian), `moves`, `width`; `age` of DataFrontVehicle in ms; the car SichtAbsicht shows ahead, `sceneX` in 0.1 m and `sceneY` in 0.01 m from the ego (-1 none, -2 no road view); `speed` as in type 1 |
 | 9, source 4 | The turn this HUD shows, to play a drive back with: at once when it changes, every 2 s while there is one, every 30 s without. No street name | `source` (4), `state` (0 none, 1 a turn, 2 the route being worked out, 3 again), `step` counting the turns, `kind` and `dir` (their places in `KINDS` and `DIRS`), `metres` to it, `phase` (`PHASES`), `exit`, `exitAngle` in degrees (999 none), `side` (0 left, 1 right); the turn after it, `thenKind`, `thenDir`, `gap` in metres; `lanes` in the row, `recommended`, `own`, `bar` in percent, and `lane1` to `lane6`: the direction to follow × 10 plus one other of the lane (0 to 8 as `DIRS`, 9 none), + 100 highlighted, + 200 closed |
 | 9, source 5 | What the app costs the head unit (`load030.js`), once a minute. Without the recording nothing of it is measured | `source` (5), `seconds`, `ticks` and those with a `road`, `cpu` of the process in thousandths of a core; a tick's `mean` in µs, ticks of 5, 20 and 50 ms or more, the longest in 0.1 ms; its four parts (sources and decision, turn and lanes, 3D scene, rest), each its mean in µs, then each its longest in 0.1 ms; the timer's worst lateness in ms and how often it was 25 ms or more; bytes a second to the renderer; resident memory and heap in MB |
+| 9, source 6 | One object of the list the car's assistance works with (`de.bmw.dass.pad.communication.ObjectListSuAAR`), raw, twice a second while the list arrives: in turn a pedestrian or bicycle, one SichtAbsicht has too, and any. A list faster than 30 a second is dropped | `source` (6), `offer` as source 3's, `quality` (1000 × the event qualifier + the extended one), `arrivals` of the list, `objects` in it; `kind` (0 car, 1 truck, 2 motorcycle, 3 other vehicle, 4 bicycle, 5 pedestrian, 6 stationary, 7 unknown) and `sure`, its probability; `exists`; `x`, `y`, `heading`, `reference` point (8 centre); `speedX`, `speedY`; `length`, `width`, `height`; `moves` (10 × the movement status + the direction: 1 oncoming, 2 crossing, 3 the same way); `lane` (3 ego, 2 left, 4 right); `same`, `sceneX`, `sceneY`: SichtAbsicht's metres (0.1 m, 0.01 m) for the object of the same ID (1), for its car ahead beside the nearest one in the ego lane (2), or none (0; -1 no road view); `speed` as in type 1. 999999: no number |
+| 9, source 7 | A traffic light as the front camera reports it (`de.bmw.environmentalmodel.TrafficLightRecognitionFrontCameraLegacy`), raw: each change of one, and the newest once a second | `source` (7), `offer`, `arrivals`, `changes`, `light` (numbered as they were first seen; -1 the camera reports none), `x`, `y`, `z`, `status`, `arrow`, `direction`, `colour`, `quality`, `held` (0.1 s in this state), `known` lights, `speed` as in type 1 |
 
 `available`: 0 nothing heard yet, 1 offered, 2 not offered (the binding's
 availability callback). `subscription`: 0 not made yet, 1 made and no
@@ -435,6 +451,11 @@ Notes on what each can and cannot tell:
   sends it, whether only with ACC on, and the scale and zero of its
   numbers. The offline tools fit `sceneX` against `gapX` and count the
   seconds it had a car while the road view was withheld.
+- **Type 9, sources 6 and 7.** Whether this car sends either is not known,
+  and the catalogue gives no scale, reference or code for them. Where an
+  object is SichtAbsicht's too, its raw `x` beside the metres gives the
+  scale; the colours of a light follow from when the car stood and went.
+  A person is a class, a place beside the car and a size, nothing more.
 - **Type 7.** Recorded only. The Speed row reads the same field by its own,
   stricter rules (`dockdata030.js`), whether or not this records. Which raw values mean "no limit" is
   not established.
@@ -505,7 +526,8 @@ once per run as `3D scene 030 gap: …`:
   lines come from the camera ("The painted lines" below), their bend from
   its lane clothoid ("The bend of the road").
 - Objects have no heading, height or G65 class beyond car, van, truck,
-  bus, motorbike and bicycle. The G65 ACC auxiliary target has no 030
+  bus, motorbike and bicycle; pedestrians are only recorded (type 9,
+  source 6), as are traffic lights (source 7). The G65 ACC auxiliary target has no 030
   source.
 - No CP60 style and no next-left/right lane states.
 - The lane change arrow knows no target car or progress: it points at the

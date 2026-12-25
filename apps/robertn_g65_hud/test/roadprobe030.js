@@ -18,7 +18,8 @@ const probe = new Geometry({ now: () => now, watch: (name, inst, fields, reset, 
 assert.deepStrictEqual(watches.map((w) => w.name.split('.').pop()), ['RoadOutputAssistedDrivingView', 'DAADataServer',
     'LaneBoundaries', 'LaneBoundariesLegacy', 'LaneBoundariesLegacy2',
     // the recording's second part (test/roadrecord030.js)
-    'MapApiLinksSD', 'MapApiLinksSDLow', 'TrafficSignDisplayControl', 'GapVehicleAhead']);
+    'MapApiLinksSD', 'MapApiLinksSDLow', 'TrafficSignDisplayControl', 'GapVehicleAhead', 'ObjectListSuAAR',
+    'TrafficLightRecognitionFrontCameraLegacy']);
 assert.ok(watches.every((w) => w.inst === '1' && typeof w.up === 'function'));
 assert.deepStrictEqual(Object.keys(watches[0].fields), ['roadSegmentUpdate', 'egoVehiclePositionUpdate']);
 

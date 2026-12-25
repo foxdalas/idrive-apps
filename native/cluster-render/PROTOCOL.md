@@ -1052,6 +1052,8 @@ it never reads a picture not drawn yet.
 | `sampling`, `wrap`, `wrap_u`, `wrap_v`, `anisotropy` | `nearest`, `clamp`, 1 | as an asset's, without mipmaps |
 | `samples` | 1 | 4: drawn with 2x2 samples a pixel ([below](#canvas-samples)); to a service whose hello has `canvas_samples` 4 |
 | `share` | — | the `ref` of a canvas of the client's made before it, drawn in that one's buffers ([below](#canvas-passes)); to a service whose hello has `canvas_share` 1 |
+| `resolve` | — | how its 4 samples are averaged ([below](#canvas-samples)): `filter`, the cheaper copy, or `fetch`, as `canvas_resolve` in cluster-render.conf says; iDrive 7, to a service whose hello has `canvas_light` 1 |
+| `rest_ms` | 0 | 1-60000: rests this long after its last animation, whatever `canvas_rest_ms` says (0: as that says); to a service whose hello has `canvas_light` 1 |
 
 - **Drawn** by the display's renderer, in passes of the canvas's own,
   before the target's own passes and after those of the canvases made
@@ -1066,7 +1068,7 @@ it never reads a picture not drawn yet.
   screen samples it, directly or through layers drawn in other canvases;
   the rest of the time the display skips it, keeping its last picture.
 - **At rest** (experimental, off by default: `canvas_rest_ms` 0 in
-  cluster-render.conf, and every canvas without `once` is drawn every
+  cluster-render.conf and no `rest_ms` of the canvas's own, and every canvas without `once` is drawn every
   frame; what follows is with it above 0)**:** a canvas without `once`
   shows at every frame what its
   layers are then, animations included, and the service has the display

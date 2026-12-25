@@ -1640,8 +1640,8 @@ private:
     bool make_copy(Surface &sf, const CanvasSpec &c)
     {
         /* 4 samples: four exact reads a pixel, or one filtered
-         * (canvas_resolve; canvas_copy.h) */
-        const bool filter = sf.scale != 1 && gpu_.resolve_filtered();
+         * (canvas_resolve, or the canvas's own; canvas_copy.h) */
+        const bool filter = sf.scale != 1 && (gpu_.resolve_filtered() || c.filtered);
         ramses::Effect *&made = sf.scale == 1 ? copy_fx_ : filter ? copy4_filter_fx_ : copy4_fx_;
         if (!made) {
             ramses::EffectDescription d;

@@ -55,6 +55,8 @@ class Scene3D {
         this.adapter = new Adapter(client, this.log);
         this.state = { wscale: WSCALE.DEFAULT.concat([0]), camState: 'DEFAULT', camera: camera.params(camera.STATES.DEFAULT), pose: [0, 0, 0], brightness: 0, scene: 'EMPTY',
             colorize: [0, 0, 0], mask: 'NO_MASK', road: null, roadFading: 'dynamic', vignette: 1, maskAll: 0, screenMask: SETTINGS.screenMask.visible };
+        // Its canvases drawn the lighter way (a test): taken when made.
+        this.light = false;
         this.built = false;
         // Being made: some of it is on the renderer.
         this.partial = false;
@@ -155,8 +157,8 @@ class Scene3D {
         this.dash = { phase: 0, rate: 0, speed: 0, period: null, sent: null };
         // The G65 driving frame (PROTOCOL.md "Canvas passes"): R the road,
         // D what drives over it, in R's buffers.
-        this.canvasR = a.canvas({ w: 800, h: 240, depth: 1, clear: '0 0 0 1', samples: 4 });
-        this.canvasD = a.canvas({ w: 800, h: 240, depth: 1, clear: '0 0 0 0', samples: 4, share: this.canvasR });
+        this.canvasR = a.canvas({ w: 800, h: 240, depth: 1, clear: '0 0 0 1', samples: 4, light: this.light });
+        this.canvasD = a.canvas({ w: 800, h: 240, depth: 1, clear: '0 0 0 0', samples: 4, share: this.canvasR, light: this.light });
         this.roadLayers = new Map();
         this.textures = new Map();
         this._buildComposites();

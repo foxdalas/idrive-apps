@@ -34,14 +34,17 @@
 //     sensors have it, raw, beside the one SichtAbsicht shows (the types
 //     end at 9: the renderer takes no other). With source 4 (TURN), the
 //     turn this HUD shows, no street in it, and with source 5 (LOAD),
-//     what this app costs the head unit (load030.js)
+//     what this app costs the head unit (load030.js), with source 6
+//     (OBJECT), one object of ObjectListSuAAR, people and bicycles first,
+//     and with source 7 (LIGHT), a traffic light the camera reports
+// 7: sources 6 and 7 of type 9.
 // 6: sources 4 and 5 of type 9.
 // 5: source 3 of type 9, the last three of type 1, all of type 8 after
 // the version.
 // 4: the last five of type 9. 3: type 9; whole-millisecond ages in type 1 (the app's clock has
 // fractions, and the renderer drops a record with one).
 const { typeCode } = require('./lines030');
-const VERSION = 6;
+const VERSION = 7;
 const GEO_MS = 150, GEO_FIELDS = 24, GEO_BYTES = 128;
 // A left and a right sample this close together are one cycle's (the
 // source sends about every 59 ms); one pair is recorded every PAIR_MS,
@@ -104,6 +107,24 @@ const TURN = { name: 'turn shown', fields: ['source', 'state', 'step', 'kind', '
 // often it was 25 ms or more; bytes a second to the renderer; MB of memory.
 const LOAD = { name: 'load', fields: ['source', 'seconds', 'ticks', 'road', 'cpu', 'mean', 'over5', 'over20', 'over50', 'worst',
     'decide', 'turn', 'scene', 'rest', 'decideWorst', 'turnWorst', 'sceneWorst', 'restWorst', 'late', 'lates', 'sent', 'rss', 'heap'] };
+// Type 9 with source 6: one object of the car's list (ObjectListSuAAR), raw
+// but for its class. offer as FRONT's; quality: 1000 times the event
+// qualifier plus the extended one; arrivals of the list since the last
+// record; objects in it. kind: the class with the highest probability (0 car,
+// 1 truck, 2 motorcycle, 3 other vehicle, 4 bicycle, 5 pedestrian,
+// 6 stationary, 7 unknown), sure: that probability. moves: ten times the
+// movement status plus the direction. same: 1, SichtAbsicht has an object of
+// the same ID and sceneX (dm), sceneY (cm) are that one's; 2, it does not,
+// this is the nearest in the ego lane and they are the car ahead's; 0,
+// neither; -1, SichtAbsicht shows no road. Its ID stays unread otherwise.
+const OBJECT = { name: 'road user', fields: ['source', 'offer', 'quality', 'arrivals', 'objects', 'kind', 'sure', 'exists', 'x', 'y', 'heading',
+    'reference', 'speedX', 'speedY', 'length', 'width', 'height', 'moves', 'lane', 'same', 'sceneX', 'sceneY', 'speed'] };
+// Type 9 with source 7: one traffic light as the camera reports it, raw (the
+// catalogue names none of its codes). light: the first seen is 0, the next
+// 1; -1: the camera reports none. held: how long it has been in this state,
+// in 0.1 s; known: the lights seen since the start of the feed.
+const LIGHT = { name: 'traffic light', fields: ['source', 'offer', 'arrivals', 'changes', 'light', 'x', 'y', 'z', 'status', 'arrow', 'direction',
+    'colour', 'quality', 'held', 'known', 'speed'] };
 // available: 0 nothing heard yet, 1 offered, 2 not offered.
 // subscription: 0 not made yet, 1 made and no call threw (the binding
 // reports no acknowledgement beyond that), 2 the first event's subscribe
@@ -114,7 +135,9 @@ const IFACE = {
     road: 'de.bmw.dass.pad.communication.RoadOutputAssistedDrivingView',
     maps: ['de.bmw.infotainment.navigation.foresight.MapApiLinksSD', 'de.bmw.infotainment.navigation.foresight.MapApiLinksSDLow'],
     sign: 'de.bmw.dass.driverassistanceapplications.TrafficSignDisplayControl',
-    front: 'de.bmw.dass.GapVehicleAhead'
+    front: 'de.bmw.dass.GapVehicleAhead',
+    objects: 'de.bmw.dass.pad.communication.ObjectListSuAAR',
+    lights: 'de.bmw.environmentalmodel.TrafficLightRecognitionFrontCameraLegacy'
 };
 const EVENT = {
     legacy: ['LaneMarkingEGOLeftHandGeometry', 'LaneMarkingEGORightHandGeometry'],
@@ -122,7 +145,9 @@ const EVENT = {
     road: ['roadSegmentUpdate', 'egoVehiclePositionUpdate'],
     map: 'linksFrame',
     sign: 'displaySpeedLimitAndNoPassingRestriction',
-    front: ['GapVehicleDrivingAhead', 'DataFrontVehicle', 'DataFrontVehicleExtended']
+    front: ['GapVehicleDrivingAhead', 'DataFrontVehicle', 'DataFrontVehicleExtended'],
+    objects: 'suAARObjectList',
+    lights: 'RecognitionTrafficLightCamera'
 };
 const ENUMS = {
     EVENT_DATA_AVAILABLE: 0, EVENT_DATA_AVAILABLE_REDUCED: 1, EVENT_DATA_NOT_AVAILABLE: 2,
@@ -614,6 +639,166 @@ class FrontVehicle {
     }
 }
 
+// 9, source 6. The objects around the car as its assistance sees them, with
+// people and bicycles, which SichtAbsicht leaves out. Recorded only, to find
+// the scales (none is in the catalogue) and whether this car sends it.
+// A message can hold 50 objects and come many times a second: one is only
+// looked at when a record is due, and a feed faster than OBJECT_RATE
+// messages in OBJECT_RATE_MS is dropped for the rest of the recording.
+const OBJECT_MS = 500, OBJECT_FRESH_MS = 1000, OBJECT_RATE = 300, OBJECT_RATE_MS = 10000;
+const CLASSES = ['classCar', 'classTruck', 'classMotorcycle', 'classOtherVehicle', 'classBicycle', 'classPedestrian', 'classStationary', 'classUnknown'];
+const OBJECT_ENUMS = {
+    reference: ['FRONTLEFT', 'FRONTMIDDLE', 'FRONTRIGHT', 'SIDEMIDDLERIGHT', 'REARRIGHT', 'REARMIDDLE', 'REARLEFT', 'SIDEMIDDLELEFT', 'CENTER']
+        .map((n) => 'KOBJECTREFERENCEPOINT_' + n),
+    status: ['UNKNOWN', 'STANDSTILL_SINCE_DETECTION', 'STOPPED', 'MOVING'],
+    direction: ['UNKNOWN', 'ONCOMING', 'CROSSING', 'MOVING_SAME_DIRECTION'],
+    lane: ['UNKNOWN', 'NEXTLEFT', 'LEFT', 'EGO', 'RIGHT', 'NEXTRIGHT', 'NEXTLEFT_LEFT', 'LEFT_NEXTLEFT', 'LEFT_EGO', 'EGO_LEFT', 'NEXTRIGHT_RIGHT',
+        'RIGHT_NEXTRIGHT', 'RIGHT_EGO', 'EGO_RIGHT']
+};
+const listed = (what, x) => { const i = typeof x === 'string' ? OBJECT_ENUMS[what].indexOf(x) : x; return whole(i, 255); };
+const signed16 = (x) => (Number.isInteger(x) && x >= -32768 && x <= 32767 ? x : NO_VALUE);
+const cms = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(9999, Math.round(v * 100)) : -1);
+// offer: ten times `available`, plus `subscription` (0 to 2, 5, 6).
+const offered = (offer, subs, iface, event, dropped) => offer.state * 10 + (dropped ? 6 : subscription(subs, iface, [event]));
+class RoadObjects {
+    constructor(now, speed, subs) {
+        this.now = now;
+        this.speed = speed;
+        this.subs = subs;
+        this.offer = new Offer();
+        this.drop = null;        // set by the owner: ends the subscription
+        this.dropped = false;
+        this.arrivals = this.rate = 0;
+        this.rateAt = now();
+        this.last = this.view = null;
+        this.turn = 0;
+        this.sent = null;
+        this.sentAt = -Infinity;
+    }
+    take(v) {
+        if (this.dropped || !v || typeof v !== 'object') return;
+        const now = this.now();
+        this.arrivals++;
+        this.last = { at: now, v };
+        if (now < this.rateAt || now - this.rateAt >= OBJECT_RATE_MS) { this.rateAt = now; this.rate = 0; }
+        if (++this.rate <= OBJECT_RATE) return;
+        this.dropped = true;
+        this.last = null;
+        if (this.drop) this.drop();
+    }
+    lost() { this.last = null; }
+    scene(v) { this.view = { at: this.now(), v }; }
+    // [class, its probability].
+    static kind(o) {
+        const c = o.objectProperties && o.objectProperties.classification || {}, p = CLASSES.map((n) => whole(c[n], 255)), most = Math.max(...p);
+        return most > 0 ? [p.indexOf(most), most] : [-1, -1];
+    }
+    // SichtAbsicht's objects by ID, and its car ahead; null: no road shown.
+    _scene(now) {
+        const w = this.view, v = w && now >= w.at && now - w.at < OBJECT_FRESH_MS ? w.v : null, s = v && v.scene !== undefined ? v.scene : v;
+        if (!s || !(s.displayState === 1 || s.displayState === 'DISPLAY') || !s.egoVehicle || !Array.isArray(s.detectedObjects)) return null;
+        const y0 = Number.isFinite(s.egoVehicle.positionY) ? s.egoVehicle.positionY : 0, by = new Map();
+        const at = (o) => [Math.max(-9999, Math.min(9999, Math.round(o.positionX * 10))), Math.max(-9999, Math.min(9999, Math.round((o.positionY - y0) * 100)))];
+        let ahead = null;
+        for (const o of s.detectedObjects) {
+            if (!o || !Number.isFinite(o.positionX) || !Number.isFinite(o.positionY)) continue;
+            if (Number.isInteger(o.objectId)) by.set(o.objectId, at(o));
+            if (o.laneId === s.egoVehicle.laneId && o.positionX > 0 && (!ahead || o.positionX < ahead.positionX)) ahead = o;
+        }
+        return { by, ahead: ahead && at(ahead) };
+    }
+    // The next object to record: in turn someone on foot or on a bicycle,
+    // one SichtAbsicht shows too, and any; each of them in turn.
+    _pick(list, now) {
+        const scene = this._scene(now), all = list.map((o) => ({ o, kind: RoadObjects.kind(o), same: scene ? 0 : -1, at: null }));
+        if (scene) {
+            for (const a of all) if (scene.by.has(a.o.objectID)) { a.same = 1; a.at = scene.by.get(a.o.objectID); }
+            const x = (a) => (a.o.objectPosition || {}).x, ego = all.filter((a) => listed('lane', (a.o.objectPrediction || {}).laneAssignment) === 3 && x(a) > 0)
+                .sort((a, b) => x(a) - x(b))[0];
+            if (ego && !ego.same && scene.ahead) { ego.same = 2; ego.at = scene.ahead; }
+        }
+        const groups = [all.filter((a) => a.kind[0] === 4 || a.kind[0] === 5), all.filter((a) => a.same > 0), all];
+        const n = this.turn++, from = n % 3, group = groups[from].length ? groups[from] : groups.find((g) => g.length);
+        return group ? group[Math.floor(n / 3) % group.length] : null;
+    }
+    next(now) {
+        const offer = offered(this.offer, this.subs(), IFACE.objects, EVENT.objects, this.dropped), some = this.arrivals > 0, waited = now - this.sentAt;
+        if (!offer && !some) return null;
+        if (waited >= 0 && waited < (some || offer !== this.sent ? OBJECT_MS : OFFER_MS)) return null;
+        const v = this.last && now >= this.last.at && now - this.last.at < OBJECT_FRESH_MS ? this.last.v : null;
+        const list = v && Array.isArray(v.objectList) ? v.objectList.slice(0, 50).filter((o) => o && typeof o === 'object') : [];
+        const pick = this._pick(list, now), q = v ? [named('eventQualifier', v.eventDataQualifier), code(v.extendedQualifierObjectList)] : [-1, -1];
+        let of = [-1, -1, -1, NO_VALUE, NO_VALUE, NO_VALUE, -1, NO_VALUE, NO_VALUE, -1, -1, -1, -1, -1, -1, 0, 0];
+        if (pick) {
+            const o = pick.o, p = o.objectPosition || {}, m = o.objectMovement || {}, d = o.objectDimension || {};
+            const status = listed('status', m.movementStatus), way = listed('direction', m.movementDirection);
+            of = pick.kind.concat(whole(o.existenceProbability, 255), signed16(p.x), signed16(p.y), signed16(p.heading), listed('reference', p.referencePoint),
+                signed16(m.vX), signed16(m.vY), whole(d.length, 65535), whole(d.width, 65535), whole(d.height, 65535),
+                status >= 0 && status < 10 && way >= 0 && way < 10 ? status * 10 + way : -1, listed('lane', (o.objectPrediction || {}).laneAssignment),
+                pick.same, pick.at || [0, 0]);
+        }
+        const row = [9, 6, offer, q[0] < 0 ? -1 : q[0] * 1000 + Math.max(0, q[1]), Math.min(999, this.arrivals), v ? whole(v.numberOfObjects, 255) : -1]
+            .concat(of, cms(this.speed ? this.speed() : null));
+        this.sent = offer;
+        this.sentAt = now;
+        this.arrivals = 0;
+        return row.join(',');
+    }
+}
+
+// 9, source 7. The traffic lights the front camera reports, one a message:
+// each change of one, and each LIGHT_MS the newest, beside the car's speed.
+const LIGHT_MS = 1000, LIGHT_CHANGE_MS = 300, LIGHT_NONE = 63, LIGHT_WAIT = 8, LIGHT_FIELDS = ['trafficLightPositionX', 'trafficLightPositionY',
+    'trafficLightPositionZ', 'trafficLightStatus', 'trafficLightArrow', 'trafficLightIndicateDirection', 'trafficLightColor', 'qualityRecognitionTrafficLight'];
+class TrafficLights {
+    constructor(now, speed, subs) {
+        this.now = now;
+        this.speed = speed;
+        this.subs = subs;
+        this.offer = new Offer();
+        this.arrivals = this.changes = 0;
+        this.sent = null;
+        this.sentAt = -Infinity;
+        this.lost();
+    }
+    lost() {
+        this.lights = new Map();
+        this.known = 0;
+        this.newest = null;
+        this.waiting = [];
+    }
+    take(v) {
+        if (!v || typeof v !== 'object') return;
+        const now = this.now(), id = whole(v.trafficLightID, 255), f = LIGHT_FIELDS.map((n) => whole(v[n], 255)), key = f.slice(3, 7).join();
+        this.arrivals++;
+        let l = this.lights.get(id);
+        if (!l) this.lights.set(id, l = { no: id < 0 || id === LIGHT_NONE ? -1 : this.known++, key: null });
+        l.f = f;
+        l.at = now;
+        if (key !== l.key) {
+            if (l.key !== null) this.changes++;
+            l.key = key;
+            l.since = now;
+            // As it was when it changed; the oldest goes when many wait.
+            this.waiting.push({ no: l.no, f, since: now, at: now });
+            if (this.waiting.length > LIGHT_WAIT) this.waiting.shift();
+        }
+        this.newest = l;
+    }
+    next(now) {
+        const offer = offered(this.offer, this.subs(), IFACE.lights, EVENT.lights), some = this.arrivals > 0, waited = now - this.sentAt;
+        if (!offer && !some) return null;
+        if (waited >= 0 && waited < (this.waiting.length ? LIGHT_CHANGE_MS : some || offer !== this.sent ? LIGHT_MS : OFFER_MS)) return null;
+        const l = this.waiting.shift() || (some ? this.newest : null);
+        const row = [9, 7, offer, count(this.arrivals), count(this.changes)].concat(l ? [l.no].concat(l.f, Math.min(9999, Math.max(0, Math.round((l.at - l.since) / 100)))) :
+            [-1, -1, -1, -1, -1, -1, -1, -1, -1, -1], this.known, cms(this.speed ? this.speed() : null));
+        this.sent = offer;
+        this.sentAt = now;
+        this.arrivals = this.changes = 0;
+        return row.join(',');
+    }
+}
+
 // 9, source 4. The turn the HUD shows: at once when it changes, else every
 // TURN_MS while there is one, for its distance.
 const TURN_MS = 2000, TURN_CHANGE_MS = 450;
@@ -698,6 +883,9 @@ class RoadRecord {
         this.sign = new SpeedLimit030(now, subs);
         this.front = new FrontVehicle(now, opts.speed, subs);
         this.shown = new ShownTurn(now, opts.shown);
+        this.objects = new RoadObjects(now, opts.speed, subs);
+        this.lights = new TrafficLights(now, opts.speed, subs);
+        this.own = this.first = 0;
         this.load = opts.load || (() => null);
         this.queue = [];
         this.sentAt = this.helloAt = null;
@@ -706,11 +894,22 @@ class RoadRecord {
     }
     roadModel(v) { this.masks.roadModel(v); this.clothoids.roadModel(v); }
     laneBoundaries(v) { this.masks.laneBoundaries(v); this.clothoids.laneBoundaries(v); }
-    // The car ahead when due (once a second at most) or the turn, else a Legacy pair
-    // and a clothoid in turn, or whichever there is.
+    // Of the car ahead, the turn, the lights and the objects the next that is
+    // due, at most two of them running, so that a Legacy pair or a clothoid
+    // (these two in turn) follows; or whichever there is.
+    _own(now) {
+        const all = [this.front, this.shown, this.lights, this.objects];
+        for (let i = 0; i < all.length; i++) {
+            const record = all[(this.first + i) % all.length].next(now);
+            if (record) { this.first = (this.first + i + 1) % all.length; this.own++; return record; }
+        }
+        return null;
+    }
     _sample(now) {
-        const own = this.front.next(now) || this.shown.next(now);
-        if (own) return own;
+        return this.own < 2 && this._own(now) || this._line(now) || this._own(now);
+    }
+    _line(now) {
+        this.own = 0;
         const from = this.bend ? [this.clothoids, this.pairs] : [this.pairs, this.clothoids];
         for (const source of from) {
             const record = source.next(now);
@@ -749,7 +948,7 @@ class RoadRecord {
 // or null when it is none of this version's.
 function decodeGeo(text) {
     if (typeof text !== 'string' || text.length > GEO_BYTES || !/^[1-9](,(0|-?[1-9]\d{0,5})){1,23}$/.test(text)) return null;
-    const f = text.split(',').map(Number), t = f[0] === 9 && f[1] >= 3 ? [FRONT, TURN, LOAD][f[1] - 3] : TYPES[f[0]];
+    const f = text.split(',').map(Number), t = f[0] === 9 && f[1] >= 3 ? [FRONT, TURN, LOAD, OBJECT, LIGHT][f[1] - 3] : TYPES[f[0]];
     // Before version 4 type 9 ended at the speed.
     if (f[0] === 9 && f[1] < 3 && f.length === 17) f.push(-1, -1, -1, -1, -1, -1, -1);
     // Before version 5 type 1 ended at the speed and type 8 was the version.
@@ -760,6 +959,6 @@ function decodeGeo(text) {
     t.fields.forEach((name, i) => { values[name] = f[i + 1]; });
     return { type: f[0], name: t.name, values };
 }
-module.exports = { RoadRecord, FrontVehicle, FRONT, ShownTurn, TURN, LOAD, KINDS, DIRS, PHASES, LegacyPairs, Clothoids, Turning, MaskCounts, RoadOutput, MapCurvature, SpeedLimit030, Offer, subscription, decodeGeo,
+module.exports = { RoadRecord, FrontVehicle, FRONT, RoadObjects, OBJECT, TrafficLights, LIGHT, ShownTurn, TURN, LOAD, KINDS, DIRS, PHASES, LegacyPairs, Clothoids, Turning, MaskCounts, RoadOutput, MapCurvature, SpeedLimit030, Offer, subscription, decodeGeo,
     TYPES, IFACE, EVENT, VERSION, GEO_MS, GEO_FIELDS, GEO_BYTES, MATCH_MS, PAIR_MS, LONE_MS, MASK_MS, OFFER_MS, MAP_MS, SIGN_MS,
     SIGN_CHANGE_MS, MAP_RATE, MAP_VALUES, YAW_NONE, NO_VALUE, CLOTHOID_FRESH_MS };

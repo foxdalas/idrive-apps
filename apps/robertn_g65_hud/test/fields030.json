@@ -9732,5 +9732,33 @@
     ]
    }
   }
+ },
+ "de.bmw.dass.pad.communication.ObjectListSuAAR": {
+  "instances": [
+   "1"
+  ],
+  "members": {
+   "suAARObjectList": {
+    "event": true,
+    "id": 32769,
+    "groups": [
+     1
+    ]
+   }
+  }
+ },
+ "de.bmw.environmentalmodel.TrafficLightRecognitionFrontCameraLegacy": {
+  "instances": [
+   "1"
+  ],
+  "members": {
+   "RecognitionTrafficLightCamera": {
+    "event": true,
+    "id": 32769,
+    "groups": [
+     1
+    ]
+   }
+  }
  }
 }

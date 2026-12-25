@@ -236,6 +236,18 @@
         "DataFrontVehicleExtended": "s"
       }
     },
+    "de.bmw.dass.pad.communication.ObjectListSuAAR": {
+      "instances": "1",
+      "broadcasts": [
+        "suAARObjectList"
+      ]
+    },
+    "de.bmw.environmentalmodel.TrafficLightRecognitionFrontCameraLegacy": {
+      "instances": "1",
+      "broadcasts": [
+        "RecognitionTrafficLightCamera"
+      ]
+    },
     "de.bmw.dass.driverassistanceapplications.StatusDisplayXADAndSpeed": {
       "instances": "1",
       "attributes": {

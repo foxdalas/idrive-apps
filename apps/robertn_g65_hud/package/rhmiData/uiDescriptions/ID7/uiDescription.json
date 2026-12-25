@@ -457,6 +457,28 @@
             }
           ]
         },
+        "45": {
+          "type": "checkBox",
+          "name": "SET_LIGHTDRAWING",
+          "properties": {
+            "Visible": {
+              "value": 1,
+              "type": "UInt"
+            },
+            "Focusable": {
+              "value": 2,
+              "type": "UInt"
+            }
+          },
+          "rows": [
+            {
+              "Text": {
+                "value": "SID_ROBERTN_G65_HUD_SET_LIGHTDRAWING",
+                "type": "StringId"
+              }
+            }
+          ]
+        },
         "42": {
           "type": "checkBox",
           "name": "SET_DOCKROW",

@@ -4591,6 +4591,31 @@ static void canvas_rest()
     ok("rest: off by default (canvas_rest_ms 0): drawn every frame", qg && qg->shown.canvases.size() == 1 &&
                                                         !qg->shown.canvases.begin()->second.paced &&
                                                         q.comp->canvas(C)->every_frame());
+    /* one that asks for it itself (rest_ms), beside it: rests that long after its last key */
+    CanvasSpec own = cs;
+    own.rest_ms = 700;
+    Rig o;
+    const uint32_t L = o.comp->add_canvas(1, o.panel, own, &err);
+    in.canvas = L;
+    const uint32_t od = o.comp->add_effect(1, o.panel, in, "", kLevelFs, 0, o.now, &err);
+    const uint32_t os =
+        o.comp->add_effect(1, o.panel, params(Klass::Overlay, R(0, 0, 256, 128)), "", kSample, 0, o.now, &err);
+    o.comp->bind(1, os, 0, "u_atlas", L, &err);
+    o.run(200);
+    o.slots.on_shown(0x01000400, o.now);
+    o.run(300);
+    ok("rest: a canvas with a rest_ms of its own rests where the service's is 0", o.comp->canvas(L)->resting());
+    EffectLayer *oe = static_cast<EffectLayer *>(o.comp->layer(1, od));
+    Animation ofade = keys(Animated::Uniform, 1, {0, 400}, {0, 1}, "u_level");
+    ofade.loop = false;
+    oe->animate(1, 0, ofade, &err);
+    o.comp->touch(oe);
+    o.step(10);
+    ok("rest: its animation: drawn every frame", o.comp->canvas(L)->every_frame());
+    o.run(400 + 700 - 60);
+    ok("rest: until its rest_ms after the last key", o.comp->canvas(L)->every_frame());
+    o.run(120);
+    ok("rest: then at rest", o.comp->canvas(L)->resting());
     q.run(6000);
     ok("rest: and the frame guard steps on it as before", q.comp->frame_guard(q.panel)->fps() == 30);
 

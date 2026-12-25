@@ -1837,6 +1837,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
                                  {"part_order", "1"},
                                  {"canvas_samples", "4"},
                                  {"canvas_share", "1"},
+                                 {"canvas_light", "1"},
                                  {"g65_frame", "1"},
                                  {"geo16", c.hud_split ? "1" : "0"},
                                  {"uniform_vectors", std::to_string(comp_->vertex_uniform_vectors())},
@@ -2137,7 +2138,7 @@ bool Server::stencil_ok(const LayerParams &p) const
 
 void Server::op_canvas(Client &c, const cr::Json &j)
 {
-    double ref_d = 0, w = 0, h = 0, depth = 0, once = 0, samples = 1, share_d = 0;
+    double ref_d = 0, w = 0, h = 0, depth = 0, once = 0, samples = 1, share_d = 0, rest = 0;
     std::string err;
     if (!num(j, "ref", 1, 4294967295.0, &ref_d, &err) || ref_d == 0) {
         error(c, "canvas", 0, err.empty() ? "ref missing" : err);
@@ -2157,6 +2158,7 @@ void Server::op_canvas(Client &c, const cr::Json &j)
     if (!num(j, "w", 1, Canvas::kMaxSide, &w, &err) || !num(j, "h", 1, Canvas::kMaxSide, &h, &err) ||
         !num(j, "depth", 0, 1, &depth, &err) || !num(j, "once", 0, 1, &once, &err) ||
         !num(j, "samples", 1, 4, &samples, &err) || !num(j, "share", 0, 4294967295.0, &share_d, &err) ||
+        !num(j, "rest_ms", 0, 60000, &rest, &err) ||
         !sampler_fields(j, &cs.sampler, &err)) {
         error(c, "canvas", ref, err);
         return;
@@ -2183,6 +2185,19 @@ void Server::op_canvas(Client &c, const cr::Json &j)
         return;
     }
     cs.samples = (uint32_t)samples;
+    if (rest != (double)(uint32_t)rest) {
+        error(c, "canvas", ref, "a canvas's rest_ms is a whole number");
+        return;
+    }
+    cs.rest_ms = (uint32_t)rest;
+    if (j.count("resolve")) {
+        const std::string how = str(j, "resolve");
+        if (how != "fetch" && how != "filter") {
+            error(c, "canvas", ref, "a canvas's resolve is fetch or filter");
+            return;
+        }
+        cs.filtered = how == "filter";
+    }
     uint32_t share = 0;
     if (j.count("share")) {
         auto sh = c.assets.find((uint32_t)share_d);
@@ -2198,9 +2213,10 @@ void Server::op_canvas(Client &c, const cr::Json &j)
         return;
     }
     c.assets[ref] = id;
-    log_info("client %llu (%s): canvas %u on %s (%ux%u%s%s%s%s)", (unsigned long long)c.id, c.app.c_str(), id,
+    log_info("client %llu (%s): canvas %u on %s (%ux%u%s%s%s%s%s%s)", (unsigned long long)c.id, c.app.c_str(), id,
              slots_->targets()[target].name.c_str(), cs.w, cs.h, cs.depth ? ", depth" : "", cs.once ? ", once" : "",
-             cs.samples == 4 ? ", 4 samples" : "", share ? ", shared" : "");
+             cs.samples == 4 ? ", 4 samples" : "", share ? ", shared" : "", cs.filtered ? ", filtered" : "",
+             cs.rest_ms ? (", rests after " + std::to_string(cs.rest_ms) + " ms").c_str() : "");
 }
 
 void Server::op_value(Client &c, const cr::Json &j)

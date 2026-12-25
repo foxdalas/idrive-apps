@@ -543,7 +543,7 @@ class Projection {
             cut: traffic.status === 'warning' || warned(this.sources), stamp: on ? traffic.stamp : null, turn: t, metres,
             assist: on ? this.sources.view030.view(now) : null, geometry: on ? this.sources.shape() : null,
             lines: on ? this.sources.lines() : null, speed: on ? traffic.speed() : null, bendRoad: !!this.setting('roadBend'),
-            turning: this.sources.turning.view(now), routing: !!t, projected: !!(t && t.projected),
+            light: !!this.setting('lightDrawing'), turning: this.sources.turning.view(now), routing: !!t, projected: !!(t && t.projected),
             final: t && t.kind === 'destination' && t.flag !== false ? metres : null,
             warning: this.bendWarning === undefined ? null : this.bendWarning }, now);
     }

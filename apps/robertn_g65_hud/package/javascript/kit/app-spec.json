@@ -151,6 +151,14 @@
       "transient": true
     },
     {
+      "key": "lightDrawing",
+      "type": "bool",
+      "default": false,
+      "label": "Lighter drawing (test)",
+      "transient": true,
+      "developer": true
+    },
+    {
       "key": "dockRow",
       "type": "bool",
       "default": false,

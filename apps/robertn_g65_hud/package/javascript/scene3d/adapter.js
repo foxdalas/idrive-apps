@@ -193,6 +193,8 @@ const moves = (keys) => Math.round(keys[keys.length - 1][0]) > Math.round(keys[0
     keys.some((k) => k.slice(1).some((x, i) => x !== keys[0][i + 1]));
 const fmt = (v) => (Number.isInteger(v) ? String(v) : String(Math.fround(v)));
 
+// A canvas drawn lighter rests this long after its last animation ended.
+const LIGHT_REST_MS = 1000;
 class Adapter {
     // owner: whose objects these are, for the client's events (sceneRef).
     constructor(client, log, owner) {
@@ -205,7 +207,7 @@ class Adapter {
     reset() {
         const c = this.client.caps || {};
         this.caps = {
-            msaa: +c.canvas_samples >= 4, share: c.canvas_share === 1, attrs: c.attributes === 2,
+            msaa: +c.canvas_samples >= 4, share: c.canvas_share === 1, light: c.canvas_light === 1, attrs: c.attributes === 2,
             liveCount: c.part_set === 1, parts: c.part_set === 1 ? 256 : 16, links: 32,
             vectors: +c.uniform_vectors > 0 ? +c.uniform_vectors : 256,
             fragmentVectors: +c.fragment_uniform_vectors > 0 ? +c.fragment_uniform_vectors : 224
@@ -295,6 +297,12 @@ class Adapter {
                 delete msg.share;
                 this.note('share', 'canvas D has buffers of its own: the renderer offers no canvas_share');
             }
+        }
+        // The lighter drawing under test (Scene3D.light).
+        delete msg.light;
+        if (o.light) {
+            if (this.caps.light) Object.assign(msg, { resolve: 'filter', rest_ms: LIGHT_REST_MS });
+            else this.note('light', 'no lighter drawing: the renderer offers no canvas_light');
         }
         this._send(msg);
         return ref;

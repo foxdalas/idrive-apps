@@ -1501,7 +1501,8 @@ void Compositor::rest_canvases(int ti, const Target &t, int64_t now_ms)
         /* when the last thing that moves by itself in what it draws has
          * ended: its drawn layers' animations, those of the values they
          * follow, and the canvases they sample */
-        int64_t end = canvas_rest_ms_ > 0 && t.graph && t.graph->canvases_rest() ? 0 : kPlaysOn;
+        const int64_t rest_ms = cv.spec().rest_ms ? (int64_t)cv.spec().rest_ms : canvas_rest_ms_;
+        int64_t end = rest_ms > 0 && t.graph && t.graph->canvases_rest() ? 0 : kPlaysOn;
         for (const auto &kv : c.layers) {
             const Entry &e = kv.second;
             if (!e.drawn || end == kPlaysOn)
@@ -1522,9 +1523,9 @@ void Compositor::rest_canvases(int ti, const Target &t, int64_t now_ms)
             }
         }
         /* with no animation at all (0) it rests at once */
-        c.moving = end == kPlaysOn || (end > 0 && now_ms - end < canvas_rest_ms_);
+        c.moving = end == kPlaysOn || (end > 0 && now_ms - end < rest_ms);
         if (c.moving && end != kPlaysOn)
-            c.rest_at_ms = end + canvas_rest_ms_;
+            c.rest_at_ms = end + rest_ms;
         cv.rest(!c.moving, now_ms);
     }
 }

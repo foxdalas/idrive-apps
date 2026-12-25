@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+**Record road data** now also records two things the car may know and this
+HUD does not show yet: the objects around the car, with people on foot and
+on bicycles and the way each faces, and the traffic lights the camera sees.
+A drive with them in the log will tell whether the car sends them and in
+what units and codes; without that they are not drawn. A person is recorded
+as a class, a place beside the car and a size, nothing more.
+
+**Lighter drawing (test)**, on the classic settings list, has the display
+draw the 3D road with less work: a cheaper way to smooth the edges, and no
+redrawing while nothing moves. It should look the same, and is there to be
+compared on the windshield; it is off again at every start. Needs Cluster
+renderer 0.11.14. Not yet tested on a car.
+
 ## 0.6.7
 
 The first turn after the start no longer waits for its pictures. The

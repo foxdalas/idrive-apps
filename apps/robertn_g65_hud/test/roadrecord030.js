@@ -261,7 +261,7 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     let now = 0;
     const rec = new R.RoadRecord({ now: () => now, speed: () => 20, subs: () => [] });
     assert.strictEqual(rec.next(), '8,' + R.VERSION);
-    assert.strictEqual(R.VERSION, 6);
+    assert.strictEqual(R.VERSION, 7);
     assert.strictEqual(rec.next(), null, 'not twice within 150 ms');
     now += R.GEO_MS;
     assert.strictEqual(rec.next(), '5,0,0,0,0,0,0,0');
@@ -372,7 +372,9 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     } });
     const by = (suffix) => watches.filter((w) => w.name.endsWith(suffix))[0];
     assert.deepStrictEqual(watches.map((w) => w.name.split('.').pop()), ['RoadOutputAssistedDrivingView', 'DAADataServer', 'LaneBoundaries',
-        'LaneBoundariesLegacy', 'LaneBoundariesLegacy2', 'MapApiLinksSD', 'MapApiLinksSDLow', 'TrafficSignDisplayControl', 'GapVehicleAhead']);
+        'LaneBoundariesLegacy', 'LaneBoundariesLegacy2', 'MapApiLinksSD', 'MapApiLinksSDLow', 'TrafficSignDisplayControl', 'GapVehicleAhead', 'ObjectListSuAAR',
+        'TrafficLightRecognitionFrontCameraLegacy']);
+    assert.deepStrictEqual([Object.keys(by('ObjectListSuAAR').fields), Object.keys(by('FrontCameraLegacy').fields)], [['suAARObjectList'], ['RecognitionTrafficLightCamera']]);
     assert.deepStrictEqual(Object.keys(by('GapVehicleAhead').fields), R.EVENT.front);
     assert.ok(watches.every((w) => w.inst === '1' && w.periodic === true && typeof w.up === 'function'), 'cyclic: none of them ticks the HUD');
     assert.deepStrictEqual(Object.keys(by('LaneBoundariesLegacy').fields), R.EVENT.legacy.concat(R.EVENT.property));
@@ -394,7 +396,7 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     by('TrafficSignDisplayControl').fields.displaySpeedLimitAndNoPassingRestriction({ invalidFlag: 0, displaySpeedLimit: 80, displaySpeedLimitUnit: 0 });
     const out = all();
     const first = (t, pick) => out.map(R.decodeGeo).filter((d) => d.type === t && (!pick || pick(d.values)))[0].values;
-    assert.strictEqual(out[0], '8,6');
+    assert.strictEqual(out[0], '8,7');
     assert.deepStrictEqual([first(1)['left.curvature'], first(1)['right.curvature'], first(1).yaw, first(1).speed], [480, 478, 2000, 1390]);
     assert.deepStrictEqual([first(2).seen, first(2).egoZero, first(2).bothZero], [1, 1, 1]);
     assert.deepStrictEqual([first(3).entry, first(3).present, first(3).zero, first(3).model0, first(4).anyClean], [0, 1, 0, 1, 0]);
@@ -411,10 +413,16 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     for (let i = 0; i < R.MAP_RATE + 1; i++) by('MapApiLinksSD').fields.linksFrame({});
     assert.strictEqual(by('MapApiLinksSD').stopped, true);
     assert.strictEqual(by('MapApiLinksSDLow').stopped, false);
+    // The object list, faster than 30 a second for its ten seconds: the same.
+    for (let i = 0; i < 300; i++) by('ObjectListSuAAR').fields.suAARObjectList({ objectList: [] });
+    assert.strictEqual(by('ObjectListSuAAR').stopped, false);
+    by('ObjectListSuAAR').fields.suAARObjectList({ objectList: [] });
+    assert.strictEqual(by('ObjectListSuAAR').stopped, true);
+    assert.ok(all().map(R.decodeGeo).some((d) => d.name === 'road user' && d.values.offer % 10 === 6), 'and it says so');
     // The offline tools read them.
     const stats = replay(out.map((r) => '2026-12-24 19:17:15.000 I G65 geo16 ' + r).join('\n') + '\nG65 geo16 8,x\nG65 geo16 0,1', () => {});
     assert.ok(stats.geo.records === out.length && stats.geo.malformed === 2 && stats.geo.types['1 LaneBoundariesLegacy ego pair'] >= 1, JSON.stringify(stats.geo));
-    assert.strictEqual(stats.geo.version, 6);
+    assert.strictEqual(stats.geo.version, 7);
     g.close();
     assert.ok(watches.every((w) => w.stopped), 'closing ends every subscription');
 }
@@ -470,6 +478,128 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     const a = replay(rows.map((r) => '2026-12-25 10:00:00.000 I G65 geo16 ' + r).join('\n'), () => {}).geo;
     assert.deepStrictEqual([a.records, a.malformed, a.ahead.cars, a.ahead.alone, a.ahead.both], [26, 0, 25, 5, 20]);
     assert.deepStrictEqual([a.ahead.scale, a.ahead.zero, a.ahead.r2, a.ahead.changes, a.ahead.objects[4]], [.06, 1, 1, 5, 5]);
+}
+// 9, source 6. An object at a time: people first, scales, the ID proof. ----
+{
+    let now = 1000, speed = 10;
+    const subs = [{ iface: R.IFACE.objects, failed: [], error: null }];
+    const f = new R.RoadObjects(() => now, () => speed, () => subs);
+    const read = () => { const r = f.next(now); return r && R.decodeGeo(formed(r)).values; };
+    const NO = R.NO_VALUE, some = (n, c, x, lane, o) => Object.assign({ objectID: n, existenceProbability: 90,
+        objectPosition: { x, y: -120, z: 0, heading: 314, referencePoint: 'KOBJECTREFERENCEPOINT_REARMIDDLE' },
+        objectMovement: { vX: 500, vY: -20, movementStatus: 'MOVING', movementDirection: 'CROSSING' }, objectDimension: { length: 450, width: 180, height: 150 },
+        objectProperties: { classification: Object.assign({ classCar: 0, classTruck: 0, classMotorcycle: 0, classOtherVehicle: 0, classBicycle: 0,
+            classPedestrian: 0, classStationary: 0, classUnknown: 10 }, { [c]: 80 }) }, objectPrediction: { laneAssignment: lane } }, o);
+    const list = (...objects) => ({ eventDataQualifier: 'EVENT_DATA_AVAILABLE_REDUCED', extendedQualifierObjectList: 3, detectionRange: 90, numberOfObjects: objects.length, objectList: objects });
+    const view = (...o) => ({ displayState: 1, egoVehicle: { laneId: 2, positionY: .5 }, detectedObjects: o });
+    let d = read();
+    assert.deepStrictEqual([d.offer, d.quality, d.objects, d.kind, d.x, d.same], [1, -1, -1, -1, NO, -1]);
+    now += 5000;
+    assert.strictEqual(read(), null, 'nothing heard: once per half minute');
+    f.offer.up();
+    assert.strictEqual(read().offer, 11, 'offered: at once');
+    // A car SichtAbsicht has too, a pedestrian it has not, a parked thing.
+    const cars = list(some(7, 'classCar', 3000, 'EGO'), some(8, 'classPedestrian', 1200, 'RIGHT'), some(9, 'classStationary', 900, 0), some(10, 'classBicycle', 700, 4));
+    const turns = (seen, n) => { const out = []; for (let i = 0; i < n; i++) { now += 500; f.take(cars); f.scene(seen); out.push(read()); } return out; };
+    now += 500; f.turn = 0;
+    let got = turns(view({ objectId: 7, laneId: 2, positionX: 30, positionY: .75 }), 9);
+    assert.deepStrictEqual(got.map((v) => v.kind), [5, 0, 0, 4, 0, 5, 5, 0, 6], 'people and bicycles, those seen by both, all: in turn');
+    d = got[1];
+    assert.deepStrictEqual(d, { source: 6, offer: 11, quality: 1003, arrivals: 1, objects: 4, kind: 0, sure: 80, exists: 90, x: 3000, y: -120, heading: 314,
+        reference: 5, speedX: 500, speedY: -20, length: 450, width: 180, height: 150, moves: 32, lane: 3, same: 1, sceneX: 300, sceneY: 25, speed: 1000 });
+    assert.deepStrictEqual([got[0].same, got[0].sceneX, got[0].lane], [0, 0, 4]);
+    // Another ID space: the nearest in the ego lane beside the car ahead.
+    got = turns(view({ objectId: 99, laneId: 2, positionX: 31, positionY: .5 }, { objectId: 98, laneId: 3, positionX: 8, positionY: 4 }), 3);
+    assert.ok(got.some((v) => v.same === 2 && v.sceneX === 310 && v.x === 3000));
+    got = turns({ displayState: 2 }, 3);
+    assert.ok(got.every((v) => v.same === -1 && v.sceneX === 0));
+    // Rate, staleness, junk and the longest record.
+    f.take(cars); now += 490;
+    assert.strictEqual(read(), null, 'two a second');
+    now += 2000;
+    assert.strictEqual(read().objects, -1, 'a list a second old is not there');
+    f.take(null); f.take(7); now += 500; f.take({}); d = read();
+    assert.deepStrictEqual([d.arrivals, d.objects, d.kind], [1, -1, -1]);
+    now += 500; f.take({ objectList: [null, 5, {}], numberOfObjects: 3 }); d = read();
+    assert.deepStrictEqual([d.objects, d.kind, d.x, d.moves, d.lane, d.reference], [3, -1, NO, -1, -1, -1]);
+    const worst = some(255, 'classUnknown', -32768, 255, { existenceProbability: 255, objectPosition: { x: -32768, y: -32768, heading: -32768, referencePoint: 255 },
+        objectMovement: { vX: -32768, vY: -32768, movementStatus: 3, movementDirection: 3 }, objectDimension: { length: 65535, width: 65535, height: 65535 } });
+    worst.objectProperties.classification.classUnknown = 255;
+    speed = 1e6; f.arrivals = 9e9; now += 500;
+    f.take(Object.assign(list(worst), { eventDataQualifier: 255, extendedQualifierObjectList: 255, numberOfObjects: 255 }));
+    f.scene(view({ objectId: 255, laneId: 2, positionX: -5e5, positionY: -5e5 }));
+    d = read();
+    assert.deepStrictEqual([d.quality, d.arrivals, d.x, d.sceneX, d.sceneY, d.same, d.speed], [255255, 999, -32768, -9999, -9999, 1, 9999]);
+    f.lost(); f.offer.down(); subs[0].failed = ['suAARObjectList']; now += 500;
+    d = read();
+    assert.deepStrictEqual([d.offer, d.objects], [22, -1]);
+    // Offline: the scale of x, the classes, how they were matched.
+    const rows = [];
+    for (let i = 0; i < 20; i++) rows.push('9,6,11,3,8,4,0,80,90,' + (1000 + 100 * i) + ',-120,314,5,500,-20,450,180,150,33,3,' + (i % 2 + 1) + ',' + (105 + 10 * i) + ',25,1000');
+    rows.push('9,6,11,3,8,12,5,70,90,400,-120,314,5,500,-20,50,60,170,32,4,0,0,0,1000');
+    const u = replay(rows.map((r) => 'G65 geo16 ' + r).join('\n'), () => {}).geo;
+    assert.deepStrictEqual([u.records, u.malformed, u.types['9 road user']], [21, 0, 21]);
+    assert.deepStrictEqual(u.users, { records: 21, available: 1, subscription: 1, arrivals: 168, most: 12, kinds: { 0: 20, 5: 1 }, byId: 10, ahead: 10, apart: 1,
+        both: 20, scale: .01, zero: .5, r2: 1 });
+}
+// 9, source 7. The traffic lights: each change, by light, beside the speed. -
+{
+    let now = 1000, speed = 0;
+    const subs = [{ iface: R.IFACE.lights, failed: [], error: null }];
+    const f = new R.TrafficLights(() => now, () => speed, () => subs);
+    const read = () => { const r = f.next(now); return r && R.decodeGeo(formed(r)).values; };
+    const light = (n, colour, o) => Object.assign({ trafficLightID: n, trafficLightPositionX: 40, trafficLightPositionY: 128, trafficLightPositionZ: 20,
+        trafficLightStatus: 2, trafficLightArrow: 0, trafficLightIndicateDirection: 1, trafficLightColor: colour, qualityRecognitionTrafficLight: 9 }, o);
+    assert.deepStrictEqual([read().offer, read()], [1, null]);
+    f.offer.up(); now += 1000;
+    assert.strictEqual(read().offer, 11);
+    now += 1000; f.take(light(21, 1)); now += 100; f.take(light(5, 1));
+    let d = read();
+    assert.deepStrictEqual(d, { source: 7, offer: 11, arrivals: 2, changes: 0, light: 0, x: 40, y: 128, z: 20, status: 2, arrow: 0, direction: 1, colour: 1,
+        quality: 9, held: 0, known: 2, speed: 0 });
+    now += 100; assert.strictEqual(read(), null);
+    now += 200; assert.strictEqual(read().light, 1, 'both, in their order');
+    // The same state: once a second, with how long it has stood.
+    for (let i = 0; i < 10; i++) { now += 100; f.take(light(21, 1)); }
+    d = read();
+    assert.deepStrictEqual([d.light, d.arrivals, d.held], [0, 10, 14]);
+    // Red to green and back within a moment: both changes kept.
+    speed = 3; now += 50; f.take(light(21, 3)); now += 50; f.take(light(21, 1)); now += 300;
+    d = [read(), (now += 300, read())];
+    assert.deepStrictEqual(d.map((v) => [v.light, v.colour, v.changes, v.speed]), [[0, 3, 2, 300], [0, 1, 0, 300]]);
+    // None in view, junk, many at once, the provider gone.
+    now += 1000; f.take(light(63, 15, { trafficLightStatus: 15 }));
+    d = read();
+    assert.deepStrictEqual([d.light, d.colour, d.known], [-1, 15, 2]);
+    f.take(null); f.take('x');
+    for (let i = 0; i < 20; i++) f.take(light(30 + i, 2));
+    assert.strictEqual(f.waiting.length, 8);
+    f.lost(); f.offer.down(); subs[0].failed = ['RecognitionTrafficLightCamera']; now += 1000;
+    d = read();
+    assert.deepStrictEqual([d.offer, d.light, d.known], [22, -1, 0]);
+    now += 1000; f.arrivals = f.changes = 9e9; speed = 1e9;
+    const top = {}; for (const k of Object.keys(light(1, 1))) top[k] = 255;
+    f.take(top); assert.strictEqual(read().status, 255);
+    const rows = ['9,7,11,20,1,0,40,128,20,2,0,1,1,9,30,2,0', '9,7,11,20,0,0,40,128,20,2,0,1,1,9,30,2,10', '9,7,11,20,1,0,40,128,20,2,0,1,3,9,30,2,600', '9,7,11,20,1,-1,255,255,255,15,15,15,15,15,30,2,600'];
+    const l = replay(rows.map((r) => 'G65 geo16 ' + r).join('\n'), () => {}).geo;
+    assert.deepStrictEqual([l.records, l.malformed], [4, 0]);
+    assert.deepStrictEqual(l.lights, { records: 4, available: 1, subscription: 1, arrivals: 80, known: 2, states: { '2/0/1/1': { seen: 2, still: 2 }, '2/0/1/3': { seen: 1, still: 0 } } });
+}
+// With all of them due at once the lane pairs and clothoids still get their share.
+{
+    let now = 0;
+    const rec = new R.RoadRecord({ now: () => now, speed: () => 20, subs: () => [] });
+    const seen = {};
+    for (let n = 0; n < 1200; n++) {
+        now += 50;
+        rec.pairs.take(0, left()); rec.pairs.take(1, right());
+        rec.front.take(0, {}); rec.objects.take({ objectList: [] });
+        rec.lights.take({ trafficLightID: 3, trafficLightColor: n >> 3 & 1 });
+        const r = rec.next(), d = r && R.decodeGeo(formed(r));
+        if (d) seen[d.name] = (seen[d.name] || 0) + 1;
+    }
+    assert.ok(seen['LaneBoundariesLegacy ego pair'] >= 110, JSON.stringify(seen));
+    assert.ok(seen['road user'] >= 60 && seen['traffic light'] >= 60 && seen['car ahead'] >= 40, JSON.stringify(seen));
 }
 {
     const handlers = {};

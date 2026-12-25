@@ -17,7 +17,7 @@ const { Animator, emphasized } = require('../package/javascript/settings/animato
 const list = groups(SPEC);
 const keys = [];
 for (const g of list) for (const r of g.rows) if (r.key) keys.push(r.key);
-// A developer switch (roadBend, dockRow) is on the classic list only: the
+// A developer switch (roadBend, dockRow, lightDrawing) is on the classic list only: the
 // Road view group is full at four rows.
 assert.deepStrictEqual(keys.slice().sort(), SPEC.settings.filter((s) => !s.developer).map((s) => s.key).sort(), 'every setting once');
 assert.strictEqual(new Set(keys).size, keys.length);

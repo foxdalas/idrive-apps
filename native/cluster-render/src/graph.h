@@ -692,6 +692,13 @@ struct CanvasSpec {
      * grid), and each pixel of what layers sample the average of its four
      * (PROTOCOL.md "Canvas samples"). */
     uint32_t samples = 1;
+    /* Of 4 samples: resolved by one filtered sample a pixel, for four exact
+     * reads (iDrive 7; PROTOCOL.md "Canvas samples"), whatever
+     * canvas_resolve says. */
+    bool filtered = false;
+    /* Rests this many ms after its last animation (compositor.h
+     * set_canvas_rest_ms()); 0: as the service's canvas_rest_ms says. */
+    uint32_t rest_ms = 0;
     /* A canvas made before in the same graph, of the same sides, samples,
      * depth and once, that is not itself sharing: this one's passes draw in
      * its colour and depth buffers (after its copy pass, so it keeps its

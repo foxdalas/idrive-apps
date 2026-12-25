@@ -444,7 +444,14 @@ class Geometry {
         }),[owner.watch(REC.sign,'1',{[REC_EVENT.sign]:(v)=>record.sign.feed(v)},
             (why)=>{ record.sign.lost(); if (why !== 'error') record.sign.offer.down(); },true,()=>record.sign.offer.up()),
         owner.watch(REC.front,'1',REC_EVENT.front.reduce((h,event,i)=>Object.assign(h,{[event]:(v)=>record.front.take(i,v)}),{}),
-            (why)=>{ record.front.lost(); if (why !== 'error') record.front.offer.down(); },true,()=>record.front.offer.up())]);
+            (why)=>{ record.front.lost(); if (why !== 'error') record.front.offer.down(); },true,()=>record.front.offer.up()),
+        ...[['objects',record.objects],['lights',record.lights]].map(([what,part]) => {
+            const stop = owner.watch(REC[what],'1',{[REC_EVENT[what]]:(v)=>part.take(v)},
+                (why)=>{ part.lost(); if (why !== 'error') part.offer.down(); },true,()=>part.offer.up());
+            // The object list drops itself when it comes too fast.
+            part.drop = stop;
+            return stop;
+        })]);
     }
     // Subscribe calls that threw (kit/signals.js res.failed), per interface.
     _failures() {
@@ -458,7 +465,7 @@ class Geometry {
     shape() { return this.shapes.shape(); }
     lines() { return this.shapes.lines(); }
     // SichtAbsicht scene, passed in by the Road view subscription.
-    scene(v) { this.probe.scene(v); this.record.clothoids.lanes(v); this.record.front.scene(v); }
+    scene(v) { this.probe.scene(v); this.record.clothoids.lanes(v); this.record.front.scene(v); this.record.objects.scene(v); }
     // The GNSS heading the app watches anyway, for the turning beside a
     // Legacy pair; null when the fix went.
     heading(h) { if (h === null) this.record.turning.lost(); else this.record.turning.heading(h); }

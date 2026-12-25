@@ -5594,6 +5594,30 @@ static void canvas_samples_side()
     raw.send("{\"op\":\"canvas\",\"ref\":4,\"target\":\"panel\",\"w\":2048,\"h\":64}");
     r.pump(50);
     ok("canvas: 1024 with 4 samples and 2048 with 1 taken", raw.events().find("\"ev\":\"error\"") == std::string::npos);
+    /* resolve and rest_ms, the canvas's own (hello canvas_light 1) */
+    raw.in.clear();
+    raw.send("{\"op\":\"canvas\",\"ref\":5,\"target\":\"panel\",\"w\":64,\"h\":64,\"samples\":4,\"resolve\":\"filter\",\"rest_ms\":1000}");
+    raw.send("{\"op\":\"canvas\",\"ref\":6,\"target\":\"panel\",\"w\":64,\"h\":64,\"samples\":4,\"resolve\":\"fetch\",\"rest_ms\":0}");
+    /* something to draw on the panel, so that it has a scene */
+    raw.send("{\"op\":\"layer\",\"kind\":\"effect\",\"ref\":20,\"target\":\"panel\",\"class\":\"overlay\",\"x\":0,\"y\":0,\"w\":64,\"h\":64,"
+             "\"fs\":\"#version 100\\nvoid main(){gl_FragColor=vec4(1.0);}\"}");
+    r.pump(300);
+    ok("canvas: resolve and rest_ms taken", raw.events().find("\"ev\":\"error\"") == std::string::npos);
+    raw.send("{\"op\":\"canvas\",\"ref\":7,\"target\":\"panel\",\"w\":64,\"h\":64,\"resolve\":\"blur\"}");
+    raw.send("{\"op\":\"canvas\",\"ref\":8,\"target\":\"panel\",\"w\":64,\"h\":64,\"rest_ms\":60001}");
+    raw.send("{\"op\":\"canvas\",\"ref\":9,\"target\":\"panel\",\"w\":64,\"h\":64,\"rest_ms\":1.5}");
+    r.pump(50);
+    const std::string bad = raw.events();
+    ok("canvas: another resolve, a rest_ms past 60000 or not whole refused",
+       bad.find("\"ref\":7") != std::string::npos && bad.find("\"ref\":8") != std::string::npos &&
+           bad.find("\"ref\":9") != std::string::npos);
+    FakeGraph *g = r.gpu.graph("panel");
+    int light = 0, plain = 0;
+    if (g)
+        for (const auto &kv : g->shown.canvases)
+            if (kv.second.spec.w == 64 && kv.second.spec.samples == 4)
+                (kv.second.spec.filtered && kv.second.spec.rest_ms == 1000 ? light : plain)++;
+    ok("canvas: and reach the display's canvas", light == 1 && plain == 1);
 }
 
 /* The guarded HUD's hand-off with the G65 3D scene (PROTOCOL.md "3D
@@ -5720,6 +5744,7 @@ static void canvas_passes()
     const std::string h = hello.events();
     ok("passes: the hello gives canvas_samples, canvas_share and part_order",
        h.find("\"canvas_samples\":4") != std::string::npos && h.find("\"canvas_share\":1") != std::string::npos &&
+           h.find("\"canvas_light\":1") != std::string::npos &&
            h.find("\"part_order\":1") != std::string::npos);
     cr::CanvasOptions road;
     road.target = "panel";

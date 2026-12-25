@@ -79,8 +79,12 @@ function geoSummary(records) {
         ahead: { records: 0, available: 0, subscription: 0, arrivals: [0, 0, 0], objects: {}, moves: {}, cars: 0, alone: 0,
             both: 0, scale: null, zero: null, r2: null, changes: 0 },
         route: { records: 0, turns: 0, kinds: {} },
-        load: { minutes: 0, cpu: 0, mean: 0, worst: 0, part: '', over50: 0, late: 0, sent: 0, rss: 0 } };
-    const beside = [0, 0, 0, 0, 0, 0];
+        load: { minutes: 0, cpu: 0, mean: 0, worst: 0, part: '', over50: 0, late: 0, sent: 0, rss: 0 },
+        users: { records: 0, available: 0, subscription: 0, arrivals: 0, most: 0, kinds: {}, byId: 0, ahead: 0, apart: 0, both: 0, scale: null,
+            zero: null, r2: null },
+        lights: { records: 0, available: 0, subscription: 0, arrivals: 0, known: 0, states: {} } };
+    const beside = [0, 0, 0, 0, 0, 0], along = [0, 0, 0, 0, 0, 0];
+    const both = (sums, x, y) => { [1, x, y, x * x, x * y, y * y].forEach((n, i) => { sums[i] += n; }); };
     let seq = null, step = null;
     for (const text of records) {
         const ok = typeof text === 'string' && text.length <= 128 && /^[1-9](,(0|-?[1-9]\d{0,5})){1,23}$/.test(text);
@@ -104,8 +108,7 @@ function geoSummary(records) {
             a.cars++;
             if (sceneX === -2) a.alone++;
             if (sceneX <= 0) continue;
-            const y = sceneX / 10;
-            [1, x, y, x * x, x * y, y * y].forEach((n, i) => { beside[i] += n; });
+            both(beside, x, sceneX / 10);
             continue;
         }
         // Source 4: the turn this HUD showed. step counts them.
@@ -130,6 +133,33 @@ function geoSummary(records) {
                 l.worst = f[10] / 10;
                 l.part = ['decide', 'turn', 'scene', 'rest'][parts.indexOf(Math.max(...parts))];
             }
+            continue;
+        }
+        // Source 6: an object of ObjectListSuAAR; its raw x against the metres
+        // SichtAbsicht gives the same one (by ID, or the car ahead).
+        if (f[0] === 9 && f[1] === 6 && f.length === 24) {
+            const u = out.users, same = f[20];
+            out.records++;
+            out.types['9 road user'] = (out.types['9 road user'] || 0) + 1;
+            u.records++; u.available = Math.floor(f[2] / 10); u.subscription = f[2] % 10; u.arrivals += f[4];
+            u.most = Math.max(u.most, f[5]);
+            if (f[6] >= 0) u.kinds[f[6]] = (u.kinds[f[6]] || 0) + 1;
+            if (same >= 0) u[['apart', 'byId', 'ahead'][same]]++;
+            if (same > 0 && f[9] !== 999999) both(along, f[9], f[21] / 10);
+            continue;
+        }
+        // Source 7: a traffic light, by its raw status/arrow/direction/colour:
+        // how often seen, and how often of these the car stood (under 0.5 m/s).
+        if (f[0] === 9 && f[1] === 7 && f.length === 17) {
+            const l = out.lights, key = f.slice(9, 13).join('/');
+            out.records++;
+            out.types['9 traffic light'] = (out.types['9 traffic light'] || 0) + 1;
+            l.records++; l.available = Math.floor(f[2] / 10); l.subscription = f[2] % 10; l.arrivals += f[3];
+            l.known = Math.max(l.known, f[15]);
+            if (f[5] < 0) continue;
+            const s = l.states[key] = l.states[key] || { seen: 0, still: 0 };
+            s.seen++;
+            if (f[16] >= 0 && f[16] < 50) s.still++;
             continue;
         }
         if (!t || f.length !== t[1].length + 1 || (f[0] === 3 && f[1] > 3) || (f[0] === 6 && f[1] > 1) ||
@@ -205,12 +235,13 @@ function geoSummary(records) {
         }
     }
     // SichtAbsicht's distance in metres against the raw one: a line.
-    const [n, sx, sy, xx, xy, yy] = beside, vx = n * xx - sx * sx, vy = n * yy - sy * sy, c = n * xy - sx * sy;
-    out.ahead.both = n;
-    if (n > 9 && vx > 0 && vy > 0) {
-        out.ahead.scale = Number((c / vx).toFixed(5));
-        out.ahead.zero = Number(((sy - c / vx * sx) / n).toFixed(2));
-        out.ahead.r2 = Number((c * c / vx / vy).toFixed(3));
+    for (const [to, [n, sx, sy, xx, xy, yy]] of [[out.ahead, beside], [out.users, along]]) {
+        const vx = n * xx - sx * sx, vy = n * yy - sy * sy, c = n * xy - sx * sy;
+        to.both = n;
+        if (n < 10 || vx <= 0 || vy <= 0) continue;
+        to.scale = Number((c / vx).toFixed(5));
+        to.zero = Number(((sy - c / vx * sx) / n).toFixed(2));
+        to.r2 = Number((c * c / vx / vy).toFixed(3));
     }
     delete out.legacy.left.seen;
     delete out.legacy.right.seen;

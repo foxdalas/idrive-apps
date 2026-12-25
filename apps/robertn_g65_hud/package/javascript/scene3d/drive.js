@@ -409,6 +409,8 @@ class Drive3D {
     // cut (a BMW warning: the road goes at once, with no fade),
     // icon (the ego icon shows with no road too, as the G65's does; false:
     // the scene goes once its road has faded),
+    // light (the canvases drawn the lighter way: the "Lighter drawing (test)"
+    // setting),
     // bendRoad (draw the bend: the "Bend the road" setting; else the road
     // is straight) }.
     // now: monotonic ms.
@@ -537,6 +539,13 @@ class Drive3D {
             this._park();
             this.retryAt = now + RETRY_MS;
             return;
+        }
+        // The lighter drawing switched on or off: the canvases are made with
+        // it, so the scene is made again.
+        if (!!i.light !== this.scene.light) {
+            this._park();
+            this.scene.light = !!i.light;
+            this._event(this.scene.light ? 'light' : 'full');
         }
         if (!this.built) {
             if (!this._made()) {

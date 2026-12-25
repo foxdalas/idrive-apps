@@ -45,7 +45,7 @@ assert.deepStrictEqual(rows.map((r) => r[1]).sort(), Object.keys(byId).sort());
 const components = rows.map((r) => byId[r[1]]);
 const names = components.map((c) => c.name);
 assert.deepStrictEqual(spec.settings.map((s) => s.key), ['projection', 'navDirections', 'street', 'lanes',
-    'laneBargraph', 'laneSecondRow', 'laneCcp', 'bmwCameras', 'calls', 'hideSpeedTest', 'dockRow', 'overStock', 'roadView', 'accStatus', 'roadBend', 'positionMarker',
+    'laneBargraph', 'laneSecondRow', 'laneCcp', 'bmwCameras', 'calls', 'hideSpeedTest', 'lightDrawing', 'dockRow', 'overStock', 'roadView', 'accStatus', 'roadBend', 'positionMarker',
     'motion', 'theme', 'themeColour', 'autoStart', 'recordRoad']);
 assert.deepStrictEqual(names, ['STATUS'].concat(spec.settings.map((s) => 'SET_' + s.key.toUpperCase()), ['OPEN_LOG', 'MAIN_TITLE']));
 assert.strictEqual(components[0].type, 'label');

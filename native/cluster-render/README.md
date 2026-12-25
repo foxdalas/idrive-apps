@@ -270,7 +270,8 @@ governor steps (`src/frame_guard.h`). Canvases drawn once are held too:
 their redraws for changes count, and come at most at that rate. With
 `canvas_rest_ms` above 0 (experimental, off by default: not yet tried on a
 car) a canvas nothing moves in (no animation playing in it, PROTOCOL.md
-"Canvases", "At rest") is drawn only when it changes and counted by those
+"Canvases", "At rest"; a client may ask it for one canvas with `rest_ms`)
+is drawn only when it changes and counted by those
 draws: the G65 frame then costs the display nothing while the scene stands
 still. The time
 a target is off the display (released, parked, giving way) costs nothing

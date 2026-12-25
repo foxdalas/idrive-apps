@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.7
+
 The first turn after the start no longer waits for its pictures. The
 own-lane arrow was worked out pixel by pixel at that moment, and the
 panels' fonts and backgrounds were made then too; the arrow now comes with

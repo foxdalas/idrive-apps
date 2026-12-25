@@ -3871,6 +3871,43 @@ static void cube_maps()
     ok("cube: a layer in a canvas bound to it once made, and drawn", cube_in && bound_in);
 }
 
+/* The same shaders are compiled once however many layers use them, and
+ * kept a while when none does: a scene made again compiles nothing. */
+static void shared_effects()
+{
+    std::string err;
+    Rig r;
+    const int before = r.gpu.next_effect;
+    auto layer = [&](const std::string &fs) {
+        return r.comp->add_effect(1, r.panel, params(Klass::Overlay, R(0, 0, 8, 8)), "", fs, 0, r.now, &err);
+    };
+    auto made = [&]() { return r.gpu.next_effect - before; };
+    const uint32_t a = layer(kSample), b = layer(kSample);
+    r.run(100);
+    ok("shared effects: two layers of one program, compiled once", a && b && made() == 1);
+    r.comp->remove(1, a);
+    r.run(100);
+    FakeGraph *g = r.g("panel");
+    bool there = !g;
+    for (const auto &kv : g ? g->shown.quads : std::map<int, FakeQuad>())
+        there = there || r.gpu.effects.count(kv.second.effect);
+    ok("shared effects: one dropped, the other keeps the program", r.comp->compiled_effects() == 1 && there);
+    r.comp->remove(1, b);
+    ok("shared effects: used by none, kept", r.comp->compiled_effects() == 1);
+    const uint32_t c = layer(kSample);
+    ok("shared effects: made again without compiling", c && made() == 1);
+    /* more programs than are kept: the longest unused goes, one in use never */
+    for (size_t i = 0; i < Compositor::kIdleEffects + 10; i++)
+        r.comp->remove(1, layer(std::string(kSample) + "// " + std::to_string(i) + "\n"));
+    ok("shared effects: a bounded number kept, the one in use among them",
+       r.comp->compiled_effects() == Compositor::kIdleEffects + 1);
+    const int n = made();
+    r.comp->remove(1, layer(kSample));
+    ok("shared effects: the one in use was not compiled again", made() == n);
+    r.comp->remove(1, layer(std::string(kSample) + "// 0\n"));
+    ok("shared effects: the longest unused is compiled again", made() == n + 1);
+}
+
 /* An effect's uniforms noted as compiled, and dropped with a layer refused;
  * where the backend cannot say what it compiled, a sampler the renderer does
  * not bind leaves the layer in error, never shown. */
@@ -4031,8 +4068,8 @@ static void shared_values()
         /* an effect the display cannot describe: no link, its uniform's
          * own value kept */
         q.gpu.no_inputs = true;
-        const uint32_t blind = q.comp->add_effect(1, q.panel, params(Klass::Overlay, R(8, 0, 8, 8)), "", kLevelFs, 0,
-                                                  q.now, &err);
+        const uint32_t blind = q.comp->add_effect(1, q.panel, params(Klass::Overlay, R(8, 0, 8, 8)), "",
+                                                  std::string(kLevelFs) + "// compiled anew\n", 0, q.now, &err);
         ok("values: a shader the display cannot describe: a link refused, nothing held back",
            blind && !q.comp->link(1, blind, 0, "u_level", lv, &err) &&
                err == "the display cannot describe this shader's uniforms: no link to it" &&
@@ -4855,6 +4892,7 @@ int main()
     pacer_settled_at_its_old_rate();
     draw_modes();
     cube_maps();
+    shared_effects();
     compiled_samplers();
     shared_values();
     value_keys();

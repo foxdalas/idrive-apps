@@ -132,8 +132,9 @@ Compositor::~Compositor()
     if (atlas_fx_) gpu_->drop_effect(atlas_fx_);
     if (block_fx_) gpu_->drop_effect(block_fx_);
     if (image_fx_) gpu_->drop_effect(image_fx_);
-    if (text_fx_) gpu_->drop_effect(text_fx_);
-    if (sdf_fx_) gpu_->drop_effect(sdf_fx_);
+    /* text_fx_, sdf_fx_ and the clients', used or idle */
+    while (!compiled_.empty())
+        destroy_effect(compiled_.begin()->first);
     for (int fx : edge_fx_)
         if (fx) gpu_->drop_effect(fx);
     if (cut_fx_) gpu_->drop_effect(cut_fx_);
@@ -238,9 +239,19 @@ const char *const Compositor::kShaderWaitReason = "a new shader waits its turn o
 
 int Compositor::compile(const std::string &vs, const std::string &fs, std::string *err)
 {
+    const std::string source = vs + '\0' + fs;
+    auto had = fx_by_source_.find(source);
+    if (had != fx_by_source_.end()) {
+        if (compiled_[had->second].uses++ == 0)
+            fx_idle_.erase(std::find(fx_idle_.begin(), fx_idle_.end(), had->second));
+        return had->second;
+    }
     const int fx = gpu_->effect(vs.c_str(), fs.c_str(), err);
-    if (fx)
-        fx_hash_[fx] = std::hash<std::string>()(vs + '\0' + fs);
+    if (fx) {
+        fx_hash_[fx] = std::hash<std::string>()(source);
+        fx_by_source_[source] = fx;
+        compiled_[fx] = Compiled{source, 1};
+    }
     std::vector<EffectInput> in;
     if (fx && gpu_->inputs(fx, &in)) {
         std::map<std::string, EffectInput> &known = inputs_[fx];
@@ -252,6 +263,24 @@ int Compositor::compile(const std::string &vs, const std::string &fs, std::strin
 
 void Compositor::drop_effect(int fx)
 {
+    auto it = compiled_.find(fx);
+    if (it == compiled_.end() || --it->second.uses > 0)
+        return;
+    fx_idle_.push_back(fx);
+    if (fx_idle_.size() > kIdleEffects) {
+        const int oldest = fx_idle_.front();
+        fx_idle_.pop_front();
+        destroy_effect(oldest);
+    }
+}
+
+void Compositor::destroy_effect(int fx)
+{
+    auto it = compiled_.find(fx);
+    if (it != compiled_.end()) {
+        fx_by_source_.erase(it->second.source);
+        compiled_.erase(it);
+    }
     inputs_.erase(fx);
     fx_hash_.erase(fx);
     gpu_->drop_effect(fx);

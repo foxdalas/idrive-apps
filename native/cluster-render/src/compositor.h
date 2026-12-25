@@ -166,6 +166,7 @@
 #define CRS_COMPOSITOR_H
 
 #include <algorithm>
+#include <deque>
 #include <functional>
 #include <map>
 #include <set>
@@ -1016,14 +1017,26 @@ private:
     void mark(Entry &e, uint32_t id, Target &t);
     void apply_binds(Entry &e);
     /* A client's effect, compiled, and its uniforms' kinds as the library
-     * compiled it noted (inputs_); dropped with them. */
+     * compiled it noted (inputs_); dropped with them. One a source: what
+     * asks for the same shaders shares it (uses), and the last kIdleEffects
+     * nothing uses stay, so a scene made again (the G65 HUD's, 38 parts of
+     * 18 programs) compiles nothing. */
     int compile(const std::string &vs, const std::string &fs, std::string *err);
     void drop_effect(int fx);
     void drop_effects(Entry &e);
 public:
     /* Effects whose uniforms are noted (for tests). */
     size_t compiled_effects() const { return inputs_.size(); }
+    static const size_t kIdleEffects = 48;
 private:
+    struct Compiled {
+        std::string source;   /* vs, a NUL, fs: its key in fx_by_source_ */
+        int uses = 0;
+    };
+    std::map<int, Compiled> compiled_;
+    std::map<std::string, int> fx_by_source_;
+    std::deque<int> fx_idle_;   /* used by nothing, the longest first */
+    void destroy_effect(int fx);
     /* By effect: its uniforms' kinds as the library compiled it (Gpu::inputs()). */
     std::map<int, std::map<std::string, EffectInput>> inputs_;
     /* Every canvas a layer of which follows the value drawn again. */

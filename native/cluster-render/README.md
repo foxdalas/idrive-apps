@@ -574,6 +574,11 @@ holds its target until its whole rewrite goes.
 
 ### Shader pacing
 
+cluster-render compiles a pair of shaders once, however many layers and
+parts use it, and keeps the last 48 that nothing uses, so a scene dropped
+and made again compiles nothing. The rest of this section is about the
+KOMBI, which links each program itself.
+
 On iDrive 7 the KOMBI's renderer runs under a watchdog that restarts the
 cluster and the HUD when one pass of its render loop takes 1.2 s. Uploads
 and scene changes are spread over its frames, but each app shader it has not

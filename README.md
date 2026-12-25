@@ -6,13 +6,20 @@ Check the settings and display with the vehicle parked.
 
 | What to install | Components from this branch |
 | --- | --- |
-| Windshield directions | G65 HUD 0.6.4 and Cluster renderer 0.11.11 |
-| Cluster card and ETA | Maps on cluster (card preview) 0.11.11, waze-on-cluster 0.20.1 and Cluster renderer 0.11.11 |
+| Windshield directions | G65 HUD 0.6.4 and Cluster renderer 0.11.12 |
+| Cluster card and ETA | Maps on cluster (card preview) 0.11.11, waze-on-cluster 0.20.1 and Cluster renderer 0.11.12 |
 | Both | All four components with one shared renderer |
 
-## Cluster renderer 0.11.11
+## Cluster renderer 0.11.12
 
-Update Cluster renderer first, then G65 HUD. **Show over BMW HUD content**
+If you have G65 HUD 0.6.4, update only Cluster renderer. On iDrive 7,
+the renderer now counts a 3D scene renewal from when it reads the
+message. A slow scene build could otherwise leave a new renewal looking
+expired. The 500 ms timeout for 2D vehicle graphics is unchanged.
+Tested offline. The cause of the five interruptions seen in the car
+has not been confirmed.
+
+For a new install, install Cluster renderer before G65 HUD. **Show over BMW HUD content**
 is on by default. On High3, the app can request a turn while BMW navigation,
 a pop-up or the media list is visible. The turn appears only if KOMBI grants
 the slot and moves the previous content out of view. If it refuses, the
@@ -28,7 +35,6 @@ Version 0.6.4 fixes how the HUD sends 3D graphics and animations to
 the renderer. It also adjusts the camera when approaching a turn and
 fits long street names on the turn card. These changes were tested
 offline. Brief interruptions under load still need investigation.
-If Cluster renderer 0.11.11 is installed, update only G65 HUD.
 
 Version 0.6.3 fixed missing pairs of left and right lane measurements
 in optional road recordings. It also logs road curvature and the
@@ -38,8 +44,7 @@ same checks before drawing the road. Tested offline.
 The HUD now renews its 3D scene while sending it to the renderer.
 If removing an expired scene fails, the HUD retries cleanup before
 rebuilding with fresh data. The HUD log records scene state changes.
-These fixes were tested offline. If you have Cluster renderer 0.11.11,
-update only G65 HUD.
+These fixes were tested offline.
 
 The app sends fewer updates while driving. The renderer now checks for
 a waiting heartbeat before disconnecting a delayed HUD client. The
@@ -107,7 +112,7 @@ patterns. They omit absolute GPS headings, geographic coordinates and
 map link IDs. The HUD does not display the recorded speed limit.
 The rotating file may omit samples. Use the journal for a full capture.
 
-Only the two new components, G65 HUD 0.6.4 and Cluster renderer 0.11.11,
+Only G65 HUD 0.6.4 and Cluster renderer 0.11.12
 are needed for recording. Switch recording off after the trip.
 The setting persists. The rotating renderer log can include relative
 positions, relative speed, selected ACC gap, anonymous track numbers,
@@ -135,4 +140,4 @@ See the [offline replay tool](https://github.com/foxdalas/idrive-apps/tree/card-
 
 ## Corresponding source
 
-[G65 HUD and Cluster renderer source](https://github.com/foxdalas/idrive-apps/tree/7e9745b8ac0d65d8ec4d9da68ac866cdae94e74e) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud cluster-render` with the project build dependencies. Maps and Waze remain at the [previous preview](https://github.com/foxdalas/idrive-apps/tree/ba6e35720f01e520e37a3c0e357f50fef5197068). The Store tree unpacks the artifacts and points the native component manifest at the prebuilt files. See LICENSE and bundled third-party notices.
+[G65 HUD and Cluster renderer source](https://github.com/foxdalas/idrive-apps/tree/379008f9e9521c4f0deb8f53b1a1be6ce3884508) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud cluster-render` with the project build dependencies. Maps and Waze remain at the [previous preview](https://github.com/foxdalas/idrive-apps/tree/ba6e35720f01e520e37a3c0e357f50fef5197068). The Store tree unpacks the artifacts and points the native component manifest at the prebuilt files. See LICENSE and bundled third-party notices.

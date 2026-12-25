@@ -63,6 +63,36 @@ now += 50;
 d.frame(Object.assign({}, base, { turn: { uid: 9 }, metres: 120, routing: true }), now);
 assert(c.ops.slice(before).some((e) => e.o && e.o.op === 'animate' && e.o.ref === d.scene.camVal.ref), 'camera moves');
 assert(c.ops.slice(before).some((e) => e.o && e.o.name === 'u_Distance' && e.o.ref === d.scene.ribbon.layer.ref), 'route ribbon');
+// No route and no road: the G65's EMPTY scene, the ego icon alone, up but
+// not a road; the road comes into the same scene and leaves the icon.
+{
+    let at = 0;
+    const rec = preview.recorder(() => at), g = new Drive3D(rec, { info() {}, warn() {} });
+    const parked = Object.assign({}, base, { on: false, road: null, stamp: null, icon: true });
+    const run = (i, ms) => { for (const to = at + ms; at < to;) { at += 50; g.frame(typeof i === 'function' ? i(at) : i, at); } };
+    const lanes = () => g.scene.state.road ? g.scene.state.road.lanes.length : 0;
+    g.ready();
+    run(parked, 100);
+    rec.emit('scene_layer', g.scene.driveLayer, 'shown', '');
+    assert(g.built && g.up && !g.shown && g.type === 'EMPTY' && lanes() === 0, 'the icon alone');
+    const icon = g.scene.icon, layer = g.scene.driveLayer;
+    assert(icon.layer || icon.layers || icon.body, 'with its icon');
+    run((t) => Object.assign({}, base, { icon: true, stamp: t }), 2500);
+    assert(g.shown && lanes() > 0 && g.scene.driveLayer === layer, 'the road in the same scene');
+    run(parked, 2500);
+    assert(g.up && !g.shown && lanes() === 0 && g.scene.driveLayer === layer, 'the icon alone again');
+    // Neither wanted any more: a road fades first, then the scene goes.
+    run((t) => Object.assign({}, base, { icon: true, stamp: t }), 2500);
+    const off = Object.assign({}, parked, { icon: false });
+    run(off, 100);
+    assert(g.built && lanes() > 0, 'fading');
+    run(off, 2000);
+    assert(!g.built && !g.up, 'gone');
+    run(parked, 100);
+    assert(g.built);
+    run(Object.assign({}, parked, { active: false }), 50);
+    assert(!g.built, 'not drawing: nothing of it');
+}
 // BMW withholds its road on a route: the generic lane, straight, through
 // 700 ms of TRANSIENT, with no ribbon and no dashes moving; and back.
 {

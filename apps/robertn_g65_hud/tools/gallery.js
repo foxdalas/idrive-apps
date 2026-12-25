@@ -12,6 +12,7 @@ const { decodeLanes, Tracker } = require('../package/javascript/nav');
 const { cases } = require('../test/glass');
 const { LANES } = require('../test/fixture');
 const showroom = require('./showroom');
+const scenes3d = require('./preview3d-scenes');
 const out = process.argv[2];
 if (!out) throw new Error('Provide an output directory');
 const folder = path.resolve(out);
@@ -127,7 +128,7 @@ const scenes = {
     countdown: ['Обратный отсчёт полосы', right, Object.assign(decodeLanes({ rows: [LANES.rows[0], { lanes: [
         { isHighlighted: true, directionsToFollow: ['LEFT'] }, { otherDirections: ['STRAIGHT_ON'] }] }] }), { bar: .5, ccp: 2 }),
         'Справа от полос столбик отсчёта до манёвра (только навигация BMW, после двух шагов в одну сторону). Синяя метка под полосой: своя полоса (экспериментально, выключено по умолчанию). Дальше мельче полосы следующего перекрёстка.'],
-    marker: ['Маркер позиции', null, null, 'Выключен по умолчанию. Обозначает наличие свежих координат GNSS. Стрелка неподвижна и не указывает направление поездки.']
+    marker: ['Маркер позиции', null, null, 'Выключен по умолчанию. Обозначает наличие свежих координат GNSS. Объёмный значок машины с тенью из 3D-сцены, как на G65 без маршрута и дороги. Он неподвижен и не указывает направление поездки.']
 
 };
 for (const [k, item] of Object.entries(scenes)) {
@@ -135,7 +136,11 @@ for (const [k, item] of Object.entries(scenes)) {
     const cv = surface(800, 480);
     if (m) {
         cv.blit(surface(800, 480, showroom.compose(art, { turn: m, lanes }, () => true)), 0, 0);
-    } else cv.blit(surface(800, 72, art.marker('personal01')), 0, 104);
+    } else {
+        // The 3D scene's ego icon alone.
+        const r = scenes3d.run(scenes3d.list().find((s) => s.name === 'parked'));
+        cv.blit(surface(r.w, r.h, r.rgba), 0, 0);
+    }
     image('live', k, title, cv, note || 'Подсказка появляется после того, как KOMBI разрешает занять навигационный слот.');
 }
 const names = {

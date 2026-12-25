@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
-// Transparent launcher icon. Use the same position symbol as on the HUD.
+// Transparent launcher icon, with the position symbol of the 030 artwork.
 const path = require('path');
 const fs = require('fs');
 const { Canvas } = require('../package/javascript/kit/canvas');
 const { Art030 } = require('../package/javascript/art030');
 const c = new Canvas(140, 140);
-const marker = new Art030().marker('personal01');
+const marker = new Art030().buf.subarray(8, 8 + 800 * 31 * 4);
 const edges = [[9, 94], [20, 45], [26, 34], [34, 30], [65, 27], [75, 27], [106, 30], [114, 34],
     [120, 45], [131, 94], [128, 100], [123, 102], [17, 102], [12, 100], [9, 94]];
 for (let i = 0; i < edges.length - 1; ++i) {

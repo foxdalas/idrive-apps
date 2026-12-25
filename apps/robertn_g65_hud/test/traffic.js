@@ -122,7 +122,6 @@ assert(art.vehicles, 'the shipped atlas must match its digest');
 for (const file of [__filename, __filename + '.missing']) {
     const partial = new Art030(null, file);
     assert.strictEqual(partial.vehicles, null);
-    assert(partial.marker().equals(art.marker()));
     assert(context(partial, layout(null, panel, true)).equals(context(art, layout(null, panel, true))));
 }
 const road = sceneFrame(scene(0)).road;

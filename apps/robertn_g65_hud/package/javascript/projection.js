@@ -19,7 +19,6 @@ const { Drive3D } = require('./scene3d/drive');
 
 const laneCore = (l) => JSON.stringify([l.lanes, l.rec, l.markers, l.next]);
 const turnId = (m) => [m.routeEpoch,m.src,m.projected,m.uid,motion.step(m),m.dir,m.exit,m.exitAngle,m.side].join('|');
-const MARKER = { x: 0, y: 104, w: 800, h: 72 };
 // A step can lapse for one poll on a loaded head unit (STALE_MS, an empty
 // or unreliable reply). Keep the turn and lane layers, transparent, so
 // the same route's step returns without a new layer or an entrance.
@@ -460,7 +459,6 @@ class Projection {
                 this._picture('context', p.state === 'turn' ? COMPANION : SOLO,
                     JSON.stringify(plan), () => context(this.art, plan));
             } else this._remove('context');
-            if (p.state === 'marker') this._picture('marker', MARKER, 'position', () => this.art.marker());
             this._dock();
             this._speedTest();
             // The speed-test cover's renderer lease is 500 ms: no idle ticks while it is up.
@@ -482,6 +480,8 @@ class Projection {
         const t = p.state === 'turn' && !p.calculating ? p.turn : null;
         const metres = t ? Nav.metres(t) : null;
         this.drive3d.frame({ active: !QUIET.has(p.state), on: on || generic, generic, road,
+            // The G65's ego icon is there with or without a road.
+            icon: !!(this.setting('roadView') || this.setting('positionMarker')),
             cut: traffic.status === 'warning' || !!(this.sources.view030 && this.sources.view030.warning()), stamp: on ? traffic.stamp : null, turn: t, metres,
             assist: on ? this.sources.view030.view(now) : null, geometry: on ? this.sources.shape() : null,
             lines: on ? this.sources.lines() : null, speed: on ? traffic.speed() : null, bendRoad: !!this.setting('roadBend'),
@@ -888,7 +888,9 @@ class Projection {
     }
     drawn() {
         const primary = this.pictures.get(this.programme.state === 'turn' ? 'turn' : this.programme.state);
-        // A road without a panel is the 3D scene alone.
+        // The car without a route, and a road without a panel, are the 3D
+        // scene alone.
+        if (this.programme.state === 'marker') return !!(this.client.ready && this.drive3d.up);
         if (!primary && this.programme.state === 'context' && this.programme.road) return !!(this.client.ready && this.drive3d.shown);
         return !!(this.client.ready && primary && primary.shown);
     }
@@ -896,7 +898,7 @@ class Projection {
     _status() {
         const text = this.statusText();
         const context = this.pictures.get('context');
-        const key = [text, this.roadStatus(), this.cameraStatus(), context && context.shown, this.drive3d.shown].join('|');
+        const key = [text, this.roadStatus(), this.cameraStatus(), context && context.shown, this.drive3d.shown, this.drive3d.up].join('|');
         if (key === this.lastStatus) return;
         this.lastStatus = key;
         this.listeners.forEach((fn) => {

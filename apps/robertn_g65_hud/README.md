@@ -545,6 +545,17 @@ of lines recorded while moving, 205 of 237 pass the comparison above. Not
 verified: how it looks against the road from the driver's seat. The
 clothoid's lateral start point is not drawn: SichtAbsicht places the lanes.
 
+### Without a route
+
+With **Position marker without a route** on, a fresh position and no
+route, the HUD shows what the G65 shows with no road (its EMPTY scene in
+the DEFAULT camera): the ego icon with its shadow, alone, in the 3D
+scene. It is the same icon that stands on the road, so a road that comes
+or goes leaves it where it is. Up to 0.6.5 this was a flat arrow over a
+wide blue bar, higher up; the G65 has no such bar. With that setting or
+Road view on, the icon is also there on a route from the start, before
+the first road.
+
 ### The generic lane
 
 The G65 draws a generic lane where it has no road geometry: 3.5 m wide,

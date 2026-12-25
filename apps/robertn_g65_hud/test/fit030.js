@@ -86,7 +86,6 @@ for (const zoom of [-.35, 0, .5, 1]) for (const x of [3, 32, 90, 160]) {
     assert.strictEqual(plan.road.cars.length, 1);
     check('junction and road', COMPANION, context(art, plan));
 }
-check('position', { x: 0, y: 104, w: 800, h: 72 }, art.marker('personal01'));
 for (const side of ['left', 'right']) for (const [dist, unit] of [['1600','ft'], ['0.3','mi'], ['500','m']])
     check('bend', COMPANION, context(art, layout(null, {kind:'curve', side, dist, unit}, true)));
 for (const gap of [1, 150, 900, 2500, 12345]) for (const unit of ['m','mi','km','yd','ft']) for (const exitAngle of [null, 90, 274]) {

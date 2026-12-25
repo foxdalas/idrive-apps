@@ -80,9 +80,12 @@ async function turns(h, ctx, host, states) {
     ctx.settings.set('positionMarker', true);
     await until(() => h.drawn(), 'marker visible');
     assert.strictEqual(h.programme.state, 'marker');
+    // The 3D scene's ego icon, with no flat picture and no road.
+    assert(h.drive3d.up && !h.drive3d.shown && !h.pictures.size);
     await until(() => host.log().includes('G65 HUD: programme marker '), 'support log transition');
     assert(!host.log().includes('First Street'));
-    await until(() => h.client.layers.size === 0, 'position TTL', 3000);
+    await until(() => h.programme.state !== 'marker', 'position TTL', 3000);
+    assert(h.client.layers.size === 0 && !h.drive3d.built, 'the icon goes with a stale position');
     assert.strictEqual(h.programme.state, 'no-fix');
     const item = (direction, distance, road) => {
         const step = F.turn(direction, distance, road);
@@ -170,7 +173,7 @@ async function turns(h, ctx, host, states) {
     assert.strictEqual(h.client.layers.size, 0);
     emit('guidanceState', 'INACTIVE');
     emit('statusHUDSelection', F.NORMAL);
-    await until(() => h.pictures.has('marker'), 'route ended');
+    await until(() => h.programme.state === 'marker' && !h.pictures.size, 'route ended');
     ctx.handlers.statusHUDSelection[0].opts.availability(false);
     assert.strictEqual(h.client.layers.size, 0);
     assert.strictEqual(h.programme.state, 'waiting-hud');
@@ -216,12 +219,12 @@ async function ignition(h, ctx, host) {
         assert.strictEqual(h.programme.state, 'vehicle');
         assert.strictEqual(h.pictures.size, 0);
         ctx.emit('VehicleCondition', { statusConditionVehicle: 'FAHREN' });
-        assert(h.pictures.has('marker'));
+        assert(h.programme.state === 'marker' && !h.pictures.size);
     }
     ctx.handlers.VehicleCondition[0].opts.availability(false);
     assert.strictEqual(h.programme.state, 'vehicle');
     ctx.emit('VehicleCondition', { statusConditionVehicle: 7 });
-    assert(h.pictures.has('marker'));
+    assert(h.programme.state === 'marker' && !h.pictures.size);
     console.log('PASS ignition, shutdown, unknown mode and loss of vehicle state');
 }
 

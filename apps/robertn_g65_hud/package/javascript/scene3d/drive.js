@@ -191,9 +191,10 @@ class Drive3D {
             });
         }
     }
-    // Shown: the scene wants the road on screen and the renderer shows
-    // its frame layer.
-    get shown() { return !!(this.built && this.wanted && this.accepted); }
+    // Up: the scene has something to show, the ego icon at least, and the
+    // renderer shows its frame layer. Shown: with a road.
+    get up() { return !!(this.built && this.wanted && this.accepted); }
+    get shown() { return this.up && this.type !== 'EMPTY'; }
     reset() {
         this.built = false;
         this.wanted = false;
@@ -360,6 +361,8 @@ class Drive3D {
     // newest lines the camera saw, geometry030.js lines(), or null),
     // generic (no road from BMW on a route: show the generic one),
     // cut (a BMW warning: the road goes at once, with no fade),
+    // icon (the ego icon shows with no road too, as the G65's does; false:
+    // the scene goes once its road has faded),
     // bendRoad (draw the bend: the "Bend the road" setting; else the road
     // is straight) }.
     // now: monotonic ms.
@@ -482,7 +485,7 @@ class Drive3D {
         }
         if (!this.built) {
             if (!this._made()) {
-                if (!i.on || now < this.retryAt || !this._fresh(i)) return;
+                if (!(i.on || i.icon) || now < this.retryAt || !this._fresh(i)) return;
                 // Being checked already: made once that is done.
                 if (this.job && !this.spare) return;
                 if (!this.scene.able()) return;
@@ -503,6 +506,7 @@ class Drive3D {
                 this.scene.sceneType(Object.assign({}, back, { ms: 0 }), now);
             }
         }
+        if (i.icon === false && !i.on && this.type === 'EMPTY' && !(this.scene.clearAt > now)) return this._teardown();
         const sc = this.scene, gaps = sc.gaps, r = i.on ? i.road : null;
         const v = r ? i.assist || null : null;
         const lat = lateralOf(r, v);
@@ -562,7 +566,7 @@ class Drive3D {
             if (draw && this.bend.split && !this.road.split) this._road(r, this.bend, lines, now);
             if (draw && move) sc.bend(move.k, move.ms, now);
         }
-        this.wanted = this.type !== 'EMPTY';
+        this.wanted = this.type !== 'EMPTY' || !!i.icon;
         // A new 030 sample (its stamp): the road, lanes, objects, states.
         // Traffic030 also withdraws cars and ACC cues on the same sample
         // when their lease runs out (the lane-only hold): that change is

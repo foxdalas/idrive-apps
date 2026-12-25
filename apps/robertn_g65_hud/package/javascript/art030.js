@@ -247,22 +247,5 @@ class Art030 {
     lanes(row) {
         return row ? G65.laneRow(this, { lanes: row.lanes, rec: row.rec, markers: row.markers }) : null;
     }
-
-    marker(theme) {
-        const cv = new Canvas(800, 72);
-        cv.d.set(this.buf.slice(8, TURNS));
-        const color = palette[theme] ? rgba(palette[theme]) : null;
-        for (let i = 0; i < cv.d.length; i += 4) {
-            if (!cv.d[i + 3]) continue;
-            const x = (i >> 2) % 800, edge = Math.min(x, 799 - x);
-            cv.d[i + 3] = Math.round(cv.d[i + 3] * Math.max(0, Math.min(1, (edge - 128) / 96)));
-            if (color && theme !== 'personal01' && cv.d[i + 2] > cv.d[i] + 24) {
-                // Keep the white cursor highlights and the bitmap's coverage.
-                const t = Math.min(1, (cv.d[i + 2] - cv.d[i]) / 100);
-                for (let j = 0; j < 3; j++) cv.d[i + j] = Math.round(cv.d[i + j] * (1 - t) + color[j] * t);
-            }
-        }
-        return bytes(cv);
-    }
 }
 module.exports = { Art030, bytes, palette, gapLabel };

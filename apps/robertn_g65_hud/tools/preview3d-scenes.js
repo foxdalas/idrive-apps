@@ -62,7 +62,13 @@ function lcwRga(sc) {
     sc.lateral.update({ lateral, style: 'HOO', lcw: 'RIGHT', emergency: 'LEFT', laneChange: 'OFF', alg: 'OFF',
         scene: 'DYNAMIC', mask: 'COMBINED_MASK', path: null }, 0);
 }
+// The car with no route and no road: the G65's EMPTY scene, the ego icon
+// alone.
+function parked(sc) {
+    sc.icon.update({ keepDistance: 'OFF', lateral: null, accActive: false, yawRate: 0, steering: 0, warningLevel: 0 }, 0);
+}
 const SCENES = [
+    { name: 'parked', setup: parked },
     { name: 'static-road', setup: staticRoad },
     { name: 'dynamic-road', setup: dynamicRoad },
     { name: 'acc', setup: acc },

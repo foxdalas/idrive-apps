@@ -58,6 +58,21 @@ function headingOf(s) {
     if (!CAL.heading || !s || s.heading === null || !Number.isFinite(s.heading) || !(s.length >= MIN_LENGTH)) return 0;
     return clamp(CAL.headingSign * s.heading * 180 / Math.PI, -HEADING_MAX, HEADING_MAX);
 }
+// The shape to draw with a manoeuvre ahead. The camera's lane goes on along
+// the road the car is about to leave: in the drive of 25 Dec 2026 (17:11:09)
+// it bent right into a left turn, and the route's ribbon with it. Of the
+// bends it saw within 60 m of a turn the car then went the way of 4 in 10,
+// of all others 25 in 30. So within TURN_NEAR of a manoeuvre the road does
+// not bend against it, nor at all within ROUND_NEAR of a roundabout, whose
+// entry says nothing of the way out.
+const TURN_NEAR = 100, ROUND_NEAR = 60;
+function beforeTurn(s, turn, metres) {
+    if (!s || !turn || !Number.isFinite(metres) || metres > TURN_NEAR) return s;
+    const straight = () => Object.assign({}, s, { k: 0, c: 0, heading: 0 });
+    if (turn.kind === 'roundabout') return metres > ROUND_NEAR ? s : straight();
+    const side = /LEFT/.test(turn.dir) ? 1 : /RIGHT/.test(turn.dir) ? -1 : 0;
+    return side && (arc(s) * side < 0 || headingOf(s) * side < 0) ? straight() : s;
+}
 class RoadBend {
     constructor() { this.reset(); }
     // The road is straight again at once (a new scene, the generic road).
@@ -109,5 +124,5 @@ class RoadBend {
         return { k: this.k, ms: SEND_MS };
     }
 }
-module.exports = { RoadBend, arc, headingOf, CAL, K_MAX, LOOK, MIN_LENGTH, FULL_LENGTH, FRESH_MS, HOLD_MS, TAU_MS, SLEW, SEND_MS,
+module.exports = { RoadBend, beforeTurn, TURN_NEAR, ROUND_NEAR, arc, headingOf, CAL, K_MAX, LOOK, MIN_LENGTH, FULL_LENGTH, FRESH_MS, HOLD_MS, TAU_MS, SLEW, SEND_MS,
     K_STEP, HEADING_MAX, PIECES };

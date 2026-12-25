@@ -36,7 +36,9 @@
 //     turn this HUD shows, no street in it, and with source 5 (LOAD),
 //     what this app costs the head unit (load030.js), with source 6
 //     (OBJECT), one object of ObjectListSuAAR, people and bicycles first,
-//     and with source 7 (LIGHT), a traffic light the camera reports
+//     and with source 7 (LIGHT), a traffic light the camera reports, with
+//     source 8 (POPUP), what the event list had when a BMW pop-up came up
+// 8: source 8 of type 9.
 // 7: sources 6 and 7 of type 9.
 // 6: sources 4 and 5 of type 9.
 // 5: source 3 of type 9, the last three of type 1, all of type 8 after
@@ -44,7 +46,7 @@
 // 4: the last five of type 9. 3: type 9; whole-millisecond ages in type 1 (the app's clock has
 // fractions, and the renderer drops a record with one).
 const { typeCode } = require('./lines030');
-const VERSION = 7;
+const VERSION = 8;
 const GEO_MS = 150, GEO_FIELDS = 24, GEO_BYTES = 128;
 // A left and a right sample this close together are one cycle's (the
 // source sends about every 59 ms); one pair is recorded every PAIR_MS,
@@ -125,6 +127,11 @@ const OBJECT = { name: 'road user', fields: ['source', 'offer', 'quality', 'arri
 // in 0.1 s; known: the lights seen since the start of the feed.
 const LIGHT = { name: 'traffic light', fields: ['source', 'offer', 'arrivals', 'changes', 'light', 'x', 'y', 'z', 'status', 'arrow', 'direction',
     'colour', 'quality', 'held', 'known', 'speed'] };
+// Type 9 with source 8: the event list as a BMW pop-up came up on the HUD
+// (nav.js popupFound()): which pop-up of the run; error: 0 none, 1 no reply,
+// 2 refused; how many events, of which kind; metres to the nearest camera.
+const POPUP = { name: 'BMW pop-up', fields: ['source', 'popup', 'error', 'events', 'cameras', 'sections', 'unreliable', 'assist', 'traffic', 'others',
+    'nearest'] };
 // available: 0 nothing heard yet, 1 offered, 2 not offered.
 // subscription: 0 not made yet, 1 made and no call threw (the binding
 // reports no acknowledgement beyond that), 2 the first event's subscribe
@@ -892,6 +899,8 @@ class RoadRecord {
         this.stat = false;
         this.bend = false;
     }
+    // A BMW pop-up came up: which, and what nav.js popupFound() made of the list.
+    popup(no, found) { if (this.queue.length < 16) this.queue.push([9, 8, whole(no, 9999)].concat(found).join(',')); }
     roadModel(v) { this.masks.roadModel(v); this.clothoids.roadModel(v); }
     laneBoundaries(v) { this.masks.laneBoundaries(v); this.clothoids.laneBoundaries(v); }
     // Of the car ahead, the turn, the lights and the objects the next that is
@@ -948,7 +957,7 @@ class RoadRecord {
 // or null when it is none of this version's.
 function decodeGeo(text) {
     if (typeof text !== 'string' || text.length > GEO_BYTES || !/^[1-9](,(0|-?[1-9]\d{0,5})){1,23}$/.test(text)) return null;
-    const f = text.split(',').map(Number), t = f[0] === 9 && f[1] >= 3 ? [FRONT, TURN, LOAD, OBJECT, LIGHT][f[1] - 3] : TYPES[f[0]];
+    const f = text.split(',').map(Number), t = f[0] === 9 && f[1] >= 3 ? [FRONT, TURN, LOAD, OBJECT, LIGHT, POPUP][f[1] - 3] : TYPES[f[0]];
     // Before version 4 type 9 ended at the speed.
     if (f[0] === 9 && f[1] < 3 && f.length === 17) f.push(-1, -1, -1, -1, -1, -1, -1);
     // Before version 5 type 1 ended at the speed and type 8 was the version.
@@ -959,6 +968,6 @@ function decodeGeo(text) {
     t.fields.forEach((name, i) => { values[name] = f[i + 1]; });
     return { type: f[0], name: t.name, values };
 }
-module.exports = { RoadRecord, FrontVehicle, FRONT, RoadObjects, OBJECT, TrafficLights, LIGHT, ShownTurn, TURN, LOAD, KINDS, DIRS, PHASES, LegacyPairs, Clothoids, Turning, MaskCounts, RoadOutput, MapCurvature, SpeedLimit030, Offer, subscription, decodeGeo,
+module.exports = { RoadRecord, FrontVehicle, FRONT, RoadObjects, OBJECT, TrafficLights, LIGHT, POPUP, ShownTurn, TURN, LOAD, KINDS, DIRS, PHASES, LegacyPairs, Clothoids, Turning, MaskCounts, RoadOutput, MapCurvature, SpeedLimit030, Offer, subscription, decodeGeo,
     TYPES, IFACE, EVENT, VERSION, GEO_MS, GEO_FIELDS, GEO_BYTES, MATCH_MS, PAIR_MS, LONE_MS, MASK_MS, OFFER_MS, MAP_MS, SIGN_MS,
     SIGN_CHANGE_MS, MAP_RATE, MAP_VALUES, YAW_NONE, NO_VALUE, CLOTHOID_FRESH_MS };

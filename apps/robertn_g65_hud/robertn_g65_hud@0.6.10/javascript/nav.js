@@ -725,6 +725,34 @@ function probeQuery(alerts) {
     if (alerts) query.viewConfigs[0].viewport.includedTypes.push('INCLUDE_ALERTS');
     return query;
 }
+// Asked once as BMW content comes up on the HUD (projection.js popup()),
+// for the log alone: the speed camera BMW showed on 25 Dec 2026, 17:09, was
+// in no answer to the regular query, which leaves out what BMW calls
+// unreliable. Nothing tells what that content is about (a camera, a call,
+// a list), so none of this is ever drawn.
+function popupQuery() {
+    const query = cameraQuery();
+    query.viewConfigs[0].options = ['ENABLE_UNRELIABLE'];
+    query.viewConfigs[0].viewport.includedTypes.push('INCLUDE_SPEED_LIMIT_ASSIST', 'INCLUDE_TRAFFIC_EVENTS', 'INCLUDE_ALERTS');
+    return query;
+}
+// What such a query found, in numbers for the log: [error (0 none, 1 no
+// reply, 2 refused), events, cameras, section cameras, unreliable ones,
+// speed limit assist, traffic events, others, metres to the nearest
+// camera or -1].
+function popupFound(reply) {
+    const events = replyEvents(reply), n = [0, 0, 0, 0, 0, 0, 0, 0, -1];
+    if (!events) { n[0] = reply ? 2 : 1; return n; }
+    n[1] = Math.min(99, events.length);
+    for (const e of events.slice(0, 99)) {
+        const u = unionOf(e), i = u ? ['speedCamera', 'speedSectionCamera', '', 'speedLimitAssist', 'trafficEvent'].indexOf(u.kind) : -1;
+        n[i < 0 ? 7 : i + 2]++;
+        if (u && u.body && u.body.unreliable === true) n[4]++;
+        const d = i === 0 || i === 1 ? metres(distOf(u.body)) : null;
+        if (Number.isFinite(d) && d >= 0 && (n[8] < 0 || d < n[8])) n[8] = Math.min(99999, Math.round(d));
+    }
+    return n;
+}
 // The events of every view in a reply, or null for an error or a
 // malformed reply.
 function replyEvents(reply) {
@@ -981,6 +1009,9 @@ function probe(ctx, note, tap, opts) {
     // explicit INVALID_VIEW_PARAMS earns one more, without alerts. A
     // timeout or other error ends it: normal queries resume.
     let probed = null, probeAlerts = true;
+    // The BMW content last looked into.
+    let popped = 0;
+    const popup = () => { try { return opts && opts.popup ? opts.popup() : 0; } catch (e) { return 0; } };
     const ask = () => {
         if (stopped || asking || !ctx.signals.proxy || !ctx.signals.call) return;
         const now = mono(), primary = routing() && want();
@@ -1009,24 +1040,37 @@ function probe(ctx, note, tap, opts) {
             const ticket = cameras && cameras.request(mono());
             // Never hold the next 1 Hz manoeuvre poll behind this one.
             if (ticket && ticket.at - now <= 550 && mono() - now <= QUERY_MS - 400) {
-                const session = cameras.session && cameras.session();
-                if (session !== probed && probed !== null && !probeAlerts) probeAlerts = true;
-                const probe = primary && session != null && probed !== session;
-                const alerts = probeAlerts;
-                if (probe) probed = session;
-                let response;
-                try { response = await ctx.signals.call(p, EVENT_LIST.method, probe ? probeQuery(alerts) : cameraQuery(), 350); }
-                catch (e) { response = null; }
-                if (stopped) return;
-                if (probe) {
-                    // Diagnostic only: never fed to the panel. The panel's
-                    // TTL covers this one missed camera poll.
-                    note('camera probe' + (alerts ? ' (unreliable, alerts): ' : ' (unreliable): ') + describeProbe(response));
-                    const code = response && response.GuidanceEventListError;
-                    if (alerts && (code === 2 || code === 'INVALID_VIEW_PARAMS')) { probeAlerts = false; probed = null; }
+                const up = popup();
+                if (up && up !== popped) {
+                    // The panel's TTL covers this one missed camera poll.
+                    popped = up;
+                    let found;
+                    try { found = await ctx.signals.call(p, EVENT_LIST.method, popupQuery(), 350); }
+                    catch (e) { found = null; }
+                    if (stopped) return;
+                    const n = popupFound(found);
+                    note('BMW content on the HUD: event list ' + n.join(','));
+                    if (opts.found) opts.found(n);
                 } else {
-                    count('cameras', response);
-                    cameras.accept(ticket, response, mono());
+                    const session = cameras.session && cameras.session();
+                    if (session !== probed && probed !== null && !probeAlerts) probeAlerts = true;
+                    const probe = primary && session != null && probed !== session;
+                    const alerts = probeAlerts;
+                    if (probe) probed = session;
+                    let response;
+                    try { response = await ctx.signals.call(p, EVENT_LIST.method, probe ? probeQuery(alerts) : cameraQuery(), 350); }
+                    catch (e) { response = null; }
+                    if (stopped) return;
+                    if (probe) {
+                        // Diagnostic only: never fed to the panel. The panel's
+                        // TTL covers this one missed camera poll.
+                        note('camera probe' + (alerts ? ' (unreliable, alerts): ' : ' (unreliable): ') + describeProbe(response));
+                        const code = response && response.GuidanceEventListError;
+                        if (alerts && (code === 2 || code === 'INVALID_VIEW_PARAMS')) { probeAlerts = false; probed = null; }
+                    } else {
+                        count('cameras', response);
+                        cameras.accept(ticket, response, mono());
+                    }
                 }
             }
             // Never mix supplemental events into the six turn slots.
@@ -1114,7 +1158,8 @@ function start(ctx, log, opts) {
     const curves = new SupplementalPanel(() => !!(opts && opts.curvesWanted && opts.curvesWanted() && T.nativeRoute()), T.session, roadPanel);
     curves.permission(true);
     const bend = new BendHold();
-    const P = probe(ctx, note, tap, { cameras, curves, wanted: opts && opts.wanted, routing: () => T.routing() });
+    const P = probe(ctx, note, tap, { cameras, curves, wanted: opts && opts.wanted, routing: () => T.routing(),
+        popup: opts && opts.popup, found: opts && opts.found });
     return {
         tap: tap,
         camera: () => cameras.view(mono()),
@@ -1145,4 +1190,4 @@ function start(ctx, log, opts) {
     };
 }
 
-module.exports = { roadPanel, curvePanel, start, probe, mono, Tracker, Cameras030: SupplementalPanel, cameraQuery, probeQuery, describeProbe, ReplyCounts, CAMERA_TTL, cameraPanel, decodeEvent, decodeEvents, decodeLanes, decodeDart, thenOf, staleThen, straightOn, metres, describe, routingOf, STALE_MS, GIVE_WAY_MS, RECALC_MS, CALC_MS, BEND_M, BEND_HOLD_MS, BendHold };
+module.exports = { roadPanel, curvePanel, start, probe, mono, Tracker, Cameras030: SupplementalPanel, cameraQuery, probeQuery, popupQuery, popupFound, describeProbe, ReplyCounts, CAMERA_TTL, cameraPanel, decodeEvent, decodeEvents, decodeLanes, decodeDart, thenOf, staleThen, straightOn, metres, describe, routingOf, STALE_MS, GIVE_WAY_MS, RECALC_MS, CALC_MS, BEND_M, BEND_HOLD_MS, BendHold };

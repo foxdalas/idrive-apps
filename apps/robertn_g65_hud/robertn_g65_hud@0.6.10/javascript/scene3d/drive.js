@@ -9,7 +9,7 @@
 const { Scene3D } = require('./scene');
 const { SceneTypes } = require('./scenetype');
 const { DynamicRoad } = require('./dynamic');
-const { RoadBend } = require('./bend');
+const { RoadBend, beforeTurn } = require('./bend');
 const { LaneLines } = require('./lines');
 const state030 = require('./state030');
 const { laneChange030, arrow } = require('./lateral');
@@ -167,6 +167,9 @@ function guidance(turn, metres) {
 // After a renderer write backlog the scene is made again no sooner than this.
 const RETRY_MS = 5000, FAIL_TRIES = 3, HEALTHY_MS = 60000, ID_LINES = 12, BEND_LOG_MS = 10000, BEND_LINES = 40, LINE_LINES = 60;
 const CLEANUP_MS = 200, CLEANUP_TRIES = 3;
+// A road drawn from a sample this new was not drawn before the app stood
+// still: a lease lapses 500 ms after the last renewal.
+const ANSWER_FRESH_MS = 300;
 
 const typesOf = (l) => [l.left, l.right, l.nextLeft, l.nextRight].join();
 
@@ -224,13 +227,17 @@ class Drive3D {
             });
             client.on('scene_refused', (op, ref, reason) => this.fail('the renderer refused ' + op + ' ' + ref + ': ' + reason));
             // The 3D lease lapsed (the app stalled): the renderer hides the
-            // scene and refuses updates until answered. Not shown now; the
-            // next frame answers it.
+            // scene until answered. Not shown now. One that keeps taking
+            // updates has the scene as it is now once answer() shows it
+            // again; an older one refuses them, and the next frame makes
+            // the scene again (_resume).
             client.on('scene_expired', (epoch) => {
-                this.accepted = false;
                 this.expired = epoch;
-                // Nothing more of a scene being made would be taken.
-                if (this.making) this._stop();
+                if (!client.keep) {
+                    this.accepted = false;
+                    // Nothing more of a scene being made would be taken.
+                    if (this.making) this._stop();
+                }
                 this._event('lapsed');
             });
         }
@@ -239,7 +246,7 @@ class Drive3D {
     // renderer shows its frame layer. Shown: with a road.
     // Present: it has something to show, on the display already or not.
     get present() { return !!(this.built && this.wanted); }
-    get up() { return this.present && this.accepted; }
+    get up() { return this.present && this.accepted && this.expired === null; }
     get shown() { return this.up && this.type !== 'EMPTY'; }
     // For the renderer's log (Projection._heartbeat).
     get state() { return this.off ? 'off' : this.up ? 'shown' : this.built ? 'hidden' : this.making ? 'making' : 'none'; }
@@ -251,6 +258,7 @@ class Drive3D {
         this.theme = null;
         this.generic = false;
         this.sample = null;
+        this.sampleAt = -Infinity;
         this.sampleDyn = false;
         this.cueKey = null;
         this.last = null;
@@ -432,7 +440,19 @@ class Drive3D {
             this.fail('error: ' + (e && e.message || e));
         }
     }
-    // A lapsed lease, answered once the app runs again. What the renderer
+    // A lapsed lease of a renderer that took every update meanwhile
+    // (client.keep), answered at the end of a tick: the scene, the dock row
+    // and all else under the lease show as this tick left them. A road
+    // waits for a sample taken since the app runs again: the one drawn
+    // before it stood still is not shown again.
+    answer(now) {
+        if (this.expired === null || !this.client.keep) return;
+        if (this.built && this.sample !== null && !(now - this.sampleAt < ANSWER_FRESH_MS)) return;
+        const epoch = this.expired;
+        this.expired = null;
+        if (this.client.sceneRefresh(epoch)) this._event('answered');
+    }
+    // A lapsed lease of an older renderer, answered once the app runs again. What it
     // holds may miss updates it refused, and our writes after the answer
     // may arrive any time later, so nothing of the old scene may show
     // again: it is dropped first (drops are taken during the hold), the
@@ -554,7 +574,7 @@ class Drive3D {
         return true;
     }
     _frame(i, now) {
-        if (this.expired !== null && this.expired !== undefined) this._resume();
+        if (this.expired !== null && !this.client.keep) this._resume();
         if (this.cleanup && !this._cleanup(now)) return;
         if (!i.active || !this.connected) return this._teardown();
         if (!this._again(now)) return;
@@ -613,7 +633,12 @@ class Drive3D {
         this.streetVisible = st ? laneLayerVisible(this.streetVisible, st, adas) : false;
         if (st && st.next !== null) gaps.hit('street.distance');
         this.laneLayer = !!(r && this.streetVisible && r.sign && (r.sides || []).length);
-        const out = this.types.update({ roadVisible: !!i.on && (adas || !!i.routing), living: false,
+        // A kept lapse with no road since: the scene still has the one drawn
+        // before the app stood still, and answer() would show it fading. It
+        // goes at once; a generic road comes in after the answer.
+        const lapsed = this.expired !== null && !r, cut = !!i.cut || lapsed;
+        const old = lapsed && (this.type === 'DYNAMIC' || this.type === 'TRANSIENT');
+        const out = this.types.update({ roadVisible: !old && !!i.on && (adas || !!i.routing), living: false,
             generic: !!i.generic, dynamicActive: adas, adas, laneLayer: this.laneLayer, lateralWarning: false, guidance: !!i.routing,
             mppOnRoute: adas }, now) || this.types.tick(now);
         if (out) {
@@ -624,7 +649,7 @@ class Drive3D {
                 sc.straighten(now);
             }
             // A warning takes the road away, whatever it was fading to.
-            if (i.cut && out.type === 'EMPTY') out.ms = 0;
+            if (cut && out.type === 'EMPTY') out.ms = 0;
             this.lastOut = out;
             // The generic road fades out as it is, not as the next one.
             this.generic = this.type === 'STATIC' && out.type === 'TRANSIENT';
@@ -635,7 +660,7 @@ class Drive3D {
             // The generic road is straight (sceneType set the pose).
             if (out.type === 'STATIC' || out.type === 'BASIC') this.bend.reset();
         }
-        if (i.cut && this.type === 'EMPTY' && sc.clearAt !== null && sc.clearAt !== undefined && sc.clearAt > now) sc.sceneType(Object.assign({}, this.lastOut, { ms: 0 }), now);
+        if (cut && this.type === 'EMPTY' && sc.clearAt !== null && sc.clearAt !== undefined && sc.clearAt > now) sc.sceneType(Object.assign({}, this.lastOut, { ms: 0 }), now);
         // The bend of the dynamic road, from a valid lane clothoid only:
         // filtered every tick. Without one (never valid, stale, rejected)
         // it holds briefly, then eases to straight. It is drawn with "Bend
@@ -655,7 +680,7 @@ class Drive3D {
         const speed = i.speed === undefined ? null : i.speed, lines = this.lines.update(r ? i.lines || null : null, speed, now);
         if (r) this._lineLog(lines, i.lines);
         if (r && drawn) {
-            const move = this.bend.update(i.geometry || null, now);
+            const move = this.bend.update(beforeTurn(i.geometry || null, i.turn, i.metres), now);
             this._bendLog(i.geometry, draw, now);
             // The rows in short pieces before the first bend reaches them.
             if (draw && this.bend.split && !this.road.split) this._road(r, this.bend, lines, now);
@@ -677,14 +702,14 @@ class Drive3D {
         const cueKey = JSON.stringify([who, !!(r && r.acc), kd0, r ? r.assist : null, latIn, mask]);
         const fresh = stamp !== this.sample || (this.type === 'DYNAMIC') !== this.sampleDyn;
         if (fresh || cueKey !== this.cueKey) {
-            const cut = !fresh;
+            if (stamp !== this.sample) this.sampleAt = now;
             this.sample = stamp;
             this.sampleDyn = this.type === 'DYNAMIC';
             this.cueKey = cueKey;
             if (fresh && drawn) this._road(r, draw ? this.bend : null, lines, now);
             const main = who[0];
             sc.carpet.update({ keepDistance: r && (r.acc || r.go) ? kd0 : 'OFF', lateral: lat, scene: this.type, mask,
-                target: main ? { x: main.x, egoLane: true } : null, stopLine: null, path: null, cut }, now);
+                target: main ? { x: main.x, egoLane: true } : null, stopLine: null, path: null, cut: !fresh || lapsed }, now);
             sc.rabbits.update(who, this.type, now);
             sc.lateral.update(Object.assign({ scene: this.type, mask, path: null }, latIn), now);
             if (r) for (const g of ['lsa.nextLanes', 'lsa.cp60', 'alc.target']) gaps.hit(g);

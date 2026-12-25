@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+## 0.6.10
+
+Fixed: the projection flickered and the lanes were missing on the motorway.
+Whenever the app stood still for half a second the renderer hid the 3D
+road, and the app made all of it again, which took up to three seconds and
+loaded the head unit further. The road now stays as it is and shows again
+at once. Needs Cluster renderer 0.11.16; with an older one it works as
+before.
+
+Fixed: just before a turn the road could bend the other way, because the
+camera follows the road you are about to leave. Within 100 m of a turn the
+road no longer bends against it, and within 60 m of a roundabout it is
+straight.
+
+BMW's own speed-camera warning is now covered like the other pop-ups while
+**Show over BMW HUD content** is on. The HUD's own camera panel had nothing
+to show in that drive: the navigation did not name the camera BMW warned
+of. With **BMW camera alerts** and **Record road data** on, the log now says
+what the navigation had, unreliable cameras included, when BMW content
+comes up. Those are not shown. Not yet tested on a car.
+
 ## 0.6.9
 
 Fixed: the 3D road and the moving turn panels could disappear until the

@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## 0.6.7
+
+The first turn after the start no longer waits for its pictures. The
+own-lane arrow was worked out pixel by pixel at that moment, and the
+panels' fonts and backgrounds were made then too; the arrow now comes with
+the app and the rest is made ahead, a little at a time. Pictures that have
+not changed are no longer compared with the last ones on every tick. In a
+replay of the drive of 25 Dec 2026 on a computer the work of a usual tick
+fell by about half. Nothing looks different.
+
+**Record road data** now also records the turn the HUD shows (its kind,
+direction, distance and lanes, never a street name), so that a drive can
+be played back with its route, and once a minute what the app costs the
+head unit: time, processor load and memory. The turns and distances
+together can show which way you drove, so share such a log only privately. Neither is measured or kept
+with the recording off. Not yet tested on a car.
+
 ## 0.6.6
 
 The turn panels, the lane row and the bend chevrons now move as the G65's

@@ -131,6 +131,7 @@ class ClusterRender extends EventEmitter {
         this.nextRef = 1;
         this.backoff = 0;
         this.closed = true;
+        this.sentBytes = 0;    // all it ever wrote
         // Stand over BMW's HUD content (setting overStock). Older
         // renderers ignore the field and keep giving way.
         this.overStock = false;
@@ -261,6 +262,7 @@ class ClusterRender extends EventEmitter {
             });
         }
         if (!sock.write(m)) this.blocked = true;
+        this.sentBytes += m.length;
         this.unrenewed += m.length;
         if (this.lease > 0 && this.expiredEpoch === null && this.unrenewed >= RENEW_BYTES) {
             this.unrenewed = 0;

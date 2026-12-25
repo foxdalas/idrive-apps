@@ -405,7 +405,7 @@ class Geometry {
         this.shapes = new Shapes(this.now, owner.log);
         const probe = this.probe = new RoadProbe(this.now);
         // The second part of the recording (roadrecord030.js, geo16).
-        const record = this.record = new RoadRecord({now:this.now,speed:owner.speed,subs:()=>owner.subs,turning:owner.turning});
+        const record = this.record = new RoadRecord({now:this.now,speed:owner.speed,subs:()=>owner.subs,turning:owner.turning,shown:owner.shown,load:owner.load});
         const observe = [(v)=>{ probe.roadSegment(v); record.road.arrive(0); },
             (v)=>{ probe.roadModel(v); record.roadModel(v); },
             (v)=>{ probe.laneBoundaries(v); record.laneBoundaries(v); }];

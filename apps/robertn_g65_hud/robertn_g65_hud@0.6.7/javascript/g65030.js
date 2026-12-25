@@ -257,11 +257,16 @@ function blur(cv, x, y, w, h, size, scale, stops) {
     const inset = size / 4 * scale, r = (size / 2 - BLUR.less) * scale;
     const ramp = { stops: stops.map((s) => [s[0], s[1].slice(0, 3).concat(s[1][3] * (1 - s[0]))]) };
     const x0 = x + inset, y0 = y + inset, x1 = x + w - inset, y1 = y + h - inset;
+    // The core and the straight sides have few distances, over and over.
+    const seen = new Map();
     for (let py = Math.max(0, Math.floor(y0 - r)); py < Math.min(cv.h, Math.ceil(y1 + r)); ++py) {
         const dy = Math.max(y0 - py - .5, py + .5 - y1, 0);
         for (let px = Math.max(0, Math.floor(x0 - r)); px < Math.min(cv.w, Math.ceil(x1 + r)); ++px) {
             const dx = Math.max(x0 - px - .5, px + .5 - x1, 0), t = Math.sqrt(dx * dx + dy * dy) / r;
-            if (t < 1) cv._blend(px, py, colourAt(ramp, t), 1);
+            if (!(t < 1)) continue;
+            let c = seen.get(t);
+            if (!c) seen.set(t, c = colourAt(ramp, t));
+            cv._blend(px, py, c, 1);
         }
     }
 }
@@ -348,40 +353,23 @@ function maneuverPanel(cv, g, m, x, y, scale, line1, line2, ink, fallback, text)
     } : null, signs.length ? at + SIGN.gap + SIGN.pad : 0);
 }
 
-// The own-lane arrow, 19 x 20: an upward dart with a notched rear, filled
-// and then stroked 1 px wide.
-const DART = [[[9.5, 1.083], [5.509, 8.675], [4.335, 10.71], [.507, 18.866]],
-    [[.507, 18.866], [.48, 18.93], [.53, 18.94], [.569, 18.916]],
-    [[.569, 18.916], [4.153, 17.31], [6.449, 16.345], [9.5, 15.249]],
-    [[9.5, 15.249], [12.473, 16.267], [14.847, 17.31], [18.431, 18.916]],
-    [[18.431, 18.916], [18.47, 18.94], [18.52, 18.93], [18.493, 18.866]],
-    [[18.493, 18.866], [14.665, 10.71], [13.413, 8.675], [9.5, 1.083]]];
+// The own-lane arrow, 19 x 20 with a clear pixel all round, filled and then
+// stroked 1 px wide: how many of a pixel's 64 samples each covers, from
+// tools/bake-ccp.js. Drawing it here held up the first turn.
+const DART = ['eNqtkmFrgzAURV+CLThdcat1zgYatjGFlU7b0GDc5P3/XzUStUbjl8LeF8PhiPflCnD/sAUWYeTCCkuHxYj4NIcCEcWMpagnnjAi',
+    'DbwSG75iN6nFqOqhtFSGw2SuiKioKyIyVxxVW0TcWxl/8yT/GQPoZc6pfosm1ZBVtsXjLUiYt1cA2PD1ZOM138C/zfMSc9sAEIVw',
+    'WHIBEc8YkRFsBZkVp0sv0wmjSm8ayYnKjuZx2lvMq4PuOsY2AHjRH47jr+c1fn96UJ4jAhTcEQH8xnPEm0o7kYQmpF+bAOxLf+Fd',
+    'yeYjGAJQFZKkVG8++Lw+v1CTNasO6nvX7Ue2J3WoMt1wHlgfCj5bCRCvZre4ipfr+gM6YS8p'].join('');
 let dart = null;
-// Its picture with a clear pixel all round (21 x 22), 8 x 8 samples a pixel.
 function ccpArrow() {
     if (dart) return dart;
-    const pts = [];
-    for (const c of DART) for (let i = 0; i < 16; ++i) {
-        const t = i / 16, u = 1 - t, b = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
-        pts.push([0, 1].map((k) => 1 + b[0] * c[0][k] + b[1] * c[1][k] + b[2] * c[2][k] + b[3] * c[3][k]));
-    }
-    const n = pts.length, N = 8, cv = new Canvas(LANE.ccp[0] + 2, LANE.ccp[1] + 2);
-    for (let y = 0; y < cv.h; ++y) for (let x = 0; x < cv.w; ++x) {
-        let fill = 0, line = 0;
-        for (let j = 0; j < N; ++j) for (let i = 0; i < N; ++i) {
-            const px = x + (i + .5) / N, py = y + (j + .5) / N;
-            let inside = false, near = Infinity;
-            for (let a = 0, b = n - 1; a < n; b = a++) {
-                const p = pts[a], q = pts[b], dx = q[0] - p[0], dy = q[1] - p[1];
-                if ((p[1] > py) !== (q[1] > py) && px < dx * (py - p[1]) / dy + p[0]) inside = !inside;
-                const len = dx * dx + dy * dy, t = len ? clamp(((px - p[0]) * dx + (py - p[1]) * dy) / len) : 0;
-                near = Math.min(near, (px - p[0] - dx * t) ** 2 + (py - p[1] - dy * t) ** 2);
-            }
-            if (inside) fill++;
-            if (near <= .25) line++;
-        }
-        if (fill) cv._blend(x, y, C.ccpFill, fill / N / N);
-        if (line) cv._blend(x, y, C.ccpOutline, line / N / N);
+    const cv = new Canvas(LANE.ccp[0] + 2, LANE.ccp[1] + 2), n = cv.w * cv.h;
+    const counts = zlib.inflateSync(Buffer.from(DART, 'base64'));
+    if (counts.length !== 2 * n) throw new Error('Invalid own-lane arrow');
+    for (let i = 0; i < n; ++i) {
+        const x = i % cv.w, y = Math.floor(i / cv.w), fill = counts[i], line = counts[n + i];
+        if (fill) cv._blend(x, y, C.ccpFill, fill / 64);
+        if (line) cv._blend(x, y, C.ccpOutline, line / 64);
     }
     return dart = cv;
 }

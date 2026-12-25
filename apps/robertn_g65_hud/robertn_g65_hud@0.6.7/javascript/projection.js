@@ -8,6 +8,7 @@ const { Art030 } = require('./art030');
 const { HudClaim } = require('./kit/hud_claim');
 const { navKey } = require('./hud_nav');
 const { Trace } = require('./trace030');
+const { Load030 } = require('./load030');
 const { RoadIcons } = require('./roadicons030');
 const { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip, laneView, forgetCall, bendRaster } = require('./context030');
 const motion = require('./motion030');
@@ -132,6 +133,11 @@ class Projection {
         this.skipped = new Set();
         this.listeners = [];
         this.sources = new Sources030(ctx, () => this._tick());
+        // For the road recording: the turn as shown, and what we cost.
+        this.load = null;
+        this.sources.shown = () => { const p = this.programme, t = p.state === 'turn' ? p.turn : null;
+            return { turn: t, metres: t ? Nav.metres(t) : null, calculating: !!p.calculating, recalc: !!p.recalc }; };
+        this.sources.load = (now) => (this.load ? this.load.take(now) : null);
         this.adas = new Adas030(ctx, () => Nav.mono());
         // Phone calls for the call card. Its own changes tick like the
         // navigation's, coalesced.
@@ -302,10 +308,12 @@ class Projection {
     _arm(ms) {
         clearTimeout(this.tickTimer);
         this.timerMs = ms;
+        const due = Nav.mono() + ms;
         this.tickTimer = setTimeout(() => {
             this.tickTimer = null;
             if (!this.started) return;
             const start = Nav.mono();
+            if (this.load) this.load.late(start - due);
             if (!(this.idleUntil && start < this.idleUntil && !this.sources.traffic.road)) this._tick();
             if (this.started && !this.tickTimer) this._arm(this._nextMs(start));
         }, ms);
@@ -346,6 +354,17 @@ class Projection {
         return !!(this.started && !this.failed && this.client.g65 && this.setting('projection') &&
             this.setting(key) && !this.sources.block() && !this.claimBy);
     }
+    // The first turn's pictures ahead of it, a step a turn of the event loop.
+    _prepare() {
+        if (this.prepared) return;
+        this.prepared = true;
+        const steps = this.art.warming(), step = () => {
+            if (!this.started || this.failed) return;
+            // What is wrong with them the first turn says itself.
+            try { if (!steps.next().done) setImmediate(step); } catch (e) { /* not ready ahead */ }
+        };
+        setImmediate(step);
+    }
     _fail(reason) {
         if (this.failed) return;
         this.failed = reason;
@@ -358,6 +377,8 @@ class Projection {
         if (!this.started || this.failed) return;
         try {
             const now = Nav.mono();
+            if (this.load) this.load.begin();
+            if (this.setting('projection')) this._prepare();
             if (!this.nextClaim || now >= this.nextClaim) {
                 this.claimBy = HudClaim.others(this.ctx.spec.id)[0];
                 HudClaim.standing(this.ctx.spec.id, this.client.g65 && this.setting('projection'));
@@ -376,6 +397,8 @@ class Projection {
             if (!traffic.active || !this.setting('recordRoad')) traffic.trace = null;
             else if (!traffic.trace) traffic.trace = new Trace();
             this.sources.recordGeometry(!!traffic.trace);
+            if (!!this.load !== !!(traffic.trace && this.client.geo16))
+                this.load = this.load ? null : new Load030(() => Nav.mono(), () => this.client.sentBytes);
             // The lane clothoid the 3D road bends by: only while the scene can draw it.
             this.sources.roadShape(this._contextWanted('roadView') && !this.drive3d.off);
             // The icon's tilt: the car's yaw rate and steering angle.
@@ -462,6 +485,7 @@ class Projection {
             // Check the lease BEFORE a frame write, even on continuous data.
             this._speedGate(p);
             this._heartbeat(now);
+            if (this.load) this.load.mark();
             if (p.state === 'turn') {
                 const r = this.resumeRoute;
                 const back = same(this.held);
@@ -471,7 +495,9 @@ class Projection {
             }
             if (!['warning','waiting-alerts'].includes(p.state)) this.resumeRoute = null;
             this.dockRow.settle();
+            if (this.load) this.load.mark();
             this._scene3d(p, now);
+            if (this.load) this.load.mark();
             // The context picture carries the panels only: the road is the
             // 3D scene, and a bend's chevrons are an overlay of their own.
             const chevrons = bend && this.overlay.able;
@@ -493,6 +519,7 @@ class Projection {
             // No longer idle (or Road view on): back to 50 ms at once.
             if (this.tickTimer && this.timerMs > 50 && this._timerMs() === 50) this._arm(50);
             this._status();
+            if (this.load) this.load.end(!!p.road);
         } catch (e) {
             this.log.error('HUD tick: ' + (e.stack || e));
             this._fail('tick');
@@ -635,7 +662,7 @@ class Projection {
         const signs = [m, m.then].map((t) => (street && t && t.roadLine ? this.roadIcons.line(t.roadLine) : null));
         const key = m.kind === 'calculating' ? 'calculating/' + m.beat :
             navKey(m.lanes ? Object.assign({}, m, { lanes: null }) : m) + '/' + street + '/' + JSON.stringify(signs.map((s) => s && s.icons.map((i) => i.key)));
-        const laneKey = this._laneKey(m), lanes = laneKey ? this._lanes(m) : null;
+        const lanes = this._lanes(m), laneKey = lanes ? JSON.stringify(lanes) : '';
         const pic = this._picture('turn', TURN, over.able ? 'overlay' : key,
             () => (over.able ? Buffer.alloc(TURN.w * TURN.h * 4) : this.art.turn(m, street, signs)));
         if (over.able) {

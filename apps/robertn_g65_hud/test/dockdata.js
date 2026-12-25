@@ -208,6 +208,23 @@ for (const k of [2, 3, 4, 7]) {
     at(5000); at(5001); at(5002, {}, ask);
     for (let i = 0; i < 300; ++i) at(i);
     assert.strictEqual(r.d.warning(), true);
+    // A request after a restart: what was said before the restart, read
+    // late, in a burst or after a pause, is not later than it.
+    for (const pause of [0, 1100]) {
+        r.d.clear(['cruise']);
+        for (let c = 4990; c < 5002; ++c) { r.now += 30; at(c); }
+        at(5002, {}, ask);
+        for (let c = 0; c < 100; ++c) { r.now += 30; at(c); }
+        assert.strictEqual(r.d.warning(), false);
+        r.now += 30; at(100, {}, ask);
+        assert.strictEqual(r.d.warning(), true);
+        r.now += pause;
+        for (let c = 4942; c < 5002; ++c) { r.now += 1; at(c); }
+        assert.strictEqual(r.d.warning(), true, 'from before the restart');
+        let c = 101;
+        while (r.d.warning() && c < 400) { r.now += 30; at(c++); }
+        assert(c < 101 + 4 * CLEAR_RUN, 'and the real ones end it: ' + c);
+    }
     // Its own request, after two restarts, does not wait for its numbers.
     r.d.clear(['cruise']);
     for (const from of [9000, 6000, 3000]) for (let i = 0; i < 20; ++i) { r.now += 50; at(from + i); }

@@ -143,6 +143,61 @@ for (const [a, f] of [['TAKE_OVER_REQUEST', 'NOT_FOLLOWING'], ['ACTIVE', 'TAKE_O
         for (let i = 0; i < 40; ++i) next(4);
         assert(x.view(false));
     }
+    // After a restart a frame of the clock before says nothing but a
+    // warning: it ends none, draws nothing and is not the newest.
+    {
+        const x = make(), old = now + 100000;
+        say(x, old - 50, 4, 0); say(x, old, 3, 0);
+        let c = 0;
+        const next = (a) => { now += 50; c += 50; say(x, c, a, 0); };
+        for (let i = 0; i < 100; ++i) next(4);
+        assert.strictEqual(x.takeover(), false);
+        assert(x.view(false));
+        say(x, old - 50, 4, 0);
+        assert(x.view(false), 'the road stays the new one');
+        next(3);
+        for (let i = 0; i < 5; ++i) say(x, old - 50 + i * 60, 4, 0);
+        assert.strictEqual(x.takeover(), true, 'not ended by the clock before');
+        assert.strictEqual(x.status, 'warning');
+        next(4);
+        assert.strictEqual(x.takeover(), false);
+        say(x, old + 400, 3, 0);
+        assert.strictEqual(x.takeover(), true, 'a request always counts');
+        next(4);
+        assert.strictEqual(x.takeover(), false, 'and the clock is still the new one');
+        // The clock really went on: a run of it is believed again.
+        next(3);
+        for (let i = 1; i <= T.CLEAR_RUN; ++i) { assert.strictEqual(x.takeover(), true); now += 50; say(x, old + 5000 + i * 50, 4, 0); }
+        assert.strictEqual(x.takeover(), false);
+    }
+    // A lane warning alone, over a restart: a run without one ends it, and
+    // only valid frames that could have shown one count.
+    for (const spoil of [null, (o) => { o.egoVehicle.lsaState = { laneMarkingDisplayRight: 4 }; }, HIDDEN, STUCK, (o) => { o.lanes = null; }]) {
+        const x = make(), old = now + 100000;
+        say(x, old, 4, 0, (o) => { o.egoVehicle.lsaState = { laneMarkingDisplayLeft: 4 }; });
+        assert.strictEqual(x.takeover(), false);
+        let c = 0;
+        const next = (change) => { now += 50; c += 50; say(x, c, 4, 0, change); };
+        for (let i = 1; i < T.CLEAR_RUN; ++i) next();
+        assert.strictEqual(x.status, 'warning');
+        if (spoil) {
+            next(spoil);
+            for (let i = 1; i < T.CLEAR_RUN; ++i) next();
+            assert.strictEqual(x.status, 'warning', 'interrupted: from the start');
+        }
+        for (let i = 0; i < 20; ++i) next();
+        assert(x.view(false), 'the road is back');
+    }
+    // And with no warning at all: the next one is an ordinary one.
+    {
+        const x = make(), old = now + 100000;
+        say(x, old, 4, 0);
+        for (let i = 1; i <= T.CLEAR_RUN; ++i) { now += 50; say(x, i * 50, 4, 0); }
+        now += 50; say(x, 3250, 3, 0); say(x, old, 4, 0);
+        assert.strictEqual(x.takeover(), true);
+        now += 50; say(x, 3300, 4, 0);
+        assert.strictEqual(x.takeover(), false);
+    }
     // No word of ACC ends nothing, old or new, nor do old ones read at once.
     for (const [from, change, step] of [[50, SILENT, 50], [-60000, SILENT, 50], [-60000, null, 0]]) {
         const x = make(), t0 = now + 100000;

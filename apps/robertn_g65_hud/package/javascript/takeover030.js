@@ -10,7 +10,8 @@
 // does not stay dark for good. One that says nothing of it ends nothing.
 const CLEAR_RUN = 64, RUN_MS = 1500, RUN_GAP_MS = 1000;
 class Takeover {
-    // later(a, b): mark a is certainly after b; next(a, b): a goes on from b.
+    // later(a, b, ms): mark a is certainly after b, which came ms ago;
+    // next(a, b): a goes on from b.
     constructor(later, next) {
         this.later = later;
         this.next = next;
@@ -19,6 +20,7 @@ class Takeover {
     clear() {
         this.on = false;
         this.mark = null;
+        this.since = 0;
         this.broken();
     }
     // A message that is no such word, or out of order: the run starts over.
@@ -28,9 +30,11 @@ class Takeover {
         this.from = this.at = 0;
     }
     // mark: the newest known, or null.
-    ask(mark) {
-        if (!this.on) this.mark = mark;
-        else if (mark !== null && (this.mark === null || this.later(mark, this.mark))) this.mark = mark;
+    ask(mark, now) {
+        if (!this.on || (mark !== null && (this.mark === null || this.later(mark, this.mark, now - this.since)))) {
+            this.mark = mark;
+            this.since = now;
+        }
         this.on = true;
         this.broken();
     }
@@ -38,7 +42,7 @@ class Takeover {
     // ended one by a long run from below: the source's marks start anew.
     release(mark, now) {
         if (!this.on) return false;
-        if (this.mark !== null && this.later(mark, this.mark)) {
+        if (this.mark !== null && this.later(mark, this.mark, now - this.since)) {
             this.clear();
             return false;
         }

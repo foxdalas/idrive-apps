@@ -178,6 +178,10 @@ function stampOf(s) {
 // BMW says every 80 ms or so that it withholds the road; a second without
 // a word is no word.
 const WITHHELD_MS = 1000;
+// Once the source's clock started again, a frame this much further on than
+// its fastest so far allows is one of the clock before. The steps of a run
+// that proves another clock are no larger either.
+const STRAY_MS = 1000;
 class Traffic030 {
     constructor(clock, options) {
         this.now = clock;
@@ -190,9 +194,17 @@ class Traffic030 {
         this.mark = null;
         this.withheldAt = null;
         this.unstamped = false;
-        // A warning stands: { mark }, the newest source time when it came.
-        this.warned = null;
-        this.asked = new Takeover((a, b) => a > b, (a, b) => a > b);
+        // After a restart of the source's clock: the least arrival minus
+        // source time since. And the source time of a stray frame, while
+        // it is looked at.
+        this.offset = this.stray = null;
+        // What stands until the source takes it back: any warning, and by
+        // itself the request to take over. And, with neither of them, the
+        // clock: frames that never catch up with it are of a new one.
+        const later = (a, b) => a > b && a !== this.stray, next = (a, b) => a > b && a - b < STRAY_MS;
+        this.warned = new Takeover(later, next);
+        this.asked = new Takeover(later, next);
+        this.epoch = new Takeover(later, next);
         // For the speed-cover test: a sample said the car moves (kept until
         // unlatch(), whatever clears the picture meanwhile), and when one
         // last said anything but a standstill.
@@ -206,8 +218,11 @@ class Traffic030 {
         // continuity check; a dry spell inside the buffer never clears.
         if (status === 'off' || status === 'down') this.recovering = false;
         else if (status === 'stale' || status === 'timing') this.recovering = true;
-        if (status === 'off' || status === 'down') { this.warned = null; this.asked.clear(); }
-        this.status = this.warned ? 'warning' : status;
+        if (status === 'off' || status === 'down') {
+            for (const k of [this.warned, this.asked, this.epoch]) k.clear();
+            this.offset = this.stray = null;
+        }
+        this.status = this.warned.on ? 'warning' : status;
         this.ego = null;
         this.samples = [];
         this.road = this.arrived = this.since = null;
@@ -237,28 +252,38 @@ class Traffic030 {
     point(now) {
         return now - this.origin - this.playout;
     }
+    // The source's clock started again, and this frame is of the new one.
+    // A warning still standing goes by it too: the next newer valid frame
+    // without one ends it, as ever. The road finds its own way (a jump).
+    _restarted(said, now) {
+        this.mark = said;
+        this.offset = now - said;
+        this.stray = null;
+        this.epoch.clear();
+        if (this.warned.on) this.warned.mark = said;
+    }
     push(v) {
         if (!this.active) return;
         const now = this.now();
         const scene = v && v.scene !== undefined ? v.scene : v;
         const frame = sceneFrame(scene);
         if (this.trace) this.trace.add(frame, now);
-        // Never lowered by a frame: only a provider that went (down) starts
-        // its clock again.
-        const said = stampOf(scene), newer = said !== null && (this.mark === null || said > this.mark);
-        if (newer) this.mark = said;
+        // Never lowered by one frame: only a provider that went (down), or
+        // a long run of frames, starts its clock again. After such a run a
+        // frame of the clock before is far ahead: it can warn, no more.
+        const said = stampOf(scene), stray = said !== null && this.offset !== null && now - said < this.offset - STRAY_MS;
+        const newer = said !== null && !stray && (this.mark === null || said > this.mark);
+        this.stray = stray ? said : null;
+        if (newer) {
+            this.mark = said;
+            if (this.offset !== null) this.offset = Math.min(this.offset, now - said);
+        }
         // A takeover request, before anything decides whether there is a
         // road to draw: a hidden or reduced frame asks as well.
         const request = takeoverOf(scene);
-        if (request === true) this.asked.ask(this.mark);
+        if (request === true) this.asked.ask(this.mark, now);
         else if (request === null || said === null || frame.status === 'invalid') this.asked.broken();
-        else if (this.asked.release(said, now)) {
-            // The source's clock started again. A warning still standing
-            // goes by the new one: the next newer valid frame without one
-            // ends it, as ever. The road finds its own way (a jump).
-            this.mark = said;
-            if (this.warned) this.warned.mark = said;
-        }
+        else if (this.asked.release(said, now)) this._restarted(said, now);
         // Noted before any freshness rule, and whether or not the frame has
         // a road to draw: motion counts however it came. It only ever
         // speaks against a standstill; one is granted elsewhere.
@@ -269,11 +294,19 @@ class Traffic030 {
         }
         // Only a valid frame newer than the warning ends it: a late or
         // repeated one says nothing about now.
-        if (frame.status === 'warning') this.warned = { mark: this.mark };
-        else if (this.warned) {
-            if (frame.status === 'invalid' || said === null ||
-                (this.warned.mark !== null && said <= this.warned.mark)) return;
-            this.warned = null;
+        if (frame.status === 'warning') this.warned.ask(this.mark, now);
+        else if (this.warned.on) {
+            const valid = frame.status !== 'invalid' && said !== null;
+            if (valid && newer && (this.warned.mark === null || said > this.warned.mark)) this.warned.clear();
+            // Or a long run of a new clock. A hidden frame says nothing of
+            // warnings and proves none, and a request has its own run.
+            else if (!valid || frame.status === 'hidden' || this.asked.on) this.warned.broken();
+            else if (this.warned.release(said, now)) this._restarted(said, now);
+            if (this.warned.on) return;
+        } else if (newer || this.asked.on) this.epoch.clear();
+        else if (said !== null) {
+            if (!this.epoch.on) this.epoch.ask(this.mark, now);
+            if (this.epoch.release(said, now)) this._restarted(said, now);
         }
         if (!frame.road) {
             if (frame.status !== this.status) {
@@ -289,6 +322,7 @@ class Traffic030 {
             return;
         }
         const stamp = frame.stamp;
+        if (this.stray !== null) return;    // no road of a clock before
         if (stamp === this.stamp) return;   // never renew a duplicate
 
         // Two independent monotonic clocks. Measure accumulated delay

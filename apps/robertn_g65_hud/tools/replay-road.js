@@ -43,7 +43,7 @@ function decode(line) {
 function geoSummary(records) {
     const S = ['alive', 'cHL', 'positionY', 'length', 'angle', 'curvature', 'curvaturechange', 'age'];
     const T = {
-        1: ['LaneBoundariesLegacy ego pair', ['seq'].concat(S.map((f) => 'left.' + f), S.map((f) => 'right.' + f), ['yaw', 'yawUnit', 'speed'])],
+        1: ['LaneBoundariesLegacy ego pair', ['seq'].concat(S.map((f) => 'left.' + f), S.map((f) => 'right.' + f), ['yaw', 'yawUnit', 'speed', 'yawRaw', 'yawQualifier', 'steering'])],
         2: ['RoadModel masks', ['seconds', 'seen', 'egoZero', 'segmentZero', 'bothZero', 'n0', 'n1', 'n2', 'n3', 'n4', 'n5', 'nOther']],
         3: ['LaneBoundaries front entry', ['entry', 'seconds', 'seen', 'present', 'zero', 'model0', 'model1', 'model2', 'model255', 'modelOther', 'clean']],
         4: ['LaneBoundaries front', ['seconds', 'seen', 'entriesMin', 'entriesMax', 'anyClean', 'twoClean']],
@@ -51,7 +51,9 @@ function geoSummary(records) {
         6: ['map curvature', ['source', 'seconds', 'available', 'subscription', 'frames', 'eventDataQualifier', 'extendedQualifier', 'poolMax',
             'refsMax', 'values', 'negative', 'zero', 'positive', 'b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'bad', 'min', 'max']],
         7: ['displayed speed limit', ['seconds', 'available', 'subscription', 'arrivals', 'changes', 'displaySpeedLimit', 'unit', 'invalidFlag']],
-        8: ['recorder version', ['version']],
+        8: ['recorder version', ['version', 'source', 'proven', 'still', 'laneSlope', 'laneZero', 'laneR2', 'laneLeft', 'laneStraight', 'laneRight',
+            'gnssSlope', 'gnssZero', 'gnssR2', 'gnssLeft', 'gnssStraight', 'gnssRight', 'steering', 'steerGain', 'steerR2', 'steerLeft',
+            'steerStraight', 'steerRight', 'interval']],
         9: ['road clothoid', ['source', 'entry', 'model', 'flags', 'baseFlags', 'parameterFlags', 'pointFlags', 'curvature', 'change',
             'angle', 'length', 'x', 'y', 'yaw', 'yawUnit', 'speed', 'lineType', 'legacyType', 'dash', 'lanes', 'available', 'status', 'odds']]
     };
@@ -72,13 +74,17 @@ function geoSummary(records) {
         roadOutput: { records: 0, available: 0, subscription: 0, roadSegmentUpdate: 0, egoVehiclePositionUpdate: 0 },
         maps: [map(), map()],
         speedLimit: { records: 0, available: 0, subscription: 0, arrivals: 0, shown: {} },
-        clothoids: [clothoid(), clothoid()] };
+        clothoids: [clothoid(), clothoid()],
+        turn: { raw: { min: null, max: null }, qualifiers: {}, steering: { min: null, max: null }, tilt: null } };
     let seq = null;
     for (const text of records) {
         const ok = typeof text === 'string' && text.length <= 128 && /^[1-9](,(0|-?[1-9]\d{0,5})){1,23}$/.test(text);
         const f = ok ? text.split(',').map(Number) : [], t = T[f[0]];
         // Type 9 had no line type before recorder version 4.
         if (f[0] === 9 && f.length === 17) f.push(-1, -1, -1, -1, -1, -1, -1);
+        // Before version 5 type 1 ended at the speed, type 8 at the version.
+        if (f[0] === 1 && f.length === 21) f.push(999999, -1, 999999);
+        if (f[0] === 8 && f.length === 2) while (f.length < 24) f.push(-1);
         if (!t || f.length !== t[1].length + 1 || (f[0] === 3 && f[1] > 3) || (f[0] === 6 && f[1] > 1) ||
             (f[0] === 9 && (f[1] < 1 || f[1] > 2))) { out.malformed++; continue; }
         const v = {};
@@ -92,6 +98,13 @@ function geoSummary(records) {
             if (seq !== null && v.seq !== (seq + 1) % 100000) l.lost++;
             seq = v.seq;
             if (v.yaw !== 99999) l.turning++;
+            // The raw yaw rate and steering angle beside it.
+            for (const [s, x] of [[out.turn.raw, v.yawRaw], [out.turn.steering, v.steering]]) {
+                if (x === 999999) continue;
+                if (s.min === null || x < s.min) s.min = x;
+                if (s.max === null || x > s.max) s.max = x;
+            }
+            if (v.yawQualifier >= 0) out.turn.qualifiers[v.yawQualifier] = (out.turn.qualifiers[v.yawQualifier] || 0) + 1;
             note(l.left, v['left.curvature']);
             note(l.right, v['right.curvature']);
             if (v['left.cHL'] >= 0) l.leftCHL[v['left.cHL']] = (l.leftCHL[v['left.cHL']] || 0) + 1;
@@ -138,7 +151,11 @@ function geoSummary(records) {
             if (c.max === null || v.curvature > c.max) c.max = v.curvature;
             if (v.yaw !== 99999 && Math.abs(v.yaw) >= (v.yawUnit ? 1000 : 20) && v.speed > 50 && v.curvature)
                 c[(v.yaw > 0) === (v.curvature > 0) ? 'sameSign' : 'oppositeSign']++;
-        } else out.version = v.version;
+        } else {
+            // And what the tilt had made of them, the last time it said so.
+            out.version = v.version;
+            if (v.source > 0) out.turn.tilt = v;
+        }
     }
     delete out.legacy.left.seen;
     delete out.legacy.right.seen;

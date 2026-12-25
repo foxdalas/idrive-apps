@@ -307,14 +307,14 @@ offsets or names are read into a record.
 
 | Type | What | Fields after the type |
 |---|---|---|
-| 1 | LaneBoundariesLegacy: the ego lane's left (event 0x8003) and right (0x8004) boundary of one cycle, raw. Up to about 5 a second | `seq` (0–99999, a gap means lost records); for left then right: `alive`, `cHL`, `positionY` (10 bits), `length` (6), `angle` (10), `curvature` (10), `curvaturechange` (12), `age` in ms at pairing; then `yaw`, `yawUnit`, `speed` |
+| 1 | LaneBoundariesLegacy: the ego lane's left (event 0x8003) and right (0x8004) boundary of one cycle, raw. Up to about 5 a second | `seq` (0–99999, a gap means lost records); for left then right: `alive`, `cHL`, `positionY` (10 bits), `length` (6), `angle` (10), `curvature` (10), `curvaturechange` (12), `age` in ms at pairing; then `yaw`, `yawUnit`, `speed`, and as sent `yawRaw`, `yawQualifier`, `steering` |
 | 2 | RoadModel, every 10 s: exact counts over the interval's samples | `seconds`, `seen`, samples with `egoLane.invalidFlags` exactly 0, with `segments[0].invalid_flags` exactly 0, with both; `numSegments` 0, 1, 2, 3, 4, 5, other |
 | 3 | LaneBoundaries front entry, every 10 s, one record for each of entries 0–3 | `entry`, `seconds`, `seen`, entries present, with `laneBoundaryInvalidFlags` exactly 0; `modelQualifier` 0, 1, 2, 255, other; `clean` (that mask 0, both clothoid masks 0 and the qualifier 0) |
 | 4 | LaneBoundaries front, every 10 s | `seconds`, `seen`, fewest and most entries in a sample, samples with at least one clean entry, with two or more |
 | 5 | RoadOutputAssistedDrivingView, every 30 s and when it changes | `seconds`, `available`, availability changes to offered and to not offered, `subscription`, arrivals of roadSegmentUpdate and of egoVehiclePositionUpdate |
 | 6 | Map curvature, every 60 s, for MapApiLinksSD (source 0) and MapApiLinksSDLow (1), `linksFrame.linkAttributes.curvatureOnLinkPool` | `source`, `seconds`, `available`, `subscription`, `frames`, the last event and extended qualifier, the largest pool and refs array, values looked at, negative, zero, positive; values by size below 1e-4, 3e-4, 1e-3, 3e-3, 1e-2 and from 1e-2 1/m; not numbers; smallest and largest in 1e-6 1/m (clamped to ±99999) |
 | 7 | The speed limit the car's sign recognition displays (TrafficSignDisplayControl `displaySpeedLimitAndNoPassingRestriction`), when it changes (2 s apart at least) and every 60 s | `seconds`, `available`, `subscription`, `arrivals`, `changes`, `displaySpeedLimit`, unit (0 km/h, 1 mph, 2 not available), `invalidFlag` |
-| 8 | The recorder's version, at the start and every 5 minutes | `version` (4; 3 had no fields after `speed` in type 9) |
+| 8 | The recorder's version and what the icon's tilt has made of the raw yaw rate and steering angle, at the start, every minute and when either is proven or lost | `version` (5; 4 had no `yawRaw` to `steering` in type 1 and nothing after `version` here; 3 no fields after `speed` in type 9); `source` (1 YawSpeedVehicle, 2 YawRateProvision), `proven` (0 no, 1 by the lane, 2 by GNSS, 3 by both), `still` (the raw value while the car stands); then the fit to the lane and the fit to GNSS, each: slope in 1e-6 deg/s a unit, zero in the raw unit, r² × 100, samples of left turns, straight on and right turns; then `steering` (1 degrees, 57 radians, negative: right is positive, 0 not proven), its gain for 1/m, r² × 100 and samples; `interval` of the yaw messages in ms. 999999 or -1: none |
 | 9 | The road clothoid as sent, in turn with type 1: RoadModel's ego lane, first segment (source 1), and LaneBoundaries' front entries, first segment, the filled ones in turn (source 2). Only while a mask is not all ones (255) | `source`, `entry`, `model` (numSegments, or modelQualifier), `flags` (invalidFlags, or laneBoundaryInvalidFlags), `baseFlags` (invalid_flags, or the base's), `parameterFlags` (-1 for RoadModel), `pointFlags` of the start point; `curvature` in 1e-6, `change` in 1e-8, `angle` in 1e-4, `length` in 0.1, start point `x` and `y` in 0.01 of the unit sent; `yaw`, `yawUnit`, `speed` as in type 1. 999999: no number there. Then, for LaneBoundaries: `lineType`, the entry's `typeInfo.type` (0 unknown, 1 dashed, 2 solid, 3 dotted, 4 road edge, 5 to 8 double and multiple lines, 9 kerb, 10 snow edge, 11 structure, 255 not filled), `legacyType`, LaneBoundariesLegacy's own type of the ego's left or right line, `dash`, the length of a dash in 0.1 m; and SichtAbsicht's `lanes` and how many of them are `available`; `status`, the entry's `statusMeasurement` (0 to 3 measured, 4 and 5 predicted, 255 not filled), and `odds`, its existence probability × 1000 plus its type's: 0 to 100 for 0 to 1, 101 to 200 for above 1 to 100, 999 none. -1: not there |
 
 `available`: 0 nothing heard yet, 1 offered, 2 not offered (the binding's
@@ -343,7 +343,11 @@ Notes on what each can and cannot tell:
   heading itself is never recorded. `speed` is the ego speed from
   SichtAbsicht in cm/s. The fix comes about once a second and is noise
   while standing, so this gives the sign and rough size of a bend, not a
-  calibration. No yaw-rate or steering-angle signal is subscribed.
+  calibration. `yawRaw` is SpeedAcceleration's `yawVelocityVehicle` and
+  `yawQualifier` its qualifier (YawRateProvision's Float times 1000, its
+  qualifier plus 100), `steering` SteeringAngleProvision's Float times
+  100: beside `speed` and type 9's `curvature` they settle unit, offset
+  and sign offline whatever the app made of them.
 - **Types 2 to 4.** The first probe's AND and OR of a mask over an
   interval cannot show whether any single sample was 0; these count it.
   "Exactly 0" is no measure of validity: see type 9.
@@ -708,9 +712,29 @@ the scene goes while the projection still draws (a failure, a write
 backlog, a lapsed lease), a hidden empty mesh layer stands in first, and
 goes once the scene is made again or the projection stops.
 
+**The icon's tilt.** The G65 banks its icon into a bend: 0.2 of the yaw
+rate (deg/s) or 0.1 of the steering angle (degrees), whichever is larger
+when they agree, the steering when they do not, through a cubic
+saturation to at most 15° of roll, a fifth of it as yaw, over a constant
+pitch of -2°, written at once with every update. 030 has both signals but
+says neither their unit, their offset nor their sign, so
+`turning030.js` proves them on each drive before the icon uses them. The
+yaw rate (`SpeedAcceleration.YawSpeedVehicle`, a raw UInt16; if that gives
+nothing for 10 s of driving, `YawRateProvision`) is fitted to the ego speed
+times the lane's curvature and, separately, to the change of the GNSS
+heading. A fit counts with 15 samples each of left and right turns, 60 in
+all, half a second apart, an r² of 0.85, and a zero within 1 deg/s of what
+the car sends while it stands. Fits that disagree by more than 30 % count
+as none. The steering angle (`SteeringAngleProvision`) is fitted to the
+curvature driven: the gain is the steering ratio times the wheelbase, so
+it tells degrees from radians, and the sign. Until a fit holds, or once
+it no longer does (r² under 0.6), the icon stays level. The HUD log says
+`tilt.yaw`, `tilt.steering`, or `-lost`. Neither signal has been seen on a
+car yet.
+
 Where the scene file and the G65 app's run-time settings disagree
 (colour tokens, dash pattern, the sizes of the route ribbon, lane-keeping
-lines, lane change arrow and ACC bracket, the icon's tilt),
+lines, lane change arrow and ACC bracket),
 `scene3d/profile.js` picks one source for all of them. It picks the
 scene file's values: reference pictures of the G65 scene show those, and
 nothing shows the app's.

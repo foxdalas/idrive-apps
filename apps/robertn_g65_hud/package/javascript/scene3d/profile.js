@@ -20,9 +20,6 @@ const VALUES = {
     // Lane marking dashes, metres: Interface_RoadSegments BoundaryMarkings
     // (period 9, paint 0.333 of it) vs ShudHigh (12.5 paint, 25 gap).
     dash: { scene: { length: 9 * 0.333, spacing: 9 * (1 - 0.333) }, app: { length: 12.5, spacing: 25 } },
-    // The iconic element's PitchAngle, degrees: scene default 0 vs the
-    // app's tilt -2.
-    iconTilt: { scene: 0, app: -2 },
     // The ACC target bracket (Interface_Rabbits ACC_Target defaults vs the
     // app's rabbit settings): length, width, thickness, hover, glow fade,
     // glow intensity.

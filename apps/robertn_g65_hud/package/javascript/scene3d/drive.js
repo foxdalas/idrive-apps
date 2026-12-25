@@ -360,6 +360,7 @@ class Drive3D {
     // valid lane clothoid, geometry030.js shape(), or null), lines (the
     // newest lines the camera saw, geometry030.js lines(), or null),
     // generic (no road from BMW on a route: show the generic one),
+    // turning (turning030.js view(): yaw rate and steering angle, or null),
     // cut (a BMW warning: the road goes at once, with no fade),
     // icon (the ego icon shows with no road too, as the G65's does; false:
     // the scene goes once its road has faded),
@@ -600,12 +601,15 @@ class Drive3D {
         // The icon: tint from the assistance, the bend warning (our formula).
         const w = i.warning === null || i.warning === undefined ? 0 : i.warning;
         if (i.warning !== null && i.warning !== undefined) gaps.hit('icon.warning');
-        gaps.hit('icon.yaw');
+        // Its tilt, from the yaw rate and steering angle once the drive has
+        // proven them (turning030.js); level until then.
+        const yaw = i.turning ? i.turning.yawRate : 0, steering = i.turning ? i.turning.steering : 0;
+        if (!yaw && !steering) gaps.hit('icon.yaw');
         const kd = kd0;
-        const iconKey = [kd, JSON.stringify(lat), w, this.type].join('|');
+        const iconKey = [kd, JSON.stringify(lat), w, this.type, sc.icon.tilt(yaw, steering, !!(r && r.acc))].join('|');
         if (iconKey !== this.iconKey) {
             this.iconKey = iconKey;
-            sc.icon.update({ keepDistance: kd, lateral: lat, accActive: !!(r && r.acc), yawRate: 0, steering: 0,
+            sc.icon.update({ keepDistance: kd, lateral: lat, accActive: !!(r && r.acc), yawRate: yaw, steering,
                 warningLevel: w, takeover: false }, now);
         }
         // Route ribbon along the ego lane (no route spline on 030).

@@ -23,6 +23,12 @@ shadow, at its place in the scene. The flat arrow over a wide blue bar is
 gone: the G65 has no such bar. The icon now also stands there on a route
 from the start, not only once the road has been seen.
 
+The car icon leans into bends, as the G65's does. BMW's data does not say
+in which unit or direction it reports the turning, so the app works it out
+on each drive from the lane ahead and the GPS heading. The icon stays
+level until that fits, which takes some bends each way. Not yet tested on
+a car.
+
 **Hide BMW speed (test)** can now show its box when the car stands. It
 relied on the road view for the car's speed, and BMW withholds that view
 when the car crawls or stands. It now also uses the car's own standstill

@@ -67,8 +67,13 @@ function lcwRga(sc) {
 function parked(sc) {
     sc.icon.update({ keepDistance: 'OFF', lateral: null, accActive: false, yawRate: 0, steering: 0, warningLevel: 0 }, 0);
 }
+// A left bend at 12 degrees a second: the icon banks into it.
+function turning(sc) {
+    sc.icon.update({ keepDistance: 'OFF', lateral: null, accActive: false, yawRate: 12, steering: 20, warningLevel: 0 }, 0);
+}
 const SCENES = [
     { name: 'parked', setup: parked },
+    { name: 'turning-left', setup: turning },
     { name: 'static-road', setup: staticRoad },
     { name: 'dynamic-road', setup: dynamicRoad },
     { name: 'acc', setup: acc },

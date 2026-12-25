@@ -22,7 +22,9 @@ const ALLOWED = {
     // 'allowed' and the reasons are the app's, the rest the renderer's.
     cover: 'on off allowed moving no-speed no-valid no-standstill no-turn unsupported waiting shown suspended stalled hidden error removed',
     route: 'calculating ready',
-    scene: 'built shown lapsed answered dropped refused error'
+    scene: 'built shown lapsed answered dropped refused error',
+    // The icon's tilt: proven, or no longer (turning030.js).
+    tilt: 'yaw yaw-lost steering steering-lost'
 };
 function valid(event) {
     const parts = event.split('.');

@@ -13,7 +13,8 @@
 //
 //  1  LaneBoundariesLegacy, the ego lane's left and right boundary of one
 //     cycle, raw (the catalogue gives no scale, offset or sign), with the
-//     turning of the car beside it
+//     turning of the car beside it: from GNSS, and the raw yaw rate and
+//     steering angle
 //  2  RoadModel: of the samples of an interval, how many had exactly 0 in
 //     egoLane.invalidFlags, and numSegments by value
 //  3  LaneBoundaries front entry i: the same for laneBoundaryInvalidFlags,
@@ -23,21 +24,23 @@
 //  6  map curvature (MapApiLinksSD, MapApiLinksSDLow): offered, frames, a
 //     histogram of the curvature values
 //  7  the speed limit the car's sign recognition displays
-//  8  this recorder's version
+//  8  this recorder's version, and what the icon's tilt has made of the
+//     raw yaw rate and steering angle (turning030.js)
 //  9  the clothoid RoadModel (ego lane, first segment) and LaneBoundaries
 //     (front entries, first segment) carry, with the raw masks beside it,
 //     the line's type, its type by LaneBoundariesLegacy, the pattern of
 //     its dashes, and how many lanes SichtAbsicht had, usable or not
+// 5: the last three of type 1, all of type 8 after the version.
 // 4: the last five of type 9. 3: type 9; whole-millisecond ages in type 1 (the app's clock has
 // fractions, and the renderer drops a record with one).
 const { typeCode } = require('./lines030');
-const VERSION = 4;
+const VERSION = 5;
 const GEO_MS = 150, GEO_FIELDS = 24, GEO_BYTES = 128;
 // A left and a right sample this close together are one cycle's (the
 // source sends about every 59 ms); one pair is recorded every PAIR_MS,
 // and a side alone only after LONE_MS without a pair.
 const MATCH_MS = 30, PAIR_MS = 170, LONE_MS = 1000;
-const MASK_MS = 10000, OFFER_MS = 30000, MAP_MS = 60000, SIGN_MS = 60000, SIGN_CHANGE_MS = 2000, HELLO_MS = 300000;
+const MASK_MS = 10000, OFFER_MS = 30000, MAP_MS = 60000, SIGN_MS = 60000, SIGN_CHANGE_MS = 2000, HELLO_MS = 60000;
 const YAW_BASE_MS = 200, YAW_FRESH_MS = 2500, YAW_NONE = 99999;
 // A links frame can carry 10000 curvatures: only this many are looked at,
 // and a feed faster than MAP_RATE frames in MAP_MS is dropped for the
@@ -52,7 +55,7 @@ const CLOTHOID_FRESH_MS = 300;
 const SIDE = ['alive', 'cHL', 'positionY', 'length', 'angle', 'curvature', 'curvaturechange', 'age'];
 const TYPES = {
     1: { name: 'LaneBoundariesLegacy ego pair', fields: ['seq'].concat(SIDE.map((f) => 'left.' + f), SIDE.map((f) => 'right.' + f),
-        ['yaw', 'yawUnit', 'speed']) },
+        ['yaw', 'yawUnit', 'speed', 'yawRaw', 'yawQualifier', 'steering']) },
     2: { name: 'RoadModel masks', fields: ['seconds', 'seen', 'egoZero', 'segmentZero', 'bothZero', 'numSegments0', 'numSegments1',
         'numSegments2', 'numSegments3', 'numSegments4', 'numSegments5', 'numSegmentsOther'] },
     3: { name: 'LaneBoundaries front entry', fields: ['entry', 'seconds', 'seen', 'present', 'zero', 'model0', 'model1', 'model2',
@@ -65,7 +68,9 @@ const TYPES = {
         'below3e-3', 'below1e-2', 'from1e-2', 'bad', 'min', 'max'] },
     7: { name: 'displayed speed limit', fields: ['seconds', 'available', 'subscription', 'arrivals', 'changes', 'displaySpeedLimit',
         'unit', 'invalidFlag'] },
-    8: { name: 'recorder version', fields: ['version'] },
+    8: { name: 'recorder version', fields: ['version', 'source', 'proven', 'still', 'laneSlope', 'laneZero', 'laneR2', 'laneLeft', 'laneStraight',
+        'laneRight', 'gnssSlope', 'gnssZero', 'gnssR2', 'gnssLeft', 'gnssStraight', 'gnssRight', 'steering', 'steerGain', 'steerR2',
+        'steerLeft', 'steerStraight', 'steerRight', 'interval'] },
     9: { name: 'road clothoid', fields: ['source', 'entry', 'model', 'flags', 'baseFlags', 'parameterFlags', 'pointFlags',
         'curvature', 'change', 'angle', 'length', 'x', 'y', 'yaw', 'yawUnit', 'speed',
         'lineType', 'legacyType', 'dash', 'lanes', 'available', 'status', 'odds'] }
@@ -111,6 +116,7 @@ function legacyFields(side, v) {
 }
 const NO_SIDE = [-1, -1, -1, -1, -1, -1, -1, -1];
 class LegacyPairs {
+    // turning(): [yaw, yawUnit, speed, yawRaw, yawQualifier, steering].
     constructor(now, turning) {
         this.now = now;
         this.turning = turning;
@@ -484,12 +490,32 @@ class SpeedLimit030 {
     }
 }
 
-// opts: now(), speed() (m/s or null), subs() (the binding's subscriptions).
+// The raw yaw rate, its qualifier (YawRateProvision's plus 100, its Float
+// times 1000) and the steering angle's Float times 100, as sent.
+function rawTurning(t) {
+    const r = t ? t.raw() : null;
+    if (!r) return [NO_VALUE, -1, NO_VALUE];
+    return [scaled(r.yaw, r.float ? 1000 : 1), whole(r.qualifier, 115), scaled(r.steering, 100)];
+}
+// What the tilt has made of them, by the lane, by GNSS, and the steering
+// (its scale: 1 or 57 for degrees or radians, signed; 0 not proven). Slopes
+// in 1e-6 deg/s a unit, zeros in the raw unit (a Float's times 1000).
+function tiltState(t) {
+    const s = t.state(), k = s.source === 2 ? 1000 : 1, few = (n) => Math.min(999, n);
+    const line = (l, n) => [scaled(l ? l.slope : null, 1e6), scaled(l ? l.zero : null, k), l ? Math.round(l.r2 * 100) : -1].concat(n.map(few));
+    return [s.source, s.proven, scaled(s.still, k)].concat(line(s.lane, s.laneN), line(s.gnss, s.gnssN), Math.trunc(s.steering),
+        scaled(s.steer ? 1 / s.steer.slope : null, 1), s.steer ? Math.round(s.steer.r2 * 100) : -1, s.steerN.map(few),
+        s.interval === null ? -1 : count(Math.round(s.interval)));
+}
+// opts: now(), speed() (m/s or null), subs() (the binding's
+// subscriptions), turning (turning030.js, or none).
 class RoadRecord {
     constructor(opts) {
         const now = this.now = opts.now, subs = opts.subs || (() => []);
         this.turning = new Turning(now, opts.speed);
-        this.pairs = new LegacyPairs(now, () => this.turning.fields());
+        this.pairs = new LegacyPairs(now, () => this.turning.fields().concat(rawTurning(opts.turning)));
+        this.tilt = opts.turning || null;
+        this.tiltSeen = 0;
         this.clothoids = new Clothoids(now, () => this.turning.fields());
         this.masks = new MaskCounts(now);
         this.road = new RoadOutput(now, subs);
@@ -515,9 +541,11 @@ class RoadRecord {
     next() {
         const now = this.now();
         if (this.sentAt !== null && now >= this.sentAt && now - this.sentAt < GEO_MS) return null;
-        if (this.helloAt === null || now < this.helloAt || now - this.helloAt >= HELLO_MS) {
+        const changed = this.tilt ? this.tilt.changed : 0;
+        if (this.helloAt === null || now < this.helloAt || now - this.helloAt >= HELLO_MS || changed !== this.tiltSeen) {
             this.helloAt = now;
-            this.queue.push('8,' + VERSION);
+            this.tiltSeen = changed;
+            this.queue.push([8, VERSION].concat(this.tilt ? tiltState(this.tilt) : []).join(','));
         }
         if (this.queue.length < 16) {
             this.masks.due(now, this.queue);
@@ -541,6 +569,9 @@ function decodeGeo(text) {
     const f = text.split(',').map(Number), t = TYPES[f[0]];
     // Before version 4 type 9 ended at the speed.
     if (f[0] === 9 && f.length === 17) f.push(-1, -1, -1, -1, -1, -1, -1);
+    // Before version 5 type 1 ended at the speed and type 8 was the version.
+    if (f[0] === 1 && f.length === 21) f.push(NO_VALUE, -1, NO_VALUE);
+    if (f[0] === 8 && f.length === 2) return { type: 8, name: t.name, values: { version: f[1] } };
     if (!t || f.length !== t.fields.length + 1) return null;
     const values = {};
     t.fields.forEach((name, i) => { values[name] = f[i + 1]; });

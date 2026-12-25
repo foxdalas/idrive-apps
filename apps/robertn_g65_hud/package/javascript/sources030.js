@@ -7,6 +7,7 @@ const { mono } = require('./nav');
 const VehicleState = require('./vehicle_state');
 const { Geometry, RoadShape } = require('./geometry030');
 const { Traffic030 } = require('./traffic030');
+const { Turning030 } = require('./turning030');
 const DV = require('./drivingview030');
 
 function value(frame, name) {
@@ -71,6 +72,10 @@ class Sources030 {
         this.traffic = new Traffic030(this.now);
         this.view030 = new DV.DrivingView030(this.now, ctx.log);
         this.vehicle = new VehicleState(ctx.log);
+        // Kept through every off and on: what it learnt holds for the run.
+        this.turning = new Turning030({ now: () => this.now(), log: ctx.log, speed: () => this.traffic.speed(),
+            standing: () => this.traffic.standing(), shape: () => this.shape(),
+            watch: (name, handlers, reset) => this.watch(name, '1', handlers, reset, true) });
         this.mode = 'waiting-hud';
         this.fixed = null;
         this.brake = this.emergency = null;
@@ -91,10 +96,9 @@ class Sources030 {
         this.watch('navigation.positioning.Positioning', 'Main_Instance', {
             rawPositionData: (v) => {
                 this.fixed = validFix(v) ? this.now() : null;
-                // Only while recording: the heading's change, never the heading.
-                if (this.geometry) this.geometry.heading(this.fixed !== null && v ? v.heading : null);
+                this._heading(this.fixed !== null && v ? v.heading : null);
             }
-        }, () => { this.fixed = null; if (this.geometry) this.geometry.heading(null); });
+        }, () => { this.fixed = null; this._heading(null); });
         this.watch('fasus.FASuS', '1', {
             requestWarnBrakeCoordinatorDisplay: (v) => this.alert('brake', value(v, 'requestDisplaySymbol'), 18),
             statusRequestEMS: (v) => this.alert('emergency', value(v, 'requestDisplayCentralEmergencyStop'), 2)
@@ -102,6 +106,12 @@ class Sources030 {
             this.alert('brake', -1, 18);
             this.alert('emergency', -1, 2);
         });
+    }
+    // For the icon's tilt, and while recording: the heading's change,
+    // never the heading.
+    _heading(h) {
+        this.turning.heading(h);
+        if (this.geometry) this.geometry.heading(h);
     }
     alert(key, v, last) {
         if (v >= 0 && v <= last) this[key] = v;
@@ -168,7 +178,7 @@ class Sources030 {
     recorder() {
         const self = this, d = this.view030, road = DV.IFACE.road, event = DV.EVENT.street;
         return { now: this.now, log: this.ctx && this.ctx.log, get subs() { return self.subs; },
-            speed: () => (self.traffic ? self.traffic.speed() : null), watch: (name, instance, handlers, reset, periodic, up) => {
+            speed: () => (self.traffic ? self.traffic.speed() : null), turning: this.turning, watch: (name, instance, handlers, reset, periodic, up) => {
             if (name !== road || !handlers[event]) return this.watch(name, instance, handlers, reset, periodic, up);
             const own = handlers[event];
             return this.watch(name, instance, Object.assign({}, handlers, { [event]: (v) => { own(v); d.shared(v); } }),
@@ -325,6 +335,7 @@ class Sources030 {
     }
     stop() {
         this.shapeWanted = false;
+        this.turning.enable(false);
         this.recordGeometry(false);
         this.stopped = true;
         this.vehicle.stop();

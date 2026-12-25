@@ -257,8 +257,21 @@
       "instances": "1",
       "attributes": {
         "drivingDirection": "rs",
-        "vehicleSpeed": "rs"
+        "vehicleSpeed": "rs",
+        "YawSpeedVehicle": "s"
       }
+    },
+    "de.bmw.chassis.YawRateProvision": {
+      "instances": "1",
+      "broadcasts": [
+        "yawRate"
+      ]
+    },
+    "de.bmw.chassis.SteeringAngleProvision": {
+      "instances": "1",
+      "broadcasts": [
+        "steeringAngleDriver"
+      ]
     },
     "de.bmw.dass.pad.communication.AssistedDrivingViewLateralFunctionInput": {
       "instances": "1",

@@ -15,7 +15,7 @@ const GAPS = {
     'road.ramps': 'road: SichtAbsicht has no lane types; ramps are not drawn',
     'pose.odometry': 'pose: no odometry or previous-geometry transform in 030; lateral moves are interpolated (LOW) between samples',
     'icon.warning': 'icon: no CurveAhead warning level in 030; derived from the bend speed profile (our formula)',
-    'icon.yaw': 'icon: yaw rate and steering angle units and signs are unverified',
+    'icon.yaw': 'icon: no yaw rate or steering angle this drive has proven yet (turning030.js); the icon stays level until one is',
     'acc.distanceBars': 'acc: no bars-triggered flag in 030',
     'acc.hoo': 'acc: hands-off (HOO/CP60) state only approximate from SichtAbsicht',
     'rabbit.heading': 'rabbits: SichtAbsicht gives no object heading; rabbits face along the lane',

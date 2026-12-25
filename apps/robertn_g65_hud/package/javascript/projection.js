@@ -359,6 +359,8 @@ class Projection {
             this.sources.recordGeometry(!!traffic.trace);
             // The lane clothoid the 3D road bends by: only while the scene can draw it.
             this.sources.roadShape(this._contextWanted('roadView') && !this.drive3d.off);
+            // The icon's tilt: the car's yaw rate and steering angle.
+            this.sources.turning.enable((this._contextWanted('roadView') || this._contextWanted('positionMarker')) && !this.drive3d.off);
             const old = this.programme, p = decision(this);
             const phase = motion.phase(old.turn, p.turn, Nav.metres(p.turn));
             if (p.turn) p.turn = Object.assign({}, p.turn, { phase:phase.name });
@@ -485,7 +487,7 @@ class Projection {
             cut: traffic.status === 'warning' || !!(this.sources.view030 && this.sources.view030.warning()), stamp: on ? traffic.stamp : null, turn: t, metres,
             assist: on ? this.sources.view030.view(now) : null, geometry: on ? this.sources.shape() : null,
             lines: on ? this.sources.lines() : null, speed: on ? traffic.speed() : null, bendRoad: !!this.setting('roadBend'),
-            routing: !!t, projected: !!(t && t.projected),
+            turning: this.sources.turning.view(now), routing: !!t, projected: !!(t && t.projected),
             final: t && t.kind === 'destination' && t.flag !== false ? metres : null,
             warning: this.bendWarning === undefined ? null : this.bendWarning }, now);
     }

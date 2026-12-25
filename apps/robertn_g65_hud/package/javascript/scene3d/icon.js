@@ -12,10 +12,9 @@
 const glsl = require('./glsl');
 const anim = require('./anim');
 const tokens = require('./tokens');
-const profile = require('./profile');
 
 const CFG = { yawScale: 0.2, steerScale: 0.1, turnLimit: 15, rollOnYaw: 0.2, exponent: 3, offset: 1,
-    tilt: profile.value('iconTilt'), tiltMin: -20, tiltMax: 60, enableTurnAngleMovement: true, maxWarning: 70, upscale: 0.30,
+    tilt: -2, tiltMin: -20, tiltMax: 60, enableTurnAngleMovement: true, maxWarning: 70, upscale: 0.30,
     shadowOpacity: 0.5, colorMs: 500 };
 // Width (ScaleZ), height (ScaleX), shadow offset X, shadow scale.
 const CAMERA = { DEFAULT: [0.55, 0.70, -1.0, 1], MANEUVER: [0.85, 0.67, 0.5, 1], PREVIEW: [0.80, 1.00, -0.3, 1],
@@ -228,11 +227,13 @@ class Icon {
         if (n === 'u_icon1') this.xs = xs;   // u_icon2 is next
         return out;
     }
+    // The turn as sent: a tenth of a degree is less than a pixel.
+    tilt(yawRate, steering, accActive) { return Math.round(turn(yawRate, steering, accActive) * 10) / 10 || 0; }
     // in: { yawRate, steering, accActive, keepDistance, lateral,
     // warningLevel, takeover }; camera: { state, ms }.
     update(i, now) {
         const st = this.state;
-        st.turn = Math.round(turn(i.yawRate, i.steering, i.accActive) * 10) / 10;
+        st.turn = this.tilt(i.yawRate, i.steering, i.accActive);
         st.w = i.warningLevel || 0;
         st.colorize = colorize(i.keepDistance, i.lateral, st.w);
         st.opacity = i.takeover ? 0 : 1;

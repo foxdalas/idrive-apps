@@ -197,6 +197,8 @@ const char *SlotManager::hud_wait(int i) const
     const bool offering = t_[i].hud_offer && !t_[i].hud_confirmed;
     if (!specs_[i].guarded_hud() || (!offering && (s.state != TargetState::Waiting || s.reason != kPopupReason)))
         return "";
+    if (hud_unknown_warning(i))
+        return "popup";
     // KOMBI kept stock content over our attempt: give way until it goes.
     if (hud_over_on(i))
         for (int k = 0; k < 3; ++k)
@@ -357,7 +359,8 @@ bool SlotManager::hud_parked_card(int i, const SlotInfo &r) const
  * 16:20:38-16:21:17: 314 in front on the cluster, 0x01000210 in front in
  * 300), and it disables 323 itself when it wants the HUD (hud_revoked). So
  * they veto only standing over stock content (hud_over), never our turn or
- * scene in a HUD slot KOMBI grants. */
+ * scene in a HUD slot KOMBI grants. That holds for the two rows seen
+ * (reduced_layout) alone: any other keeps its veto (hud_unknown_warning). */
 bool SlotManager::hud_warning(int i) const
 {
     // 312 is a reduced lane strip on the instrument cluster. It remains
@@ -375,6 +378,50 @@ bool SlotManager::hud_warning(int i) const
         for (const auto &r : rows->second)
             if (!(keep && id == 0x101 && r.klass == 1024) &&
                 r.content == (id == 0x101 ? 0x01000312 : kGuideWarning) &&
+                (r.map_status == 1 || r.map_status == 2))
+                return true;
+    }
+    return false;
+}
+
+static bool reduced_layout(const SlotInfo &r)
+{
+    return r.klass == 1024 && ((r.slot == 0x101 && r.content == 0x01000312) || (r.slot == 0x105 && r.content == kGuideWarning));
+}
+
+/* A callback says one of the two stands in front, and no row names it as
+ * the layout known to leave the HUD alone: which, or 0. */
+int SlotManager::hud_unnamed_warning() const
+{
+    for (uint64_t content : {(uint64_t)0x01000312, (uint64_t)kGuideWarning}) {
+        if (!visible_turns_.count(content))
+            continue;
+        bool named = false;
+        for (uint64_t id : {0x101, 0x105}) {
+            const auto rows = slots_.find(id);
+            if (rows != slots_.end())
+                for (const auto &r : rows->second)
+                    named |= r.content == content && reduced_layout(r);
+        }
+        if (!named)
+            return (int)content;
+    }
+    return 0;
+}
+
+/* One of the two contents shown in any other way: in another slot, with
+ * another class, or for kHudConfirmMs with no row to tell (the row follows
+ * the callback by up to 600 ms; popup_blocks() keeps the time). */
+bool SlotManager::hud_unknown_warning(int i) const
+{
+    if (t_[i].hud_unnamed && hud_unnamed_warning())
+        return true;
+    for (uint64_t id : {0x101, 0x103, 0x105}) {
+        const auto rows = slots_.find(id);
+        if (rows == slots_.end())
+            continue;
+        for (const auto &r : rows->second)
+            if ((r.content == 0x01000312 || r.content == kGuideWarning) && !reduced_layout(r) &&
                 (r.map_status == 1 || r.map_status == 2))
                 return true;
     }
@@ -514,7 +561,7 @@ bool SlotManager::hud_hidden(int i) const
     if (hud_over_pending(i) && (!t.hud_over_granted || !hud_over_on(i) || t.hud_owner != t.hud_over_owner ||
                                 hud_warning(i) || !hud_over_evidence(i)))
         return true;
-    return t.hud_recheck_ms >= 0 || (t.hud_owner && (!hud_roadbooks_.empty() || slot_status(0x300) == 2));
+    return t.hud_recheck_ms >= 0 || (t.hud_owner && (!hud_roadbooks_.empty() || hud_unknown_warning(i) || slot_status(0x300) == 2));
 }
 
 /* hud_over: the standalone G65 HUD stands over stock HUD content instead
@@ -1028,6 +1075,17 @@ bool SlotManager::hud_handoff(int i, int64_t now_ms)
     return true;
 }
 
+/* A grant that did not come: the next request waits, longer each time. */
+void SlotManager::hud_missed(int i, int64_t now_ms)
+{
+    Target &t = t_[i];
+    t.hud_unconfirmed = true;
+    t.hud_retry_ms = now_ms + (kHudBankMs << std::min(t.hud_misses, 4));
+    t.hud_misses++;
+    log_info("target hud: own 323 row not confirmed, not asked for again for %lld s",
+             (long long)((t.hud_retry_ms - now_ms) / 1000));
+}
+
 bool SlotManager::popup_blocks(int i, int64_t now_ms)
 {
     Target &t = t_[i];
@@ -1042,8 +1100,31 @@ bool SlotManager::popup_blocks(int i, int64_t now_ms)
     // A cached free table can precede the stock roadbook at route start.
     // Wait a full quiet interval from the first clear tick, even after a
     // gap in ticks or a reconnect, and never time out a foreground event.
-    if (guarded && t.requested && t.status.state == TargetState::Shown && slot_status(spec.slot) == 2)
-        t.hud_misses = 0;
+    if (guarded) {
+        if (!hud_unnamed_warning())
+            t.hud_unnamed_ms = -1;
+        else if (t.hud_unnamed_ms < 0)
+            t.hud_unnamed_ms = now_ms;
+        t.hud_unnamed = t.hud_unnamed_ms >= 0 && now_ms - t.hud_unnamed_ms >= kHudConfirmMs;
+        const auto own = slots_.find(spec.slot);
+        if (t.requested && own != slots_.end())
+            for (const SlotInfo &r : own->second)
+                if (r.status == 2 && r.content == spec.scene_id && r.map_status == 1) {
+                    t.hud_misses = 0;
+                    t.hud_bank_own = true;
+                }
+        // Asked for over the disabled bank and gone again without our row
+        // ever mapped, whatever its status said: missed as well.
+        if (!t.requested && t.hud_bank_asked) {
+            t.hud_bank_try = false;
+            if (!t.hud_bank_own)
+                hud_missed(i, now_ms);
+            t.hud_bank_ms = -1;
+        }
+        t.hud_bank_asked = t.requested && t.hud_bank_try;
+        if (!t.requested)
+            t.hud_bank_own = false;
+    }
     if (guarded && !t.hud_offer && t.hud_refreshed && !t.hud_unconfirmed &&
         t.status.state == TargetState::Shown && now_ms - t.shown_ms >= kHudConfirmMs &&
         slot_status(spec.slot) == 1 && slot_status(0x300) == 0 &&
@@ -1051,12 +1132,8 @@ bool SlotManager::popup_blocks(int i, int64_t now_ms)
         // A refresh still did not confirm the own row. Never start a
         // second flashing loop when the display enables 300 on release:
         // the next request waits, longer each time.
-        t.hud_unconfirmed = true;
         t.hud_bank_try = false;
-        t.hud_retry_ms = now_ms + (kHudBankMs << std::min(t.hud_misses, 4));
-        t.hud_misses++;
-        log_info("target hud: own 323 row missing after refresh, not asked for again for %lld s",
-                 (long long)((t.hud_retry_ms - now_ms) / 1000));
+        hud_missed(i, now_ms);
     }
     if (t.hud_unconfirmed && !t.requested && now_ms >= t.hud_retry_ms)
         t.hud_unconfirmed = false;
@@ -1072,7 +1149,7 @@ bool SlotManager::popup_blocks(int i, int64_t now_ms)
     }
     const bool over_failed = guarded && hud_over_fail(i, now_ms);
     const bool offer = guarded && hud_handoff(i, now_ms);
-    bool shown = guarded && (over_failed || t.hud_unconfirmed ||
+    bool shown = guarded && (over_failed || t.hud_unconfirmed || hud_unknown_warning(i) ||
                              (!offer && (!hud_roadbooks_.empty() || t.hud_offer)));
     /* Stock content parked behind ours in our own slot (the HMI mapped its
      * content after ours: Google Maps' turn cards on the HUD) - a target
@@ -2404,7 +2481,9 @@ void SlotManager::on_availability(bool up, int64_t now_ms)
         t_[i].hud_fetch_retries = 0;
         t_[i].hud_misses = 0;
         t_[i].hud_bank_ms = -1;
-        t_[i].hud_bank_try = false;
+        t_[i].hud_bank_try = t_[i].hud_bank_asked = t_[i].hud_bank_own = false;
+        t_[i].hud_unnamed_ms = -1;
+        t_[i].hud_unnamed = false;
         t_[i].hud_confirmed = t_[i].hud_declined = t_[i].hud_unconfirmed = false;
         t_[i].hud_over_declined = false;
         for (auto &ep : t_[i].hud_ep)
@@ -3184,7 +3263,7 @@ void SlotManager::tick(int64_t now_ms)
                 drop_scene(i);
             hud_over_track(i, now_ms);
             if (!t.wanted && t.requested && !t.preload &&
-                (t.hud_offer || !hud_roadbooks_.empty())) {
+                (t.hud_offer || hud_unknown_warning(i) || !hud_roadbooks_.empty())) {
                 release(i, now_ms);
                 continue;
             }
@@ -3511,6 +3590,8 @@ int64_t SlotManager::wake_in_ms(int64_t now_ms) const
                 at(t.last_request_ms + gap((int)i));
             break;
         case TargetState::Shown:
+            if (t.hud_unnamed_ms >= 0 && !t.hud_unnamed)
+                at(t.hud_unnamed_ms + kHudConfirmMs);
             if (specs_[i].guarded_hud() && (slot_status(specs_[i].slot) != 2 ||
                 (t.hud_offer && !t.hud_confirmed) || (hud_over_pending((int)i) && !t.hud_over_granted))) {
                 if (!t.hud_refreshed)

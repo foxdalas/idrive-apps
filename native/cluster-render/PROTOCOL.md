@@ -282,14 +282,17 @@ Calls, lists and unknown occupants still interrupt guidance. The cluster's
 reduced layouts (0x01000312, 0x01000314), which KOMBI shows beside a Check
 Control message such as the seat-belt reminder, do not: KOMBI keeps 0x323
 granted meanwhile, and disables it itself when it wants the HUD, which
-hides the turn at once.
+hides the turn at once. This holds for exactly 0x01000312 in 0x101 and
+0x01000314 in 0x105, both class 1024. Either content in another slot or
+with another class hides and releases the HUD, as does its callback when
+no such row follows within 1 s.
 
 When the client's turn ends and the stock roadbook is gone from the HUD
 and the cluster alike, 0x323 is kept and the client's scene stays shown,
 without the settle below. KOMBI can also leave the navigation bank (0x300
 to 0x302) disabled and empty after a release, with nothing in 0x321 to
 0x323. That blocks a request for 5 s, then no longer. A request whose own
-0x323 row is not confirmed is made again after 5 s, and after twice as
+0x323 row is not confirmed as mapped is made again after 5 s, and after twice as
 long each time it is missed again, up to 80 s.
 The input log pairs the typed camera state with a window sample.
 The values popup600, list251, other and none describe observed foreground

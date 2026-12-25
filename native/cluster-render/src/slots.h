@@ -903,6 +903,11 @@ private:
          * (hud_bank_idle), and the target is asked for regardless. */
         int64_t hud_bank_ms = -1;
         bool hud_bank_try = false;
+        /* That request saw our own 323 row mapped. */
+        bool hud_bank_own = false, hud_bank_asked = false;
+        /* A cluster warning callback without a row that names its class. */
+        int64_t hud_unnamed_ms = -1;
+        bool hud_unnamed = false;
         /* Standing over stock HUD content (hud_over): one episode a slot of
          * kOverSlots. An episode is the period one stock occupant stays in
          * its slot; it allows one attempt, latched before the request and
@@ -1066,6 +1071,9 @@ private:
     bool hud_owns_navigation(int i, int64_t now_ms, bool handoff = false, bool recheck = false) const;
     bool hud_normal(int i) const;
     bool hud_warning(int i) const;
+    bool hud_unknown_warning(int i) const;
+    int hud_unnamed_warning() const;
+    void hud_missed(int i, int64_t now_ms);
     bool hud_route_ended(int i) const;
     bool hud_bank_idle(int i) const;
     bool hud_parked_card(int i, const SlotInfo &row) const;

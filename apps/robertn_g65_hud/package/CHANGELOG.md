@@ -15,12 +15,11 @@ road no longer bends against it, and within 60 m of a roundabout it is
 straight.
 
 BMW's own speed-camera warning is now covered like the other pop-ups while
-**Show over BMW HUD content** is on. With **BMW camera alerts** on, while
-one of BMW's pop-ups is up the HUD
-also asks the navigation for speed cameras it calls unreliable, and shows
-the nearest in its own camera panel. Whether the navigation answers with the
-camera BMW warns of is not known yet: with **Record road data** on, the log
-says what it had. Not yet tested on a car.
+**Show over BMW HUD content** is on. The HUD's own camera panel had nothing
+to show in that drive: the navigation did not name the camera BMW warned
+of. With **BMW camera alerts** and **Record road data** on, the log now says
+what the navigation had, unreliable cameras included, when BMW content
+comes up. Those are not shown. Not yet tested on a car.
 
 ## 0.6.9
 

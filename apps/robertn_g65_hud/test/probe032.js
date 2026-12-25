@@ -74,9 +74,9 @@ async function drive(firstProbe, probeReply) {
     }
     return { calls: calls.filter((c) => c.ms === 350), notes };
 }
-// A BMW pop-up on the HUD: the car warns of the camera itself, so one it
-// calls unreliable is drawn while the pop-up stands, and only then. The
-// first query of each pop-up asks for more, for the log.
+// BMW content on the HUD (a camera, a call, a list: nothing tells which):
+// one wider query each, for the log alone. The panel goes on showing the
+// reliable camera, never the nearer unreliable one.
 async function popups(refuse) {
     const cameras = new Nav.Cameras030(() => true, () => 'route');
     cameras.permission(true);
@@ -89,7 +89,7 @@ async function popups(refuse) {
             const v = query.viewConfigs[0];
             calls.push(v);
             if (refuse && v.viewport.includedTypes.length > 2) return { GuidanceEventListError: 'INVALID_VIEW_PARAMS' };
-            return reply(v.options.length ? [cam(true, '400'), { trafficEvent: {} }, { speedLimitAssist: {} }] : []);
+            return reply(v.options.length ? [cam(true, '400'), cam(false, '500'), { trafficEvent: {} }, { speedLimitAssist: {} }] : [cam(false, '500')]);
         } };
     const timer = global.setInterval, clock = process.hrtime;
     let probe;
@@ -115,12 +115,12 @@ async function popups(refuse) {
 }
 async function run() {
     const p = await popups(false);
-    assert.strictEqual(p.shown, '- - - 400 400 400 - - - 400 400 400', 'with the pop-up, gone with it');
-    assert.deepStrictEqual(p.found, [[0, 3, 1, 0, 1, 1, 1, 0, 400], [0, 3, 1, 0, 1, 1, 1, 0, 400]], 'one line a pop-up');
+    assert.strictEqual(p.shown, '- 500 500 500 500 500 500 500 500 500 500 500', 'the first poll is the camera probe');
+    assert.deepStrictEqual(p.found, [[0, 4, 2, 0, 1, 1, 1, 0, 400], [0, 4, 2, 0, 1, 1, 1, 0, 400]], 'one line each');
     assert.deepStrictEqual(p.calls.slice(3, 6).map((v) => [v.options.join(), v.viewport.includedTypes.length]),
-        [['ENABLE_UNRELIABLE', 4], ['ENABLE_UNRELIABLE', 1], ['ENABLE_UNRELIABLE', 1]]);
+        [['ENABLE_UNRELIABLE', 4], ['', 1], ['', 1]]);
     const no = await popups(true);
-    assert.strictEqual(no.shown, '- - - - 400 400 - - - - 400 400', 'refused the wide one: the next asks for cameras alone');
+    assert.strictEqual(no.shown, p.shown, 'refused: the panel stays');
     assert.deepStrictEqual(no.found[0], [2, 0, 0, 0, 0, 0, 0, 0, -1]);
     assert.deepStrictEqual(Nav.popupFound(null), [1, 0, 0, 0, 0, 0, 0, 0, -1]);
     const plain = await drive(null);

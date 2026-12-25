@@ -6299,7 +6299,10 @@ static void hud_roadbook_030()
         if (scenario == 2) m.on_slots({{0x301, 2, 0x12000321, 0, 1}}, now);
         if (scenario == 3) m.on_slots({{0x300, 2, phone, 1, 3}, {0x300, 2, road, 0, 1}}, now);
         if (scenario == 4) m.on_slots({{0x101, 2, 0x01000312, 1024, 1}}, now);
-        if (scenario == 5) m.on_turn_visibility(0x01000314, 1);
+        if (scenario == 5) {
+            m.on_turn_visibility(0x01000314, 1);
+            m.on_slots({{0x105, 2, 0x01000314, 1024, 1}}, now);
+        }
         if (scenario == 6) m.on_slots({{0x321, 2, 0x01000021, 0, 1}}, now);
         if (scenario == 4 || scenario == 5) {
             // The cluster's reduced layouts: KOMBI keeps its own turn on
@@ -6687,6 +6690,68 @@ struct DriveRig : OverRig {
     bool asked() { return has(joined(), "request hud"); }
 };
 
+// Codex on da4277b5: the row enabled but never mapped is no grant either.
+static void hud_bank_never_mapped()
+{
+    for (int kind = 0; kind < 3; ++kind) {
+        DriveRig r;
+        r.m.want(0, true, false, false, true);
+        r.free();
+        r.bank(0);
+        int asked = 0, late = 0;
+        for (int at = 0; at < 120000; at += 10) {
+            const bool was = r.m.requested(0);
+            r.run(10);
+            if (!was && r.m.requested(0)) {
+                asked++;
+                late += at >= 60000;
+                r.m.on_shown(kPanelScene, r.now);
+                r.own(kind == 0 ? 2 : kind == 1 ? 0 : 1, 0);
+            }
+            if (was && !r.m.requested(0))
+                r.own(1, 0);
+        }
+        ok("drive bank: enabled but never mapped: few requests, further and further apart", asked >= 2 && asked <= 6 && late <= 2);
+    }
+}
+
+// Only the two reduced layouts the drives showed leave the HUD alone.
+static void hud_unknown_cluster_warning()
+{
+    struct Case { uint64_t slot, content; unsigned klass; int kind; };
+    for (const Case &c : {Case{0x105, 0x01000314, 0, 0}, Case{0x103, 0x01000314, 1024, 0}, Case{0x101, 0x01000312, 0, 0},
+                          Case{0x105, 0x01000314, 1024, 1}, Case{0x101, 0x01000312, 1024, 1}, Case{0, 0x01000314, 0, 2},
+                          Case{0x105, 0x01000314, 1024, 3}}) {
+        DriveRig r;
+        r.m.want(0, true, false, false, true);
+        r.free();
+        r.run(1600);
+        r.m.hud_instruction(0, 47);
+        r.run(2200);
+        r.m.on_shown(kPanelScene, r.now);
+        r.own(2, 1);
+        r.run(1500);
+        ok("cluster warning: our turn is up", r.m.requested(0) && !r.m.hud_hidden(0));
+        if (c.kind >= 2) {
+            r.m.on_turn_visibility(c.content, 1);
+            r.run(600);
+            ok("cluster warning: a callback waits for its row", r.m.requested(0) && !r.m.hud_hidden(0));
+            if (c.kind == 3)
+                r.m.on_slots({{c.slot, 2, c.content, c.klass, 1}}, r.now);
+            r.run(600);
+            if (c.kind == 2)
+                ok("cluster warning: no row to name it: hidden and released", r.m.hud_hidden(0) && !r.m.requested(0));
+            else
+                ok("cluster warning: the known layout, its row late: kept", r.m.requested(0) && !r.m.hud_hidden(0));
+            continue;
+        }
+        r.m.on_slots({{c.slot, 2, c.content, c.klass, 1}}, r.now);
+        ok("cluster warning: only an unknown one hides our turn at once", r.m.hud_hidden(0) == (c.kind == 0));
+        r.run(1500);
+        ok("cluster warning: and releases the HUD", r.m.requested(0) == (c.kind == 1));
+    }
+}
+
 static void hud_drive_bank_left_disabled()
 {
     // 17:04:23: mapped, the bank disabled, 323's row not there in 250 ms;
@@ -7051,6 +7116,8 @@ int main()
     hud_auto();
     hud_high3_interlock();
     hud_drive_bank_left_disabled();
+    hud_bank_never_mapped();
+    hud_unknown_cluster_warning();
     hud_drive_popup_row_late();
     hud_drive_cluster_layout();
     hud_drive_route_over();

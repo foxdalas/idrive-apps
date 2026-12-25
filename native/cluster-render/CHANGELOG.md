@@ -14,8 +14,8 @@ The guarded HUD target:
 - waits up to 1 s, not 250 ms, for KOMBI to confirm the slot. On a loaded
   unit the confirmation came 600 ms late: the HUD gave up the turn's place,
   and BMW's speed-camera pop-up kept its own;
-- asks again when KOMBI leaves the navigation slots disabled and empty. The
-  HUD had stayed dark for 4 min 45 s;
+- asks again, less and less often, when KOMBI leaves the navigation slots
+  disabled and empty. The HUD had stayed dark for 4 min 45 s;
 - is no longer hidden by the reduced layout the instrument cluster shows
   for a Check Control message, such as the seat-belt reminder. KOMBI still
   takes the HUD itself when it needs it;

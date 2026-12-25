@@ -45,10 +45,16 @@ class CameraStates {
         this.range = null;        // { from, to, curves, kind }
         this.sent = PARAMS.DEFAULT.slice();
         this.anim = null;         // { keys, start }
+        this.track = null;        // { xs, start }: the shared progress
         this.first = true;
     }
     // Where u_cam is now (the last keys sampled at now).
     current(now) { return this.anim ? anim.sample(this.anim.keys, now - this.anim.start) : this.sent; }
+    // The shared progress now, along the range it was started on.
+    _x(now) { return this.track ? anim.sample(this.track.xs, now - this.track.start)[0] : 1; }
+    // The preview between two manoeuvres has run out: to be looked at,
+    // whether or not the car has moved.
+    due(now) { return this.previewUntil !== null && now >= this.previewUntil; }
     // One sample: travel = metres moved since the last one (or 0).
     // Returns null or { state, keys (u_cam), ms } to send.
     update(i, travel, now) {
@@ -83,11 +89,12 @@ class CameraStates {
             if (result === 'MANEUVER') {
                 this.range = { from: PARAMS.DEFAULT, to: PARAMS[result], curves: curves('DEFAULT', result) };
                 const p = this.progressAt = progress(this.s.initial, this.s.passed);
-                return Object.assign(this._keys(p, p, 0, now, result), { fresh: true });
+                return this._keys(p, p, 0, now, result, true);
             }
             this.sent = PARAMS[result].slice();
             this.anim = { keys: [[0].concat(this.sent)], start: now };
-            return { state: result, keys: this.anim.keys, xs: [[0, 1]], ms: 0, fresh: true };
+            this.track = { xs: [[0, 1]], start: now };
+            return { state: result, keys: this.anim.keys, xs: this.track.xs, ms: 0, fresh: true, was: 1 };
         }
         if (result !== prev) {
             this.s.result = result;
@@ -95,24 +102,27 @@ class CameraStates {
             this.range = { from, to: PARAMS[result], curves: curves(prev, result) };
             if (result !== 'MANEUVER') {
                 const ms = prev === 'HIGHWAY' ? 7000 : 3000;
-                return this._keys(0, 1, ms, now, result);
+                return this._keys(0, 1, ms, now, result, true);
             }
             this.progressAt = 0;
         }
         if (result === 'MANEUVER') {
             const p = progress(this.s.initial, this.s.passed);
             if (this.range && Math.abs(p - this.progressAt) >= MIN_PROGRESS) {
-                const out = this._keys(this.progressAt, p, SEGMENT_MS, now, result);
+                // A segment left unfinished goes on from where it is.
+                const out = result === prev ? this._keys(this._x(now), p, SEGMENT_MS, now, result) :
+                    this._keys(0, p, SEGMENT_MS, now, result, true);
                 this.progressAt = p;
                 return out;
             }
             // Entered, not yet moving: hold where the camera is.
-            if (result !== prev) return this._keys(0, 0, 0, now, result);
+            if (result !== prev) return this._keys(0, 0, 0, now, result, true);
         }
         return null;
     }
     // u_cam keys for progress a → b over ms, eased (AccelerateDecelerate).
-    _keys(a, b, ms, now, state) {
+    _keys(a, b, ms, now, state, fresh) {
+        const was = this._x(now);
         const R = this.range, n = ms > 0 ? Math.max(1, Math.ceil(ms / STEP_MS)) : 0;
         const keys = [], xs = [];
         for (let k = 0; k <= n; ++k) {
@@ -122,10 +132,12 @@ class CameraStates {
             xs.push([t, x]);
         }
         this.anim = { keys, start: now };
+        this.track = { xs, start: now };
         this.sent = keys[keys.length - 1].slice(1);
         // xs: the shared progress for the other camera-linked values
-        // (linear in it); fresh: a new range starts with these keys.
-        return { state, keys, xs, ms, fresh: a === 0 };
+        // (linear in it); fresh: a new range starts with these keys, the
+        // last one having got as far as was.
+        return { state, keys, xs, ms, fresh: !!fresh, was };
     }
 }
 // A camera-linked value (per-state table of numbers or vectors), linear
@@ -139,7 +151,7 @@ class Linked {
     }
     _at(x) { return this.range.from.map((f, j) => f + (this.range.to[j] - f) * x); }
     step(r) {
-        if (r.fresh || !this.range) this.range = { from: this.cur, to: [].concat(this.t[r.state]) };
+        if (r.fresh || !this.range) this.range = { from: this.range ? this._at(r.was === undefined ? 1 : r.was) : this.cur, to: [].concat(this.t[r.state]) };
         this.x = r.xs[r.xs.length - 1][1];
         this.cur = this._at(this.x);
         return r.xs.map(([t, x]) => [t].concat(this._at(x)));

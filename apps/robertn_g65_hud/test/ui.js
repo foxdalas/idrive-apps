@@ -46,7 +46,7 @@ const components = rows.map((r) => byId[r[1]]);
 const names = components.map((c) => c.name);
 assert.deepStrictEqual(spec.settings.map((s) => s.key), ['projection', 'navDirections', 'street', 'lanes',
     'laneBargraph', 'laneSecondRow', 'laneCcp', 'bmwCameras', 'calls', 'hideSpeedTest', 'dockRow', 'overStock', 'roadView', 'accStatus', 'roadBend', 'positionMarker',
-    'motion', 'autoStart', 'recordRoad']);
+    'motion', 'theme', 'themeColour', 'autoStart', 'recordRoad']);
 assert.deepStrictEqual(names, ['STATUS'].concat(spec.settings.map((s) => 'SET_' + s.key.toUpperCase()), ['OPEN_LOG', 'MAIN_TITLE']));
 assert.strictEqual(components[0].type, 'label');
 const texts = path.join(app, 'rhmiData/variantGroups/Common/texts');
@@ -70,4 +70,4 @@ assert(!/InternalTasu|DataPowerTrain|TPMS|statusCarSpeed|statusEngine|statusTyre
 for (const f of ['hud.js', 'glass.js', 'showroom.js', 'sensors.js', 'layouts.js', 'hud/glass.json',
     'kit/readonly-diag.js', 'kit/renderd.js', 'kit/display.js', 'shaders.js', 'kit/car.js'])
     assert(!fs.existsSync(path.join(app, 'javascript', f)), f);
-console.log('PASS one native settings page, the drawn page\'s wide state and an offline log, nineteen settings, ' + locales.length + ' bundles, no instrument modules');
+console.log('PASS one native settings page, the drawn page\'s wide state and an offline log, twenty-one settings, ' + locales.length + ' bundles, no instrument modules');

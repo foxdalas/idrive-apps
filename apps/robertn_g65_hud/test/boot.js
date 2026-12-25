@@ -134,6 +134,14 @@ async function run(root) {
     controls.SET_NAVDIRECTIONS.emit('action', { row: 5 });
     await wait(60);
     assert.strictEqual(ctx.settings.get('navDirections'), 'near');
+    // The G65 theme from the classic list: in use at once.
+    const themes = require(path.join(pkg, 'javascript/tokens030'));
+    assert.strictEqual(themes.theme(), 'efficient');
+    controls.SET_THEMECOLOUR.emit('action', { row: 5 });
+    await until(() => ctx.settings.get('themeColour') === 'personal06', 'native colour choice');
+    assert.strictEqual(themes.theme(), 'efficient');
+    controls.SET_THEME.emit('action', { row: 3 });
+    await until(() => themes.theme() === 'personal06', 'the personal theme');
     const saved = JSON.parse(fs.readFileSync(path.join(data, 'settings.json')));
     assert.strictEqual(saved.recordRoad,false);
     controls.SET_RECORDROAD.emit('action', {});
@@ -144,7 +152,7 @@ async function run(root) {
     await until(() => ctx.settings.get('overStock') === false, 'yield to BMW HUD content again');
     assert.strictEqual(saved.projection, false);
     assert.strictEqual(saved.navDirections, 'near');
-    assert.strictEqual(Object.keys(saved).length, 18);
+    assert.strictEqual(Object.keys(saved).length, 20);
     controls.MAIN.emit('visible', { visible: false });
     controls.SET_PROJECTION.last = controls.SET_NAVDIRECTIONS.last = null;
     controls.MAIN.emit('visible', { visible: true });

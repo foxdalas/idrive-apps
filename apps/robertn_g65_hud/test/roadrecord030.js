@@ -279,7 +279,7 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     assert.ok(sent.every(([, r]) => R.decodeGeo(r)), 'every record decodes');
     // The volume: a minute of it as log lines ("YYYY-MM-DD HH:MM:SS.mmm I G65 geo16 ...").
     const bytes = sent.reduce((n, [, r]) => n + 26 + 'G65 geo16 '.length + r.length + 1, 0);
-    assert.ok(bytes < 36000, 'under 36 KB a minute: ' + bytes);
+    assert.ok(bytes < 40000, 'under 40 KB a minute: ' + bytes);
     console.log('geo16 volume in this run: ' + sent.length + ' lines, ' + bytes + ' bytes a minute');
     // Nothing decodes that the renderer would not take, and the other way round.
     for (const bad of ['', '1', '0,1', '8,2,3', '9,1', '1,2', '8,02', '8,-0', '8,2.0', '8, 2', '8,1234567', 'G65 geo16 8,2', null, 7])

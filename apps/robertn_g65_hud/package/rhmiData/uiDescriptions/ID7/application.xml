@@ -72,6 +72,8 @@
                 <property id="2" value="1"/>
                 <property id="3" value="2"/>
             </component>
+            <component id="43" type="dropDownMenu"/>
+            <component id="44" type="dropDownMenu"/>
             <component id="11" type="checkBox" widget="LT_CheckBox_1Row">
                 <property id="2" value="1"/>
                 <property id="3" value="2"/>

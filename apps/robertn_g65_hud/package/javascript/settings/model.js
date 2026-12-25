@@ -51,6 +51,13 @@ const GROUPS = [
         { kind: 'action', id: 'demoCall', label: 'Preview a call', desc: 'An example call on the preview',
             help: 'Shows an example call card on the preview at the right. Nothing is sent to the windshield.' }
     ] },
+    { id: 'look', name: 'Colours', hint: 'The G65 theme', icon: 'look', rows: [
+        { key: 'theme', label: 'Theme', desc: 'As a G65 mode',
+            help: 'The colours of a G65 mode: the light under a turn, and the road. Efficient is the G65\'s own first choice. The car does not tell us its mode, so it does not change with it.' },
+        { key: 'themeColour', label: 'Your colour', desc: 'Light under a turn', needs: 'theme', needsValue: 'personal',
+            needsText: 'Needs Personal', swatches: true,
+            help: 'The G65\'s 20 colours for the Personal theme. The road has the same tint with each of them.' }
+    ] },
     { id: 'about', name: 'About', hint: 'Version and log', icon: 'about', rows: [
         { kind: 'info', id: 'version', label: 'Version', desc: 'G65 HUD for iDrive 7',
             help: 'Requires Cluster renderer. Works with or without Maps on cluster.' },
@@ -63,6 +70,10 @@ const GROUPS = [
     ] }
 ];
 
+// Whether a row does nothing now, for another setting it needs.
+function lacks(row, get) {
+    return !!row.needs && (row.needsValue === undefined ? !get(row.needs) : get(row.needs) !== row.needsValue);
+}
 // Rows with their setting's schema item.
 function groups(spec) {
     const by = {};
@@ -119,4 +130,4 @@ class Focus {
     }
 }
 
-module.exports = { GROUPS, groups, Focus };
+module.exports = { GROUPS, groups, lacks, Focus };

@@ -9682,5 +9682,55 @@
     "method": true
    }
   }
+ },
+ "de.bmw.chassis.YawRateProvision": {
+  "instances": [
+   "1"
+  ],
+  "members": {
+   "yawRate": {
+    "event": true,
+    "id": 32791,
+    "groups": [
+     1
+    ]
+   }
+  }
+ },
+ "de.bmw.chassis.SteeringAngleProvision": {
+  "instances": [
+   "1"
+  ],
+  "members": {
+   "steeringAngleCondition": {
+    "get": false,
+    "notify": true,
+    "id": 32775,
+    "groups": [
+     5
+    ]
+   },
+   "steeringAngleDriver": {
+    "event": true,
+    "id": 32787,
+    "groups": [
+     5
+    ]
+   },
+   "steeringAngleFrontAxle": {
+    "event": true,
+    "id": 32789,
+    "groups": [
+     5
+    ]
+   },
+   "steeringAngleFrontAxleWheel": {
+    "event": true,
+    "id": 32790,
+    "groups": [
+     4
+    ]
+   }
+  }
  }
 }

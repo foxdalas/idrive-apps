@@ -53,6 +53,13 @@ assert.strictEqual(bad.frames+bad.snapshots,0);
     assert.deepStrictEqual(g.speedLimit,{records:3,available:1,subscription:1,arrivals:12,shown:{'50/0/0':2,'80/0/0':1}});
     assert.deepStrictEqual(g.clothoids,[{records:3,masks:{'252/240/-1':2,'252/255/-1':1},lineTypes:{},statuses:{},values:2,min:-2500,max:4000,sameSign:1,oppositeSign:1},
         {records:1,masks:{'254/252/252':1},lineTypes:{},statuses:{},values:1,min:-100,max:-100,sameSign:0,oppositeSign:0}]);
+    assert.deepStrictEqual(g.turn,{raw:{min:null,max:null},qualifiers:{},steering:{min:null,max:null},tilt:null});
+    // Version 5: the raw yaw rate and steering angle, and the tilt's state.
+    const five=['8,5,1,1,32768,5000,32768,97,40,200,38,4900,32760,88,20,60,19,1,2600,95,30,80,33,20','8,5,1,0,999999,999999,999999,-1,0,0,0,999999,999999,-1,0,0,0,0,999999,-1,0,0,0,-1',
+        '1,1,7,3,540,40,511,480,2047,4,7,3,470,38,512,478,2050,0,-3000,1,2780,32168,1,-1200'];
+    const t5=tool.geoSummary(five).turn;
+    assert.deepStrictEqual([t5.raw,t5.qualifiers,t5.steering,t5.tilt.proven],[{min:32168,max:32168},{1:1},{min:-1200,max:-1200},0]);
+    assert.strictEqual(tool.geoSummary(five).malformed,0);
     // The page draws it without a browser's help beyond the DOM calls it makes.
     assert.strictEqual(sandbox.analyze(new Map([[0,'G65 road16 1,0,0,0']])).geo.records,0);
 }

@@ -490,6 +490,182 @@
               }
             }
           ]
+        },
+        "44": {
+          "type": "dropDownMenu",
+          "name": "SET_THEMECOLOUR",
+          "rows": [
+            {
+              "ItemText": {
+                "value": "Colour 1",
+                "type": "Text"
+              }
+            },
+            {
+              "ItemText": {
+                "value": "Colour 2",
+                "type": "Text"
+              }
+            },
+            {
+              "ItemText": {
+                "value": "Colour 3",
+                "type": "Text"
+              }
+            },
+            {
+              "ItemText": {
+                "value": "Colour 4",
+                "type": "Text"
+              }
+            },
+            {
+              "ItemText": {
+                "value": "Colour 5",
+                "type": "Text"
+              }
+            },
+            {
+              "ItemText": {
+                "value": "Colour 6",
+                "type": "Text"
+              }
+            },
+            {
+              "ItemText": {
+                "value": "Colour 7",
+                "type": "Text"
+              }
+            },
+            {
+              "ItemText": {
+                "value": "Colour 8",
+                "type": "Text"
+              }
+            },
+            {
+              "ItemText": {
+                "value": "Colour 9",
+                "type": "Text"
+              }
+            },
+            {
+              "ItemText": {
+                "value": "Colour 10",
+                "type": "Text"
+              }
+            },
+            {
+              "ItemText": {
+                "value": "Colour 11",
+                "type": "Text"
+              }
+            },
+            {
+              "ItemText": {
+                "value": "Colour 12",
+                "type": "Text"
+              }
+            },
+            {
+              "ItemText": {
+                "value": "Colour 13",
+                "type": "Text"
+              }
+            },
+            {
+              "ItemText": {
+                "value": "Colour 14",
+                "type": "Text"
+              }
+            },
+            {
+              "ItemText": {
+                "value": "Colour 15",
+                "type": "Text"
+              }
+            },
+            {
+              "ItemText": {
+                "value": "Colour 16",
+                "type": "Text"
+              }
+            },
+            {
+              "ItemText": {
+                "value": "Colour 17",
+                "type": "Text"
+              }
+            },
+            {
+              "ItemText": {
+                "value": "Colour 18",
+                "type": "Text"
+              }
+            },
+            {
+              "ItemText": {
+                "value": "Colour 19",
+                "type": "Text"
+              }
+            },
+            {
+              "ItemText": {
+                "value": "Colour 20",
+                "type": "Text"
+              }
+            }
+          ],
+          "cells": {
+            "HeaderText": {
+              "value": "Personal theme colour",
+              "type": "Text"
+            },
+            "SelectedItem": {
+              "value": 0,
+              "type": "UInt"
+            }
+          }
+        },
+        "43": {
+          "type": "dropDownMenu",
+          "name": "SET_THEME",
+          "rows": [
+            {
+              "ItemText": {
+                "value": "Efficient",
+                "type": "Text"
+              }
+            },
+            {
+              "ItemText": {
+                "value": "Sport",
+                "type": "Text"
+              }
+            },
+            {
+              "ItemText": {
+                "value": "Pure",
+                "type": "Text"
+              }
+            },
+            {
+              "ItemText": {
+                "value": "Personal",
+                "type": "Text"
+              }
+            }
+          ],
+          "cells": {
+            "HeaderText": {
+              "value": "G65 theme",
+              "type": "Text"
+            },
+            "SelectedItem": {
+              "value": 0,
+              "type": "UInt"
+            }
+          }
         }
       }
     },

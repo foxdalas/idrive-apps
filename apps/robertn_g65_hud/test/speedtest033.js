@@ -97,7 +97,7 @@ const { scene } = require('./events030');
         ['standing', 'standing', 'moving', 'moving', 'moving', null, null, null, null]);
 }
 const manifest = require('../package/manifest.json');
-assert.deepStrictEqual(manifest.proxies['de.bmw.chassis.SpeedAcceleration'], { instances: '1', attributes: { drivingDirection: 'rs', vehicleSpeed: 'rs' } });
+assert.deepStrictEqual(manifest.proxies['de.bmw.chassis.SpeedAcceleration'], { instances: '1', attributes: { drivingDirection: 'rs', vehicleSpeed: 'rs', YawSpeedVehicle: 's' } });
 
 // The gating, end to end.
 (async () => {

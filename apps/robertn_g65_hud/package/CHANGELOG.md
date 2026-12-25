@@ -57,6 +57,31 @@ shadow, at its place in the scene. The flat arrow over a wide blue bar is
 gone: the G65 has no such bar. The icon now also stands there on a route
 from the start, not only once the road has been seen.
 
+The car icon leans into bends, as the G65's does. BMW's data does not say
+in which unit or direction it reports the turning, so the app works it out
+on each drive from the lane ahead and the GPS heading. The icon stays
+level until that fits, which takes some bends each way. Not yet tested on
+a car.
+
+The road view's animations now follow the G65's more closely. The green
+distance carpet and the lane lines speed up and slow down as they grow.
+The road dims under the big lane change arrow, and shifts gently for an
+emergency corridor. When ACC asks you to drive off, waves run out over
+the carpet; this is BMW's own prompt and does not mean the way is clear.
+
+The car a lane change waits for, and the car a lane change warning is
+about, can now be marked on the road. BMW's data does not say whether its
+two sources number cars the same way, so the app checks this on each
+drive and marks a car only while it holds. Not yet tested on a car.
+
+**Colours** is a new group on the settings page: the G65 themes Efficient,
+Sport, Pure and Personal, the last with its 20 colours. A theme sets the
+light under a turn and the colours of the 3D road, at once. The HUD now
+starts with Efficient, the G65's own default, so the light under a turn is
+a deeper blue than before; Personal with colour 1 is the old light. The 3D
+road and what lies on it now use the theme's colours, as on the G65: the
+road is lighter than before. Not yet tested on a car.
+
 **Hide BMW speed (test)** can now show its box when the car stands. It
 relied on the road view for the car's speed, and BMW withholds that view
 when the car crawls or stands. It now also uses the car's own standstill

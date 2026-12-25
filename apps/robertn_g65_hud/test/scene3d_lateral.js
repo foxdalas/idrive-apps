@@ -20,9 +20,15 @@ assert.strictEqual(L.lsaColour('WARNING', 'INACTIVE', 'CP60', false), 'WARNING_A
 assert.strictEqual(L.lsaColour('STANDBY', 'INACTIVE', 'NORMAL', false), 'INACTIVE');
 assert.strictEqual(L.lsaColour('INACTIVE', 'WARNING', 'NORMAL', false), 'WARNING');   // next wins
 assert.strictEqual(L.lsaColour('INACTIVE', 'INACTIVE', 'NORMAL', false), 'OFF');
-// The mixer gives the ADAS tokens.
-const green = L.lsaMix(pack, 'ACTIVE', 'edge'), yellow = L.lsaMix(pack, 'WARNING', 'surface');
-assert.ok(green[1] > 0.9 && green[1] > green[0] + 0.2 && green[2] < 0.1, 'active edge green: ' + green);
+// The mixer gives the ADAS tokens: the theme's (6BF653), and the scene
+// file's own for the reference captures (C0FF00).
+const hex = (c) => c.slice(0, 3).map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
+const { fromFile } = require('../package/javascript/scene3d/tokens');
+const yellow = L.lsaMix(pack, 'WARNING', 'surface');
+assert.strictEqual(hex(L.lsaMix(pack, 'ACTIVE', 'edge')), '6bf653');
+fromFile(true);
+assert.strictEqual(hex(L.lsaMix(pack, 'ACTIVE', 'edge')), 'c0ff00');
+fromFile(false);
 assert.ok(yellow[0] > 0.9 && yellow[2] < 0.1, 'warning surface yellow: ' + yellow);
 // Arrow (§6.2) and the 030 lane-change mapping.
 assert.deepStrictEqual(L.arrow('ACTIVE_LEFT', 'OFF'), { visible: true, colour: 'GREEN', dir: 1, size: 'BIG' });
@@ -49,7 +55,8 @@ sc.lateral.update(input, 0);
 let sent = ops(before);
 const grow = sent.filter((o) => o.name === 'u_Distance' && o.ref === sc.lateral.lsa.ref);
 assert.strictEqual(grow.length, 2);
-assert.ok(/^0:0 980:70$/.test(grow[0].keys), '70 m grows in 980 ms: ' + grow[0].keys);
+assert.ok(/^0:0 .* 490:35 .* 980:70$/.test(grow[0].keys), '70 m grows in 980 ms, eased: ' + grow[0].keys);
+assert.ok(preview.keysOf(grow[0]).split(' ').some((k) => /^229:8\.98/.test(k)), 'accelerate, decelerate');
 assert.ok(sent.some((o) => o.name === 'u_Opacity' && o.ref === sc.lateral.lsa.ref && /500:1$/.test(o.keys)), 'fades in over 500 ms');
 assert.ok(!sent.some((o) => o.name === 'u_Opacity' && o.ref === sc.lateral.hoo.ref && /:1$/.test(o.keys)), 'no wall without HOO');
 assert.ok(!sent.some((o) => o.ref === sc.lateral.alc.ref && o.name === 'u_count' && o.v === '1'), 'no arrow');

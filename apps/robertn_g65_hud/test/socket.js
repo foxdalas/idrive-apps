@@ -328,7 +328,7 @@ async function context030(h, ctx, host) {
         // An older renderer (HUD_TEST_SERVICE 0.11.9/0.11.10) offers no
         // geo16: then the app sends none and nothing is logged.
         if (h.client.geo16) {
-            await until(() => host.log().includes('G65 geo16 8,5'),'geo16 version record');
+            await until(() => host.log().includes('G65 geo16 8,5,1,0,'),'geo16 version record');
             await until(() => /G65 geo16 5,\d+,[02],0,[01],[015],0,0\n/.test(host.log()),'geo16 RoadOutput record');
             // Legacy pairs and clothoids reach the renderer's log on the
             // app's own clock, whose fractions it would refuse.

@@ -111,9 +111,20 @@ async function roundTrip() {
     // help column is no control.
     await tap(h, 1500, 500);
     assert.strictEqual(h.settings.changes.length, 3);
-    // About: the actions the app handles.
+    // Colours: a disc is picked by its line as well as its column.
     await h.still();
     await tap(h, ...center(h.page.hits.find((x) => x.kind === 'group' && x.group === 5)));
+    for (const value of ['personal06', 'personal16', 'personal20']) {
+        await h.still();
+        const disc = rowHit(h, 1).segments.find((s) => s.value === value);
+        await tap(h, disc.x + disc.w / 2, disc.y + disc.h / 2);
+        assert.strictEqual(h.settings.get('themeColour'), value);
+        assert.deepStrictEqual(['x', 'y'].map((k) => h.page.anim.target('seg:themeColour:' + k)),
+            [disc.x, disc.y - rowHit(h, 1).y], 'the ring goes to it');
+    }
+    // About: the actions the app handles.
+    await h.still();
+    await tap(h, ...center(h.page.hits.find((x) => x.kind === 'group' && x.group === 6)));
     await h.still();
     await tap(h, ...center(rowHit(h, 2)));
     await h.still();

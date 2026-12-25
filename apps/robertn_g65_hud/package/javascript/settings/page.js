@@ -422,7 +422,7 @@ class SettingsPage extends EventEmitter {
             if (hit.kind === 'group') this._focus(hit.group, null);
             else {
                 this._focus(hit.group, hit.row);
-                const seg = hit.segments && hit.segments.find((s) => x >= s.x && x < s.x + s.w);
+                const seg = hit.segments && hit.segments.find((s) => x >= s.x && x < s.x + s.w && (s.y === undefined || y >= s.y && y < s.y + s.h));
                 this._activate(seg ? seg.value : undefined);
             }
         }
@@ -560,8 +560,11 @@ class SettingsPage extends EventEmitter {
     _segTarget(faces, row, ease) {
         const seg = View.segments(faces, row);
         const s = seg.parts.find((p) => p.value === this.settings.get(row.key)) || seg.parts[0];
-        if (ease) { this.anim.to('seg:' + row.key + ':x', s.x, MS.seg); this.anim.to('seg:' + row.key + ':w', s.w, MS.seg); }
-        else { this.anim.set('seg:' + row.key + ':x', s.x); this.anim.set('seg:' + row.key + ':w', s.w); }
+        for (const k of ['x', 'y', 'w']) {
+            if (s[k] === undefined) continue;
+            if (ease) this.anim.to('seg:' + row.key + ':' + k, s[k], MS.seg);
+            else this.anim.set('seg:' + row.key + ':' + k, s[k]);
+        }
     }
     _focusChanged(previousGroup) {
         this.anim.to('focusY', View.rowY(this.focus.row), MS.focus);

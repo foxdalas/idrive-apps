@@ -157,7 +157,7 @@ const identity = x => x;
 function cues(a, b) {
     const acc = !!(a.acc && b.acc), mode = a.assist && a.assist === b.assist ? a.assist : null;
     return { acc, gap: acc ? Math.min(a.gap, b.gap) : 0, assist: mode,
-        assistGap: mode ? Math.min(a.assistGap, b.assistGap) : 0 };
+        assistGap: mode ? Math.min(a.assistGap, b.assistGap) : 0, go: !!(a.go && b.go) };
 }
 
 
@@ -365,9 +365,13 @@ class Traffic030 {
         const before = near && near.road;
         sample.gapSince = before && tracked && before.gap === gap ? near.gapSince : stamp;
         const mode = near ? assist(state, near.state) : null;
+        // The car asks the driver to drive off (the G65's GO_REQUEST):
+        // ACTIVE with REQUEST_START_DRIVING, in two frames running.
+        const asks = (s) => s.acc === 1 && s.follow === 2;
+        const go = !!(near && asks(state) && asks(near.state));
         const latest = this.road;
         sample.road = this.road = { width:sample.width, cars, sign:LEFT, sides, offset:LEFT*r.offset,
-            left:state.left, right:state.right, acc, gap, assist:mode,
+            left:state.left, right:state.right, acc, gap, assist:mode, go,
             assistGap:mode && near.state.gap === state.gap && state.gap > 0 ? state.gap : 0,
             change:state.change > 0 && near && near.state.change === state.change ? state.change : 0,
             phase:1 };
@@ -375,6 +379,7 @@ class Traffic030 {
         // playout delay must never replay a cue the car has already ended.
         const fresh = this.road;
         if (latest && ((latest.assist && latest.assist !== fresh.assist) || (latest.acc && !fresh.acc) ||
+            (latest.go && !fresh.go) ||
             latest.assistGap > fresh.assistGap || latest.gap > fresh.gap)) {
             for (const old of this.samples) if (old !== sample && old.road)
                 old.road = Object.assign({}, old.road, cues(old.road, fresh));
@@ -483,7 +488,7 @@ class Traffic030 {
         const laneVis = Math.min(this.laneVis, Math.max(0, 1 - Math.max(0, dryMs - DRY_MS) / LANE_HOLD_MS));
         const show = vis > 0 && r - a.stamp < FRESH_MS;
         // Once the vehicles are gone, so is every cue tied to them.
-        const quiet = show ? null : { cars: [], acc: false, gap: 0, change: 0, assist: null, assistGap: 0 };
+        const quiet = show ? null : { cars: [], acc: false, gap: 0, change: 0, assist: null, assistGap: 0, go: false };
         // The next received sample decides identity, even across a gap too
         // long to interpolate: a vehicle it no longer has is never drawn.
         const kept = (car) => !b || same(b.car, car) || b.adjacent.some((o) => same(o, car));

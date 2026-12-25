@@ -19,6 +19,8 @@ const WSCALE = { DEFAULT: [0.8, 0.9], MANEUVER: [1, 1.4], PREVIEW: [0.8, 1.2], H
 // most every DASH_EVERY; standing below DASH_MIN, moving
 // again from DASH_START.
 const DASH_MS = 20000, DASH_LEAD = 5000, DASH_STEP = 0.3, DASH_EVERY = 250, DASH_MIN = 0.3, DASH_START = 0.5;
+// The dynamic road under the big lane change arrow (Part C §5.1).
+const ARROW_DIM = 0.5, ARROW_DIM_MS = 500;
 const ROAD_LAYER_Z = { background: 100, lanes: 150, markings: 200, markingsFade: 201, highlight: 300, cover: 350, ramps: 500 };
 // Scene settings the G65 app writes once (Part C §5–6; donor
 // defaults.json AppSettingsModel: msaaMask, colorMask, screenMask).
@@ -148,6 +150,8 @@ class Scene3D {
         this.poseVal = a.value('vec4', [this.state.pose[0], this.state.pose[1], this.state.pose[2], this.state.bend || 0]);
         this.brightVal = a.value('float', [this.state.brightness]);
         this.dashVal = a.value('float', [0]);
+        this.shiftTrack = null;
+        this.arrowBig = this.dimmed = false;
         this.dash = { phase: 0, rate: 0, speed: 0, period: null, sent: null };
         // The G65 driving frame (PROTOCOL.md "Canvas passes"): R the road,
         // D what drives over it, in R's buffers.
@@ -257,10 +261,14 @@ class Scene3D {
     }
     // Road pose in scene terms (Px, Pz, θ°), moved to over ms linearly.
     // The road is straight again at once.
-    pose(p, ms) {
+    pose(p, ms, now) {
         const from = this.state.pose;
         this.state.pose = p;
         this.unbend();
+        if (this._shifted(now)) {
+            this.poseTrack = { keys: ms > 0 ? anim.linear(from, p, ms) : [[0].concat(p)], start: now };
+            return this._poseSend(now);
+        }
         if (!this.built) return;
         if (ms > 0) this.adapter.animate(this.poseVal, 1, anim.linear(from.concat([0]), p.concat([0]), ms));
         // At once: one key ends any running animation (Adapter.animate).
@@ -275,11 +283,8 @@ class Scene3D {
         this.state.pose = p.pose;
         // A bent road: the pose and the bend share the value, so its keys
         // carry both from where each is.
-        if (this.bendTrack) {
-            this.poseTrack = { keys: p.keys || [[0].concat(p.pose)], start: now };
-            return this._poseSend(now);
-        }
-        this.poseTrack = null;
+        this.poseTrack = { keys: p.keys || [[0].concat(p.pose)], start: now };
+        if (this.bendTrack || this._shifted(now)) return this._poseSend(now);
         if (!this.built) return;
         if (!p.keys) return this.adapter.animate(this.poseVal, 1, [[0].concat(p.pose, [0])]);
         this.adapter.animate(this.poseVal, 1, p.keys.map((k) => k.concat([0])));
@@ -292,6 +297,17 @@ class Scene3D {
         this.bendTrack = { keys: anim.linear([from], [k], ms), start: now };
         this.state.bend = k;
         this._poseSend(now);
+    }
+    // The road moved sideways, z metres to the left, eased over ms: an
+    // emergency corridor's (Part C §1), on top of the pose.
+    shift(z, ms, now) {
+        const at = this.shiftTrack ? anim.sample(this.shiftTrack.keys, now - this.shiftTrack.start) : [0];
+        this.shiftTrack = { keys: anim.eased(at, [z], ms), start: now, ms };
+        this._poseSend(now);
+    }
+    _shifted(now) {
+        const s = this.shiftTrack;
+        return !!s && (now - s.start < s.ms || s.keys[s.keys.length - 1][1] !== 0);
     }
     // Straight at once, where the pose is.
     straighten(now) {
@@ -309,17 +325,22 @@ class Scene3D {
         const b = this.bendTrack;
         return b ? anim.sample(b.keys, now - b.start)[0] : this.state.bend || 0;
     }
-    // One animation of the pose value from both tracks: a key wherever
-    // either has one left.
+    // One animation of the pose value from its tracks (pose, bend, shift):
+    // a key wherever one of them has one left.
     _poseSend(now) {
         if (!this.built) return;
         const P = this.poseTrack || { keys: [[0].concat(this.state.pose)], start: now };
-        const B = this.bendTrack, tp = now - P.start, tb = now - B.start;
+        const B = this.bendTrack || { keys: [[0, this.state.bend || 0]], start: now };
+        const S = this.shiftTrack || { keys: [[0, 0]], start: now };
+        const tp = now - P.start, tb = now - B.start, ts = now - S.start;
         const times = new Set([0]);
         for (const k of P.keys) if (k[0] > tp) times.add(Math.round(k[0] - tp));
         for (const k of B.keys) if (k[0] > tb) times.add(Math.round(k[0] - tb));
-        this.adapter.animate(this.poseVal, 1, Array.from(times).sort((a, b) => a - b)
-            .map((t) => [t].concat(anim.sample(P.keys, tp + t), anim.sample(B.keys, tb + t))));
+        for (const k of S.keys) if (k[0] > ts) times.add(Math.round(k[0] - ts));
+        this.adapter.animate(this.poseVal, 1, Array.from(times).sort((a, b) => a - b).map((t) => {
+            const p = anim.sample(P.keys, tp + t);
+            return [t, p[0], p[1] + anim.sample(S.keys, ts + t)[0], p[2]].concat(anim.sample(B.keys, tb + t));
+        }));
     }
     // Road brightness (Part C §5.1) towards `to` over ms, from where it is.
     brightness(to, ms, now) {
@@ -364,6 +385,9 @@ class Scene3D {
         this.state.colorize = cs;
         this._applyRoad(false);
     }
+    // Another theme: the road's colours are all that differs between the
+    // G65's themes in the scene (test/tokens033.js), set at once.
+    theme() { this._applyRoad(); }
     // A road model (road.js), with its fading kind ('static'/'dynamic').
     road(model) {
         this.state.road = road.build(model);
@@ -373,6 +397,7 @@ class Scene3D {
     }
     mask(type, now) {
         this.state.mask = type;
+        this.maskAt = now;
         if (this.built) this._applyMask(now);
     }
     _applyMask(now) {
@@ -387,9 +412,12 @@ class Scene3D {
         this._uniforms(l, 1, { u_IsPathMasking: [rows.length ? 1 : 0] });
         a.count(l, 1, rows.length || 1);
         if (m) {
-            const from = this.maskWidth || m;
-            this.maskWidth = m;
-            a.animateUniform(l, 1, 'u_mask', anim.eased(from, m, compose.MASK.ANIMATION_MS));
+            // From where it is; road pieces that come meanwhile leave it be.
+            const w = this.maskWidth, to = m.join(' ');
+            if (w && w.to === to) return;
+            const from = w ? anim.sample(w.keys, now - w.start) : m;
+            this.maskWidth = { to, keys: anim.eased(from, m, w ? compose.MASK.ANIMATION_MS : 0), start: now };
+            a.animateUniform(l, 1, 'u_mask', this.maskWidth.keys);
         }
     }
     _roadUniforms(e) {
@@ -470,7 +498,7 @@ class Scene3D {
                 a.count(l, no, p ? p.count : 0);
             }
         }
-        if (this.maskLayer) this._applyMask(Date.now());
+        if (this.maskLayer) this._applyMask(this.maskAt || 0);
     }
     // A scene type entered (scenetype.js): colours at once, brightness
     // over its duration, the generic road for STATIC and BASIC, the road
@@ -485,12 +513,28 @@ class Scene3D {
         if (this.built) this.adapter.animateUniform(this.vignetteLayer, 1, 'u_SceneMask', this.maskAllAnim.keys);
         this.clearAt = null;
         if (s.type === 'STATIC' || s.type === 'BASIC') {
-            this.pose([0, 0, 0], 0);
+            this.pose([0, 0, 0], 0, now);
             this.road(road.staticModel(s.length));
         } else if (s.type === 'EMPTY') this.clearAt = now + s.ms;
         this.colorize(s.colorize);
         this.mask(s.mask, now);
-        this.brightness(s.brightness, s.ms, now);
+        this.shown = s;
+        this.dimmed = false;
+        if (!this._dim(now)) this.brightness(s.brightness, s.ms, now);
+    }
+    // The big lane change arrow is shown, or no longer: the dynamic road
+    // under it at half brightness, and back over the scene's own transition.
+    bigArrow(on, now) {
+        this.arrowBig = on;
+        if (!this.shown || this._dim(now) || !this.dimmed) return;
+        this.dimmed = false;
+        this.brightness(this.shown.brightness, this.shown.ms, now);
+    }
+    _dim(now) {
+        const on = this.arrowBig && this.shown.type === 'DYNAMIC' && !this.shown.laneLayer;
+        if (on && !this.dimmed) this.brightness(ARROW_DIM, ARROW_DIM_MS, now);
+        if (on) this.dimmed = true;
+        return on;
     }
     tick(now) {
         if (this.clearAt !== null && this.clearAt !== undefined && now >= this.clearAt) {

@@ -48,9 +48,15 @@ title bar.
 ![Settings page: Display](docs/media/settings/1-display.png)
 
 - **Left**: the groups (Display, Navigation, Lanes, Road view, Calls,
-  About). **Middle**: the selected group's settings as switches and a
-  choice (Turn guidance), the one in focus lit. Settings that depend on
-  another one (the lane extras, Cruise control) dim while it is off.
+  Colours, About). **Middle**: the selected group's settings as switches
+  and choices (Turn guidance, Theme), the one in focus lit. Settings that
+  depend on another one (the lane extras, Cruise control, Your colour) dim
+  while it does not apply.
+- **Colours** picks the G65 theme: Efficient, Sport, Pure, or Personal
+  with one of its 20 colours, shown as colour discs. It sets the light
+  under a turn and the colours of the 3D road, at once and without a
+  restart. The car does not report its own mode, so the theme does not
+  follow it.
   **Right**: the head-up display as it would look with these settings,
   drawn with the HUD's own artwork, and help for the setting in focus.
   While a route runs, the picture is your current turn and lanes
@@ -355,14 +361,14 @@ offsets or names are read into a record.
 
 | Type | What | Fields after the type |
 |---|---|---|
-| 1 | LaneBoundariesLegacy: the ego lane's left (event 0x8003) and right (0x8004) boundary of one cycle, raw. Up to about 5 a second | `seq` (0–99999, a gap means lost records); for left then right: `alive`, `cHL`, `positionY` (10 bits), `length` (6), `angle` (10), `curvature` (10), `curvaturechange` (12), `age` in ms at pairing; then `yaw`, `yawUnit`, `speed` |
+| 1 | LaneBoundariesLegacy: the ego lane's left (event 0x8003) and right (0x8004) boundary of one cycle, raw. Up to about 5 a second | `seq` (0–99999, a gap means lost records); for left then right: `alive`, `cHL`, `positionY` (10 bits), `length` (6), `angle` (10), `curvature` (10), `curvaturechange` (12), `age` in ms at pairing; then `yaw`, `yawUnit`, `speed`, and as sent `yawRaw`, `yawQualifier`, `steering` |
 | 2 | RoadModel, every 10 s: exact counts over the interval's samples | `seconds`, `seen`, samples with `egoLane.invalidFlags` exactly 0, with `segments[0].invalid_flags` exactly 0, with both; `numSegments` 0, 1, 2, 3, 4, 5, other |
 | 3 | LaneBoundaries front entry, every 10 s, one record for each of entries 0–3 | `entry`, `seconds`, `seen`, entries present, with `laneBoundaryInvalidFlags` exactly 0; `modelQualifier` 0, 1, 2, 255, other; `clean` (that mask 0, both clothoid masks 0 and the qualifier 0) |
 | 4 | LaneBoundaries front, every 10 s | `seconds`, `seen`, fewest and most entries in a sample, samples with at least one clean entry, with two or more |
 | 5 | RoadOutputAssistedDrivingView, every 30 s and when it changes | `seconds`, `available`, availability changes to offered and to not offered, `subscription`, arrivals of roadSegmentUpdate and of egoVehiclePositionUpdate |
 | 6 | Map curvature, every 60 s, for MapApiLinksSD (source 0) and MapApiLinksSDLow (1), `linksFrame.linkAttributes.curvatureOnLinkPool` | `source`, `seconds`, `available`, `subscription`, `frames`, the last event and extended qualifier, the largest pool and refs array, values looked at, negative, zero, positive; values by size below 1e-4, 3e-4, 1e-3, 3e-3, 1e-2 and from 1e-2 1/m; not numbers; smallest and largest in 1e-6 1/m (clamped to ±99999) |
 | 7 | The speed limit the car's sign recognition displays (TrafficSignDisplayControl `displaySpeedLimitAndNoPassingRestriction`), when it changes (2 s apart at least) and every 60 s | `seconds`, `available`, `subscription`, `arrivals`, `changes`, `displaySpeedLimit`, unit (0 km/h, 1 mph, 2 not available), `invalidFlag` |
-| 8 | The recorder's version, at the start and every 5 minutes | `version` (5; 4 had no source 3 in type 9, 3 no fields after `speed` there) |
+| 8 | The recorder's version and what the icon's tilt has made of the raw yaw rate and steering angle, at the start, every minute and when either is proven or lost | `version` (5; 4 had no source 3 in type 9, no `yawRaw` to `steering` in type 1 and nothing after `version` here; 3 no fields after `speed` in type 9); `source` (1 YawSpeedVehicle, 2 YawRateProvision), `proven` (0 no, 1 by the lane, 2 by GNSS, 3 by both), `still` (the raw value while the car stands); then the fit to the lane and the fit to GNSS, each: slope in 1e-6 deg/s a unit, zero in the raw unit, r² × 100, samples of left turns, straight on and right turns; then `steering` (1 degrees, 57 radians, negative: right is positive, 0 not proven), its gain for 1/m, r² × 100 and samples; `interval` of the yaw messages in ms. 999999 or -1: none |
 | 9 | The road clothoid as sent, in turn with type 1: RoadModel's ego lane, first segment (source 1), and LaneBoundaries' front entries, first segment, the filled ones in turn (source 2). Only while a mask is not all ones (255) | `source`, `entry`, `model` (numSegments, or modelQualifier), `flags` (invalidFlags, or laneBoundaryInvalidFlags), `baseFlags` (invalid_flags, or the base's), `parameterFlags` (-1 for RoadModel), `pointFlags` of the start point; `curvature` in 1e-6, `change` in 1e-8, `angle` in 1e-4, `length` in 0.1, start point `x` and `y` in 0.01 of the unit sent; `yaw`, `yawUnit`, `speed` as in type 1. 999999: no number there. Then, for LaneBoundaries: `lineType`, the entry's `typeInfo.type` (0 unknown, 1 dashed, 2 solid, 3 dotted, 4 road edge, 5 to 8 double and multiple lines, 9 kerb, 10 snow edge, 11 structure, 255 not filled), `legacyType`, LaneBoundariesLegacy's own type of the ego's left or right line, `dash`, the length of a dash in 0.1 m; and SichtAbsicht's `lanes` and how many of them are `available`; `status`, the entry's `statusMeasurement` (0 to 3 measured, 4 and 5 predicted, 255 not filled), and `odds`, its existence probability × 1000 plus its type's: 0 to 100 for 0 to 1, 101 to 200 for above 1 to 100, 999 none. -1: not there |
 | 9, source 3 | The car ahead as the car's sensors have it (`de.bmw.dass.GapVehicleAhead`), raw, once a second while anything arrives, else every 30 s and when the offer changes | `source` (3), `offer` (ten times `available`, plus `subscription` for its three events: 1, or 2 when one failed), arrivals of GapVehicleDrivingAhead, DataFrontVehicle and DataFrontVehicleExtended; `gapQualifier`, `measured`, `gap`, `vehicle`; `eventQualifier`, `extendedQualifier`, `gapX`, `gapY`, `speedX`, `speedY`; `changes` of the object followed; `object` (3 car, 4 truck, bus or van, 1 and 2 two-wheelers, 0 pedestrian), `moves`, `width`; `age` of DataFrontVehicle in ms; the car SichtAbsicht shows ahead, `sceneX` in 0.1 m and `sceneY` in 0.01 m from the ego (-1 none, -2 no road view); `speed` as in type 1 |
 
@@ -392,7 +398,11 @@ Notes on what each can and cannot tell:
   heading itself is never recorded. `speed` is the ego speed from
   SichtAbsicht in cm/s. The fix comes about once a second and is noise
   while standing, so this gives the sign and rough size of a bend, not a
-  calibration. No yaw-rate or steering-angle signal is subscribed.
+  calibration. `yawRaw` is SpeedAcceleration's `yawVelocityVehicle` and
+  `yawQualifier` its qualifier (YawRateProvision's Float times 1000, its
+  qualifier plus 100), `steering` SteeringAngleProvision's Float times
+  100: beside `speed` and type 9's `curvature` they settle unit, offset
+  and sign offline whatever the app made of them.
 - **Types 2 to 4.** The first probe's AND and OR of a mask over an
   interval cannot show whether any single sample was 0; these count it.
   "Exactly 0" is no measure of validity: see type 9.
@@ -449,9 +459,10 @@ renderer moves the road and the car along G65's own interpolation. An
 object needs a continuous matching ID, vehicle class and lane. The ACC
 carpet and the followed car's bracket show only for consistent ACC pairs
 over two consecutive frames: STANDBY with a following state, or OFF with
-OVERRULED, draws nothing, and REQUEST_START_DRIVING draws nothing either
-(it is the car's prompt to the driver, and the HUD cannot know that
-driving off is clear).
+OVERRULED, draws nothing. ACTIVE with REQUEST_START_DRIVING is the G65's
+GO_REQUEST: the green carpet with the G65's waves running out over it,
+one every 1500 ms. It is the car's prompt to the driver, as BMW's own; it
+does not say that driving off is clear.
 TAKE_OVER_REQUEST in either field, by name or number, still withdraws
 the whole road view. **ACC status in road view** removes all ACC cues. The ACC set
 speed exists only in `DisplayDataServer2.functionalLibraryData`, a
@@ -470,7 +481,16 @@ maths. The CPU only sends what changed: lengths grow, opacities fade, the
 camera moves and the road follows the car by renderer animations. A value
 that has reached its place is set as the uniform's own and its animation
 ended, so a display that comes to the scene late (after a BMW pop-up) shows
-the same picture. The
+the same picture.
+
+Every timed change follows the G65's one curve, accelerate and
+decelerate, sampled into linear keys, and one that is cut short goes on
+from where it is. The emergency corridor moves the road and everything on
+it 0.25 m over 500 ms while its band stays. Under the big lane change
+arrow the road dims to half in 500 ms, unless the lane layer shows, and
+during the change the light runs along the route ribbon every 2500 ms.
+
+The
 whole scene is dropped while the HUD shows nothing of ours (off, another
 app, a BMW warning) and built again when the road returns.
 
@@ -674,10 +694,10 @@ SAND DriverAssistanceLateral (`g65scene/data-map.md` §2, §4.2):
 
 | 030 source | G65 input | Scene element |
 |---|---|---|
-| AssistedDrivingViewLateralFunctionInput `algFunctionStates` | activeLaneGuidingState: STANDBY / GAPSYNC_REQUEST → UPCOMING, SELECTED / COMPLETED (+ LATERALOFFSET) → SELECTED; `algObjectIDAhead1` | ALC arrow colour, side and size (the lane-guiding rabbit is off, see below) |
+| AssistedDrivingViewLateralFunctionInput `algFunctionStates` | activeLaneGuidingState: STANDBY / GAPSYNC_REQUEST → UPCOMING, SELECTED / COMPLETED (+ LATERALOFFSET) → SELECTED; `algObjectIDAhead1` | ALC arrow colour, side and size; the lane-guiding rabbit once its ID is proven (below) |
 | same, `lsaFunctionStates.lsaState` 22 / 21 | emergencyLaneState LEFT / RIGHT | RGA band and the 0.25 m offset |
 | same, `swaFunctionStates.swaPhase` | laneChangeState: PREPARATION → SEARCH, LANECHANGE → ACTIVE, CANCELLATION → BLOCKED (used when it reports a change; else SichtAbsicht) | ALC arrow, LSA LANE_CHANGE_ACTIVE |
-| AssistedDrivingViewLateralCollisionAvoidance `statusLaneChangeWarning` | neighborLaneWarning: ACUTE on one side, function active; its objects | LCW band (the LCW rabbit is off, see below) |
+| AssistedDrivingViewLateralCollisionAvoidance `statusLaneChangeWarning` | neighborLaneWarning: ACUTE on one side, function active; its objects | LCW band; the LCW rabbit once its ID is proven (below) |
 | DisplayDriverAssistanceLateralCoordinated `displayArrows` | which side the arrow shows (none or both: hidden) | ALC arrow |
 | same, `displayHooSymbol` | keepLaneStyle: ACTIVE → HOO, READY → HOO_AVAILABLE | hands-off walls |
 | same, `displayLaneMarkings` | KeepLaneState: STANDARD → ACTIVE, REDUCED → STANDBY, EMPHASIZED → WARNING | LSA lines |
@@ -695,11 +715,17 @@ forward sample. Hard cutoffs:
 600 ms for the two source-timed events, 1 s for the Coordinated fields
 (which have no source time), 2 s for the street type. A takeover or an
 emphasized lane marking keeps the road withdrawn 2 s after its last
-sample unless a fresh one ends it. Rabbits are found by ID among the
-SichtAbsicht objects, and only on the side their state names; until a
-drive shows that these IDs are SichtAbsicht's, the two rabbits are off
-(`ID_RABBITS` in `scene3d/drive.js`) and the matches are logged as
-`3D scene ids: …` (12 lines a run). Nothing runs per
+sample unless a fresh one ends it.
+
+The lane-guiding and lane change warning rabbits are cars found by ID
+among the SichtAbsicht objects. 030 does not say that the two sources
+number cars alike, so each run proves it (`IdProof` in
+`scene3d/drive.js`): a rabbit shows only while its ID has been found, on
+the side its state names, in at least 5 new SichtAbsicht samples running.
+A sample without it, or with it in the ego lane, starts the count again.
+One found on the opposite side ends that role for the run. The matches
+are logged as `3D scene ids: …` (12 lines a run), and the HUD log says
+`scene.alg-proven`, `scene.lcw-proven`, or `-off`. Nothing runs per
 frame: the HUD tick samples the newest values. roadSegmentUpdate is large;
 if the last 20 arrivals came more often than every 250 ms on average, it is
 no longer decoded for the street type and its own subscription goes for the
@@ -713,7 +739,8 @@ catalogue; every mapping; expiry). Not verified, needs a drive:
   says `drivingview: <source>: nothing received` after 10 s otherwise);
 - enum meanings beyond their names, especially the arrow colour and size,
   the ALG mapping and the CANCELLATION → BLOCKED guess;
-- that the ALG and LCW object IDs are SichtAbsicht's objectId;
+- that the ALG and LCW object IDs are SichtAbsicht's objectId (proven or
+  not on each run, see above; no drive has done either yet);
 - whether the Coordinated fields notify cyclically (logged as
   `drivingview: <field> arrives every N ms`); if they notify only on
   change, their cues will go after 1 s;
@@ -722,7 +749,8 @@ catalogue; every mapping; expiry). Not verified, needs a drive:
 
 Each source logs its raw values when they change, up to 8 lines a run.
 `DisplayDataServer2.ldmIconState` is not read: under this app's rules
-every state it adds draws the same as now (GO_REQUEST draws nothing, a
+every state it adds draws the same as now (GO_REQUEST comes from
+SichtAbsicht, a
 takeover withdraws the view, BRAKE_ONLY tints the icon as OFF does), and
 it is a large, frequent notifier.
 
@@ -763,9 +791,29 @@ the scene goes while the projection still draws (a failure, a write
 backlog, a lapsed lease), a hidden empty mesh layer stands in first, and
 goes once the scene is made again or the projection stops.
 
+**The icon's tilt.** The G65 banks its icon into a bend: 0.2 of the yaw
+rate (deg/s) or 0.1 of the steering angle (degrees), whichever is larger
+when they agree, the steering when they do not, through a cubic
+saturation to at most 15° of roll, a fifth of it as yaw, over a constant
+pitch of -2°, written at once with every update. 030 has both signals but
+says neither their unit, their offset nor their sign, so
+`turning030.js` proves them on each drive before the icon uses them. The
+yaw rate (`SpeedAcceleration.YawSpeedVehicle`, a raw UInt16; if that gives
+nothing for 10 s of driving, `YawRateProvision`) is fitted to the ego speed
+times the lane's curvature and, separately, to the change of the GNSS
+heading. A fit counts with 15 samples each of left and right turns, 60 in
+all, half a second apart, an r² of 0.85, and a zero within 1 deg/s of what
+the car sends while it stands. Fits that disagree by more than 30 % count
+as none. The steering angle (`SteeringAngleProvision`) is fitted to the
+curvature driven: the gain is the steering ratio times the wheelbase, so
+it tells degrees from radians, and the sign. Until a fit holds, or once
+it no longer does (r² under 0.6), the icon stays level. The HUD log says
+`tilt.yaw`, `tilt.steering`, or `-lost`. Neither signal has been seen on a
+car yet.
+
 Where the scene file and the G65 app's run-time settings disagree
 (colour tokens, dash pattern, the sizes of the route ribbon, lane-keeping
-lines, lane change arrow and ACC bracket, the icon's tilt),
+lines, lane change arrow and ACC bracket),
 `scene3d/profile.js` picks one source for all of them. It picks the
 scene file's values: reference pictures of the G65 scene show those, and
 nothing shows the app's.
@@ -884,7 +932,7 @@ perspective, vehicles, route carpet, ACC) is 3D, and so is ours: see
 | Dock | 50 px band at the bottom of the 800 x 240 viewport (y 190, slot 236), the G65 mask in surface_dock_defaultone; SHUD setVisible switches with no fade | Same place, mask and colour, 40 rows (all its coverage). Shown at once with the turn, without a fade. The G65 dock also holds the speed, the set speed (LdmDockedBlock, its ±6 nudge in 50 + 300 ms and 0.9 scale in 100 + 250 ms, StandardEasy) and the limit sign; on High3 KOMBI draws those, so they are not drawn here |
 | Visibility | SHUD setVisible jumps to its target; fades only on the panel entrance and exit, lanes and CCP | The same: bend chevrons and the dock appear and go at once. Our own context panels (camera, call card, Road view) keep their entrances |
 | Layers | — | Each layer keeps a clear 1 px border, so in the slot the turn layer is (465,117) 310 x 110, the row (512,243) 288 x 43 and the dock (0,236) 800 x 40. With a renderer that has 3D (0.11.9) the panels, the lane row and the chevrons are eight effect layers sampling one sheet of 608 x 184 pixels, and the renderer plays their motion; the turn layer is then an empty picture that only carries the hand-off. An older renderer, or one that refuses a layer, gets the turn and the row as pictures, without motion. The renderer must say `g65_frame` in its hello to take these as handoff parts. With an older one (0.11.8) the turn and row are plain layers, so the HUD still draws but gives way to BMW content instead of standing over it, and there is no dock and no speed test. A rectangle the renderer refuses is drawn again as a plain layer (the dock and the cover are left out); it never stops the HUD |
-| Colours | ID10 SHUD design tokens per theme (23 dark AG themes); manoeuvre description in the navigation's descriptionColor | The same tokens, in `hud/palette.json` (built by `tools/tokens.js`), with gradients (CSS angles). 030 reports neither the theme nor day or night, and only the dark themes exist, so personal01 is used. 030 navigation sends no description colour: descriptions use textcolors_content. Tokens defined only as references to another token are not resolved. Our camera amber has no G65 token |
+| Colours | ID10 SHUD design tokens per theme (23 dark AG themes); manoeuvre description in the navigation's descriptionColor | The same tokens, in `hud/palette.json` (built by `tools/tokens.js`), with gradients (CSS angles). 030 reports neither the theme nor day or night, and only the dark themes exist, so the driver picks the theme (**Colours** on the settings page); it starts as efficient, the G65's default BMW mode. Only the dock light and six road colours differ between the themes. personal01's separate day values are not used. 030 navigation sends no description colour: descriptions use textcolors_content. Tokens defined only as references to another token are not resolved. Our camera amber has no G65 token |
 | Text | BMW TN UI 22/30 and 24/33, BMW Numerals UI 24/33 and 41/56 (OTF) | The OTFs rasterised once at build time at those sizes, with the fonts' pair kerning, in `hud/g65hud.bin`; positions round to whole pixels. Arabic and Thai (they need shaping) are left out. Our context panels and the call card keep the bitmap glyphs of `hud/shud030.bin` |
 | KOMBI | — | KOMBI's own speed and limit sign stay in the slot right below the G65 frame (x 157-397, y 286-377); nothing of ours reaches y 286 above x 397.  The rows above the frame (y 0-45) stay empty |
 | Camera | Full appearance and transitions unverified | Amber symbol with a 500 ms entrance and moving section brackets. Clear immediately on loss |

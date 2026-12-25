@@ -121,7 +121,7 @@ for (const iface of [LAT, COORD, 'de.bmw.dass.driverassistanceapplications.Assis
     assert.deepStrictEqual(manifest.proxies[SIGN], { instances: '1', attributes: { displaySpeedLimitAndNoPassingRestriction: 's' } });
     for (const iface of MAPS) assert.deepStrictEqual(manifest.proxies[iface], { instances: '1', broadcasts: ['linksFrame'] });
     assert.deepStrictEqual(manifest.proxies['de.bmw.environmentalmodel.LaneBoundariesLegacy'].broadcasts,
-        ['LaneMarkingEGOLeftHandGeometry', 'LaneMarkingEGORightHandGeometry']);
+        ['LaneMarkingEGOLeftHandGeometry', 'LaneMarkingEGORightHandGeometry', 'LaneMarkingEGOLeftHandProperty', 'LaneMarkingEGORightHandProperty']);
     // What the recorder subscribes is what the manifest grants.
     const R = require('../package/javascript/roadrecord030');
     assert.deepStrictEqual([R.IFACE.sign, R.IFACE.maps, R.IFACE.legacy], [SIGN, MAPS, 'de.bmw.environmentalmodel.LaneBoundariesLegacy']);

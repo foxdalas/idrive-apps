@@ -171,8 +171,8 @@
     {
       "key": "roadBend",
       "type": "bool",
-      "default": false,
-      "label": "Bend the road (experimental)",
+      "default": true,
+      "label": "Bend the road",
       "developer": true
     },
     {

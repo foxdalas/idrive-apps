@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+The 3D road view now draws the painted lane lines, as the G65 does:
+dashed, solid and double lines, kerbs and road edges. Dashes come towards
+the car as it drives. The car's camera had reported the lines all along;
+the app threw every report away because it misread the marks that say
+which values are valid, and it never asked for the kind of line.
+
+The road also bends the way the lane ahead does. **Bend the road** is now
+on by default; it can be switched off on the classic settings list.
+Neighbouring lanes and the cars on them appear at once. Before, the app
+first waited for two lane changes to learn which side is left.
+
+The places and bends of the lines were checked against the recording of
+the drive of 25 Dec 2026. That recording does not hold the kind of line,
+so whether the car reports it is not known yet: without it the lane stays
+unpainted. The road recording now includes it. Not yet tested on a car.
+
 The app no longer stands still while it makes the 3D road view. It read
 and checked all of the view's data and sent the whole view in one go, and
 again after every interruption; meanwhile it could not tell the renderer

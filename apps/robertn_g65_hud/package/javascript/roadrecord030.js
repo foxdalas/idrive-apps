@@ -25,10 +25,13 @@
 //  7  the speed limit the car's sign recognition displays
 //  8  this recorder's version
 //  9  the clothoid RoadModel (ego lane, first segment) and LaneBoundaries
-//     (front entries, first segment) carry, with the raw masks beside it
-// 3: type 9; whole-millisecond ages in type 1 (the app's clock has
+//     (front entries, first segment) carry, with the raw masks beside it,
+//     the line's type, its type by LaneBoundariesLegacy, the pattern of
+//     its dashes, and how many lanes SichtAbsicht had, usable or not
+// 4: the last five of type 9. 3: type 9; whole-millisecond ages in type 1 (the app's clock has
 // fractions, and the renderer drops a record with one).
-const VERSION = 3;
+const { typeCode } = require('./lines030');
+const VERSION = 4;
 const GEO_MS = 150, GEO_FIELDS = 24, GEO_BYTES = 128;
 // A left and a right sample this close together are one cycle's (the
 // source sends about every 59 ms); one pair is recorded every PAIR_MS,
@@ -64,7 +67,8 @@ const TYPES = {
         'unit', 'invalidFlag'] },
     8: { name: 'recorder version', fields: ['version'] },
     9: { name: 'road clothoid', fields: ['source', 'entry', 'model', 'flags', 'baseFlags', 'parameterFlags', 'pointFlags',
-        'curvature', 'change', 'angle', 'length', 'x', 'y', 'yaw', 'yawUnit', 'speed'] }
+        'curvature', 'change', 'angle', 'length', 'x', 'y', 'yaw', 'yawUnit', 'speed',
+        'lineType', 'legacyType', 'dash', 'lanes', 'available'] }
 };
 // available: 0 nothing heard yet, 1 offered, 2 not offered.
 // subscription: 0 not made yet, 1 made and no call threw (the binding
@@ -79,6 +83,7 @@ const IFACE = {
 };
 const EVENT = {
     legacy: ['LaneMarkingEGOLeftHandGeometry', 'LaneMarkingEGORightHandGeometry'],
+    property: ['LaneMarkingEGOLeftHandProperty', 'LaneMarkingEGORightHandProperty'],
     road: ['roadSegmentUpdate', 'egoVehiclePositionUpdate'],
     map: 'linksFrame',
     sign: 'displaySpeedLimitAndNoPassingRestriction'
@@ -260,13 +265,35 @@ class Clothoids {
         this.now = now;
         this.turning = turning;
         this.held = [null, null];
+        // Beside the clothoids: Legacy's line types and SichtAbsicht's lanes.
+        this.types = [null, null];
+        this.scene = null;
         this.entry = this.after = 0;
         this.last = 1;
     }
-    _hold(source, head, k, change, angle, length, point) {
+    // Legacy's own type of the ego lane's left (0) or right (1) line.
+    property(side, v) {
+        const name = side ? 'typeLaneMarkingEGORightHand' : 'typeLaneMarkingEGOLeftHand';
+        this.types[side] = { v: whole(v && v[name], 15), at: this.now() };
+    }
+    lanes(v) {
+        const s = v && v.scene !== undefined ? v.scene : v, l = s && Array.isArray(s.lanes) ? s.lanes : null;
+        this.scene = l && { all: Math.min(99, l.length), usable: Math.min(99, l.filter((x) => x && x.available === true).length), at: this.now() };
+    }
+    // [lineType, legacyType, dash (dm), lanes, available]
+    _beside(entry, props) {
+        const now = this.now(), fresh = (x) => x && now >= x.at && now - x.at < 1000 ? x : null;
+        const p = props && typeof props === 'object' ? props.typeInfo || {} : {}, m = p.markingPattern || {};
+        const l = entry === 0 || entry === 1 ? fresh(this.types[entry]) : null, s = fresh(this.scene);
+        const dash = Number.isFinite(m.lengthMarking) && m.markingPatternInvalidFlags !== EMPTY ? whole(Math.round(m.lengthMarking * 10), 9999) : -1;
+        return [p.type === 'SIGNAL_UNFILLED' ? EMPTY : p.type === undefined ? -1 : typeof p.type === 'string' ? typeCode(p.type) : whole(p.type, 255),
+            l ? l.v : -1, dash, s ? s.all : -1, s ? s.usable : -1];
+    }
+    _hold(source, head, k, change, angle, length, point, props) {
         const p = point && typeof point === 'object' ? point : {};
         this.held[source - 1] = { at: this.now(), row: [9, source].concat(head, whole(p.commonPoint2DInvalidFlags, 255), scaled(k, 1e6),
-            scaled(change, 1e8), scaled(angle, 1e4), scaled(length, 10), scaled(p.x, 100), scaled(p.y, 100), this.turning()) };
+            scaled(change, 1e8), scaled(angle, 1e4), scaled(length, 10), scaled(p.x, 100), scaled(p.y, 100), this.turning(),
+            this._beside(source === 2 ? head[0] : -1, props)) };
     }
     roadModel(v) {
         const ego = (v && v.egoLane) || {}, line = ego.centerLine || {}, seg = Array.isArray(line.segments) && line.segments[0];
@@ -283,7 +310,7 @@ class Clothoids {
             const base = e.baseSegment1 || {}, params = e.parametersSegment1 || {};
             this._hold(2, [i, code(e.modelQualifier), whole(e.laneBoundaryInvalidFlags, 255), whole(base.commonClothoidBaseInvalidFlags, 255),
                 whole(params.commonClothoidParametersInvalidFlags, 255)], base.curvature, params.curvatureChange, base.angle,
-            params.validLength, e.pointSegment1);
+            params.validLength, e.pointSegment1, (Array.isArray(v.laneBoundaryPropertiesFront) ? v.laneBoundaryPropertiesFront : [])[i]);
             this.after = (i + 1) % 4;
             return;
         }
@@ -500,6 +527,8 @@ class RoadRecord {
 function decodeGeo(text) {
     if (typeof text !== 'string' || text.length > GEO_BYTES || !/^[1-9](,(0|-?[1-9]\d{0,5})){1,23}$/.test(text)) return null;
     const f = text.split(',').map(Number), t = TYPES[f[0]];
+    // Before version 4 type 9 ended at the speed.
+    if (f[0] === 9 && f.length === 17) f.push(-1, -1, -1, -1, -1);
     if (!t || f.length !== t.fields.length + 1) return null;
     const values = {};
     t.fields.forEach((name, i) => { values[name] = f[i + 1]; });

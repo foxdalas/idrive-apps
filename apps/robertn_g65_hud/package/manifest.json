@@ -199,7 +199,9 @@
       "instances": "1",
       "broadcasts": [
         "LaneMarkingEGOLeftHandGeometry",
-        "LaneMarkingEGORightHandGeometry"
+        "LaneMarkingEGORightHandGeometry",
+        "LaneMarkingEGOLeftHandProperty",
+        "LaneMarkingEGORightHandProperty"
       ]
     },
     "de.bmw.environmentalmodel.LaneBoundariesLegacy2": {

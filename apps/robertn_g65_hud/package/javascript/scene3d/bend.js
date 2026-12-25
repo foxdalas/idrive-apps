@@ -2,7 +2,7 @@
 'use strict';
 // The bend of the dynamic road, from the car's own lane clothoid
 // (geometry030.js: only a message whose qualifiers say available and
-// whose invalid-flag masks are all zero gives a shape).
+// whose masks mark every member read as valid gives a shape).
 //
 // The scene draws one arc: every vertex shader bends the road frame about
 // the ego by a curvature (glsl.js roadToScene, u_pose.w), so the lanes,
@@ -28,13 +28,14 @@
 // The lane heading turns the road about the ego the same way (the pose's
 // own heading, dynamic.js), filtered alike and clamped to ±HEADING_MAX.
 //
-// Drawn only with the "Bend the road (experimental)" setting on (off by
-// default, drive.js); otherwise the number is telemetry for the log.
+// Drawn with the "Bend the road" setting on (the default, drive.js);
+// otherwise the number is telemetry for the log.
 //
-// CAL: what no drive has confirmed. The catalogue gives the members no
-// unit or sign; ISO 8855 (left positive, radians, 1/m) is assumed, as the
-// G65 SAND geometry has it. A drive that shows the road bending or
-// turning the wrong way flips the sign here.
+// CAL: the signs, left positive as the G65's SAND geometry has them. The
+// drive of 25 Dec 2026 confirms both: the arc drawn from the camera's two
+// lines went the way the car then turned in 19 of its 26 recorded bends
+// (over 5 degrees in the 15 to 40 m ahead; RoadModel's in 54 of 65), and
+// a line's distance changed as its angle says in 209 of 234 samples.
 const CAL = { curvatureSign: 1, headingSign: 1, heading: true };
 const K_MAX = 0.01, LOOK = 60, MIN_LENGTH = 15, FULL_LENGTH = 45;
 const FRESH_MS = 400, HOLD_MS = 1000, TAU_MS = 350, SLEW = 0.012, SEND_MS = 200, K_STEP = 0.00001;

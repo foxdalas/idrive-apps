@@ -45,11 +45,10 @@ p = new EgoPose();
 p.update({ x: 0, y: 0, heading: 0, speed: 0, source: 'LOW', path: straightPath, pathId: 1 });
 assert.strictEqual(p.update({ x: 0, y: 5, heading: 0, source: 'LOW', path: null }).keys, null); // MPP gone
 
-// SichtAbsicht view → lanes in the ego lane frame (left positive once
-// the sign is known), the road model, the pose.
-const view = { width: 3.52, sign: -1, offset: 0.3, sides: [{ id: 2, center: -3.4, width: 3.3 }], cars: [] };
+// SichtAbsicht view → lanes in the ego lane frame (left positive), the
+// road model, the pose.
+const view = { width: 3.52, sign: 1, offset: 0.3, sides: [{ id: 2, center: 3.4, width: 3.3 }], cars: [] };
 assert.deepStrictEqual(lanesOf(view).map((l) => [l.centre, l.width]), [[3.4, 3.3], [0, 3.5]].map((a) => a.map((v) => Math.round(v / 0.05) * 0.05)));
-assert.deepStrictEqual(lanesOf(Object.assign({}, view, { sign: 0 })).length, 1);
 const gaps = new Gaps(log);
 const dyn = new DynamicRoad(gaps);
 let u = dyn.update(view);
@@ -62,7 +61,7 @@ assert.deepStrictEqual(dyn.update(Object.assign({}, view, { width: 3.51 })), {})
 u = dyn.update(Object.assign({}, view, { offset: 0.6 }));
 assert.ok(!u.model && u.pose.keys, 'an offset move streams pose keys only');
 near(u.pose.keys[0][2], 0.3); near(u.pose.keys[4][2], 0.6);
-assert.ok(lines.filter((l) => /030 gap: road: SichtAbsicht has no boundary type/.test(l)).length === 1, 'each gap once');
+assert.ok(lines.filter((l) => /030 gap: road: the camera has named no line/.test(l)).length === 1, 'each gap once');
 
 // RoadOutputAssistedDrivingView: centre lines in metres; Coordinate
 // fields uncalibrated (COORD null): logged raw a few times, not drawn.

@@ -53,7 +53,7 @@ function geoSummary(records) {
         7: ['displayed speed limit', ['seconds', 'available', 'subscription', 'arrivals', 'changes', 'displaySpeedLimit', 'unit', 'invalidFlag']],
         8: ['recorder version', ['version']],
         9: ['road clothoid', ['source', 'entry', 'model', 'flags', 'baseFlags', 'parameterFlags', 'pointFlags', 'curvature', 'change',
-            'angle', 'length', 'x', 'y', 'yaw', 'yawUnit', 'speed']]
+            'angle', 'length', 'x', 'y', 'yaw', 'yawUnit', 'speed', 'lineType', 'legacyType', 'dash', 'lanes', 'available']]
     };
     const span = () => ({ min: null, max: null, distinct: 0, seen: {} });
     const note = (s, x) => {
@@ -63,7 +63,7 @@ function geoSummary(records) {
         if (!s.seen[x]) { s.seen[x] = 1; s.distinct++; }
     };
     const map = () => ({ records: 0, available: 0, subscription: 0, frames: 0, values: 0, negative: 0, zero: 0, positive: 0, min: null, max: null });
-    const clothoid = () => ({ records: 0, masks: {}, values: 0, min: null, max: null, sameSign: 0, oppositeSign: 0 });
+    const clothoid = () => ({ records: 0, masks: {}, lineTypes: {}, values: 0, min: null, max: null, sameSign: 0, oppositeSign: 0 });
     const out = { records: 0, malformed: 0, version: null, types: {},
         legacy: { rows: 0, matched: 0, lost: 0, turning: 0, left: span(), right: span(), leftCHL: {}, rightCHL: {} },
         roadModel: { seen: 0, egoZero: 0, segmentZero: 0, bothZero: 0, numSegments: [0, 0, 0, 0, 0, 0, 0] },
@@ -77,6 +77,8 @@ function geoSummary(records) {
     for (const text of records) {
         const ok = typeof text === 'string' && text.length <= 128 && /^[1-9](,(0|-?[1-9]\d{0,5})){1,23}$/.test(text);
         const f = ok ? text.split(',').map(Number) : [], t = T[f[0]];
+        // Type 9 had no line type before recorder version 4.
+        if (f[0] === 9 && f.length === 17) f.push(-1, -1, -1, -1, -1);
         if (!t || f.length !== t[1].length + 1 || (f[0] === 3 && f[1] > 3) || (f[0] === 6 && f[1] > 1) ||
             (f[0] === 9 && (f[1] < 1 || f[1] > 2))) { out.malformed++; continue; }
         const v = {};
@@ -128,6 +130,7 @@ function geoSummary(records) {
             const c = out.clothoids[v.source - 1], key = v.flags + '/' + v.baseFlags + '/' + v.parameterFlags;
             c.records++;
             c.masks[key] = (c.masks[key] || 0) + 1;
+            if (v.lineType >= 0) c.lineTypes[v.entry + ':' + v.lineType] = (c.lineTypes[v.entry + ':' + v.lineType] || 0) + 1;
             if (v.curvature === 999999) continue;
             c.values++;
             if (c.min === null || v.curvature < c.min) c.min = v.curvature;
@@ -179,7 +182,7 @@ function replay(text, paint, options) {
             if (item.scene) t.push(item.scene);
             else t.clear(item.reason);
             const road=t.view(true,true);
-            paint({frame:packets++,arrival:now,reset,status:t.status,axis:t.axis.sign,
+            paint({frame:packets++,arrival:now,reset,status:t.status,
                 vehicles:road ? road.cars.length : 0,change:road ? road.change : 0,acc:!!(road && road.acc)},road);
         }
     }

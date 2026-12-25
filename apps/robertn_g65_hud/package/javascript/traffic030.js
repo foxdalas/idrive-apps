@@ -4,8 +4,14 @@
 // projection. No guessed adjoining lanes, road curvature, radar alerts or
 // tracks that persist after a detection is gone. Motion beyond the newest
 // sample is bounded to DRY_MS and fades from its first millisecond.
-const { states, assist, longitudinal, relativeSpeed, Axis } = require('./assistance030');
+const { states, assist, longitudinal, relativeSpeed } = require('./assistance030');
 const FRESH_MS = 300;
+// SichtAbsicht's Y (centerY, positionY) grows to the left: 1 as the road
+// frame of the scene has it. On the drive of 25 Dec 2026 the ego lane's
+// offset had the sign of the camera's (LaneBoundariesLegacy: the middle
+// between the left and the right line, left positive) in each of its five
+// stretches, both ways, a lane change among them.
+const LEFT = 1;
 // Below this ego speed (m/s) the car stands.
 const STAND_MS = .3;
 // sHUD Driving's damping window and default UiConfig entrance durations.
@@ -156,7 +162,6 @@ class Traffic030 {
         this.now = clock;
         this.playout = options && Number.isFinite(options.playout) ? options.playout : PLAYOUT;
         this.active = false;
-        this.axis = new Axis();
         this.counts = { gaps: 0, jumps: 0, late: 0, switches: 0, losses: 0,
             withdrawals: 0, cautions: 0, rejected: 0, holds: 0 };
         this.clear('off');
@@ -169,7 +174,6 @@ class Traffic030 {
         else if (status === 'stale' || status === 'timing') this.recovering = true;
         this.status = status;
         this.ego = null;
-        this.axis.reset();
         this.samples = [];
         this.road = this.arrived = this.since = null;
         this.vis = this.laneVis = 0;
@@ -271,7 +275,6 @@ class Traffic030 {
             if (this.status !== 'timing') this.status = 'wait';
         }
         const r = frame.road, state = r.state;
-        this.axis.observe(r);
         if (car) car.since = tracked ? near.car.since : stamp;
         const adjacent = [];
         for (const l of r.sides) {
@@ -294,12 +297,11 @@ class Traffic030 {
             return;
         }
         this.status = tracked ? 'vehicles' : frame.status === 'vehicles' ? 'objects' : frame.status;
-        const sign = this.axis.sign;
         // A vehicle is drawn once a second contiguous sample confirms it.
         const cars = tracked ? [car] : [];
-        const sides = sign && near ? sample.sides.filter((l) => near.sides.some((a) =>
+        const sides = near ? sample.sides.filter((l) => near.sides.some((a) =>
             a.id === l.id && Math.abs(l.center-a.center) < .5)) : [];
-        if (sign) for (const o of adjacent) {
+        for (const o of adjacent) {
             if (o.since !== stamp && sides.some((l) => l.id === o.lane)) cars.push(o);
         }
         const acc = !!(tracked && car.following && near.car.following && state.acc === 1 &&
@@ -309,7 +311,7 @@ class Traffic030 {
         sample.gapSince = before && tracked && before.gap === gap ? near.gapSince : stamp;
         const mode = near ? assist(state, near.state) : null;
         const latest = this.road;
-        sample.road = this.road = { width:sample.width, cars, sign, sides, offset:sign*r.offset,
+        sample.road = this.road = { width:sample.width, cars, sign:LEFT, sides, offset:LEFT*r.offset,
             left:state.left, right:state.right, acc, gap, assist:mode,
             assistGap:mode && near.state.gap === state.gap && state.gap > 0 ? state.gap : 0,
             change:state.change > 0 && near && near.state.change === state.change ? state.change : 0,

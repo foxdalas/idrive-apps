@@ -6,9 +6,11 @@
 // SichtAbsicht gives lanes as (centerY, width) in metres beside the ego
 // lane, with no curvature, length, boundary type or path, so the road is
 // straight, lane-relative, built in the ego lane's frame, and moved
-// sideways by the ego's offset from the lane centre. The road geometry
-// (uniform rows) changes only when the lane set or a width changes by
-// 5 cm; the offset is streamed as the road pose value, interpolated
+// sideways by the ego's offset from the lane centre. The type of the ego
+// lane's lines is the camera's (lines.js); one it does not know is the
+// G65's UNKNOWN, which paints nothing. The road geometry (uniform rows)
+// changes only when the lane set, a line's type or a width (by 5 cm)
+// changes; the offset is streamed as the road pose value, interpolated
 // between samples as the G65 LOW source is (egopose.js), and skipped
 // when it moved by less than 5 mm.
 //
@@ -33,8 +35,10 @@ function lanesOf(r) {
     return list.sort((a, b) => b.centre - a.centre);
 }
 // A straight road model (road.js) for those lanes; split: ahead of the
-// ego in PIECES pieces, for the shaders to bend.
-function model(lanes, length, split) {
+// ego in PIECES pieces, for the shaders to bend. lines: the types of the
+// ego lane's two lines and of the next one on each side.
+const NO_LINES = { left: 'UNKNOWN', right: 'UNKNOWN', nextLeft: 'UNKNOWN', nextRight: 'UNKNOWN' };
+function model(lanes, length, split, lines) {
     const along = (y) => {
         const out = [spline.straight([-BEHIND, y], [0, y])];
         const n = split ? PIECES : 1;
@@ -42,12 +46,15 @@ function model(lanes, length, split) {
         return out;
     };
     const out = { lanes: [], boundaries: [], highlight: [], fading: 'dynamic' };
+    // Boundary i is the left edge of lane i.
+    const ego = lanes.findIndex((l) => l.ego), at = lines || NO_LINES;
+    const type = (i) => i === ego ? at.left : i === ego + 1 ? at.right : i === ego - 1 ? at.nextLeft : i === ego + 2 ? at.nextRight : 'UNKNOWN';
     lanes.forEach((l, i) => {
         const left = along(l.centre + l.width / 2), right = along(l.centre - l.width / 2);
         out.lanes.push({ left, right });
         // Shared edges once: each lane's right edge, plus the leftmost left.
-        if (i === 0) out.boundaries.push({ pieces: left, type: 'UNKNOWN', outer: true });
-        out.boundaries.push({ pieces: right, type: 'UNKNOWN', outer: i === lanes.length - 1 });
+        if (i === 0) out.boundaries.push({ pieces: left, type: type(0), outer: true });
+        out.boundaries.push({ pieces: right, type: type(i + 1), outer: i === lanes.length - 1 });
     });
     return out;
 }
@@ -64,18 +71,21 @@ class DynamicRoad {
     // r: Traffic030 view, or null. Returns what changed:
     // { model?: road model, pose?: { pose: [Px, Pz, θ], keys } }.
     // bend: the road's bend (bend.js RoadBend: split, heading), or none.
-    update(r, bend) {
+    // lines: the lines' types (lines.js), or none.
+    update(r, bend, lines) {
         if (!r) { this.reset(); return {}; }
         const split = !!(bend && bend.split), heading = bend && bend.heading || 0;
         if (!split) this.gaps.hit('road.curvature');
-        for (const g of ['pad.absent', 'road.boundaryType', 'road.length', 'road.mpp', 'road.ramps', 'pose.odometry']) this.gaps.hit(g);
-        if (!r.sign) this.gaps.hit('road.sign');
+        const seen = lines || NO_LINES;
+        if (seen.left === 'UNKNOWN' && seen.right === 'UNKNOWN') this.gaps.hit('road.boundaryType');
+        for (const g of ['pad.absent', 'road.length', 'road.mpp', 'road.ramps', 'pose.odometry']) this.gaps.hit(g);
         const out = {};
-        const lanes = lanesOf(r), key = JSON.stringify(lanes) + (split ? '+' : '');
+        const lanes = lanesOf(r), key = JSON.stringify(lanes) + (split ? '+' : '') +
+            [seen.left, seen.right, seen.nextLeft, seen.nextRight].join();
         if (key !== this.key) {
             this.key = key;
             this.split = split;
-            out.model = model(lanes, LENGTH.DYNAMIC, split);
+            out.model = model(lanes, LENGTH.DYNAMIC, split, seen);
         }
         // Ego lateral position in the lane frame (left positive): −offset.
         const y = -(r.offset || 0);

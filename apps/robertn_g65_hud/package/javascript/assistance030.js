@@ -42,31 +42,4 @@ function longitudinal(a, b, t, ms) {
     if (p < 0 || q < 0 || p+q < 1 || p+q > 3) return linear;
     return a.x + dx*(t*t*(3-2*t) + t*(1-t)*((1-t)*p-t*q));
 }
-// Learn the lateral convention only from two completed, opposite BMW
-// changes between adjacent, continuously observed lanes. No persistence.
-class Axis {
-    constructor() { this.reset(); }
-    reset() { this.sign = 0; this.vote = null; this.pending = null; }
-    observe(r) {
-        const change = r.state.change, prior = this.pending;
-        if (prior && prior.from !== r.lane) {
-            const to = prior.sides.find((l) => l.id === r.lane);
-            const back = r.sides.find((l) => l.id === prior.from);
-            if (!prior.confirmed || !to || !back || Math.abs(to.center + back.center) > .4 ||
-                (change && change !== prior.change)) { this.reset(); return; }
-            if (prior.to !== undefined && prior.to !== r.lane) { this.reset(); return; }
-            if (prior.to === undefined) { prior.to = r.lane; return; }
-            if (change !== 0) return;
-            this.pending = null;
-            const sign = Math.sign(to.center) * (prior.change === 1 ? -1 : 1);
-            if (this.vote && this.vote.sign !== sign) { this.reset(); return; }
-            if (this.vote && this.vote.change !== prior.change) this.sign = sign;
-            this.vote = { sign, change: prior.change };
-        } else if (change === 1 || change === 2) {
-            const confirmed = !!(prior && prior.from === r.lane && prior.change === change &&
-                prior.sides.length && r.sides.length && prior.to === undefined);
-            this.pending = { change, from:r.lane, sides:r.sides, confirmed };
-        } else this.pending = null;
-    }
-}
-module.exports = { states, assist, longitudinal, relativeSpeed, Axis };
+module.exports = { states, assist, longitudinal, relativeSpeed };

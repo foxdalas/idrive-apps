@@ -68,6 +68,8 @@ const scene = (p) => [-p[0], p[1]]; // SAND (x, y) → scene plane (X, Z)
 
 function build(model) {
     const lanes = [], bg = [], marks = [], hl = [], ramps = [];
+    // Metres of road to a dash and its gap, null without a dashed line.
+    let dashPeriod = null;
     for (const l of model.lanes || []) {
         const n = Math.min(l.left.length, l.right.length);
         for (let i = 0; i < n; ++i) {
@@ -83,6 +85,7 @@ function build(model) {
         const pieces = b.pieces.filter((p) => !spline.degraded(p));
         const total = pieces.reduce((s, p) => s + spline.chord(p), 0);
         const s = dashScale(b.type, total);
+        if (DASHED.has(type)) dashPeriod = (CONFIG.dashLength + CONFIG.dashSpacing) / s;
         // A row may carry its own width and dash offset (as the scene's
         // marking rows do); else the configuration's.
         const width = b.width !== undefined ? b.width : CONFIG.markingWidth * widthScale(b.type, b.outer);
@@ -110,7 +113,7 @@ function build(model) {
             .concat(r.widths, r.fading, r.sides));
     }
     const cap = (a, n) => a.slice(0, n);
-    return { lanes: cap(lanes, CAPS.lanes), background: cap(bg, CAPS.background), markings: cap(marks, CAPS.markings),
+    return { dashPeriod, lanes: cap(lanes, CAPS.lanes), background: cap(bg, CAPS.background), markings: cap(marks, CAPS.markings),
         markingsFade: [], highlight: cap(hl, CAPS.highlight), ramps: cap(ramps, CAPS.ramps) };
 }
 
@@ -203,6 +206,7 @@ void main() {
 function markingsVs(fade) {
     return VS_HEAD + instanceArrays(fade ? 5 : 4) + `
 uniform float u_Dash_TotalLength;
+uniform float u_DashShift;   // the road driven, in dash periods
 uniform vec3 u_wscale;   // camera inner, outer lane boundary width scale
 out vec3 v_world;
 out vec2 v_uv;
@@ -230,7 +234,7 @@ void main() {
     p -= tg * z * tan(ang) * w / max(len, 1e-4);
     vec3 world = roadToScene(p);
     v_world = world;
-    v_uv = vec2(z + 0.5, (t * len + k.x) / u_Dash_TotalLength);
+    v_uv = vec2(z + 0.5, (t * len + k.x) / u_Dash_TotalLength + u_DashShift);
     v_type = mt;
     v_width = w;
     v_gap = k.y * w / max(m.w, 1e-4);

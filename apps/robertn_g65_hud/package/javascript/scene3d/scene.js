@@ -14,6 +14,10 @@ const camera = require('./camera');
 // Lane boundary width scale per camera, inner / outer (AppSettingsModel
 // camera.laneBoundaryWidth).
 const WSCALE = { DEFAULT: [0.8, 0.9], MANEUVER: [1, 1.4], PREVIEW: [0.8, 1.2], HIGHWAY: [0.8, 1.2] };
+// The dashes' motion (travel()): one animation's length, how long before its
+// end the next is sent, the change of speed (m/s) that sends one sooner, at
+// most every DASH_EVERY; standing below DASH_MIN.
+const DASH_MS = 20000, DASH_LEAD = 5000, DASH_STEP = 0.3, DASH_EVERY = 250, DASH_MIN = 0.3;
 const ROAD_LAYER_Z = { background: 100, lanes: 150, markings: 200, markingsFade: 201, highlight: 300, cover: 350, ramps: 500 };
 // Scene settings the G65 app writes once (Part C §5–6; donor
 // defaults.json AppSettingsModel: msaaMask, colorMask, screenMask).
@@ -142,6 +146,8 @@ class Scene3D {
         this.camVal = a.value('vec4', this.state.camera);
         this.poseVal = a.value('vec4', [this.state.pose[0], this.state.pose[1], this.state.pose[2], this.state.bend || 0]);
         this.brightVal = a.value('float', [this.state.brightness]);
+        this.dashVal = a.value('float', [0]);
+        this.dash = { phase: 0, rate: 0, speed: 0, period: null, sent: null };
         // The G65 driving frame (PROTOCOL.md "Canvas passes"): R the road,
         // D what drives over it, in R's buffers.
         this.canvasR = a.canvas({ w: 800, h: 240, depth: 1, clear: '0 0 0 1', samples: 4 });
@@ -321,6 +327,28 @@ class Scene3D {
         this.brightAnim = { keys: anim.eased([at], [to], ms), start: now };
         if (this.built) this.adapter.animate(this.brightVal, 1, this.brightAnim.keys);
     }
+    // The dashes stand on the road, as the G65's do in its map: they come
+    // towards the car at its speed (m/s). The renderer plays it: one
+    // animation of DASH_MS, sent again when the speed has changed by
+    // DASH_STEP or it is about to end. Without a dashed line painted, or
+    // standing, nothing moves and nothing is sent.
+    travel(speed, now) {
+        if (!this.built) return;
+        const d = this.dash, period = this.state.road && this.state.road.dashPeriod;
+        const v = period && Number.isFinite(speed) && speed > DASH_MIN ? speed : 0;
+        const age = d.sent === null ? Infinity : now - d.sent;
+        if (period === d.period && !(v && age >= DASH_MS - DASH_LEAD)) {
+            if (v === d.speed) return;
+            if (v && d.speed && (Math.abs(v - d.speed) < DASH_STEP || age < DASH_EVERY)) return;
+        }
+        // Where the running animation is now; whole periods look the same.
+        if (d.sent !== null) d.phase = (d.phase + d.rate * Math.min(Math.max(0, age), DASH_MS)) % 1;
+        d.rate = v ? v / period / 1000 : 0;
+        d.speed = v;
+        d.period = period;
+        d.sent = now;
+        this.adapter.animate(this.dashVal, 1, v ? anim.linear([d.phase], [d.phase + d.rate * DASH_MS], DASH_MS) : [[0, d.phase]]);
+    }
     _maskAllAt(now) {
         const m = this.maskAllAnim;
         return m ? anim.sample(m.keys, now - m.start)[0] : this.state.maskAll || 0;
@@ -406,6 +434,7 @@ class Scene3D {
             a.link(l, no, 'u_cam', this.camVal);
             a.link(l, no, 'u_pose', this.poseVal);
             if (/u_Brightness/.test(e.fs)) a.link(l, no, 'u_Brightness', this.brightVal);
+            if (/u_DashShift/.test(e.vs)) a.link(l, no, 'u_DashShift', this.dashVal);
             this._uniforms(l, no, Object.assign({}, l.defaults, this._roadUniforms(e)));
             a.geometry(l, no, this.pack.mesh(l.el.mesh));
         }
@@ -420,7 +449,7 @@ class Scene3D {
             l = this._roadLayer(e);
             let parts = road.chunks(rows, e.arrays, e.per);
             // A layer takes 32 links: as many parts as their links allow.
-            const links = /u_Brightness/.test(e.fs) ? 3 : 2, most = Math.floor(32 / links);
+            const links = 2 + /u_Brightness/.test(e.fs) + /u_DashShift/.test(e.vs), most = Math.floor(32 / links);
             if (parts.length > most) {
                 a.note('roadparts:' + e.key, 'road ' + e.key + ': ' + rows.length + ' pieces, ' + most * e.per + ' drawn (32 links a layer)');
                 parts = parts.slice(0, most);

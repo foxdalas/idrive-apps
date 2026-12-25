@@ -34,7 +34,9 @@ function test(){
     }
     assert.deepStrictEqual(batches,['0',undefined,'50;100;150']);
     const art = new Art030();
-    for(const sign of [-1,1]){
+    // Lane 6 is left of lane 7, 8 right of it: Y grows to the left.
+    {
+        const sign=-1;
         let now=0;
         const t=new Traffic030(()=>now, { playout: 0 }), log=[], photos=[];
         t.enable(true);t.trace=new Trace();
@@ -49,12 +51,13 @@ function test(){
         assert(!send(7,3));
         const first=send(7,3);
         assert.strictEqual(first.change,3); assert(first.acc && first.gap===3);
-        assert.strictEqual(first.cars.length,1);
+        // The neighbouring lanes show from the second frame, no lane change needed.
+        assert.strictEqual(first.sign,1);
+        assert.strictEqual(first.cars.length,3);
+        assert.deepStrictEqual(first.sides.map(l=>[l.id,Math.sign(l.center)]),[[6,1],[8,-1]]);
         send(7,1);send(7,1);send(6,0);send(6,0);
-        assert.strictEqual(t.axis.sign,0);
         send(6,2);send(6,2);send(7,0);
         const multi=send(7,0);
-        assert.strictEqual(t.axis.sign,sign);
         assert.strictEqual(multi.cars.length,3);
         const plan=layout(multi,null,true);
         assert.strictEqual(plan.road.cars.length,3);
@@ -79,11 +82,9 @@ function test(){
         now+=50;
         const warn=sample(now,7,0,sign);
         warn.egoVehicle.accState.accState='TAKE_OVER_REQUEST';
-        t.push(warn);assert(!t.view(true));assert(!t.axis.sign);
-        send(7,0);assert.strictEqual(send(7,0).cars.length,1);
+        t.push(warn);assert(!t.view(true));
+        send(7,0);assert.strictEqual(send(7,0).cars.length,3);
         now+=300;{const held=t.view(true);assert(held && !held.cars.length && !held.acc && !held.change);}
-        send(7,1);send(6,0);send(6,0);send(6,2);send(6,2);send(7,0);send(7,0);
-        assert.strictEqual(t.axis.sign,0,'one-frame request cannot calibrate');
         const bad=sample(now+=50,7,0,sign);
         bad.egoVehicle.lsaState.laneMarkingDisplayRight=255;
         t.push(bad);assert(!t.view(true));

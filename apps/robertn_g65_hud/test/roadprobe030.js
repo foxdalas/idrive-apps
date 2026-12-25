@@ -54,7 +54,7 @@ const edge = (flags, k) => ({ laneBoundaryInvalidFlags: flags, modelQualifier: '
     parametersSegment1: { commonClothoidParametersInvalidFlags: 0, validLength: 30 },
     baseSegment1: { commonClothoidBaseInvalidFlags: 0, curvature: k } });
 watches[2].fields.LaneBoundaries({ ...q, laneRecognitionFront: { laneRecognitionInvalidFlags: 0 },
-    laneBoundaryFront: [edge(8, -0.001), edge(8, 0.5), edge(2, 0), null] });
+    laneBoundaryFront: [edge(8, -0.001), edge(8, 0.5), edge(1, 0), null] });
 watches[3].fields.LaneMarkingEGOLeftHandGeometry({ curvatureLaneMarkingEGOLeftHand: 32800, cHLLaneMarkingEGOLeftHandGeometry: 3 });
 probe.scene({ scene: { extensions: [{ key: { id: 7 } }, { key: { id: 7 } }, { key: { id: 12 } }] } });
 now = 100;
@@ -66,7 +66,7 @@ assert.strictEqual(got[2], 0, 'segment flags clear');
 assert.strictEqual(got[3], 255 + 257 * 255, 'left lane unfilled');
 assert.strictEqual(got[4], 256 + 257 * 256, 'non-integer mask');
 assert.strictEqual(got[5], 8 + 257 * 8);
-assert.strictEqual(got[7], 2 + 257 * 2);
+assert.strictEqual(got[7], 1 + 257);
 assert.strictEqual(got[8], 256 + 257 * 256, 'missing entry');
 assert.strictEqual(got[9], 256 + 257 * 256, 'a missing entry marks the nested flags unreadable');
 assert.strictEqual(got[10], 0);

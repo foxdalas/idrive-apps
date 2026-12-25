@@ -20,9 +20,9 @@ In mgu Store, refresh `foxdalas/idrive-apps` on `card-preview`. Update
    lanes** start on. **Own lane marker (experimental)** (the G65's moving own-lane arrow), **Road view
    (experimental)** and **Position marker without a route** start off.
    **ACC status in road view** starts on and only applies with Road view.
-   **Bend the road (experimental)**, on the classic list only (About →
-   Classic list), starts off: with it the road follows the lane shape the
-   car reports, which no drive has verified yet. Road view needs fresh
+   **Bend the road**, on the classic list only (About → Classic list),
+   starts on: the road follows the lane shape the car's camera reports.
+   Road view needs fresh
    signals. An empty picture cannot indicate that the road is clear.
    **Show over BMW HUD content** and **Calls on the HUD** start on: see below.
 4. To stop the app's display, clear **Show G65 HUD**. **Start with the car**
@@ -211,12 +211,9 @@ ACC carpet, the car ACC follows, the lane-keeping lines, the lane-change
 arrow, the route ribbon and the G65 camera moves. See "The 3D road scene"
 below for what 030 lets it show.
 
-The view starts with the ego lane. Lateral placement of the lanes beside
-it requires two completed opposite BMW changes with matching lane IDs on
-both sides of each transfer. Without that evidence only the ego lane is
-drawn. A warning, stale stream or conflicting calibration clears the
-alignment. Nothing is retained across starts. Do not manoeuvre to provoke
-a display. The geometry is experimental and unverified in a car.
+The lanes beside the ego lane, and the cars on them, show from the second
+sample that has them. Do not manoeuvre to provoke a display. The geometry
+is experimental and unverified in a car.
 
 For a diagnostic run, enable **Record road data in logs** while parked.
 This separate setting starts off and persists until switched off. It only
@@ -307,8 +304,8 @@ offsets or names are read into a record.
 | 5 | RoadOutputAssistedDrivingView, every 30 s and when it changes | `seconds`, `available`, availability changes to offered and to not offered, `subscription`, arrivals of roadSegmentUpdate and of egoVehiclePositionUpdate |
 | 6 | Map curvature, every 60 s, for MapApiLinksSD (source 0) and MapApiLinksSDLow (1), `linksFrame.linkAttributes.curvatureOnLinkPool` | `source`, `seconds`, `available`, `subscription`, `frames`, the last event and extended qualifier, the largest pool and refs array, values looked at, negative, zero, positive; values by size below 1e-4, 3e-4, 1e-3, 3e-3, 1e-2 and from 1e-2 1/m; not numbers; smallest and largest in 1e-6 1/m (clamped to ±99999) |
 | 7 | The speed limit the car's sign recognition displays (TrafficSignDisplayControl `displaySpeedLimitAndNoPassingRestriction`), when it changes (2 s apart at least) and every 60 s | `seconds`, `available`, `subscription`, `arrivals`, `changes`, `displaySpeedLimit`, unit (0 km/h, 1 mph, 2 not available), `invalidFlag` |
-| 8 | The recorder's version, at the start and every 5 minutes | `version` (3) |
-| 9 | The road clothoid as sent, in turn with type 1: RoadModel's ego lane, first segment (source 1), and LaneBoundaries' front entries, first segment, the filled ones in turn (source 2). Only while a mask is not all ones (255) | `source`, `entry`, `model` (numSegments, or modelQualifier), `flags` (invalidFlags, or laneBoundaryInvalidFlags), `baseFlags` (invalid_flags, or the base's), `parameterFlags` (-1 for RoadModel), `pointFlags` of the start point; `curvature` in 1e-6, `change` in 1e-8, `angle` in 1e-4, `length` in 0.1, start point `x` and `y` in 0.01 of the unit sent; `yaw`, `yawUnit`, `speed` as in type 1. 999999: no number there |
+| 8 | The recorder's version, at the start and every 5 minutes | `version` (4; 3 had no fields after `speed` in type 9) |
+| 9 | The road clothoid as sent, in turn with type 1: RoadModel's ego lane, first segment (source 1), and LaneBoundaries' front entries, first segment, the filled ones in turn (source 2). Only while a mask is not all ones (255) | `source`, `entry`, `model` (numSegments, or modelQualifier), `flags` (invalidFlags, or laneBoundaryInvalidFlags), `baseFlags` (invalid_flags, or the base's), `parameterFlags` (-1 for RoadModel), `pointFlags` of the start point; `curvature` in 1e-6, `change` in 1e-8, `angle` in 1e-4, `length` in 0.1, start point `x` and `y` in 0.01 of the unit sent; `yaw`, `yawUnit`, `speed` as in type 1. 999999: no number there. Then, for LaneBoundaries: `lineType`, the entry's `typeInfo.type` (0 unknown, 1 dashed, 2 solid, 3 dotted, 4 road edge, 5 to 8 double and multiple lines, 9 kerb, 10 snow edge, 11 structure, 255 not filled), `legacyType`, LaneBoundariesLegacy's own type of the ego's left or right line, `dash`, the length of a dash in 0.1 m; and SichtAbsicht's `lanes` and how many of them are `available`. -1: not there |
 
 `available`: 0 nothing heard yet, 1 offered, 2 not offered (the binding's
 availability callback). `subscription`: 0 not made yet, 1 made and no
@@ -339,17 +336,16 @@ Notes on what each can and cannot tell:
   calibration. No yaw-rate or steering-angle signal is subscribed.
 - **Types 2 to 4.** The first probe's AND and OR of a mask over an
   interval cannot show whether any single sample was 0; these count it.
-  The masks stay strict whatever the counts say: a bend is drawn only
-  from a wholly valid message.
-- **Type 9.** The drive of 24 Dec 2026 (0.6.1) had no mask at exactly 0
-  in any sample, though numSegments was often 1 and modelQualifier often
-  0. The masks were 255 without a model and, with one, 252
-  (egoLane.invalidFlags), 240 (segments[0].invalid_flags) and 254
-  (laneBoundaryInvalidFlags). That fits unused high bits that are always
-  set, with the low 2, 4 and 1 bits meaning something; it is an inference
-  and the catalogue does not confirm it. The numbers are therefore
-  recorded with their raw masks, to be compared with `yaw` offline, and
-  drawing stays strict until they are.
+  "Exactly 0" is no measure of validity: see type 9.
+- **Type 9.** On the drives of 24 and 25 Dec 2026 no mask was ever 0. They
+  were 255 without a model and, with one, 252 (egoLane.invalidFlags and
+  the clothoid masks), 240 (segments[0].invalid_flags) and 254
+  (laneBoundaryInvalidFlags): one bit for each member that can be invalid
+  (2, 4 and 1 of them filled), the unused bits always set. The recorded
+  numbers bear it out: with those masks the lines lie where
+  LaneBoundariesLegacy has them (median difference 1 cm on the left, 5 cm
+  on the right). Whether the car fills in `lineType` or `legacyType` is
+  not known: no drive has recorded them yet.
 - **Type 1, first drive.** None were recorded on 0.6.0 to 0.6.2: the age
   had a fraction, and the renderer drops such a record. The left
   curvature in curve16 (kind 24) of that drive reads as a 10-bit value
@@ -417,10 +413,9 @@ What 030 does not carry is not drawn, and each missing input is logged
 once per run as `3D scene 030 gap: …`:
 
 - No road geometry beyond one bend: lanes come from SichtAbsicht (their
-  widths and places), with the G65 UNKNOWN boundary type (lane surfaces
-  and edge bands, no painted lines), and no ramps or most probable path.
-  They are straight unless the car sends a valid lane clothoid ("The bend
-  of the road" below); on the recorded drives it sent none.
+  widths and places), and no ramps or most probable path. Their painted
+  lines come from the camera ("The painted lines" below), their bend from
+  its lane clothoid ("The bend of the road").
 - Objects have no heading, height or G65 class beyond car, van, truck,
   bus, motorbike and bicycle. The G65 ACC auxiliary target has no 030
   source.
@@ -436,20 +431,17 @@ once per run as `3D scene 030 gap: …`:
 
 ### The bend of the road
 
-The bend is drawn only with **Bend the road (experimental)** on (off by
-default; a developer switch on the classic settings list, About →
-Classic list, not on the drawn page, whose Road view group is full): the
-clothoid's sign, its scale and its timing against the
-traffic, which is shown about 400 ms late, are not verified on a car.
-With it off the same bend is worked out and logged every 10 s while a
-shape is followed (`3D scene bend not drawn (Bend the road is off): arc
-… 1/m, heading … deg, from RoadModel k … c … valid … m`, 40 lines a
-run), and the road stays straight.
+The road bends as on the G65. **Bend the road** (on by default, on the
+classic settings list only, About → Classic list) switches it off: the
+same bend is then worked out and logged every 10 s while a shape is
+followed (`3D scene bend not drawn (Bend the road is off): arc … 1/m,
+heading … deg, from LaneBoundaries k … c … valid … m`, 40 lines a run),
+and the road stays straight.
 
 While Road view is on, `geometry030.js` watches the ego lane's clothoid:
-`DAADataServer.RoadModel` (egoLane.centerLine, first segment), and
-`LaneBoundaries.LaneBoundaries` only while RoadModel has given no shape
-for 3 s. LaneBoundaries carries no lane assignment, so its shape comes
+`LaneBoundaries.LaneBoundaries`, the camera's lines, and
+`DAADataServer.RoadModel` (egoLane.centerLine, first segment) only while
+the lines have given no shape for 3 s. LaneBoundaries carries no lane assignment, so its shape comes
 from the ego lane's two boundaries alone: the valid one nearest the ego
 on each side by its start point (pointSegment1, valid, 2 to 6 m apart),
 and only while the two agree (curvature within 0.0015 1/m, heading within
@@ -464,13 +456,17 @@ one event. Road view off: nothing is watched.
 
 A message gives a shape only when it is valid throughout: event qualifier
 EVENT_DATA_AVAILABLE (0), extended qualifier NORMAL_OPERATION_MODE (0),
-every invalid-flags mask on the way to the curvature 0 (egoLane.invalidFlags
-and the segment's invalid_flags; or laneBoundaryInvalidFlags, both clothoid
-masks and modelQualifier LANE_BOUNDARY_MODEL_AVAILABLE). The 030 catalogue
-types the masks as plain UInt8 and defines no bit, and no drive has shown
-a raw mask, so any nonzero mask rejects the message. A reduced qualifier
-(1) rejects it too: the provider calls its data degraded and nothing says
-which member is.
+every invalid-flags mask on the way to the curvature valid
+(egoLane.invalidFlags and the segment's invalid_flags; or
+laneBoundaryInvalidFlags, both clothoid masks and modelQualifier
+LANE_BOUNDARY_MODEL_AVAILABLE). A mask has one bit for each member that can
+be invalid; the bits beyond them carry nothing and are all set on the car
+(see "Type 9" above). So `lines030.js` takes a mask as valid when the bits
+of the members read are 0 and the spare ones are all 0 or all 1: 252 for
+two members, 240 for four, 254 for a boundary itself. Up to 0.6.5 only 0
+was accepted, and every message the car sent was thrown away. A reduced
+qualifier (1) still rejects it: the provider calls its data degraded and
+nothing says which member is.
 
 Only a new measurement renews the shape, by the source's own progression:
 RoadModel's timestamp (seconds and nanoseconds, not with sync_state
@@ -503,7 +499,7 @@ enum names only, no curvature or coordinate):
 
 ```
 road geometry RoadModel rejected at egoLane.invalidFlags=4: event=0 extended=0 egoLane.invalidFlags=4 left=255 right=255 numSegments=1 segments.invalid_flags=0 startPoint=0
-road geometry LaneBoundaries rejected at laneBoundaryInvalidFlags=16: event=0 extended=0 laneBoundaryInvalidFlags=16/16/255/255 modelQualifier=0/0/2/2 base=0/0/3/3 parameters=0/0/3/3 recognition=0
+road geometry LaneBoundaries rejected at laneBoundaryInvalidFlags=255: event=0 extended=0 laneBoundaryInvalidFlags=255/255/255/255 modelQualifier=0/0/2/2 base=0/0/3/3 parameters=0/0/3/3 recognition=0
 road geometry RoadModel accepted: event=0 extended=0 egoLane.invalidFlags=0 …
 road geometry RoadModel valid but not taken (the same timestamp again): event=0 …
 road geometry LaneBoundaries no drawable shape (the ego boundaries disagree in curvature): event=0 …
@@ -533,11 +529,40 @@ ahead of the ego). Nothing bends within the first metres and nothing
 shows or hides by it: which cues show, their colours and every withdrawal
 are decided without the geometry.
 
-Unverified until a drive shows a valid shape: that curvature and angle
-are 1/m and radians, left positive (`CAL` in `bend.js` flips either
-sign), how often the events arrive, and whether the heading agrees with
-SichtAbsicht's lane offset. The clothoid's lateral start point is read
-but not drawn: SichtAbsicht places the lanes.
+Left is positive, and RoadModel's angle is in radians, LaneBoundaries' in
+degrees. The recording of 25 Dec 2026 bears this out: the arc from the
+camera's two lines went the way the car then turned in 19 of its 26 bends
+of over 5° in the 15 to 40 m ahead, RoadModel's in 54 of 65. Of the pairs
+of lines recorded while moving, 205 of 237 pass the comparison above. Not
+verified: how it looks against the road from the driver's seat. The
+clothoid's lateral start point is not drawn: SichtAbsicht places the lanes.
+
+### The painted lines
+
+The G65 has each boundary's type from its map. Here it comes from the
+camera: `lines030.js` reads the type of the four front entries of
+`LaneBoundaries` (`laneBoundaryPropertiesFront[].typeInfo.type`), works out
+where each runs beside the car (an entry may start up to 17 m ahead: back
+along its angle and curvature) and takes the nearest on each side as the
+ego lane's lines and the next ones as the neighbouring lanes'. Dashed,
+dotted, solid, double lines, kerbs and road edges become the G65 markings
+of the same name; of a double line that may be crossed the dashed one is
+drawn on the ego's side. `scene3d/lines.js` takes a type once two messages
+agree and holds it for as many metres as the camera had seen the line. A
+line that jumps sideways by more than 1.5 m is another one (a lane
+change): both sides start again. A line nobody sees, or without a type,
+stays the G65 UNKNOWN boundary: the lane surface and its edge band, no
+paint. The dashes stand on the road, so they come towards the car at its
+speed; that is one animation of one value, renewed every 15 s or when the
+speed changes.
+
+Each change is logged, 60 a run: `3D scene lines DASHED | SOLID, seen at
+1.31 m | -1.46 m`. A line `UNKNOWN` with a place beside it was seen, but
+the car named no type. That it names them is not verified on a car.
+
+SichtAbsicht's lateral positions grow to the left as well: the ego's
+offset had the sign of the camera's in each of the five stretches of that
+drive, so neighbouring lanes and the cars on them show at once.
 
 ### Assistance state from 030
 

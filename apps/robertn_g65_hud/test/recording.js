@@ -51,8 +51,8 @@ assert.strictEqual(bad.frames+bad.snapshots,0);
     assert.deepStrictEqual(g.maps,[{records:1,available:2,subscription:1,frames:0,values:0,negative:0,zero:0,positive:0,min:null,max:null},
         {records:1,available:1,subscription:1,frames:3,values:9,negative:4,zero:1,positive:4,min:-99999,max:20000}]);
     assert.deepStrictEqual(g.speedLimit,{records:3,available:1,subscription:1,arrivals:12,shown:{'50/0/0':2,'80/0/0':1}});
-    assert.deepStrictEqual(g.clothoids,[{records:3,masks:{'252/240/-1':2,'252/255/-1':1},values:2,min:-2500,max:4000,sameSign:1,oppositeSign:1},
-        {records:1,masks:{'254/252/252':1},values:1,min:-100,max:-100,sameSign:0,oppositeSign:0}]);
+    assert.deepStrictEqual(g.clothoids,[{records:3,masks:{'252/240/-1':2,'252/255/-1':1},lineTypes:{},values:2,min:-2500,max:4000,sameSign:1,oppositeSign:1},
+        {records:1,masks:{'254/252/252':1},lineTypes:{},values:1,min:-100,max:-100,sameSign:0,oppositeSign:0}]);
     // The page draws it without a browser's help beyond the DOM calls it makes.
     assert.strictEqual(sandbox.analyze(new Map([[0,'G65 road16 1,0,0,0']])).geo.records,0);
 }

@@ -2,8 +2,10 @@
 'use strict';
 const { RoadProbe } = require('./roadprobe030');
 const { RoadRecord, IFACE: REC, EVENT: REC_EVENT } = require('./roadrecord030');
+const { flags, linesOf, beside, RAD, REACH } = require('./lines030');
 // Read-only observations. Only a wholly valid clothoid (inspect below)
-// reaches the 3D road (scene3d/bend.js); nothing else is drawn from here.
+// bends the 3D road (scene3d/bend.js), and only a line the camera sees
+// is painted on it (lines030.js); nothing else is drawn from here.
 const feeds = [
     ['de.bmw.dass.pad.communication.RoadOutputAssistedDrivingView','roadSegmentUpdate'],
     ['de.bmw.environmentalmodel.DAADataServer','RoadModel'],
@@ -15,13 +17,12 @@ const reasons = ['ok','eventDataQualifier','extendedQualifier','data','egoVehicl
     'segments','invalid_flags','valid_length','laneBoundaryFront','front.empty','laneBoundaryInvalidFlags',
     'parametersSegment1','commonClothoidParametersInvalidFlags','validLength','baseSegment1',
     'commonClothoidBaseInvalidFlags','curvature.missing','curvature.type','curvature.range'];
-// A sample is taken only from a wholly valid message: the event qualifier
+// A sample is taken only from a valid message: the event qualifier
 // EVENT_DATA_AVAILABLE (0), the extended one NORMAL_OPERATION_MODE (0), and
-// every invalid-flags mask on the way to the curvature zero. The 030
-// catalogue types those masks as plain UInt8 and defines no bit of them,
-// and no drive has logged a raw mask yet, so no nonzero mask is accepted.
-// EVENT_DATA_AVAILABLE_REDUCED (1) is rejected too: the provider itself
-// calls the data degraded, and nothing says which member is. A rejection
+// in every invalid-flags mask on the way to the curvature the bits of the
+// members read (lines030.js: one bit a Float member, those beyond set).
+// EVENT_DATA_AVAILABLE_REDUCED (1) is rejected: the provider itself calls
+// the data degraded, and nothing says which member is. A rejection
 // carries the field's code and the raw value found there (`value`), for
 // the log (RejectLog below).
 const AVAILABLE = [0, 'EVENT_DATA_AVAILABLE'], NORMAL = [0, 'NORMAL_OPERATION_MODE'];
@@ -36,7 +37,7 @@ const fin = (x, most) => Number.isFinite(x) && Math.abs(x) <= most ? x : null;
 function shapeOf(k, change, heading, length, point) {
     if (!Number.isFinite(k) || Math.abs(k) > 1) return null;
     if (!Number.isFinite(length) || length < SHAPE.minLength || length > SHAPE.maxLength) return null;
-    const p = point && point.commonPoint2DInvalidFlags === 0 ? point : null;
+    const p = point && flags.pair(point.commonPoint2DInvalidFlags) ? point : null;
     return { k, c: fin(change, SHAPE.change) || 0, heading: fin(heading, SHAPE.heading), length,
         offset: p ? fin(p.y, 20) : null };
 }
@@ -65,13 +66,13 @@ function inspect(index, v) {
     }
     if (index === 1) {
         if (!v.egoLane) return reject(7);
-        if (v.egoLane.invalidFlags !== 0) return reject(8, v.egoLane.invalidFlags);
+        if (!flags.pair(v.egoLane.invalidFlags)) return reject(8, v.egoLane.invalidFlags);
         const line = v.egoLane.centerLine;
         if (!line) return reject(9);
         if (!Number.isInteger(line.numSegments) || line.numSegments<1 || line.numSegments>5) return reject(10, line.numSegments);
         const seg = Array.isArray(line.segments) && line.segments[0];
         if (!seg) return reject(11);
-        if (seg.invalid_flags !== 0) return reject(12, seg.invalid_flags);
+        if (!flags.segment(seg.invalid_flags)) return reject(12, seg.invalid_flags);
         if (!Number.isFinite(seg.valid_length) || seg.valid_length<=0) return reject(13);
         const result = sample(seg.curvature);
         if (!result.code) result.shape = shapeOf(seg.curvature, seg.curvature_change, seg.angle, seg.valid_length, line.startPoint);
@@ -81,32 +82,39 @@ function inspect(index, v) {
     // Inspect each of the four 030 entries. An invalid first base must
     // not mask a later usable boundary. Report the furthest valid step.
     let code = 15, value, first = null;
-    const edges = [];
+    const edges = [], seen = [];
     const worse = (c, x) => { if (c > code) { code = c; value = x; } };
-    for (const edge of v.laneBoundaryFront.slice(0,4)) {
+    v.laneBoundaryFront.slice(0,4).forEach((edge, i) => {
         const params = edge && edge.parametersSegment1, base = edge && edge.baseSegment1;
-        if (!edge || edge.laneBoundaryInvalidFlags !== 0) worse(16, edge ? edge.laneBoundaryInvalidFlags : undefined);
+        if (!edge || !flags.line(edge.laneBoundaryInvalidFlags)) worse(16, edge ? edge.laneBoundaryInvalidFlags : undefined);
         else if (!params) worse(17);
         else if (params.commonClothoidParametersInvalidFlags != null &&
-                 params.commonClothoidParametersInvalidFlags !== 0) worse(18, params.commonClothoidParametersInvalidFlags);
+                 !flags.pair(params.commonClothoidParametersInvalidFlags)) worse(18, params.commonClothoidParametersInvalidFlags);
         else if (!Number.isFinite(params.validLength) || params.validLength<=0) worse(19);
         else if (!base) worse(20);
-        else if (base.commonClothoidBaseInvalidFlags !== 0) worse(21, base.commonClothoidBaseInvalidFlags);
+        else if (!flags.pair(base.commonClothoidBaseInvalidFlags)) worse(21, base.commonClothoidBaseInvalidFlags);
         else {
             const result = sample(base.curvature);
-            if (result.code) { worse(result.code); continue; }
+            if (result.code) return worse(result.code);
             if (!first) first = result;
-            // A shape only from a boundary whose own model qualifier and
+            // A line only from a boundary whose own model qualifier and
             // parameter mask say available outright, and whose start point
             // (valid, near the ego) says where it runs.
-            const pt = edge.pointSegment1;
-            const y = pt && pt.commonPoint2DInvalidFlags === 0 && fin(pt.x, PAIR.reach) !== null ? fin(pt.y, PAIR.reach) : null;
-            const s = MODEL_OK.includes(edge.modelQualifier) && params.commonClothoidParametersInvalidFlags === 0 && y !== null && y !== 0 ?
-                shapeOf(base.curvature, params.curvatureChange, base.angle, params.validLength, null) : null;
-            if (s) edges.push({ y, s });
+            const pt = edge.pointSegment1, x = pt && flags.pair(pt.commonPoint2DInvalidFlags) ? fin(pt.x, REACH) : null;
+            const y = x === null ? null : fin(pt.y, REACH);
+            if (y === null || !MODEL_OK.includes(edge.modelQualifier) || !flags.pair(params.commonClothoidParametersInvalidFlags)) return;
+            // Its angle is in degrees; without one it starts beside the ego or is no line.
+            const angle = Number.isFinite(base.angle) ? fin(base.angle * RAD, SHAPE.heading) : null;
+            if (angle === null && x !== 0) return;
+            const at = beside(x, y, angle || 0, base.curvature);
+            if (!at.y) return;
+            seen.push({ i, y: at.y, length: params.validLength });
+            const s = shapeOf(base.curvature, params.curvatureChange, angle === null ? null : at.heading, params.validLength, null);
+            if (s) edges.push({ y: at.y, s });
         }
-    }
+    });
     if (!first) return reject(code, value);
+    first.lines = linesOf(v, seen);
     const pair = egoPair(edges);
     if (pair.shape) first.shape = pair.shape;
     else first.why = pair.why;
@@ -124,7 +132,7 @@ function inspect(index, v) {
 // both are straight within what a camera resolves and the sign is noise).
 // Each must carry a valid heading as well: a boundary without one cannot
 // be checked against the other.
-const PAIR = { reach: 20, minWidth: 2, maxWidth: 6, curvature: 0.0015, noise: 0.0003, heading: 0.035 };
+const PAIR = { minWidth: 2, maxWidth: 6, curvature: 0.0015, noise: 0.0003, heading: 0.035 };
 function egoPair(edges) {
     const side = (sign) => edges.filter((e) => e.y * sign > 0).sort((a, b) => Math.abs(a.y) - Math.abs(b.y))[0];
     const a = side(1), b = side(-1);
@@ -327,14 +335,17 @@ class RejectLog {
         this.log.info('road geometry ' + name + ' ' + what + ': ' + text + (this.lines === LOG_LINES ? ' (last line this run)' : ''));
     }
 }
-// The freshest drawable shape of the two clothoid sources: RoadModel's
-// ego centre line first, a LaneBoundaries mean while that gives none.
+// The freshest drawable shape of the two clothoid sources: the mean of
+// the ego lane's lines from LaneBoundaries first, whose lines the scene
+// paints, RoadModel's ego centre line while that gives none; and the lines
+// of the newest message.
 const SHAPE_FRESH_MS = 400;
 class Shapes {
     constructor(now, log) {
         this.now = now;
         this.rejects = new RejectLog(now, log);
         this.held = [];
+        this.seen = null;
         this.progress = [null, new Progress(), new Progress()];
     }
     // One message of source `index` with its verdict. Returns whether it
@@ -349,6 +360,7 @@ class Shapes {
         // A repeat or a late message beside a live stream is no news for the log.
         const held = this.held[index], live = !!(held && now >= held.at && now - held.at < SHAPE_FRESH_MS);
         if (!(result.shape && seq !== 'new' && live)) this.rejects.note(index, v, result, seq);
+        if (index === 2 && seq === 'new' && result.lines) this.seen = Object.assign({ at: now }, result.lines);
         if (result.shape) {
             if (seq !== 'new') return false;
             this.held[index] = Object.assign({ at: this.now(), source: index }, result.shape);
@@ -360,12 +372,16 @@ class Shapes {
     // The provider went away: nothing held, its sequence learnt again.
     lost(index) {
         this.held[index] = null;
+        if (index === 2) this.seen = null;
         if (this.progress[index]) this.progress[index].gap();
     }
+    // The lines of the newest message that had any, with its arrival:
+    // { at, left, right, nextLeft, nextRight } (lines030.js), or null.
+    lines() { return this.seen; }
     // { k, c, heading, length, offset, at, source } or null.
     shape() {
         const now = this.now();
-        for (const i of [1, 2]) {
+        for (const i of [2, 1]) {
             const s = this.held[i];
             if (s && now >= s.at && now - s.at < SHAPE_FRESH_MS) return s;
         }
@@ -412,7 +428,11 @@ class Geometry {
             const [down,up] = state(i);
             const hooks = {[field]:(v)=>{ probe.legacy(n,v); if (!n) record.pairs.take(0,v); }};
             // Legacy's right boundary, on the same subscription as its left.
-            if (!n) hooks[REC_EVENT.legacy[1]] = (v) => record.pairs.take(1,v);
+            // And the type of both lines, to compare LaneBoundaries' with.
+            if (!n) {
+                hooks[REC_EVENT.legacy[1]] = (v) => record.pairs.take(1,v);
+                REC_EVENT.property.forEach((event, side) => { hooks[event] = (v) => record.clothoids.property(side,v); });
+            }
             return owner.watch(name,'1',hooks,down,true,up);
         }),REC.maps.map((name,n) => {
             // The map's link frames: watched until the recorder drops them.
@@ -433,8 +453,9 @@ class Geometry {
     }
     // The drawable road shape for the 3D scene (Shapes.shape).
     shape() { return this.shapes.shape(); }
+    lines() { return this.shapes.lines(); }
     // SichtAbsicht scene, passed in by the Road view subscription.
-    scene(v) { this.probe.scene(v); }
+    scene(v) { this.probe.scene(v); this.record.clothoids.lanes(v); }
     // The GNSS heading the app watches anyway, for the turning beside a
     // Legacy pair; null when the fix went.
     heading(h) { if (h === null) this.record.turning.lost(); else this.record.turning.heading(h); }
@@ -468,10 +489,11 @@ class Geometry {
     }
     close() { this.stop.forEach((f)=>f()); }
 }
-// The road shape alone, for the 3D scene while nothing records: RoadModel,
-// and LaneBoundaries only while RoadModel has given no shape for
-// FALLBACK_MS (dropped again once it has for as long), so one large
-// cyclic event is decoded, not two. No probe, no legacy feeds.
+// The road shape and its lines alone, for the 3D scene while nothing
+// records: LaneBoundaries, which has both, and RoadModel only while
+// LaneBoundaries has given no shape for FALLBACK_MS (dropped again once it
+// has for as long), so one large cyclic event is decoded, not two. No
+// probe, no legacy feeds.
 const FALLBACK_MS = 3000;
 class RoadShape {
     constructor(owner) {
@@ -481,7 +503,7 @@ class RoadShape {
         this.stops = [];
         this.since = this.now();
         this.goodSince = null;
-        this._watch(1);
+        this._watch(2);
     }
     _watch(i) {
         const [name, field] = feeds[i];
@@ -490,7 +512,7 @@ class RoadShape {
     }
     _take(i, v) {
         const result = inspect(i, v), renewed = this.shapes.take(i, v, result);
-        if (i !== 1) return;
+        if (i !== 2) return;
         const now = this.now();
         if (renewed) { this.lastGood = now; if (this.goodSince === null) this.goodSince = now; }
         // A repeat of a valid message neither renews nor breaks the run;
@@ -500,14 +522,15 @@ class RoadShape {
     shape() {
         const now = this.now(), last = this.lastGood === undefined ? this.since : this.lastGood;
         if (this.goodSince !== null && now - this.lastGood >= SHAPE_FRESH_MS) this.goodSince = null;
-        if (!this.stops[2] && now - last >= FALLBACK_MS) this._watch(2);
-        else if (this.stops[2] && this.goodSince !== null && now - this.goodSince >= FALLBACK_MS && now - this.lastGood < SHAPE_FRESH_MS) {
-            this.stops[2]();
-            this.stops[2] = null;
-            this.shapes.lost(2);
+        if (!this.stops[1] && now - last >= FALLBACK_MS) this._watch(1);
+        else if (this.stops[1] && this.goodSince !== null && now - this.goodSince >= FALLBACK_MS && now - this.lastGood < SHAPE_FRESH_MS) {
+            this.stops[1]();
+            this.stops[1] = null;
+            this.shapes.lost(1);
         }
         return this.shapes.shape();
     }
+    lines() { return this.shapes.lines(); }
     close() { this.stops.forEach((f) => f && f()); this.stops = []; }
 }
 module.exports = { Geometry, RoadShape, Shapes, RejectLog, Progress, stampOf, egoPair, PAIR, STAMP_STEP_MS, SEQ_GAP_MS, RELEARN, HISTORY, BACK_MS, BACK_COUNT, measure, inspect, describe, feeds, reasons, SHAPE_FRESH_MS, FALLBACK_MS, LOG_MS, LOG_REPEAT_MS, LOG_LINES };

@@ -111,6 +111,7 @@ function perspective(road, w, h, zoom) {
     const cx = w / 2, bottom = h - 4, top = 5;
     // Never move the ego cursor when a camera opens. Reserve the same
     // field for both modes, also when a neighbouring track disappears.
+    // The road's Y grows to the left (road.sign), the picture's to the right.
     const wide = !!road.sign;
     // Compress very wide lanes into the same field without a hard stop
     // at 3.63 m. Keep the vehicle camera scale independent of lane width.
@@ -128,7 +129,7 @@ function perspective(road, w, h, zoom) {
         const laneWidth = 2 * (halfFar+(half-halfFar)*fraction);
         const ratio = ratios[car.kind];
         if (!ratio) continue;
-        const x = wide ? snap(road.sign*car.lateral*laneWidth/road.width) : 0;
+        const x = wide ? snap(-road.sign*car.lateral*laneWidth/road.width) : 0;
         // Preserve the slim rear view at distance while letting a
         // motorcycle grow continuously through the old 8 px floor.
         const body = car.width * pixelsPerMetre;
@@ -143,11 +144,11 @@ function perspective(road, w, h, zoom) {
     }
     const change = road.change || 0;
     return { cx, top, bottom, half, halfFar, cars, alpha:opacity(road.alpha), wide,
-        shift:wide ? snap(road.offset*2/road.width) : 0,
+        shift:wide ? snap(-road.offset*2/road.width) : 0,
         left:road.left, right:road.right, gap:road.gap || 0, gapPhase:road.gap ? opacity(road.gapPhase) : 1, change,
         assist:road.assist || null, assistGap:road.assist ? road.assistGap || 0 : 0,
         phase:change ? opacity(road.phase) : 0,
-        sides:wide ? road.sides.map((s) => snap(road.sign*(s.center+Math.sign(s.center)*s.width/2)*2/road.width)) : [] };
+        sides:wide ? road.sides.map((s) => snap(-road.sign*(s.center+Math.sign(s.center)*s.width/2)*2/road.width)) : [] };
 }
 
 function changeCue(cv, r, cx) {

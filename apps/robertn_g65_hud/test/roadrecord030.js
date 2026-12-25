@@ -261,7 +261,7 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     let now = 0;
     const rec = new R.RoadRecord({ now: () => now, speed: () => 20, subs: () => [] });
     assert.strictEqual(rec.next(), '8,' + R.VERSION);
-    assert.strictEqual(R.VERSION, 3);
+    assert.strictEqual(R.VERSION, 4);
     assert.strictEqual(rec.next(), null, 'not twice within 150 ms');
     now += R.GEO_MS;
     assert.strictEqual(rec.next(), '5,0,0,0,0,0,0,0');
@@ -299,8 +299,10 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
         segments: [Object.assign({ invalid_flags: seg, curvature: -0.0041239, curvature_change: 0.0000123, angle: 0.0123, valid_length: 80.24 }, o)] } } });
     c.roadModel(model(252, 240));
     const row = formed(c.next(now));
-    assert.strictEqual(row, '9,1,0,1,252,240,-1,252,-4124,1230,123,802,125,-31,-3000,1,1390');
+    assert.strictEqual(row, '9,1,0,1,252,240,-1,252,-4124,1230,123,802,125,-31,-3000,1,1390,-1,-1,-1,-1,-1');
     assert.strictEqual(R.decodeGeo(row).values.curvature, -4124);
+    // A record of version 3 ended at the speed: read as before.
+    assert.deepStrictEqual(R.decodeGeo('9,1,0,1,252,240,-1,252,-4124,1230,123,802,125,-31,-3000,1,1390'), R.decodeGeo(row));
     assert.strictEqual(c.next(now), null, 'each message once');
     c.roadModel(model(252, 240, { curvature: NaN, curvature_change: 5, angle: 'x', valid_length: undefined }));
     assert.deepStrictEqual(formed(c.next(now)).split(',').slice(8, 12), ['999999', '999998', '999999', '999999'], 'no number, and clamped');
@@ -321,6 +323,18 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
         seen.push(v.entry + ':' + v.y);
     }
     assert.deepStrictEqual(seen, ['1:180', '3:-170', '1:180', '3:-170', '1:180', '3:-170'], 'the filled entries in turn');
+    // The line's type (by number or name), Legacy's own of the ego's two
+    // lines, the dashes' length and SichtAbsicht's lanes, each while fresh.
+    const info = (type, o) => ({ typeInfo: Object.assign({ type, markingPattern: { markingPatternInvalidFlags: 252, lengthMarking: 3.04 } }, o) });
+    const beside = (v) => { c.laneBoundaries(v); const d = R.decodeGeo(formed(c.next(now))).values; return [d.entry, d.lineType, d.legacyType, d.dash, d.lanes, d.available]; };
+    c.property(1, { typeLaneMarkingEGORightHand: 2 });
+    c.lanes({ scene: { lanes: [{ available: true }, { available: false }, null] } });
+    const both = { laneBoundaryFront: [null, edge(254, -1.7), edge(254, 5)], laneBoundaryPropertiesFront: [null, info('DASHED'),
+        info(255, { markingPattern: { markingPatternInvalidFlags: 255, lengthMarking: 9 } })] };
+    // Whichever entry's turn it is first.
+    assert.deepStrictEqual([beside(both), beside(both)].sort((a, b) => a[0] - b[0]), [[1, 1, 2, 30, 3, 1], [2, 255, -1, -1, 3, 1]]);
+    now += 1001;
+    assert.deepStrictEqual([beside(both), beside(both)].sort((a, b) => a[0] - b[0]), [[1, 1, -1, 30, -1, -1], [2, 255, -1, -1, -1, -1]]);
 
     const rec = new R.RoadRecord({ now: () => now, speed: () => 20.123, subs: () => [] });
     const sent = [];
@@ -354,7 +368,7 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     assert.deepStrictEqual(watches.map((w) => w.name.split('.').pop()), ['RoadOutputAssistedDrivingView', 'DAADataServer', 'LaneBoundaries',
         'LaneBoundariesLegacy', 'LaneBoundariesLegacy2', 'MapApiLinksSD', 'MapApiLinksSDLow', 'TrafficSignDisplayControl']);
     assert.ok(watches.every((w) => w.inst === '1' && w.periodic === true && typeof w.up === 'function'), 'cyclic: none of them ticks the HUD');
-    assert.deepStrictEqual(Object.keys(by('LaneBoundariesLegacy').fields), R.EVENT.legacy);
+    assert.deepStrictEqual(Object.keys(by('LaneBoundariesLegacy').fields), R.EVENT.legacy.concat(R.EVENT.property));
     assert.deepStrictEqual(Object.keys(by('LaneBoundariesLegacy2').fields), ['laneMarkingEgoLeftHandGeometry'], 'Legacy2 as before: 0x8002 is its left geometry');
     assert.deepStrictEqual(Object.keys(by('MapApiLinksSD').fields), ['linksFrame']);
     assert.deepStrictEqual(Object.keys(by('TrafficSignDisplayControl').fields), ['displaySpeedLimitAndNoPassingRestriction']);
@@ -373,7 +387,7 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     by('TrafficSignDisplayControl').fields.displaySpeedLimitAndNoPassingRestriction({ invalidFlag: 0, displaySpeedLimit: 80, displaySpeedLimitUnit: 0 });
     const out = all();
     const first = (t, pick) => out.map(R.decodeGeo).filter((d) => d.type === t && (!pick || pick(d.values)))[0].values;
-    assert.strictEqual(out[0], '8,3');
+    assert.strictEqual(out[0], '8,4');
     assert.deepStrictEqual([first(1)['left.curvature'], first(1)['right.curvature'], first(1).yaw, first(1).speed], [480, 478, 2000, 1390]);
     assert.deepStrictEqual([first(2).seen, first(2).egoZero, first(2).bothZero], [1, 1, 1]);
     assert.deepStrictEqual([first(3).entry, first(3).present, first(3).zero, first(3).model0, first(4).anyClean], [0, 1, 0, 1, 0]);
@@ -393,7 +407,7 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     // The offline tools read them.
     const stats = replay(out.map((r) => '2026-12-24 19:17:15.000 I G65 geo16 ' + r).join('\n') + '\nG65 geo16 8,x\nG65 geo16 0,1', () => {});
     assert.ok(stats.geo.records === out.length && stats.geo.malformed === 2 && stats.geo.types['1 LaneBoundariesLegacy ego pair'] >= 1, JSON.stringify(stats.geo));
-    assert.strictEqual(stats.geo.version, 3);
+    assert.strictEqual(stats.geo.version, 4);
     g.close();
     assert.ok(watches.every((w) => w.stopped), 'closing ends every subscription');
 }

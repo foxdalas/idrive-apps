@@ -138,6 +138,11 @@ class Sources030 {
         const g = this.shapeWanted && (this.geometry || this.shapeWatch);
         return g ? g.shape() : null;
     }
+    // The newest lines the camera saw (lines030.js), or null.
+    lines() {
+        const g = this.shapeWanted && (this.geometry || this.shapeWatch);
+        return g ? g.lines() : null;
+    }
     // What the geometry recorder watches through: its roadSegmentUpdate
     // also feeds the 3D scene's street type, so the event has one
     // subscription and is decoded once. subs is read live: an unwatch

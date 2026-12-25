@@ -19,8 +19,8 @@ assert.deepStrictEqual(watches.map((w) => w.name.split('.').pop()), ['RoadOutput
     'LaneBoundaries', 'LaneBoundariesLegacy', 'LaneBoundariesLegacy2',
     // the recording's second part (test/roadrecord030.js)
     'MapApiLinksSD', 'MapApiLinksSDLow', 'TrafficSignDisplayControl', 'GapVehicleAhead', 'ObjectListSuAAR',
-    'TrafficLightRecognitionFrontCameraLegacy']);
-assert.ok(watches.every((w) => w.inst === '1' && typeof w.up === 'function'));
+    'TrafficLightRecognitionFrontCameraLegacy', 'CurrentLinkInfo', 'MapData', 'LanePosition', 'CCP', 'Lanes', 'Positioning']);
+assert.ok(watches.every((w) => w.inst === (/CurrentLinkInfo|MapData|Positioning$/.test(w.name) ? 'Main_Instance' : '1') && typeof w.up === 'function'));
 assert.deepStrictEqual(Object.keys(watches[0].fields), ['roadSegmentUpdate', 'egoVehiclePositionUpdate']);
 
 // Drain all due records; the strict measurement keeps rejecting (-2).

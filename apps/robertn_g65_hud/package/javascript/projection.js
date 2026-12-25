@@ -144,6 +144,7 @@ class Projection {
         this.sources.shown = () => { const p = this.programme, t = p.state === 'turn' ? p.turn : null;
             return { turn: t, metres: t ? Nav.metres(t) : null, calculating: !!p.calculating, recalc: !!p.recalc }; };
         this.sources.load = (now) => (this.load ? this.load.take(now) : null);
+        this.sources.route = () => (this.directions && this.directions.route ? this.directions.route() : -1);
         this.adas = new Adas030(ctx, () => Nav.mono());
         // Phone calls for the call card. Its own changes tick like the
         // navigation's, coalesced.

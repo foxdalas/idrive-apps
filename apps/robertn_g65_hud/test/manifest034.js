@@ -138,11 +138,19 @@ for (const iface of [LAT, COORD, 'de.bmw.dass.driverassistanceapplications.Assis
     broken({ [SIGN]: { instances: '1', broadcasts: ['displaySpeedLimitAndNoPassingRestriction'] } });
     broken({ [MAPS[0]]: { instances: '1', attributes: { linksFrame: 's' } } });
     broken({ [MAPS[1]]: { instances: 'Main_Instance', broadcasts: ['linksFrame'] } });
-    // Nowhere in the manifest a setter: the grammar has none, and no
-    // method was added for the recording.
+    // The map's and the camera's other sources (maproad030.js): what it
+    // watches is granted, and of MapData the one query, never configureMpp.
+    const M = require('../package/javascript/maproad030');
+    for (const what of Object.keys(M.IFACE)) for (const e of [].concat(M.EVENT[what])) {
+        const g = manifest.proxies[M.IFACE[what]];
+        assert.ok((g.broadcasts || []).includes(e) || (g.attributes || {})[e] === 'rs', what + '.' + e);
+    }
+    assert.deepStrictEqual(manifest.proxies[M.IFACE.path], { instances: 'Main_Instance', attributes: { mpp: 'rs' }, methods: [M.METHOD] });
+    // Nowhere in the manifest a setter: the grammar has none.
     const methods = Object.keys(manifest.proxies).filter((k) => manifest.proxies[k].methods).sort();
     assert.deepStrictEqual(methods, ['de.bmw.infotainment.dataprivacy.privacysettings.PrivacySettings',
-        'de.bmw.infotainment.hmi.usecasemanagement.UseCaseRegistry', 'de.bmw.infotainment.navigation.guiding.GuidanceEventList', 'de.bmw.infotainment.navigation.navigationutils.NavigationUtils',
+        'de.bmw.infotainment.hmi.usecasemanagement.UseCaseRegistry', 'de.bmw.infotainment.navigation.guiding.GuidanceEventList', 'de.bmw.infotainment.navigation.mapdata.MapData',
+        'de.bmw.infotainment.navigation.navigationutils.NavigationUtils',
         'de.bmw.infotainment.telematic.oap.AppBookmarks', 'de.bmw.infotainment.telematic.oap.PrivateEntryPoint',
         'de.bmw.infotainment.telematic.oap.WakeUpOnDemand', 'de.bmw.infotainment.telematic.oap.WodControl',
         'de.bmw.infotainment.telematic.provisioning.Provisioning', 'org.genivi.nodestatemanager.Consumer']);

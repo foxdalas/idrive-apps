@@ -2,8 +2,16 @@
 
 ## Unreleased
 
-Documentation only: with Cluster renderer 0.11.17 the 3D scene stays up to
+With Cluster renderer 0.11.17 the 3D scene stays up to
 1200 ms through a stall of the app, as on the G65.
+
+**Record road data in logs** now also records other sources of the car's map
+and camera, to find out which of them tell the road and its lanes without a
+route: the kind of road the car is on, the path ahead and its shape, the lane
+on the map, and up to five lanes the camera sees side by side. Each record
+says whether a route ran. No place, road number or name is recorded, nothing
+is changed in the car and nothing new is shown. Whether this car offers any of
+them is not known yet. Not yet tested on a car.
 
 ## 0.6.12
 

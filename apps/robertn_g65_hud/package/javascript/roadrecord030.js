@@ -37,7 +37,10 @@
 //     what this app costs the head unit (load030.js), with source 6
 //     (OBJECT), one object of ObjectListSuAAR, people and bicycles first,
 //     and with source 7 (LIGHT), a traffic light the camera reports, with
-//     source 8 (POPUP), what the event list had when a BMW pop-up came up
+//     source 8 (POPUP), what the event list had when a BMW pop-up came up;
+//     with source 11, what the map and the camera say of the road and its
+//     lanes with a route and without (maproad030.js)
+// 11: source 11 of type 9. 10: the last of source 9, two more of source 10.
 // 9: sources 9 and 10 of type 9. 8: source 8 of type 9.
 // 7: sources 6 and 7 of type 9.
 // 6: sources 4 and 5 of type 9.
@@ -47,7 +50,8 @@
 // fractions, and the renderer drops a record with one).
 const { typeCode } = require('./lines030');
 const { stalls } = require('./stall030');
-const VERSION = 10;
+const { MapRoad, WHICH, HEAD } = require('./maproad030');
+const VERSION = 11;
 const GEO_MS = 150, GEO_FIELDS = 24, GEO_BYTES = 128;
 // A left and a right sample this close together are one cycle's (the
 // source sends about every 59 ms); one pair is recorded every PAIR_MS,
@@ -951,7 +955,8 @@ function tiltState(t) {
 }
 // opts: now(), speed() (m/s or null), subs() (the binding's
 // subscriptions), turning (turning030.js, or none), shown() (the turn on
-// the HUD) and load(now) (load030.js take()), or neither.
+// the HUD), load(now) (load030.js take()), route() and call()
+// (maproad030.js), or none of them.
 class RoadRecord {
     constructor(opts) {
         const now = this.now = opts.now, subs = opts.subs || (() => []);
@@ -969,6 +974,8 @@ class RoadRecord {
         this.objects = new RoadObjects(now, opts.speed, subs);
         this.lights = new TrafficLights(now, opts.speed, subs);
         this.rest = new SceneRest(now, opts.speed);
+        this.mapOffers = { link: new Offer(), path: new Offer(), position: new Offer(), ccp: new Offer(), lanes: new Offer(), sides: new Offer() };
+        this.map = new MapRoad({ now, speed: opts.speed, subs, route: opts.route, call: opts.call }, this.mapOffers, subscription);
         this.own = this.first = 0;
         this.load = opts.load || (() => null);
         this.queue = [];
@@ -985,7 +992,7 @@ class RoadRecord {
     // due, at most two of them running, so that a Legacy pair or a clothoid
     // (these two in turn) follows; or whichever there is.
     _own(now) {
-        const all = [this.rest, this.front, this.shown, this.lights, this.objects];
+        const all = [this.rest, this.front, this.shown, this.map, this.lights, this.objects];
         for (let i = 0; i < all.length; i++) {
             const record = all[(this.first + i) % all.length].next(now);
             if (record) { this.first = (this.first + i + 1) % all.length; this.own++; return record; }
@@ -1037,7 +1044,9 @@ class RoadRecord {
 // or null when it is none of this version's.
 function decodeGeo(text) {
     if (typeof text !== 'string' || text.length > GEO_BYTES || !/^[1-9](,(0|-?[1-9]\d{0,5})){1,23}$/.test(text)) return null;
-    const f = text.split(',').map(Number), t = f[0] === 9 && f[1] >= 3 ? [FRONT, TURN, LOAD, OBJECT, LIGHT, POPUP, REST, STALL][f[1] - 3] : TYPES[f[0]];
+    const f = text.split(',').map(Number), map = f[0] === 9 && f[1] === 11 ? WHICH[f[2]] : null;
+    const t = map ? { name: map.name, fields: HEAD.concat(map.fields) } :
+        f[0] === 9 && f[1] >= 3 ? [FRONT, TURN, LOAD, OBJECT, LIGHT, POPUP, REST, STALL][f[1] - 3] : TYPES[f[0]];
     // Before version 4 type 9 ended at the speed.
     if (f[0] === 9 && f[1] < 3 && f.length === 17) f.push(-1, -1, -1, -1, -1, -1, -1);
     // Before version 5 type 1 ended at the speed and type 8 was the version.

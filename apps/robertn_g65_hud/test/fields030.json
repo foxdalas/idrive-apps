@@ -9760,5 +9760,168 @@
     ]
    }
   }
+ },
+ "de.bmw.environmentalmodel.Lanes": {
+  "instances": [
+   "1"
+  ],
+  "members": {
+   "LaneChange": {
+    "event": true,
+    "id": 32770,
+    "groups": [
+     1
+    ]
+   },
+   "LanesDetection": {
+    "event": true,
+    "id": 32769,
+    "groups": [
+     1
+    ]
+   },
+   "VerticalCurvatureEgoLane": {
+    "event": true,
+    "id": 32771,
+    "groups": [
+     1
+    ]
+   }
+  }
+ },
+ "de.bmw.infotainment.navigation.currentlinkinfo.CurrentLinkInfo": {
+  "instances": [
+   "Main_Instance"
+  ],
+  "members": {
+   "currentLinkInfo": {
+    "get": true,
+    "notify": true,
+    "id": 32769,
+    "groups": [
+     1
+    ]
+   }
+  }
+ },
+ "de.bmw.infotainment.navigation.mapdata.MapData": {
+  "instances": [
+   "Main_Instance"
+  ],
+  "members": {
+   "mpp": {
+    "get": true,
+    "notify": true,
+    "id": 32769,
+    "groups": [
+     1
+    ]
+   },
+   "configureMpp": {
+    "method": true
+   },
+   "getDataAttributesForLinks": {
+    "method": true
+   }
+  }
+ },
+ "de.bmw.infotainment.navigation.foresight.LanePosition": {
+  "instances": [
+   "1"
+  ],
+  "members": {
+   "egoLane": {
+    "event": true,
+    "id": 32769,
+    "groups": [
+     1
+    ]
+   }
+  }
+ },
+ "de.bmw.infotainment.navigation.externalize.adasng.CCP": {
+  "instances": [
+   "1"
+  ],
+  "members": {
+   "countryCode": {
+    "get": true,
+    "notify": true,
+    "id": 32769,
+    "groups": [
+     1
+    ]
+   },
+   "builtupAreaFlag": {
+    "event": true,
+    "id": 32772,
+    "groups": [
+     4
+    ]
+   },
+   "effectiveSpeedLimit": {
+    "event": true,
+    "id": 32779,
+    "groups": [
+     11
+    ]
+   },
+   "laneNumber": {
+    "event": true,
+    "id": 32770,
+    "groups": [
+     2
+    ]
+   },
+   "rampFlag": {
+    "event": true,
+    "id": 32775,
+    "groups": [
+     7
+    ]
+   },
+   "roadClass": {
+    "event": true,
+    "id": 32771,
+    "groups": [
+     3
+    ]
+   },
+   "roundaboutFlag": {
+    "event": true,
+    "id": 32774,
+    "groups": [
+     6
+    ]
+   },
+   "speedLimitUnit": {
+    "event": true,
+    "id": 32777,
+    "groups": [
+     9
+    ]
+   },
+   "trafficSide": {
+    "event": true,
+    "id": 32776,
+    "groups": [
+     8
+    ]
+   },
+   "urbanFlag": {
+    "event": true,
+    "id": 32773,
+    "groups": [
+     5
+    ]
+   },
+   "variableSpeedLimitSign": {
+    "event": true,
+    "id": 32778,
+    "groups": [
+     10
+    ]
+   }
+  }
  }
 }

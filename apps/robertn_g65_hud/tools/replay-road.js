@@ -84,7 +84,11 @@ function geoSummary(records) {
         load: { minutes: 0, cpu: 0, mean: 0, worst: 0, part: '', over50: 0, late: 0, sent: 0, rss: 0 },
         users: { records: 0, available: 0, subscription: 0, arrivals: 0, most: 0, kinds: {}, byId: 0, ahead: 0, apart: 0, both: 0, scale: null,
             zero: null, r2: null },
-        lights: { records: 0, available: 0, subscription: 0, arrivals: 0, known: 0, states: {} } };
+        lights: { records: 0, available: 0, subscription: 0, arrivals: 0, known: 0, states: {} },
+        // Source 11, by which: arrivals without a route and with one, and the
+        // last record that had a value; shape: queries answered.
+        mapRoad: [14, 15, 21, 23, 24, 22, 20, 21].map((length) => ({ length, records: 0, available: 0, subscription: 0, got: 0, without: 0, routed: 0,
+            unknown: 0, filled: 0, last: null })) };
     const beside = [0, 0, 0, 0, 0, 0], along = [0, 0, 0, 0, 0, 0];
     const both = (sums, x, y) => { [1, x, y, x * x, x * y, y * y].forEach((n, i) => { sums[i] += n; }); };
     let seq = null, step = null;
@@ -162,6 +166,16 @@ function geoSummary(records) {
             const s = l.states[key] = l.states[key] || { seen: 0, still: 0 };
             s.seen++;
             if (f[16] >= 0 && f[16] < 50) s.still++;
+            continue;
+        }
+        // Source 11: a source of the map or of the lanes (maproad030.js).
+        if (f[0] === 9 && f[1] === 11 && out.mapRoad[f[2]] && f.length === out.mapRoad[f[2]].length) {
+            const m = out.mapRoad[f[2]], own = f.slice(9);
+            out.records++;
+            out.types['9 map and lanes'] = (out.types['9 map and lanes'] || 0) + 1;
+            m.records++; m.available = Math.floor(f[3] / 10); m.subscription = f[3] % 10; m.got = f[4];
+            m[f[6] === 0 ? 'without' : f[6] < 0 ? 'unknown' : 'routed'] += f[5];
+            if (f[2] === 2 ? f[9] === 0 && f[16] > 1 : own.some((x) => x >= 0)) { m.filled++; m.last = own; }
             continue;
         }
         if (!t || f.length !== t[1].length + 1 || (f[0] === 3 && f[1] > 3) || (f[0] === 6 && f[1] > 1) ||

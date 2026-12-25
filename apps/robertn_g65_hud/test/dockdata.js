@@ -177,8 +177,10 @@ for (const k of [2, 3, 4, 7]) {
     r.now += 5000;
     still('silence');
     at(mark + 10); still('the first after a silence may be an old one');
-    r.now += 50; at(mark + 11);
-    assert.strictEqual(r.d.warning(), false, 'later than the request');
+    r.now += 50; at(mark + 11); still('so may the second');
+    let m = mark + 12;
+    while (r.d.warning() && m < mark + 500) { r.now += 50; at(m++); }
+    assert(m >= mark + CLEAR_RUN && m < mark + CLEAR_RUN + 20, 'a run of them ends it: ' + (m - mark));
     // Past 65535 to 0.
     r.d.clear(['cruise']);
     at(65533); at(65534); at(65535, {}, ask); at(0);
@@ -188,7 +190,7 @@ for (const k of [2, 3, 4, 7]) {
     at(5000); at(5001); at(5002, {}, ask);
     let n = 0;
     while (r.d.warning() && n < 500) { r.now += 50; at(n++); }
-    assert(n >= CLEAR_RUN && n < CLEAR_RUN + 5, 'after ' + n);
+    assert(n >= CLEAR_RUN && n < CLEAR_RUN + 25, 'after ' + n);
     // Any interruption starts that count over; the request keeps its mark.
     for (const spoil of [(c) => at(c, { invalidFlag: 1 }), (c) => at(c, { StatusSLA: 255 }), () => r.h.cruise(null), () => { r.now += 1100; },
         (c) => { at(c - 1, { StatusSLA: 255 }); }, (c) => { at(c - 1, {}, ask); }, (c) => at(c - 3)]) {
@@ -225,13 +227,26 @@ for (const k of [2, 3, 4, 7]) {
         while (r.d.warning() && c < 400) { r.now += 30; at(c++); }
         assert(c < 101 + 4 * CLEAR_RUN, 'and the real ones end it: ' + c);
     }
+    // Old ones read before a request do not hide it, however short it is,
+    // nor do those that were only a little ahead end it.
+    for (const from of [4990, 190]) for (const pause of [0, 1100]) {
+        r.d.clear(['cruise']);
+        for (let c = from; c < from + 12; ++c) { r.now += 30; at(c); }
+        at(from + 12, {}, ask);
+        for (let c = 0; c < 100; ++c) { r.now += 30; at(c); }
+        assert.strictEqual(r.d.warning(), false);
+        const old = () => { r.now += pause; for (let c = from; c < from + 12; ++c) { r.now += 1; at(c); } };
+        old();
+        r.now += 30; at(100 + pause / 30 | 0, {}, ask);
+        assert.strictEqual(r.d.warning(), true, 'one message is enough');
+        old();
+        assert.strictEqual(r.d.warning(), true, from + ' ' + pause);
+    }
     // Its own request, after two restarts, does not wait for its numbers.
     r.d.clear(['cruise']);
     for (const from of [9000, 6000, 3000]) for (let i = 0; i < 20; ++i) { r.now += 50; at(from + i); }
-    at(100, {}, ask); at(101, {}, ask);
-    assert.strictEqual(r.d.warning(), false, 'two may be old');
-    at(102, {}, ask);
-    assert.strictEqual(r.d.warning(), true);
+    at(100, {}, ask);
+    assert.strictEqual(r.d.warning(), true, 'at once');
     r.d.clear(['cruise']);
     at(n); at(n + 1);
     r.h.cruise({ dispXCC: ask });

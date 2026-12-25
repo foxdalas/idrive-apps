@@ -21,7 +21,7 @@ function car(o) {
         log: { info: (m) => log.push(m), event: (e) => events.push(e) },
         watch: (iface, handlers, reset) => { subs[iface] = { handlers, reset }; return () => { delete subs[iface]; stopped.push(iface); }; } });
     t.enable(true);
-    let out = null, w = 0;
+    let out = null, w = 0, n = 0;
     const send = (iface, event, m) => { if (subs[iface]) subs[iface].handlers[event](m); };
     const run = (ms, peak) => {
         for (const to = now + ms; now < to;) {
@@ -29,12 +29,13 @@ function car(o) {
             w = o.v === 0 ? 0 : o.w(now);
             heading += o.compass * w * 0.02;
             if (!o.frozen) alive = (alive + 1) % 15;
+            n = (n + 1) & 65535;
             send(T.IFACE.speed, 'YawSpeedVehicle', { yawVelocityVehicle: o.yawSource === 'speed' ? Math.round(o.zero + w / o.slope) : 65535,
                 qualifierYawVelocityVehicle: o.yawSource === 'speed' ? o.q : 15, aliveYawVelocityVehicle: alive });
-            if (o.yawSource === 'yaw') send(T.IFACE.yaw, 'yawRate', { counter: now & 65535, yawRate: { yawRate: w * RAD, invalidFlag: false },
+            if (o.yawSource === 'yaw') send(T.IFACE.yaw, 'yawRate', { counter: n, yawRate: { yawRate: w * RAD, invalidFlag: false },
                 qualifierYawRate: 'SIGNALWERT_PLAUSIBEL', eventDataQualifier: 0 });
             const k = o.v ? w * RAD / o.v : 0;
-            send(T.IFACE.steer, 'steeringAngleDriver', { counter: now & 65535, qualifierSteeringAngleDriver: o.sq, evenDataQualifier: 0,
+            send(T.IFACE.steer, 'steeringAngleDriver', { counter: n, qualifierSteeringAngleDriver: o.sq, evenDataQualifier: 0,
                 steeringAngleDriver: { steeringAngleDriver: o.steer * k * 45 / RAD, invalidFlag: false } });
             if (now % 100 === 0) {
                 shape = o.lane && o.v ? { k: o.laneSign * k + o.noise * rnd(), c: 0, at: now, source: 2 } : null;

@@ -232,7 +232,10 @@ assert(ROW.x >= 0 && ROW.x + ROW.w <= 520);
         drive(30);
         assert.strictEqual(hud.programme.state, 'warning');
         assert.strictEqual(dock().length, 2, 'still read');
-        xcc(false); xcc(false);
+        // After so long without a word a run of them ends it.
+        xcc(false); xcc(false); h.tick(1);
+        assert.strictEqual(hud.programme.state, 'warning');
+        for (let i = 0; i < 70; ++i) { xcc(false); drive(1); }
         drive(10);   // its numbers are checked again first
         assert(hud.dockRow.layer && hud.drive3d.built, 'and back');
     }

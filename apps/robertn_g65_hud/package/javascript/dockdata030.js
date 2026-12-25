@@ -27,7 +27,7 @@
 // requested speed false means km/h, and whether displaySpeedLimit is the
 // number or an index of 5 km/h steps (see limitOf). The CRC is not
 // checked: its profile is not known.
-const { decoder, sequence, ahead, after, COUNTER_MOD, COUNTER_STEP, COUNTER_RELEARN } = require('./drivingview030');
+const { decoder, sequence, trusted, ahead, soon, COUNTER_MOD } = require('./drivingview030');
 const { Takeover } = require('./takeover030');
 
 const IFACE = { speed: 'de.bmw.dass.driverassistanceapplications.StatusDisplayXADAndSpeed',
@@ -39,9 +39,6 @@ const LEASE = { speed: 600, cruise: 1000 };
 // The app stood still this long: what it reads next may have waited in a
 // queue, so nothing counts until SETTLE_MS of fresh reading later.
 const STALL_MS = 400, SETTLE_MS = 300;
-// No message comes more often. A counter that ran on faster than that since
-// a takeover request is from before the provider started again, not later.
-const FASTEST_MS = 10;
 const LOG_LIMIT = 8;
 
 const UNIT = decoder(['UNIT_KMH', 'UNIT_MPH']);
@@ -134,8 +131,7 @@ class DockData030 {
         // By field: 'no signal', 'not valid' or '' (a message that counts).
         this.state = { speed: 'no signal', cruise: 'no signal', limit: 'no signal' };
         this.alive = -Infinity;
-        this.takeover = new Takeover((c, base, ms) => after(c, base) &&
-            (c - base + COUNTER_MOD) % COUNTER_MOD <= COUNTER_STEP + ms / FASTEST_MS, ahead);
+        this.takeover = new Takeover({ later: soon, next: ahead });
         this.viewed = null;
         this.settled = -Infinity;
     }
@@ -181,20 +177,24 @@ class DockData030 {
             this.state.limit = d ? '' : 'not valid';
             return;
         }
-        // The car asks the driver to take over. Any message that is not an
-        // old one can say so; only a whole, valid one later than it ends it.
+        // The car asks the driver to take over. Any message can say so, an
+        // old one or one that is not whole too: it stands from the newest
+        // counter trusted. Only a whole, valid one later than that ends it.
         const asks = kind === 'cruise' && object(v) && object(v.dispXCC) ? v.dispXCC.driverTakeOverRequest : null;
         if (!counted(v)) {
-            if (asks === true) this.takeover.ask(this.counters.cruise ? this.counters.cruise.c : null, now);
+            if (asks === true) this.takeover.ask(trusted(this.counters.cruise), now);
             else if (kind === 'cruise') this.takeover.broken();
             this.values[kind] = null;
             this.state[kind] = 'not valid';
             return;
         }
         const take = sequence(this.counters, kind, v.counter, now, true);
-        // From a provider that started again too: three in a row are enough
-        // for this, however many its numbers take.
-        if (asks === true && (take !== 'old' || this.counters[kind].altN >= COUNTER_RELEARN)) this.takeover.ask(v.counter, now);
+        // The first one after a pause (or ever).
+        if (kind === 'cruise' && take === 'learn' && this.counters.cruise.altN === 1) this.takeover.paused();
+        if (asks === true) {
+            const known = trusted(this.counters.cruise);
+            this.takeover.ask(known === null ? v.counter : known, now);
+        }
         const plain = kind === 'cruise' && asks === false && !!cruiseCodes(v);
         // The same counter with the same word is a repeat, with another not.
         if (kind === 'cruise' && !(plain && (take === 'new' || take === 'dup'))) this.takeover.broken();

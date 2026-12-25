@@ -188,6 +188,41 @@ for (const [a, f] of [['TAKE_OVER_REQUEST', 'NOT_FOLLOWING'], ['ACTIVE', 'TAKE_O
         for (let i = 0; i < 20; ++i) next();
         assert(x.view(false), 'the road is back');
     }
+    // A hidden frame ends no lane warning, nor one without the car itself;
+    // and the clock before is not taken for the new one little by little,
+    // nor when it hardly moves.
+    {
+        const x = make(), old = now + 100000, LANE = (o) => { o.egoVehicle.lsaState = { laneMarkingDisplayLeft: 4 }; };
+        say(x, old, 4, 0, LANE);
+        say(x, old + 50, 4, 0, HIDDEN);
+        x.push({ displayState: 2, sourceTimeStamp: frame(old + 100, 4, 0).sourceTimeStamp, detectedObjects: [] });
+        for (let i = 1; i <= 40; ++i) { now += 50; say(x, i * 50, 4, 0); }
+        assert.strictEqual(x.status, 'warning');
+        assert.strictEqual(x.view(false), null);
+        say(x, old + 150, 4, 0);
+        assert.notStrictEqual(x.status, 'warning');
+    }
+    for (const steps of [[500], [1050], new Array(10).fill(950), new Array(T.CLEAR_RUN * 2).fill(2)]) {
+        const x = make(), old = now + 100000;
+        say(x, old, 3, 0);
+        let c = 0;
+        for (let i = 0; i < 100; ++i) { now += 50; c += 50; say(x, c, 4, 0); }
+        assert.strictEqual(x.takeover(), false);
+        now += 50; c += 50; say(x, c, 3, 0);
+        let s = steps.length > 20 ? old : c;
+        for (const d of steps) { now += 50; s += d; say(x, s, 4, 0); }
+        assert.strictEqual(x.takeover(), true, steps.length + ' steps of ' + steps[0]);
+    }
+    // The two clocks may drift apart, either way.
+    for (const ppm of [-600, 600]) {
+        const x = make(), old = now + 10000000, t0 = now;
+        say(x, old, 3, 0);
+        const next = (a) => { now += 50; say(x, Math.round((now - t0) * (1 + ppm / 1e6)), a, 0); };
+        for (let i = 0; i < 40000; ++i) next(4);
+        assert(x.view(false));
+        next(3); assert.strictEqual(x.takeover(), true);
+        next(4); assert.strictEqual(x.takeover(), false, ppm + ' ppm');
+    }
     // And with no warning at all: the next one is an ordinary one.
     {
         const x = make(), old = now + 100000;

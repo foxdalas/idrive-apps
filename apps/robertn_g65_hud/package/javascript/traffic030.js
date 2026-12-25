@@ -45,6 +45,7 @@ function typeOf(v) {
     if (n === 4 || n === 7) return 'trailer';
     return n === 8 ? 'bus' : n >= 6 ? 'large' : n === 5 ? 'van' : 'car';
 }
+const highlighted = (o) => !!o && (o.highlighting === 2 || o.highlighting === 'WARNING');
 function assistanceWarning(ego) {
     // Do not paint ordinary lane edges during a departure or handover.
     const lsa = ego.lsaState, acc = ego.accState;
@@ -66,16 +67,15 @@ function sceneFrame(s) {
     if (!s || typeof s !== 'object') return { status: 'invalid' };
     if (s.displayState === 'DO_NOT_DISPLAY' || s.displayState === 0) return { status: 'hidden' };
     const ego = s.egoVehicle, lanes = s.lanes, objects = s.detectedObjects, t = s.sourceTimeStamp;
-    const warned = (o) => !!o && (o.highlighting === 2 || o.highlighting === 'WARNING');
     // A warning counts in a reduced view too: the generic road, which may
     // stand in for that view, gives way to it as this one does.
     if (s.displayState === 'DISPLAY_REDUCED' || s.displayState === 2)
-        return { status: ego && assistanceWarning(ego) || Array.isArray(objects) && objects.some(warned) ? 'warning' : 'reduced' };
+        return { status: ego && assistanceWarning(ego) || Array.isArray(objects) && objects.some(highlighted) ? 'warning' : 'reduced' };
     if (!(s.displayState === 'DISPLAY' || s.displayState === 1) || !t || !id(t.seconds) ||
         !id(t.nanoSeconds) || t.nanoSeconds >= 1e9 || !ego || !id(ego.laneId) ||
         !Array.isArray(lanes) || lanes.length > 32 || !Array.isArray(objects) || objects.length > 256)
         return { status: 'invalid' };
-    if (assistanceWarning(ego) || objects.some(warned))
+    if (assistanceWarning(ego) || objects.some(highlighted))
         return { status: 'warning' };
     const matches = lanes.filter((l) => l && l.laneId === ego.laneId);
     const lane = matches[0];
@@ -179,9 +179,10 @@ function stampOf(s) {
 // a word is no word.
 const WITHHELD_MS = 1000;
 // Once the source's clock started again, a frame this much further on than
-// its fastest so far allows is one of the clock before. The steps of a run
-// that proves another clock are no larger either.
-const STRAY_MS = 1000;
+// arrival time allows is one of the clock before. The run that proves a new
+// clock has no larger steps than STEP_MS, and all in all goes on as time
+// does, but for PACE_MS (the head unit stalls for up to 500 ms).
+const STRAY_MS = 150, STEP_MS = 1000, PACE_MS = 500;
 class Traffic030 {
     constructor(clock, options) {
         this.now = clock;
@@ -194,17 +195,22 @@ class Traffic030 {
         this.mark = null;
         this.withheldAt = null;
         this.unstamped = false;
-        // After a restart of the source's clock: the least arrival minus
-        // source time since. And the source time of a stray frame, while
-        // it is looked at.
+        // After a restart of the source's clock: arrival minus source time
+        // of the quickest frame that proved it, which follows the drift of
+        // the two clocks and nothing faster. And the source time of a
+        // stray frame, while it is looked at.
         this.offset = this.stray = null;
+        this.offsetAt = 0;
         // What stands until the source takes it back: any warning, and by
         // itself the request to take over. And, with neither of them, the
         // clock: frames that never catch up with it are of a new one.
-        const later = (a, b) => a > b && a !== this.stray, next = (a, b) => a > b && a - b < STRAY_MS;
-        this.warned = new Takeover(later, next);
-        this.asked = new Takeover(later, next);
-        this.epoch = new Takeover(later, next);
+        const rules = { later: (a, b) => a > b && a !== this.stray, next: (a, b) => a > b && a - b < STEP_MS,
+            paced: (r, now) => Math.abs((r.last - r.first) - (now - r.from)) <= PACE_MS };
+        this.warned = new Takeover(rules);
+        this.asked = new Takeover(rules);
+        this.epoch = new Takeover(rules);
+        // What the warning came from: a frame without it says nothing of it.
+        this.warnedBy = { ego: false, objects: false };
         // For the speed-cover test: a sample said the car moves (kept until
         // unlatch(), whatever clears the picture meanwhile), and when one
         // last said anything but a standstill.
@@ -255,9 +261,10 @@ class Traffic030 {
     // The source's clock started again, and this frame is of the new one.
     // A warning still standing goes by it too: the next newer valid frame
     // without one ends it, as ever. The road finds its own way (a jump).
-    _restarted(said, now) {
-        this.mark = said;
-        this.offset = now - said;
+    _restarted(run, now) {
+        const said = this.mark = run.last;
+        this.offset = run.least;
+        this.offsetAt = now;
         this.stray = null;
         this.epoch.clear();
         if (this.warned.on) this.warned.mark = said;
@@ -276,14 +283,21 @@ class Traffic030 {
         this.stray = stray ? said : null;
         if (newer) {
             this.mark = said;
-            if (this.offset !== null) this.offset = Math.min(this.offset, now - said);
+            if (this.offset !== null) {
+                const room = RISE * Math.max(0, now - this.offsetAt);
+                this.offset += Math.max(-room, Math.min(room, now - said - this.offset));
+                this.offsetAt = now;
+            }
         }
         // A takeover request, before anything decides whether there is a
         // road to draw: a hidden or reduced frame asks as well.
         const request = takeoverOf(scene);
         if (request === true) this.asked.ask(this.mark, now);
         else if (request === null || said === null || frame.status === 'invalid') this.asked.broken();
-        else if (this.asked.release(said, now)) this._restarted(said, now);
+        else {
+            const run = this.asked.release(said, now);
+            if (run) this._restarted(run, now);
+        }
         // Noted before any freshness rule, and whether or not the frame has
         // a road to draw: motion counts however it came. It only ever
         // speaks against a standstill; one is granted elsewhere.
@@ -293,20 +307,30 @@ class Traffic030 {
             if (Math.abs(v0) >= STAND_MS) this.moved = true;
         }
         // Only a valid frame newer than the warning ends it: a late or
-        // repeated one says nothing about now.
-        if (frame.status === 'warning') this.warned.ask(this.mark, now);
+        // repeated one says nothing about now, a hidden one, or one without
+        // what the warning came from, nothing about warnings.
+        const ego = scene && scene.egoVehicle, objects = scene && scene.detectedObjects;
+        if (frame.status === 'warning') {
+            const lane = !!ego && !!assistanceWarning(ego), before = this.warned.on ? this.warnedBy : { ego: false, objects: false };
+            this.warnedBy = { ego: before.ego || lane, objects: before.objects || !lane || objects.some(highlighted) };
+            this.warned.ask(this.mark, now);
+        }
         else if (this.warned.on) {
-            const valid = frame.status !== 'invalid' && said !== null;
-            if (valid && newer && (this.warned.mark === null || said > this.warned.mark)) this.warned.clear();
-            // Or a long run of a new clock. A hidden frame says nothing of
-            // warnings and proves none, and a request has its own run.
-            else if (!valid || frame.status === 'hidden' || this.asked.on) this.warned.broken();
-            else if (this.warned.release(said, now)) this._restarted(said, now);
+            const speaks = frame.status !== 'invalid' && frame.status !== 'hidden' && said !== null &&
+                (!this.warnedBy.ego || !!ego) && (!this.warnedBy.objects || Array.isArray(objects));
+            if (speaks && newer && (this.warned.mark === null || said > this.warned.mark)) this.warned.clear();
+            // Or a long run of a new clock; a request has its own.
+            else if (!speaks || frame.status === 'reduced' || this.asked.on) this.warned.broken();
+            else {
+                const run = this.warned.release(said, now);
+                if (run) this._restarted(run, now);
+            }
             if (this.warned.on) return;
         } else if (newer || this.asked.on) this.epoch.clear();
         else if (said !== null) {
             if (!this.epoch.on) this.epoch.ask(this.mark, now);
-            if (this.epoch.release(said, now)) this._restarted(said, now);
+            const run = this.epoch.release(said, now);
+            if (run) this._restarted(run, now);
         }
         if (!frame.road) {
             if (frame.status !== this.status) {
@@ -367,7 +391,6 @@ class Traffic030 {
         }
         // The ego speed (m/s, unverified), for the bend profile only: from
         // an accepted, fresh, new sample alone. Every clear drops it.
-        const ego = scene.egoVehicle;
         // An invalid velocity in an accepted sample drops the last one.
         this.ego = Number.isFinite(ego.absoluteVelocityX) && Math.abs(ego.absoluteVelocityX) <= 100 ?
             { v: ego.absoluteVelocityX, at: now, stamp } : null;

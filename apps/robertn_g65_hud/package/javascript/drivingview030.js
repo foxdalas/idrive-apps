@@ -68,22 +68,32 @@ const WARN_HOLD_MS = 2000;
 // the new sequence with none of the old one between them.
 //
 // strict, for numbers and pictures alone (a warning must not wait for it):
-// a few old messages said over and over look like a restart every time, a
-// provider does not. So each takeover makes the next one RELEARN_MORE times
-// longer, and after a pause the second forward sample is enough only past
-// the counter trusted before it (base); behind that it takes as many as a
-// restart does.
-const COUNTER_MOD = 65536, COUNTER_STEP = 256, SEQ_GAP_MS = 1000, COUNTER_RELEARN = 3, RELEARN_MORE = 4;
-// Later than base, however many were missed: by less than half the range.
-const after = (c, base) => { const d = (c - base + COUNTER_MOD) % COUNTER_MOD; return d >= 1 && d < COUNTER_MOD / 2; };
-const ahead = (c, base) => { const d = (c - base + COUNTER_MOD) % COUNTER_MOD; return d >= 1 && d <= COUNTER_STEP; };
+// a few old messages, said over and over or read late in a burst, look like
+// a restart every time; a provider does not. So a counter is new only when
+// it ran on no faster than messages can come (soon), also after a pause,
+// against the counter trusted before it (base). Another sequence is taken
+// over only after RELEARN_MS of it, and each time takes RELEARN_MORE times
+// more samples than the last.
+const COUNTER_MOD = 65536, COUNTER_STEP = 256, SEQ_GAP_MS = 1000, COUNTER_RELEARN = 3, RELEARN_MORE = 4, RELEARN_MS = 1000;
+// No cyclic message comes more often than every FASTEST_MS; a few may have
+// been lost and the next ones read at once.
+const FASTEST_MS = 10, LOST = 8;
+const distance = (c, base) => (c - base + COUNTER_MOD) % COUNTER_MOD;
+const ahead = (c, base) => { const d = distance(c, base); return d >= 1 && d <= COUNTER_STEP; };
+// Later than base, which came ms ago, and by no more than that allows.
+const soon = (c, base, ms) => {
+    const d = distance(c, base);
+    return d >= 1 && d < COUNTER_MOD / 2 && d <= LOST + ms / FASTEST_MS;
+};
+// The newest counter trusted, or null.
+const trusted = (w) => !w ? null : w.trusted ? w.c : w.base;
 // The E2E counter watermark of a field, in counters[kind]: 'new', 'dup',
 // 'old' or 'learn' (not yet trusted).
 function sequence(counters, kind, c, now, strict) {
     const w = counters[kind];
     if (!w || now < w.seen || now - w.seen >= SEQ_GAP_MS) {
-        counters[kind] = { c, seen: now, trusted: false, alt: null, altN: 1,
-            base: w && strict ? (w.trusted ? w.c : w.base) : null, need: w ? w.need : COUNTER_RELEARN };
+        counters[kind] = { c, seen: now, trusted: false, alt: null, altN: 1, from: now, at: w && now >= w.at ? w.at : now,
+            base: strict ? trusted(w) : null, need: w ? w.need : COUNTER_RELEARN };
         return 'learn';
     }
     w.seen = now;
@@ -93,26 +103,29 @@ function sequence(counters, kind, c, now, strict) {
         // late packet, or the provider restarted).
         w.altN = ahead(c, w.c) ? w.altN + 1 : 1;
         w.c = c;
-        if (w.altN < 2) return 'learn';
-        if (w.base !== null && !after(c, w.base)) {
-            if (w.altN < w.need) return 'learn';
+        if (w.altN < 2) { w.from = now; return 'learn'; }
+        if (w.base !== null && !soon(c, w.base, now - w.at)) {
+            if (w.altN < w.need || now - w.from < RELEARN_MS) return 'learn';
             w.need *= RELEARN_MORE;
         }
         w.trusted = true;
+        w.at = now;
         return 'new';
     }
-    if (ahead(c, w.c)) {
+    if (strict ? soon(c, w.c, now - w.at) : ahead(c, w.c)) {
         w.c = c;
+        w.at = now;
         w.alt = null;
         return 'new';
     }
     if (c === w.c) return 'dup';
     if (w.alt !== null && ahead(c, w.alt)) w.altN++;
-    else if (c !== w.alt) w.altN = 1;
+    else if (c !== w.alt) { w.altN = 1; w.from = now; }
     w.alt = c;
-    if (w.altN < w.need) return 'old';
+    if (w.altN < w.need || (strict && now - w.from < RELEARN_MS)) return 'old';
     if (strict) w.need *= RELEARN_MORE;
     w.c = c;
+    w.at = now;
     w.alt = null;
     return 'new';
 }
@@ -613,5 +626,5 @@ class DrivingView030 {
     }
 }
 module.exports = { DrivingView030, IFACE, EVENT, FIELD, Clock, stampOf, objectId, street, laneLayerVisible, arrowDisplay,
-    algState, laneChange, swaChange, emergency, lcwSide, hooStyle, keepLane, decoder, sequence, ahead, after, COUNTER_MOD, MOTORWAY, RAMP,
+    algState, laneChange, swaChange, emergency, lcwSide, hooStyle, keepLane, decoder, sequence, trusted, ahead, soon, COUNTER_MOD, MOTORWAY, RAMP,
     TIMED_MS, LATE_MS, FIELD_MS, COUNTER_STEP, SEQ_GAP_MS, COUNTER_RELEARN, STREET_MS, STREET_MIN_MS, WARN_HOLD_MS, LOG_LIMIT, RATE_SAMPLES, SILENT_MS };

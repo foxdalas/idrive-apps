@@ -2,8 +2,9 @@
  * Copyright (C) 2026 Robert Nisipeanu */
 /* What the upload looked like second by second, for the log (README.md
  * "Upload budget"): the bytes the layers wrote, their budget holds, the
- * average time from a frame's offer to its flush, and the deepest TCP send
- * queue among the head unit's connections with the peer it goes to. On a
+ * average time from a frame's offer to its flush, and the send queue of the
+ * TCP connection the writes go over with its peer (while that connection is
+ * not known, the deepest among the head unit's). On a
  * removal, and when the display service goes away with a target shown, the
  * last kSeconds go to the log in one line; once a minute, a summary. With
  * them, the TCP connection the writes go over (link_probe.h), read every
@@ -41,7 +42,8 @@ public:
         uint64_t kb = 0;          /* written */
         uint64_t holds = 0;       /* budget holds */
         int64_t flush_ms = -1;    /* offer to flush on average; -1: no frame */
-        int64_t queue_kb = -1;    /* the deepest send queue; -1: not read */
+        int64_t queue_kb = -1;    /* the writes' connection's send queue, or, while that
+                                   * is not known, the deepest of all; -1: not read */
         std::string peer;
         /* The connection's reads, -1: none */
         int64_t low_kb = -1;       /* its queue at the lowest */

@@ -107,6 +107,53 @@ shown it can be covered too; the app's own call card then shows the call
 setting to give way to all BMW HUD content as before. The setting needs
 Cluster renderer with `over_stock` support; an older renderer ignores it.
 
+## Speed row (experimental)
+
+The G65's dock row: the speed with its unit, the set speed with its
+function's icon and the speed limit, in the G65's place, size, faces and
+colours. Off by default; it is on the classic list only (About → Classic
+list). **Do not rely on it.** No car has shown yet that it sends an app
+these numbers, and KOMBI draws its own speed right below, which stays: the
+row covers nothing and has nothing to do with the test below.
+
+The row is in x 180-520, y 236-286 of the 800 x 480 slot and KOMBI's speed
+starts at y 286. It shows only beside what the HUD draws anyway (a turn, a
+road, the position), never asks for the HUD itself, and goes with a BMW
+warning like everything else.
+
+| What | From | Shows only if |
+| --- | --- | --- |
+| Speed, unit | StatusDisplayXADAndSpeed `statusDisplaySpeed` | the unit is km/h or mph, the value is one, and the message counter moved within 0.6 s |
+| Set speed, icon | TrafficSignDisplayControl `displayDriverAssistanceLongitudinal` | the same within 1 s; the car says it shows one; it is certainly ACC or the speed limiter; no takeover is asked for; its unit flag agrees with the speed's unit |
+| Limit | TrafficSignDisplayControl `displaySpeedLimitAndNoPassingRestriction` | a plain European sign, no condition (rain, time, exit, trailer), sure, in the speed's unit; the same service's counter moved within 1 s |
+
+Anything else is an empty place, at once: missing, old, invalid, unknown or
+contradicting. The numbers need Cluster renderer's 3D lease, so they are
+gone within 0.5 s if the app itself stops, and nothing read after a stall of
+the app counts for 0.3 s. The app only subscribes to these fields; it reads
+or sets nothing else there. DisplayDataServer2 has the same numbers but
+nothing to tell an old one by, so it is not used.
+
+`displaySpeedLimit` may be the limit or an index of 5 km/h steps, where 20
+means 100. A value that is no multiple of five proves the index, and the
+app then shows no limit until it is started again; values below 30 count
+only once one of 30 or more has been seen.
+
+The status line says what is missing (`Speed row: limit no signal`), and the
+HUD log has `dockrow` events with the same. Neither ever holds a speed.
+
+Motion is the G65's and runs in the renderer: ACC fades in over 599 ms after
+467 ms and its gauge sweeps after 633 ms; a new set speed nudges 6 px up or
+down in 50 ms and returns in 300 ms, or shrinks to 0.9 and back when the
+limit assistant set it; the block and the sign fade out in 500 ms when the
+car says they are over. Different from the G65: which of these a change is
+comes from the number, as 030 does not say; cruise control without distance
+control and hill descent show nothing, as 030 does not name them clearly;
+no "LIMIT", repeal, error or US signs; and the row does not show without
+anything else on the HUD.
+
+The faces and icons are in `hud/dock030.bin`, baked by `tools/bake-dock.py`.
+
 ## Hide BMW speed (test)
 
 A test, not a feature. The setting is off whenever the app starts and is
@@ -366,9 +413,8 @@ Notes on what each can and cannot tell:
   source that sends more than 40 frames in a minute is unsubscribed for
   the rest of the recording (the binding decodes each whole frame, up to
   10000 values on MapApiLinksSD), which shows as subscription 6.
-- **Type 7.** Recorded only. `SpeedLimit030.current()` gives a limit for
-  a later version to draw (invalidFlag 0, a unit of km/h or mph, a value
-  of 1 to 254), and nothing calls it. Which raw values mean "no limit" is
+- **Type 7.** Recorded only. The Speed row reads the same field by its own,
+  stricter rules (`dockdata030.js`), whether or not this records. Which raw values mean "no limit" is
   not established.
 
 The recorder sends one record every 150 ms at the soonest, counts and
@@ -779,11 +825,14 @@ These counts do not measure optically visible changes or distinct cars.
 | `road reduced`, `road hidden` | BMW requested reduced display or withdrawal; on a route the generic lane follows a reduced one |
 | `route calculating`, `route ready` | The route card stands in for the first turn, and has gone |
 | `road warning` | A highlighted warning, lane warning or takeover request stopped the schematic |
+| `dockrow on`, `off`, `built`, `shown` | The Speed row was switched, made, and confirmed by the renderer |
+| `dockrow no-speed`, `no-cruise`, `no-limit` | That number is missing, old, invalid or unclear; never which number |
+| `dockrow lapsed`, `refused`, `error` | The row was taken down: the 3D lease ran out, the renderer refused a part, or it failed |
 | `renderer disconnected` | All app layers need a new connection and fresh decision |
 
 KOMBI owns the base HUD. The app can request the ordinary popup slot
-`0x323`. Vehicle speed, speed limit signs and factory alerts stay in
-BMW's scene. A reported grant of `0x01000400` in `0x323` cannot establish
+`0x323`. BMW's speed, speed limit signs and factory alerts stay in
+BMW's scene, also with the Speed row on. A reported grant of `0x01000400` in `0x323` cannot establish
 what was legible on the windshield. Full example scenes are available in
 the desktop gallery only and have no display connection.
 
@@ -1095,6 +1144,8 @@ node test/comparison.js
 node test/fit030.js
 node test/boot.js
 node test/hud_log.js
+node test/dockdata.js
+node test/dockrow.js
 node test/controller.js
 node test/ui.js
 node test/settings_model.js
@@ -1113,7 +1164,8 @@ node tools/settings-motion.js
 mgu-render (`test/settings_fake.js`) and a host rasteriser for its draw
 list (`test/settings_raster.js`) into `docs/media/settings`.
 `tools/bake-settings-faces.py` bakes its larger faces from the donor
-set's BMW TN UI Medium.
+set's BMW TN UI Medium. `tools/bake-dock.py <fonts> <svg> <out>` bakes the
+speed row's digits, units and icons.
 
 Open `index.html` in the output directory for the gallery. `motion.html`
 compares the adapted placement with reconstructed reference geometry

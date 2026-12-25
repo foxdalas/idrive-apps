@@ -9574,5 +9574,28 @@
     ]
    }
   }
+ },
+ "de.bmw.dass.driverassistanceapplications.StatusDisplayXADAndSpeed": {
+  "instances": [
+   "1"
+  ],
+  "members": {
+   "statusDisplaySpeed": {
+    "get": false,
+    "notify": true,
+    "id": 32769,
+    "groups": [
+     1
+    ]
+   },
+   "statusDisplayXAD": {
+    "get": false,
+    "notify": true,
+    "id": 32770,
+    "groups": [
+     1
+    ]
+   }
+  }
  }
 }

@@ -68,6 +68,33 @@ const WARN_HOLD_MS = 2000;
 // the new sequence with none of the old one between them.
 const COUNTER_MOD = 65536, COUNTER_STEP = 256, SEQ_GAP_MS = 1000, COUNTER_RELEARN = 3;
 const ahead = (c, base) => { const d = (c - base + COUNTER_MOD) % COUNTER_MOD; return d >= 1 && d <= COUNTER_STEP; };
+// The E2E counter watermark of a field, in counters[kind]: 'new', 'dup',
+// 'old' or 'learn' (not yet trusted).
+function sequence(counters, kind, c, now) {
+    const w = counters[kind];
+    if (!w || now < w.seen || now - w.seen >= SEQ_GAP_MS) {
+        counters[kind] = { c, seen: now, trusted: false, alt: null, altN: 0 };
+        return 'learn';
+    }
+    w.seen = now;
+    if (ahead(c, w.c)) {
+        w.c = c;
+        w.alt = null;
+        w.trusted = true;
+        return 'new';
+    }
+    if (c === w.c) return 'dup';
+    // Untrusted: a lower counter replaces the candidate (the first may
+    // have been a late packet, or the provider restarted).
+    if (!w.trusted) { w.c = c; return 'learn'; }
+    if (w.alt !== null && ahead(c, w.alt)) w.altN++;
+    else if (c !== w.alt) w.altN = 1;
+    w.alt = c;
+    if (w.altN < COUNTER_RELEARN) return 'old';
+    w.c = c;
+    w.alt = null;
+    return 'new';
+}
 const LOG_LIMIT = 8, SILENT_MS = 10000, RATE_SAMPLES = 20;
 // roadSegmentUpdate is large (50 lane segments of 100 vertices): the
 // binding decodes all of it for the few fields read here. The street type
@@ -423,33 +450,7 @@ class DrivingView030 {
         } else if (decoded.warning === false && this.warnUntil[kind] &&
             ahead(decoded.counter, this.warnCounter[kind])) this.warnUntil[kind] = 0;
     }
-    // The E2E counter watermark of a field: 'new', 'dup', 'old' or 'learn'
-    // (not yet trusted).
-    _sequence(kind, c, now) {
-        const w = this.counters[kind];
-        if (!w || now < w.seen || now - w.seen >= SEQ_GAP_MS) {
-            this.counters[kind] = { c, seen: now, trusted: false, alt: null, altN: 0 };
-            return 'learn';
-        }
-        w.seen = now;
-        if (ahead(c, w.c)) {
-            w.c = c;
-            w.alt = null;
-            w.trusted = true;
-            return 'new';
-        }
-        if (c === w.c) return 'dup';
-        // Untrusted: a lower counter replaces the candidate (the first may
-        // have been a late packet, or the provider restarted).
-        if (!w.trusted) { w.c = c; return 'learn'; }
-        if (w.alt !== null && ahead(c, w.alt)) w.altN++;
-        else if (c !== w.alt) w.altN = 1;
-        w.alt = c;
-        if (w.altN < COUNTER_RELEARN) return 'old';
-        w.c = c;
-        w.alt = null;
-        return 'new';
-    }
+    _sequence(kind, c, now) { return sequence(this.counters, kind, c, now); }
     _lateral(v) {
         if (!v || typeof v !== 'object') return null;
         const l = v.lsaFunctionStates || {}, s = v.swaFunctionStates || {}, a = v.algFunctionStates || {};
@@ -591,5 +592,5 @@ class DrivingView030 {
     }
 }
 module.exports = { DrivingView030, IFACE, EVENT, FIELD, Clock, stampOf, objectId, street, laneLayerVisible, arrowDisplay,
-    algState, laneChange, swaChange, emergency, lcwSide, hooStyle, keepLane, decoder, MOTORWAY, RAMP,
+    algState, laneChange, swaChange, emergency, lcwSide, hooStyle, keepLane, decoder, sequence, COUNTER_MOD, MOTORWAY, RAMP,
     TIMED_MS, LATE_MS, FIELD_MS, COUNTER_STEP, SEQ_GAP_MS, COUNTER_RELEARN, STREET_MS, STREET_MIN_MS, WARN_HOLD_MS, LOG_LIMIT, RATE_SAMPLES, SILENT_MS };

@@ -237,7 +237,7 @@ const sent = (c) => c.ops.map((e) => JSON.stringify([e.o, e.bin, e.b]));
         if (stage === 'part way') r.partWay();
         if (stage === 'built') { r.all(); r.d.frame(base, 0); assert(r.d.built); }
         const n = r.c.ops.length;
-        Projection.prototype.stop.call({ drive3d: r.d, sources: { stop }, calls: { stop }, adas: { stop }, pictures: new Map(),
+        Projection.prototype.stop.call({ drive3d: r.d, dockRow: { disconnected: stop }, sources: { stop }, calls: { stop }, adas: { stop }, pictures: new Map(),
             client: { close() { r.c.sock = null; r.c.send = r.c.sendBinary = () => false; } }, ctx: { spec: { id: 'probe' } } });
         r.all();
         assert.strictEqual(r.c.ops.length, n, stage);

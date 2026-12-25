@@ -144,7 +144,7 @@ async function run(root) {
     await until(() => ctx.settings.get('overStock') === false, 'yield to BMW HUD content again');
     assert.strictEqual(saved.projection, false);
     assert.strictEqual(saved.navDirections, 'near');
-    assert.strictEqual(Object.keys(saved).length, 17);
+    assert.strictEqual(Object.keys(saved).length, 18);
     controls.MAIN.emit('visible', { visible: false });
     controls.SET_PROJECTION.last = controls.SET_NAVDIRECTIONS.last = null;
     controls.MAIN.emit('visible', { visible: true });

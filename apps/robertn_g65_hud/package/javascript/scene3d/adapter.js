@@ -194,8 +194,10 @@ const moves = (keys) => Math.round(keys[keys.length - 1][0]) > Math.round(keys[0
 const fmt = (v) => (Number.isInteger(v) ? String(v) : String(Math.fround(v)));
 
 class Adapter {
-    constructor(client, log) {
+    // owner: whose objects these are, for the client's events (sceneRef).
+    constructor(client, log, owner) {
         this.client = client;
+        this.owner = owner;
         this.log = log || { info() {}, warn() {} };
         this.reset();
     }
@@ -249,7 +251,7 @@ class Adapter {
     }
 
     _ref(kind) {
-        const ref = this.dry ? ++this.dryRef : this.client.sceneRef();
+        const ref = this.dry ? ++this.dryRef : this.client.sceneRef(this.owner);
         this.refs[kind].push(ref);
         return ref;
     }

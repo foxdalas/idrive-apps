@@ -151,6 +151,13 @@
       "transient": true
     },
     {
+      "key": "dockRow",
+      "type": "bool",
+      "default": false,
+      "label": "Speed row (experimental)",
+      "developer": true
+    },
+    {
       "key": "overStock",
       "type": "bool",
       "default": true,

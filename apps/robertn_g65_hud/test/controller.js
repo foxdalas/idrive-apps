@@ -33,7 +33,7 @@ async function run() {
     assert.strictEqual(s.get('engineData'), undefined);
     s.set('projection', true);
     const saved = JSON.parse(fs.readFileSync(file));
-    assert.strictEqual(Object.keys(saved).length, 17);
+    assert.strictEqual(Object.keys(saved).length, 18);
     assert.strictEqual(s.get('overStock'), true, 'stand over BMW HUD content by default');
     assert.strictEqual(s.get('calls'), true, 'calls on the HUD by default');
     // New lane and ACC elements start on; the uncalibrated lane marker starts off.

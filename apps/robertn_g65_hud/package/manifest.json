@@ -222,9 +222,16 @@
         "linksFrame"
       ]
     },
+    "de.bmw.dass.driverassistanceapplications.StatusDisplayXADAndSpeed": {
+      "instances": "1",
+      "attributes": {
+        "statusDisplaySpeed": "s"
+      }
+    },
     "de.bmw.dass.driverassistanceapplications.TrafficSignDisplayControl": {
       "instances": "1",
       "attributes": {
+        "displayDriverAssistanceLongitudinal": "s",
         "displaySpeedLimitAndNoPassingRestriction": "s"
       }
     },

@@ -443,8 +443,7 @@ class MapCurvature {
     }
 }
 // 7. The speed limit the car's own sign recognition shows the driver.
-// Recorded only: current() is here for a later version to draw, and
-// nothing calls it yet. Which values mean "none" is not established:
+// Recorded only; the speed row reads the field itself (dockdata030.js). Which values mean "none" is not established:
 // until a drive shows it, only invalidFlag 0, a unit of km/h or mph and
 // 1 to 254 count as a limit.
 class SpeedLimit030 {

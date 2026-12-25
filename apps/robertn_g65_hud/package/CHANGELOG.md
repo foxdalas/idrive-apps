@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+New and off by default: **Speed row (experimental)**, on the classic
+settings list. It draws the G65's dock row: your speed, the speed you set
+for cruise control with its icon, and the speed limit, with the G65's
+animations. It stands right above BMW's own speed, which stays, so trust
+that one. Whether a car sends an app these numbers is not known yet. What is
+missing, old or unclear is left out at once, and the status line says what
+that is. Not yet tested on a car.
+
 The 3D road view now draws the painted lane lines, as the G65 does:
 dashed, solid and double lines, kerbs and road edges. Dashes come towards
 the car as it drives. The car's camera had reported the lines all along;

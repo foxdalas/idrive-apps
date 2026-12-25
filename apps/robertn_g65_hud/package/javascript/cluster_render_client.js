@@ -134,7 +134,9 @@ class ClusterRender extends EventEmitter {
         this.layers.clear();
         // The scene's refs, and their parts' instances and drawn state as
         // the service holds it (part_set), by ref.
+        // owners: the refs of something else than the scene, by its name.
         this.tracked = new Set();
+        this.owners = new Map();
         this.sceneParts = new Map();
         this.partSeq = 0;
         // The 3D lease in ms (0: the service has none), and the epoch of a
@@ -211,12 +213,13 @@ class ClusterRender extends EventEmitter {
                 this.expiredEpoch = ev.epoch;
                 this.emit('scene_expired', ev.epoch);
             } else if (ev && this.tracked.has(ev.ref)) {
-                if (ev.ev === 'layer') this.emit('scene_layer', ev.ref, ev.state, ev.reason);
+                const owner = this.owners.get(ev.ref) || 'scene';
+                if (ev.ev === 'layer') this.emit(owner + '_layer', ev.ref, ev.state, ev.reason);
                 else if (ev.ev === 'error') {
                     if (ev.op === 'part_set') this._partSetRefused(ev);
                     // Refused only because the lease lapsed: the scene is
                     // made again once it is answered, not a failure.
-                    if (!LAPSED.test(ev.reason || '')) this.emit('scene_refused', ev.op, ev.ref, ev.reason);
+                    if (!LAPSED.test(ev.reason || '')) this.emit(owner + '_refused', ev.op, ev.ref, ev.reason);
                 }
             } else if (ev && this.layers.has(ev.ref)) {
                 if (ev.ev === 'layer') this.emit('layer', ev.ref, ev.state, ev.reason);
@@ -282,16 +285,19 @@ class ClusterRender extends EventEmitter {
         return true;
     }
     // The 3D scene's own objects: a ref from the shared counter whose
-    // events come back as scene_layer and scene_refused.
-    sceneRef() {
+    // events come back as scene_layer and scene_refused, or with another
+    // owner's name in place of scene, so one's refusal is not the other's.
+    sceneRef(owner) {
         const ref = this.nextRef++;
         this.tracked.add(ref);
+        if (owner) this.owners.set(ref, owner);
         this.sceneParts.set(ref, new Map());
         return ref;
     }
     // A scene object dropped: its events are not ours any more.
     retire(ref) {
         this.tracked.delete(ref);
+        this.owners.delete(ref);
         this.sceneParts.delete(ref);
     }
     // The lease renewal: a timer, not per frame, running while connected

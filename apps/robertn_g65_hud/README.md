@@ -111,12 +111,14 @@ Cluster renderer with `over_stock` support; an older renderer ignores it.
 
 A test, not a feature. The setting is off whenever the app starts and is
 never saved. It fails closed: the box needs positive evidence that the
-car stands, both a fresh Road view ego speed (an accepted sample that
-arrived less than 300 ms ago and whose own source time is less than
-300 ms old, so a sample delivered late never counts; valid, not
-negative, below 0.3 m/s) and the car's own
-confirmed driving direction "standing" (`chassis.SpeedAcceleration`
-`drivingDirection`, read only while the test is on), and our turn
+car stands: the car's own confirmed driving direction "standing", and a
+standstill speed. That is either a fresh Road view ego speed (an accepted
+sample that arrived less than 300 ms ago and whose own source time is
+less than 300 ms old, so a sample delivered late never counts; valid, not
+negative, below 0.3 m/s) or, as BMW reduces Road view just when the car
+crawls or stands, the car's own flag "near standstill", less than 1 s old
+(`chassis.SpeedAcceleration` `drivingDirection` and `vehicleSpeed`, read
+only while the test is on), and our turn
 actually visible (not held, not waiting for its grant). Unknown, stale,
 invalid or negative speed, or any other direction, means no box. While
 all of that holds, the app draws an opaque black box over the place where KOMBI draws its own speed
@@ -130,6 +132,12 @@ is allowed, at least every 100 ms; the renderer removes the box at once
 when that stops, or after 500 ms without it, and lets nothing else draw
 in its rectangle. The log has the setting going on and off,
 each time the box is shown or hidden and why (`speed test: ...`).
+The exported HUD log has the same as `cover` events (`cover allowed` is
+the app's decision, `cover shown` the renderer's report), and the status line
+on the settings page says it while the test is on. Up to 0.6.5 neither
+did, and the box needed the Road view speed, so on the drive of 25 Dec
+2026 it can hardly have appeared: below 10 km/h Road view was missing for
+113 of 137 s.
 
 On the HUD black adds no light, so the box shows nothing by itself. Look
 at the windshield while it is on; there are three outcomes:

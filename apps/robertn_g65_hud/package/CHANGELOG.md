@@ -18,6 +18,13 @@ the drive of 25 Dec 2026. That recording does not hold the kind of line,
 so whether the car reports it is not known yet: without it the lane stays
 unpainted. The road recording now includes it. Not yet tested on a car.
 
+**Hide BMW speed (test)** can now show its box when the car stands. It
+relied on the road view for the car's speed, and BMW withholds that view
+when the car crawls or stands. It now also uses the car's own standstill
+signal. The status line says why the box is or is not shown, and so does
+the HUD log. It is still only a test: it goes off when the car moves. Not
+yet tested on a car.
+
 The road no longer disappears for long stretches on a route. BMW withholds
 its road view when it is not sure of the lane, for 31 % of the drive of
 25 Dec 2026. As the G65 does without road geometry, the HUD then shows a

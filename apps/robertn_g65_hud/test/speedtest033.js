@@ -97,7 +97,7 @@ const { scene } = require('./events030');
         ['standing', 'standing', 'moving', 'moving', 'moving', null, null, null, null]);
 }
 const manifest = require('../package/manifest.json');
-assert.deepStrictEqual(manifest.proxies['de.bmw.chassis.SpeedAcceleration'], { instances: '1', attributes: { drivingDirection: 'rs' } });
+assert.deepStrictEqual(manifest.proxies['de.bmw.chassis.SpeedAcceleration'], { instances: '1', attributes: { drivingDirection: 'rs', vehicleSpeed: 'rs' } });
 
 // The gating, end to end.
 (async () => {
@@ -184,6 +184,44 @@ assert.deepStrictEqual(manifest.proxies['de.bmw.chassis.SpeedAcceleration'], { i
     h.tick(); await flush(); await flush();
     dir(0); speed = .2; h.tick(); h.tick();
     assert(cover(), 'creeping below 0.3 m/s with the car confirming standstill');
+    // BMW reduces its road view when the car crawls or stands, and the
+    // view's speed goes with it: the car's own standstill flag does then.
+    {
+        const near = (s) => h.ctx.emit('vehicleSpeed', { statusSpeedVehicleNearStandstill: s }, 'SpeedAcceleration');
+        h.hud.sources.now = () => h.clock.now;
+        const events = [];
+        h.hud.log.event = (e) => events.push(e);
+        speed = null;
+        h.tick(); h.tick();
+        assert(!cover(), 'no road view, no word from the car: no box');
+        assert.strictEqual(h.hud.statusText(), 'Speed test: no fresh standstill speed', 'the page says why');
+        near('FAHRZEUG_IM_STILLSTANDSNAHEN_BEREICH');
+        h.tick(); h.tick();
+        assert(cover(), 'the car says it stands');
+        assert.strictEqual(h.hud.statusText(), 'Speed test: shown');
+        h.tick(1001);
+        assert(!cover(), 'a second without a repeat: unknown');
+        near(12); h.tick(); h.tick();
+        assert(cover());
+        near(15); h.tick();
+        assert(!cover(), 'an invalid flag is no standstill');
+        near(12); h.tick(); h.tick();
+        assert(cover());
+        near(13);
+        assert(!cover(), 'not near a standstill any more: gone with the signal');
+        await flush();
+        assert.strictEqual(h.ctx.settings.get('hideSpeedTest'), false);
+        assert.deepStrictEqual(events.filter((e) => /^cover\.(allowed|no-)/.test(e)).slice(0, 5),
+            ['cover.no-speed', 'cover.allowed', 'cover.no-speed', 'cover.allowed', 'cover.no-speed']);
+        assert(events.includes('cover.moving') && events.includes('cover.shown') && events.includes('cover.removed'));
+        const { valid } = require('../package/javascript/hud_log');
+        if (valid) for (const e of events) assert(valid(e), e + ' reaches the exported log');
+        h.tick();
+        h.ctx.settings.set('hideSpeedTest', true);
+        h.tick(); await flush(); await flush();
+        speed = 0; dir(0); h.tick(); h.tick();
+        assert(cover());
+    }
     // Off by hand, logged; the watch closes.
     lines.length = 0;
     h.ctx.settings.set('hideSpeedTest', false);

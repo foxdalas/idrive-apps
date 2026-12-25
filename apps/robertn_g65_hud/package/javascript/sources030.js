@@ -49,6 +49,14 @@ function direction(v) {
     if (n === 1 || n === 2 || n === 3) return 'moving';
     return null;
 }
+// The car's own word on a standstill (VehicleSpeed), whatever its speed's
+// unit: near one, not near one, or unknown.
+const NEAR = { FAHRZEUG_IM_STILLSTANDSNAHEN_BEREICH: 12, FAHRZEUG_NICHT_IM_STILLSTANDSNAHEN_BEREICH: 13 };
+function nearStandstill(v) {
+    const s = v && v.statusSpeedVehicleNearStandstill, n = typeof s === 'string' ? NEAR[s] : s;
+    return n === 12 ? 'standing' : n === 13 ? 'moving' : null;
+}
+const NEAR_FRESH_MS = 1000;
 class Sources030 {
     constructor(ctx, changed, clock) {
         this.ctx = ctx;
@@ -60,6 +68,8 @@ class Sources030 {
         this.mode = 'waiting-hud';
         this.fixed = null;
         this.brake = this.emergency = null;
+        this.near = null;
+        this.nearAt = -Infinity;
         this.stopped = false;
         this.subs = [];
     }
@@ -99,7 +109,7 @@ class Sources030 {
     // Everything block() and positionReady() depend on.
     signature() {
         return this.mode + '|' + this.brake + '|' + this.emergency + '|' + this.vehicle.hold() + '|' + this.positionReady() +
-            '|' + this.direction;
+            '|' + this.direction + '|' + this.near;
     }
     positionReady() {
         const age = this.now() - this.fixed;
@@ -211,18 +221,26 @@ class Sources030 {
         this.street();
     }
     // chassis.SpeedAcceleration drivingDirection, watched only while a
-    // speed-cover test wants it: the car's own confirmed standstill.
+    // speed-cover test wants it: the car's own confirmed standstill. With
+    // it vehicleSpeed, as BMW reduces the road view, and its speed with
+    // it, just when the car crawls or stands.
     standstill(enabled) {
         if (enabled === !!this.unwatchDirection) return;
-        this.direction = null;
+        this.direction = this.near = null;
         if (enabled) {
             this.unwatchDirection = this.watch('de.bmw.chassis.SpeedAcceleration', '1', {
-                drivingDirection: (v) => { this.direction = direction(v && v.drivingDirectionConfirmed); }
-            }, () => { this.direction = null; });
+                drivingDirection: (v) => { this.direction = direction(v && v.drivingDirectionConfirmed); },
+                vehicleSpeed: (v) => { this.near = nearStandstill(v); this.nearAt = this.now(); }
+            }, () => { this.direction = this.near = null; });
         } else {
             this.unwatchDirection();
             this.unwatchDirection = null;
         }
+    }
+    // 'standing', 'moving' or null: vehicleSpeed's last word, while fresh.
+    rest() {
+        const age = this.now() - this.nearAt;
+        return this.near && age >= 0 && age < NEAR_FRESH_MS ? this.near : null;
     }
     // up: optional, called when the provider becomes available. reset gets
     // 'error' for a failed subscription, 'down' when the provider goes.

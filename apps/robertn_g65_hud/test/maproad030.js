@@ -20,15 +20,15 @@ const LAT = 100 / 111320, LON = 100 / (111320 * Math.cos((10 + LAT) * Math.PI / 
 const CORNER = [[20, 10], [20, 10 + LAT], [20 + LON, 10 + LAT]].map(([longitude, latitude]) => ({ coordinatesValid: true, heightValid: false, longitude, latitude, height: 0 }));
 const link = (id) => ({ tileDescriptor: { productId: 7, tileId: 543210987, updateRegionId: 3 }, linkId: id });
 const path = (id, n) => ({ mainPathLinks: Array.from({ length: n }, (_, i) => ({ linkDescriptor: link(id + i), nextLinks: [{}, {}], isPositiveDirection: i === 0, length: 120 })), sidePathLinks: [{}] });
-const reply = (map) => ({ LinkRequestError: 'NO_ERROR', linksAttributes: [{ linkDescriptor: link(1), attributeMap: map }] });
+const reply = (map, id) => ({ LinkRequestError: 'NO_ERROR', linksAttributes: [{ linkDescriptor: link(id), attributeMap: map }] });
 const shape = [{ scope: 'LINK_SCOPE', value: { coordinateListValue: CORNER } }];
 
 function world() {
-    const w = { now: 1000, route: 0, subs: [], calls: [], answer: () => Promise.resolve(reply({ 7: shape })) };
+    const w = { now: 1000, route: 0, subs: [], calls: [], answer: (asked) => Promise.resolve(reply({ 7: shape }, asked[0].linkDescriptor.linkId)) };
     w.offers = {};
     for (const k of ['link', 'path', 'position', 'ccp', 'lanes', 'sides']) w.offers[k] = new R.Offer();
     w.map = new M.MapRoad({ now: () => w.now, speed: () => 13.9, subs: () => w.subs, route: () => w.route,
-        call: (...a) => { w.calls.push(a); return w.answer(); } }, w.offers, R.subscription);
+        call: (...a) => { w.calls.push(a); return w.answer(a[2].linkFilter); } }, w.offers, R.subscription);
     w.up = (k) => { w.offers[k].up(); w.subs.push({ iface: M.IFACE[k], failed: [], error: null, got: {} }); };
     // Everything due within `ms`, decoded, as [name, values].
     w.run = (ms) => { const out = []; for (const end = w.now + ms; w.now < end; w.now += 50) { const r = w.map.next(w.now); if (r) { const d = read(r); out.push([d.name, d.values]); } } return out; };
@@ -95,6 +95,8 @@ function world() {
     w.route = 1;
     d = w.of(3000, 'lanes seen');
     assert.deepStrictEqual(d.map((x) => [x.route, x.arrivals]), [[0, 20], [1, 0]]);
+    w.map.lanes(five);
+    assert.deepStrictEqual(w.of(1500, 'lanes seen').map((x) => [x.route, x.arrivals, x.egoOdds]), [[1, 1, 500]]);
     // A probability that moves is no news; one that crosses a half is.
     five.laneLeft.lane_existence_probability = 0.3; w.map.lanes(five);
     assert.strictEqual(w.of(2000, 'lanes seen').length, 0);
@@ -106,6 +108,23 @@ function world() {
     for (let n = 0; n < M.RATE + 5; n++) w.map.lanes(five);
     assert.strictEqual(dropped, 1);
     assert.strictEqual(w.of(2000, 'lanes seen')[0].offer, 16);
+}
+// Each message counts under the route it arrived with, whenever it is
+// recorded; none is repeated under another route. ---------------------------
+for (const r of [0, 1]) {
+    const w = world(), road = (t) => w.map.currentLink({ valid: true, adasStreetType: t, functionalRoadClass: 2, link: link(t) });
+    const rows = (ms) => w.of(ms, 'current link').map((x) => [x.route, x.arrivals, x.streetType]);
+    w.route = r; w.up('link'); w.map.match({ status: 1 });
+    assert.deepStrictEqual(rows(2000), [[r, 0, -1]]);
+    w.route = 1 - r; road(6);
+    assert.deepStrictEqual(rows(9000), [[1 - r, 1, 6]], 'the first after the change');
+    // Both sides of a change between two records; the matching as it was.
+    road(7); w.route = r; w.map.match({ status: 2 }); road(8); road(8);
+    const two = w.of(3000, 'current link');
+    assert.deepStrictEqual(two.map((x) => [x.route, x.arrivals, x.streetType, x.match]), [[1 - r, 1, 7, 1], [r, 2, 8, 2]]);
+    // A route that comes and goes unrecorded, and then silence.
+    w.route = 3; road(9); w.route = r; road(10); w.route = 1 - r;
+    assert.deepStrictEqual(rows(3000), [[3, 1, 9], [r, 1, 10], [1 - r, 0, -1]], 'the last value is not the new route\'s');
 }
 // LaneInformation, LanePosition and its lines, CCP. -------------------------
 {
@@ -169,6 +188,31 @@ function world() {
         assert.deepStrictEqual([w.calls.length, w.calls[1][2].linkFilter.length], [2, 4]);
         w.map.mpp(path(102, 6)); w.run(3000); await settle();
         assert.strictEqual(w.calls.length, 2, 'not within 5 s');
+        // The links are told by their descriptor: an answer without the first,
+        // or in another order, measures the first and never its neighbour.
+        const many = (...a) => { const m = world(); m.map._shape({ LinkRequestError: 0, linksAttributes: a.map(([id, map]) => ({ linkDescriptor: link(id), attributeMap: map })) },
+            [{ linkDescriptor: link(1), isPositiveDirection: false }, { linkDescriptor: link(2), isPositiveDirection: true }], 7, 0, 1);
+            const x = m.of(200, 'map shape')[0]; return [x.links, x.points, x.usable, x.turn, x.forward]; };
+        const back = [{ value: { coordinateListValue: CORNER.slice().reverse() } }];
+        assert.deepStrictEqual(many([1, {}], [2, { 7: shape }]), [2, 3, 0, 0, 0]);
+        assert.deepStrictEqual(many([2, { 7: shape }], [1, { 7: back }]), [2, 6, 3, -900, 0]);
+        // The route the shape was asked under is the record's, however late it
+        // goes out; one that changed before the answer makes it unknown.
+        for (const [asked, answered, said] of [[1, 1, 1], [0, 0, 0], [1, 0, -1], [0, 1, -1]]) {
+            const m = world(); let give;
+            m.answer = (f) => new Promise((resolve) => { give = () => resolve(reply({ 7: shape }, f[0].linkDescriptor.linkId)); });
+            m.route = asked; m.map.mpp(path(1, 1)); m.run(50); await settle();
+            m.route = answered; give(); await settle(); m.route = 1 - asked;
+            const x = m.run(3000).filter((r) => r[0] === 'map shape')[0][1];
+            assert.deepStrictEqual([x.route, x.arrivals, x.usable], [said, 1, 3]);
+        }
+        // A path from before the change asks nothing under the new route.
+        {
+            const m = world(); m.up('path'); m.route = 1; m.map.mpp(path(1, 1)); m.route = 0; m.run(9000); await settle();
+            assert.strictEqual(m.calls.length, 0);
+            m.map.mpp(path(1, 1)); m.run(100); await settle();
+            assert.strictEqual(m.calls.length, 1);
+        }
         // No answer, a refusal, an answer of another kind.
         let answer; w.answer = () => new Promise((resolve) => { answer = resolve; });
         w.run(3000); await settle();
@@ -181,9 +225,9 @@ function world() {
         for (let i = 0; i < 6; i++) {
             w.answer = bad[i % 3];
             w.map.mpp(path(200 + i, 2)); w.run(100); await settle();
-            w.run(31000).filter((x) => x[0] === 'map shape').forEach((x) => errors.push(x[1].error));
+            w.run(31000).filter((x) => x[0] === 'map shape').forEach((x) => errors.push(x[1].error * 10 + x[1].arrivals));
         }
-        assert.deepStrictEqual(errors, [1000, 2, 1000], 'three failures in a row end it');
+        assert.deepStrictEqual(errors, [10000, 21, 10000], 'three failures in a row end it; only an answer counts as an arrival');
         // The first of them for the link that waited, 103.
         assert.strictEqual(w.calls.length, 3 + 3);
         // Closed: a late answer is dropped, nothing is asked.
@@ -226,8 +270,8 @@ function world() {
         g._failures();
         assert.strictEqual(blamed, 0);
         by('DAADataServer').up(); by('CurrentLinkInfo').up(); by('.Lanes').up();
-        by('CurrentLinkInfo').fields.currentLinkInfo({ valid: true, functionalRoadClass: 1, adasStreetType: 18 });
         by('Positioning').fields.currentLocation({ status: 2 });
+        by('CurrentLinkInfo').fields.currentLinkInfo({ valid: true, functionalRoadClass: 1, adasStreetType: 18 });
         by('.CCP').fields.rampFlag({ isRamp: false });
         const rows = [];
         for (let n = 0; n < 200; n++) { now += 50; const r = g.geo(); if (r) rows.push(r); }
@@ -239,7 +283,11 @@ function world() {
         assert.strictEqual(by('.Lanes').stopped, true);
         const sum = geoSummary(rows);
         assert.strictEqual(sum.malformed, 0);
-        assert.deepStrictEqual([sum.mapRoad[0].without, sum.mapRoad[0].routed, sum.mapRoad[0].last.slice(0, 3)], [1, 0, [1, 1, 18]]);
+        assert.deepStrictEqual([sum.mapRoad[0].without, sum.mapRoad[0].routed, sum.mapRoad[0].last.without.slice(0, 3)], [1, 0, [1, 1, 18]]);
+        assert.deepStrictEqual([sum.mapRoad[0].filled, sum.mapRoad[6].filled.without], [{ without: 1, routed: 0, unknown: 0 }, 1]);
+        // A shape found under a route is none found without one.
+        const s = geoSummary(['9,11,2,11,1,1,1,1,1390,0,20,1,1,1,9,3,3,200,900,1571,1', '9,11,2,11,1,0,0,1,1390,1000,350,1,0,0,-1,0,0,0,0,0,1', '9,11,1,11,1,2,0,1,1390,0,0,-1,0,-1,0']).mapRoad;
+        assert.deepStrictEqual([s[2].filled, s[2].without, s[2].routed, s[1].filled.without, s[1].without], [{ without: 0, routed: 1, unknown: 0 }, 0, 1, 0, 2]);
         g.close();
         assert.ok(watches.every((w) => w.stopped) && g.record.map.closed);
     }
@@ -250,7 +298,7 @@ function world() {
         const names = [], calls = [], handlers = {};
         const ctx = { log: { info() {}, warn() {} }, signals: {
             watch: (name, inst, hooks) => { names.push(name); handlers[name] = hooks; return Promise.resolve({ iface: name, failed: [], got: {}, error: null, proxy: { name }, shutdown() {} }); },
-            call: (p, method) => { calls.push([p.name, method]); return Promise.resolve(reply({ 7: shape })); } } };
+            call: (p, method) => { calls.push([p.name, method]); return Promise.resolve(reply({ 7: shape }, 5)); } } };
         const s = new Sources030(ctx, () => {}, () => now);
         s.route = () => 0;
         s.start();

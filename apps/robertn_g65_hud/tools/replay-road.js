@@ -85,10 +85,10 @@ function geoSummary(records) {
         users: { records: 0, available: 0, subscription: 0, arrivals: 0, most: 0, kinds: {}, byId: 0, ahead: 0, apart: 0, both: 0, scale: null,
             zero: null, r2: null },
         lights: { records: 0, available: 0, subscription: 0, arrivals: 0, known: 0, states: {} },
-        // Source 11, by which: arrivals without a route and with one, and the
-        // last record that had a value; shape: queries answered.
+        // Source 11, by which: arrivals without a route, with one and unknown;
+        // the records of these that said something, and the last of them.
         mapRoad: [14, 15, 21, 23, 24, 22, 20, 21].map((length) => ({ length, records: 0, available: 0, subscription: 0, got: 0, without: 0, routed: 0,
-            unknown: 0, filled: 0, last: null })) };
+            unknown: 0, filled: { without: 0, routed: 0, unknown: 0 }, last: { without: null, routed: null, unknown: null } })) };
     const beside = [0, 0, 0, 0, 0, 0], along = [0, 0, 0, 0, 0, 0];
     const both = (sums, x, y) => { [1, x, y, x * x, x * y, y * y].forEach((n, i) => { sums[i] += n; }); };
     let seq = null, step = null;
@@ -174,8 +174,12 @@ function geoSummary(records) {
             out.records++;
             out.types['9 map and lanes'] = (out.types['9 map and lanes'] || 0) + 1;
             m.records++; m.available = Math.floor(f[3] / 10); m.subscription = f[3] % 10; m.got = f[4];
-            m[f[6] === 0 ? 'without' : f[6] < 0 ? 'unknown' : 'routed'] += f[5];
-            if (f[2] === 2 ? f[9] === 0 && f[16] > 1 : own.some((x) => x >= 0)) { m.filled++; m.last = own; }
+            const when = f[6] === 0 ? 'without' : f[6] < 0 ? 'unknown' : 'routed';
+            m[when] += f[5];
+            // Did what arrived say anything: a road, a path, a shape, a lane.
+            const said = [own[0] === 1, own[0] > 0, own[0] === 0 && own[7] > 1, own[0] < 2 && [2, 4, 6].some((i) => own[i] >= 0 && own[i] < 255), own[3] > 0,
+                own[0] > 0, [1, 3, 4, 6, 8, 10].some((i) => own[i] >= 0), own[0] < 2 && [2, 4, 6, 8, 10].some((i) => own[i] >= 0 && own[i] < 255000)][f[2]];
+            if (f[5] > 0 && said) { m.filled[when]++; m.last[when] = own; }
             continue;
         }
         if (!t || f.length !== t[1].length + 1 || (f[0] === 3 && f[1] > 3) || (f[0] === 6 && f[1] > 1) ||

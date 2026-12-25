@@ -236,7 +236,16 @@ for (const k of [2, 3, 4, 7]) {
     r.d.settle();
     let v = r.run(700, [60]);
     assert.deepStrictEqual([v.speed.value, v.cruise, v.limit], [60, null, null], 'no word of the service yet');
-    v = r.run(200, [60], []);
+    let c = r.d.counters.cruise.c;
+    for (const bad of [(n) => ({ counter: n }), (n) => cruise(n, { invalidFlag: 1 }), (n) => cruise(n, { StatusSLA: 255 }),
+        (n) => cruise(n, {}, { driverTakeOverRequest: undefined }), () => null]) {
+        r.h.cruise(bad(++c));
+        assert.strictEqual(r.d.view().limit, null, 'not by a message that is not whole and valid');
+    }
+    r.h.cruise(cruise(++c));
+    assert.strictEqual(r.d.view().limit.value, 80);
+    r.d.settle();
+    v = r.run(700, [60], []);
     assert.deepStrictEqual([v.cruise.value, v.limit.value], [120, 80]);
 }
 // Codes for the developers, never a speed.

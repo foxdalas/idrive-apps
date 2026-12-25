@@ -196,7 +196,7 @@ class DockData030 {
         if (kind === 'cruise' && !(plain && (take === 'new' || take === 'dup'))) this.takeover.broken();
         if (take !== 'new') return;
         if (plain) this.takeover.release(v.counter, now);
-        if (kind === 'cruise') this.alive = now;
+        if (plain) this.alive = now;
         const d = kind === 'speed' ? speedOf(v) : cruiseOf(v);
         if (kind === 'speed') this._note(kind, [v.unitSpeed, typeof v.displayedValueSpeed, Number.isInteger(v.displayedValueSpeed), !!d]);
         else {
@@ -211,7 +211,7 @@ class DockData030 {
     warning() { return this.active && this.takeover.on; }
     // After a warning: nothing from before or during it, and what comes is
     // looked at for SETTLE_MS first. The sign may come only on a change, so
-    // it is kept, and counts again once its service is heard anew.
+    // it is kept, and counts again with the next whole, valid cruise message.
     settle() {
         for (const k of ['speed', 'cruise']) {
             this.values[k] = null;

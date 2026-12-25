@@ -117,6 +117,32 @@ for (const [a, f] of [['TAKE_OVER_REQUEST', 'NOT_FOLLOWING'], ['ACTIVE', 'TAKE_O
         say(x, t0 + 20000, 3, 0); x.clear('down');
         assert.strictEqual(x.takeover(), false, 'the source went away');
     }
+    // After such a restart the road goes by the new clock as well, and the
+    // next request is an ordinary one. A lane warning is not ended by it.
+    for (const lane of [false, true]) {
+        const x = make(), t0 = now + 100000;
+        const LANE = (o) => { o.egoVehicle.lsaState = { laneMarkingDisplayLeft: 4 }; };
+        say(x, t0, 3, 0);
+        let c = 0;
+        const next = (a, change) => { now += 50; c += 50; say(x, c, a, 0, change); };
+        for (let i = 0; i < T.CLEAR_RUN; ++i) { assert.strictEqual(x.takeover(), true); next(4, lane ? LANE : null); }
+        assert.strictEqual(x.takeover(), false);
+        assert.strictEqual(x.view(false), null, 'nothing from before');
+        assert.strictEqual(x.status, 'warning');
+        if (lane) {
+            say(x, c, 4, 0); say(x, c - 50, 4, 0);
+            assert.strictEqual(x.status, 'warning', 'the lane warning stands: a repeat or an older frame');
+        }
+        for (let i = 0; i < 40; ++i) next(4);
+        assert(x.view(false), 'the road is back');
+        next(3);
+        assert.strictEqual(x.takeover(), true);
+        assert.strictEqual(x.view(false), null);
+        next(4);
+        assert.strictEqual(x.takeover(), false, 'one newer word is enough again');
+        for (let i = 0; i < 40; ++i) next(4);
+        assert(x.view(false));
+    }
     // No word of ACC ends nothing, old or new, nor do old ones read at once.
     for (const [from, change, step] of [[50, SILENT, 50], [-60000, SILENT, 50], [-60000, null, 0]]) {
         const x = make(), t0 = now + 100000;

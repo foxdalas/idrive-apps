@@ -252,7 +252,13 @@ class Traffic030 {
         const request = takeoverOf(scene);
         if (request === true) this.asked.ask(this.mark);
         else if (request === null || said === null || frame.status === 'invalid') this.asked.broken();
-        else this.asked.release(said, now);
+        else if (this.asked.release(said, now)) {
+            // The source's clock started again. A warning still standing
+            // goes by the new one: the next newer valid frame without one
+            // ends it, as ever. The road finds its own way (a jump).
+            this.mark = said;
+            if (this.warned) this.warned.mark = said;
+        }
         // Noted before any freshness rule, and whether or not the frame has
         // a road to draw: motion counts however it came. It only ever
         // speaks against a standstill; one is granted elsewhere.

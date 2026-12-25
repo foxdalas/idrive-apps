@@ -34,17 +34,23 @@ class Takeover {
         this.on = true;
         this.broken();
     }
-    // A whole, valid message that says there is no request.
+    // A whole, valid message that says there is no request. True when it
+    // ended one by a long run from below: the source's marks start anew.
     release(mark, now) {
-        if (!this.on) return;
-        if (this.mark !== null && this.later(mark, this.mark)) return this.clear();
-        if (this.n && mark === this.last) return;
+        if (!this.on) return false;
+        if (this.mark !== null && this.later(mark, this.mark)) {
+            this.clear();
+            return false;
+        }
+        if (this.n && mark === this.last) return false;
         const goes = this.n && this.next(mark, this.last) && now >= this.at && now - this.at < RUN_GAP_MS;
         this.n = goes ? this.n + 1 : 1;
         if (!goes) this.from = now;
         this.last = mark;
         this.at = now;
-        if (this.n >= CLEAR_RUN && now - this.from >= RUN_MS) this.clear();
+        if (this.n < CLEAR_RUN || now - this.from < RUN_MS) return false;
+        this.clear();
+        return true;
     }
 }
 module.exports = { Takeover, CLEAR_RUN, RUN_MS };

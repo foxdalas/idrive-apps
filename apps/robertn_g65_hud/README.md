@@ -548,7 +548,8 @@ ego lane's lines and the next ones as the neighbouring lanes'. Dashed,
 dotted, solid, double lines, kerbs and road edges become the G65 markings
 of the same name; of a double line that may be crossed the dashed one is
 drawn on the ego's side. `scene3d/lines.js` takes a type once two messages
-agree and holds it for as many metres as the camera had seen the line. A
+agree and holds it for as many metres as the camera had seen the line; only
+messages that agree on that type again renew it. A
 line that jumps sideways by more than 1.5 m is another one (a lane
 change): both sides start again. A line nobody sees, or without a type,
 stays the G65 UNKNOWN boundary: the lane surface and its edge band, no

@@ -77,14 +77,37 @@ for (const v of [5, 7]) assert.deepStrictEqual(T(v), ['DOUBLE_LINE_SOLID_DASHED'
     step(null, 20); t = 0;
     while (step(null, null) === 'DASHED SOLID') t += 100;
     assert.ok(t >= 1600 && t <= 1900, 'held ' + t + ' ms');
-    // One message of another type changes nothing; two do. A type not said
-    // keeps the line that is still there.
+    // One message of another type changes nothing; two do.
     step(seen(D, S), 10); step(seen(D, S), 10);
     assert.strictEqual(step(seen(S, S), 10), 'DASHED SOLID');
     assert.strictEqual(step(seen(D, S), 10), 'DASHED SOLID');
     assert.strictEqual(step(seen(S, S), 10), 'DASHED SOLID');
     assert.strictEqual(step(seen(S, S), 10), 'SOLID SOLID');
-    for (let i = 0; i < 100; ++i) assert.strictEqual(step(seen({ type: null }, { type: null }), 10), 'SOLID SOLID');
+    // Neither a type not said nor one that changes every time renews what
+    // is held: it runs out with its 40 m, as if unseen.
+    for (const say of [() => ({ type: null }), (i) => (i % 2 ? D : S)]) {
+        h.reset(); step(seen(S, S), 10); step(seen(S, S), 10); t = 0;
+        while (step(seen(say(t / 100), say(t / 100)), 10) === 'SOLID SOLID') t += 100;
+        assert.ok(t >= 3800 && t <= 4000, 'held ' + t + ' ms');
+    }
+    // Two messages with a gap between them are no agreement.
+    h.reset(); step(seen(S, S), 10);
+    assert.strictEqual(step(seen(S, S), 10, 500), 'UNKNOWN UNKNOWN');
+    assert.strictEqual(step(seen(S, S), 10), 'SOLID SOLID');
+    // The app stood still for 10 s and the car did not: nothing is held.
+    // It did stand: all is.
+    step(null, 0);
+    assert.strictEqual(step(null, 0, 10000), 'SOLID SOLID');
+    assert.strictEqual(step(null, 5, 10000), 'UNKNOWN UNKNOWN');
+    // Nor after 10 s without a speed, the last one known 0.
+    step(seen(S, S), 0); step(seen(S, S), 0);
+    for (let i = 0; i < 100; ++i) step(null, null);
+    assert.strictEqual(step(null, 5), 'UNKNOWN UNKNOWN');
+    // Missed for a message, then 3.5 m further: another line.
+    h.reset(); step(seen(S, S), 10); step(seen(S, S), 10);
+    step(seen(null, S), 10);
+    assert.strictEqual(step(seen({ type: 'DASHED', y: 5.2 }, S), 10), 'UNKNOWN UNKNOWN');
+    h.reset(); step(seen(S, S), 10); step(seen(S, S), 10);
     // A lane change: the lines are others, nothing of the old ones stays.
     assert.strictEqual(step(seen({ type: 'DASHED', y: 3.4 }, { type: 'DASHED', y: -0.2 }), 10), 'UNKNOWN UNKNOWN');
     assert.strictEqual(step(seen({ type: 'DASHED', y: 3.4 }, { type: 'DASHED', y: -0.2 }), 10), 'DASHED DASHED');
@@ -150,6 +173,11 @@ const view = { width: 3.5, sign: 1, offset: 0, sides: [], cars: [] };
     scene.travel(0, now); assert.strictEqual(sent().filter((o) => o.op === 'animate').length, 0);
     for (let i = 0; i < 100; ++i) scene.travel(0, now += 50);
     assert.strictEqual(sent().length, 0);
+    // About to stand, the speed to and fro: no flood of starts and stops.
+    for (let i = 0; i < 20; ++i) scene.travel(i % 2 ? 0.29 : 0.31, now += 50);
+    assert.strictEqual(sent().length, 0);
+    for (let i = 0; i < 20; ++i) scene.travel(i % 2 ? 0 : 1, now += 50);
+    assert.ok(sent().filter((o) => o.op === 'animate').length <= 8);
 }
 
 // 7. The whole way: messages in, the marking in the scene's ops. ----------------
@@ -170,5 +198,13 @@ const view = { width: 3.5, sign: 1, offset: 0, sides: [], cars: [] };
     assert.ok(lines.some((m) => /^3D scene lines DASHED \| SOLID, seen at 1\.29 m \| -2\.2/.test(m)), lines.join('\n'));
     assert.deepStrictEqual(Array.from(new Set(d3.scene.state.road.markings.map((m) => m[9] % 100))).sort(), [road.MARK.Dashed, road.MARK.Solid]);
     assert.ok(c.ops.some((x) => x.o && x.o.op === 'animate' && x.o.ref === d3.scene.dashVal.ref), 'the dashes move');
+    // The same traffic sample on: the lines still run out, and come back.
+    const paint = () => Array.from(new Set(d3.scene.state.road.markings.map((m) => m[9] % 100))).sort().join();
+    const on = (l) => { now += 50; d3.frame({ active: true, on: true, road: view, stamp: 99, turn: null, metres: null, assist: null, geometry: null,
+        lines: l, speed: 15, bendRoad: true, routing: false, projected: false, final: null, warning: null }, now); };
+    for (let i = 0; i < 100; ++i) on(null);
+    assert.strictEqual(paint(), String(road.MARK.Unknown === undefined ? '' : road.MARK.Unknown));
+    for (let i = 0; i < 3; ++i) { const m = message(drive, [1, 2, 0, 255]); shapes.take(2, m, G.inspect(2, m)); on(shapes.lines()); }
+    assert.strictEqual(paint(), [road.MARK.Dashed, road.MARK.Solid].sort().join());
 }
 console.log('scene3d_lines ok');

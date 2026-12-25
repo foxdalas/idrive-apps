@@ -127,6 +127,8 @@ function guidance(turn, metres) {
 const RETRY_MS = 5000, ID_LINES = 12, BEND_LOG_MS = 10000, BEND_LINES = 40, LINE_LINES = 60;
 const CLEANUP_MS = 200, CLEANUP_TRIES = 3;
 
+const typesOf = (l) => [l.left, l.right, l.nextLeft, l.nextRight].join();
+
 class Drive3D {
     // later: runs a function on a later turn of the event loop. The scene
     // is then made a step a turn, and the app's timers run in between;
@@ -149,6 +151,7 @@ class Drive3D {
         this.bend = new RoadBend();
         this.lines = new LaneLines();
         this.lineKey = '';
+        this.roadLines = null;
         this.lineLines = 0;
         this.off = null;
         this.retryAt = 0;
@@ -340,6 +343,11 @@ class Drive3D {
         this.types = new SceneTypes();
         this.lastOut = null;
         this.reset();
+    }
+    // The road's rows and pose, with the lines' types it now shows.
+    _road(r, bend, lines, now) {
+        this.roadLines = typesOf(lines);
+        this.scene.dynamic(this.road.update(r, bend, lines), now);
     }
     // i: { active (the projection draws), road (Traffic030 view without
     // interpolation, or null), assist (drivingview030 view(), or null), stamp
@@ -541,7 +549,7 @@ class Drive3D {
             const move = this.bend.update(i.geometry || null, now);
             this._bendLog(i.geometry, draw, now);
             // The rows in short pieces before the first bend reaches them.
-            if (draw && this.bend.split && !this.road.split) sc.dynamic(this.road.update(r, this.bend, lines), now);
+            if (draw && this.bend.split && !this.road.split) this._road(r, this.bend, lines, now);
             if (draw && move) sc.bend(move.k, move.ms, now);
         }
         this.wanted = this.type !== 'EMPTY';
@@ -564,7 +572,7 @@ class Drive3D {
             this.sample = stamp;
             this.sampleDyn = this.type === 'DYNAMIC';
             this.cueKey = cueKey;
-            if (fresh && (this.type === 'DYNAMIC' || this.type === 'TRANSIENT')) sc.dynamic(this.road.update(r, draw ? this.bend : null, lines), now);
+            if (fresh && (this.type === 'DYNAMIC' || this.type === 'TRANSIENT')) this._road(r, draw ? this.bend : null, lines, now);
             const main = who[0];
             sc.carpet.update({ keepDistance: r && r.acc ? kd0 : 'OFF', lateral: lat, scene: this.type, mask,
                 target: main ? { x: main.x, egoLane: true } : null, stopLine: null, path: null, cut }, now);
@@ -573,6 +581,8 @@ class Drive3D {
             if (r) for (const g of ['lsa.nextLanes', 'lsa.cp60', 'alc.target']) gaps.hit(g);
             if (v && v.lcw && v.lcw.nonAcute) gaps.hit('lcw.nonAcute');
         }
+        // A line's type is taken or runs out between two samples as well.
+        if (r && this.type === 'DYNAMIC' && typesOf(lines) !== this.roadLines) this._road(r, draw ? this.bend : null, lines, now);
         // The icon: tint from the assistance, the bend warning (our formula).
         const w = i.warning === null || i.warning === undefined ? 0 : i.warning;
         if (i.warning !== null && i.warning !== undefined) gaps.hit('icon.warning');

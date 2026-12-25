@@ -16,8 +16,9 @@ const camera = require('./camera');
 const WSCALE = { DEFAULT: [0.8, 0.9], MANEUVER: [1, 1.4], PREVIEW: [0.8, 1.2], HIGHWAY: [0.8, 1.2] };
 // The dashes' motion (travel()): one animation's length, how long before its
 // end the next is sent, the change of speed (m/s) that sends one sooner, at
-// most every DASH_EVERY; standing below DASH_MIN.
-const DASH_MS = 20000, DASH_LEAD = 5000, DASH_STEP = 0.3, DASH_EVERY = 250, DASH_MIN = 0.3;
+// most every DASH_EVERY; standing below DASH_MIN, moving
+// again from DASH_START.
+const DASH_MS = 20000, DASH_LEAD = 5000, DASH_STEP = 0.3, DASH_EVERY = 250, DASH_MIN = 0.3, DASH_START = 0.5;
 const ROAD_LAYER_Z = { background: 100, lanes: 150, markings: 200, markingsFade: 201, highlight: 300, cover: 350, ramps: 500 };
 // Scene settings the G65 app writes once (Part C §5–6; donor
 // defaults.json AppSettingsModel: msaaMask, colorMask, screenMask).
@@ -331,15 +332,16 @@ class Scene3D {
     // towards the car at its speed (m/s). The renderer plays it: one
     // animation of DASH_MS, sent again when the speed has changed by
     // DASH_STEP or it is about to end. Without a dashed line painted, or
-    // standing, nothing moves and nothing is sent.
+    // standing, nothing moves and nothing is sent. A stop is sent at once,
+    // a start no sooner than DASH_EVERY after it.
     travel(speed, now) {
         if (!this.built) return;
         const d = this.dash, period = this.state.road && this.state.road.dashPeriod;
-        const v = period && Number.isFinite(speed) && speed > DASH_MIN ? speed : 0;
+        const v = period && Number.isFinite(speed) && speed > (d.speed ? DASH_MIN : DASH_START) ? speed : 0;
         const age = d.sent === null ? Infinity : now - d.sent;
         if (period === d.period && !(v && age >= DASH_MS - DASH_LEAD)) {
             if (v === d.speed) return;
-            if (v && d.speed && (Math.abs(v - d.speed) < DASH_STEP || age < DASH_EVERY)) return;
+            if (v && (age < DASH_EVERY || (d.speed && Math.abs(v - d.speed) < DASH_STEP))) return;
         }
         // Where the running animation is now; whole periods look the same.
         if (d.sent !== null) d.phase = (d.phase + d.rate * Math.min(Math.max(0, age), DASH_MS)) % 1;

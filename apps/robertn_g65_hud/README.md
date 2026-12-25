@@ -537,6 +537,23 @@ of lines recorded while moving, 205 of 237 pass the comparison above. Not
 verified: how it looks against the road from the driver's seat. The
 clothoid's lateral start point is not drawn: SichtAbsicht places the lanes.
 
+### The generic lane
+
+The G65 draws a generic lane where it has no road geometry: 3.5 m wide,
+straight, solid lines, fading into the distance (`DEGRADED_GEOMETRY`). On
+030 the only geometry is SichtAbsicht's, and BMW withholds it for long
+stretches: on the drive of 25 Dec 2026, 31 % of the time, up to 79 s at
+once. While a turn is shown and BMW reduces its view, or is not sure of
+the lane, the app now draws that generic lane instead of nothing, through
+the G65's own 700 ms transitions. It stays up to 3 s while the road is
+taken up again. No cars, no assistance state, no route ribbon and no
+moving dashes are drawn on it, since none of them is known.
+
+A BMW warning, also one inside a reduced view, a withdrawn view and a
+feed that stopped still empty the road at once. Without a turn it stays
+empty. On the G65 the road on a route comes from the map, bends included;
+030 gives the app no such map.
+
 ### The painted lines
 
 The G65 has each boundary's type from its map. Here it comes from the
@@ -722,6 +739,7 @@ fresh data, `jumps` counts clock resets, `late` counts delayed packets,
 between usable frames. A switch may include a class or lane change.
 `withdrawals`, `cautions` and `rejected` count changes to hidden or
 reduced display, warning, and invalid or mismatched geometry respectively.
+A reduced display that carries a warning counts as a warning.
 These counts do not measure optically visible changes or distinct cars.
 
 | Event | Interpretation |
@@ -732,7 +750,8 @@ These counts do not measure optically visible changes or distinct cars.
 | `turn shown`, `lanes shown` | The renderer reported this specific layer shown |
 | `road expired` | Moving road data stopped refreshing, so only the context expired |
 | `road stale`, `road timing` | The observation expired or the source clock changed |
-| `road reduced`, `road hidden` | BMW requested reduced display or withdrawal |
+| `road reduced`, `road hidden` | BMW requested reduced display or withdrawal; on a route the generic lane follows a reduced one |
+| `route calculating`, `route ready` | The route card stands in for the first turn, and has gone |
 | `road warning` | A highlighted warning, lane warning or takeover request stopped the schematic |
 | `renderer disconnected` | All app layers need a new connection and fresh decision |
 

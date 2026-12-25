@@ -199,6 +199,7 @@ class Drive3D {
         this.wanted = false;
         this.accepted = false;
         this.type = 'EMPTY';
+        this.generic = false;
         this.sample = null;
         this.sampleDyn = false;
         this.cueKey = null;
@@ -357,6 +358,7 @@ class Drive3D {
     // warning (0..100 or null), speed (m/s or null), geometry (the newest
     // valid lane clothoid, geometry030.js shape(), or null), lines (the
     // newest lines the camera saw, geometry030.js lines(), or null),
+    // generic (no road from BMW on a route: show the generic one),
     // bendRoad (draw the bend: the "Bend the road" setting; else the road
     // is straight) }.
     // now: monotonic ms.
@@ -512,7 +514,7 @@ class Drive3D {
         if (st && st.next !== null) gaps.hit('street.distance');
         this.laneLayer = !!(r && this.streetVisible && r.sign && (r.sides || []).length);
         const out = this.types.update({ roadVisible: !!i.on && (adas || !!i.routing), living: false,
-            dynamicActive: adas, adas, laneLayer: this.laneLayer, lateralWarning: false, guidance: !!i.routing,
+            generic: !!i.generic, dynamicActive: adas, adas, laneLayer: this.laneLayer, lateralWarning: false, guidance: !!i.routing,
             mppOnRoute: adas }, now) || this.types.tick(now);
         if (out) {
             // A road that comes back starts straight: the bend it went
@@ -522,7 +524,10 @@ class Drive3D {
                 sc.straighten(now);
             }
             this.lastOut = out;
+            // The generic road fades out as it is, not as the next one.
+            this.generic = this.type === 'STATIC' && out.type === 'TRANSIENT';
             this.type = out.type;
+            if (out.type === 'STATIC' || out.type === 'BASIC') sc.straighten(now);
             sc.sceneType(out, now);
             if (out.type !== 'DYNAMIC') this.road.reset();
             // The generic road is straight (sceneType set the pose).
@@ -543,9 +548,10 @@ class Drive3D {
             sc.straighten(now);
         }
         // The lines' types, by the road driven since the camera saw them.
+        const drawn = this.type === 'DYNAMIC' || (this.type === 'TRANSIENT' && !this.generic);
         const speed = i.speed === undefined ? null : i.speed, lines = this.lines.update(r ? i.lines || null : null, speed, now);
         if (r) this._lineLog(lines, i.lines);
-        if (r && (this.type === 'DYNAMIC' || this.type === 'TRANSIENT')) {
+        if (r && drawn) {
             const move = this.bend.update(i.geometry || null, now);
             this._bendLog(i.geometry, draw, now);
             // The rows in short pieces before the first bend reaches them.
@@ -572,7 +578,7 @@ class Drive3D {
             this.sample = stamp;
             this.sampleDyn = this.type === 'DYNAMIC';
             this.cueKey = cueKey;
-            if (fresh && (this.type === 'DYNAMIC' || this.type === 'TRANSIENT')) this._road(r, draw ? this.bend : null, lines, now);
+            if (fresh && drawn) this._road(r, draw ? this.bend : null, lines, now);
             const main = who[0];
             sc.carpet.update({ keepDistance: r && r.acc ? kd0 : 'OFF', lateral: lat, scene: this.type, mask,
                 target: main ? { x: main.x, egoLane: true } : null, stopLine: null, path: null, cut }, now);

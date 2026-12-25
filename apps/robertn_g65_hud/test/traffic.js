@@ -107,6 +107,12 @@ for (const state of [0, 2, 'DO_NOT_DISPLAY', 'DISPLAY_REDUCED']) {
     t.push({ displayState: state });
     assert(!t.view(true));
 }
+// A reduced view still says a warning: nothing of ours stands in for it.
+for (const [s, want] of [[{ displayState: 2 }, 'reduced'], [{ displayState: 2, egoVehicle: {} }, 'reduced'],
+    [{ displayState: 2, egoVehicle: { lsaState: { laneMarkingDisplayLeft: 4 } } }, 'warning'],
+    [{ displayState: 'DISPLAY_REDUCED', egoVehicle: { accState: { accState: 'TAKE_OVER_REQUEST' } } }, 'warning'],
+    [{ displayState: 2, detectedObjects: [null, { highlighting: 2 }] }, 'warning']])
+    assert.strictEqual(sceneFrame(s).status, want);
 t.enable(false);
 assert(!send(3000, 4000, obj(25, 20)));
 console.log('PASS advancing clocks, delayed bursts, timing limits, slew, IDs, confirmed targets, immediate withdrawals');

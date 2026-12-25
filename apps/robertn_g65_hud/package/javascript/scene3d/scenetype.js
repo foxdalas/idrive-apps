@@ -13,6 +13,8 @@ function sceneType(i) {
     if (i.dynamicActive) return 'DYNAMIC';
     if (i.adas && i.laneLayer) return 'DYNAMIC';
     if (i.adas) return 'STATIC';
+    // No road geometry on a route: the donor's DEGRADED_GEOMETRY.
+    if (i.generic) return 'STATIC';
     if (i.lateralWarning) return 'BASIC';
     return 'EMPTY';
 }

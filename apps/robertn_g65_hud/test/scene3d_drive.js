@@ -63,6 +63,38 @@ now += 50;
 d.frame(Object.assign({}, base, { turn: { uid: 9 }, metres: 120, routing: true }), now);
 assert(c.ops.slice(before).some((e) => e.o && e.o.op === 'animate' && e.o.ref === d.scene.camVal.ref), 'camera moves');
 assert(c.ops.slice(before).some((e) => e.o && e.o.name === 'u_Distance' && e.o.ref === d.scene.ribbon.layer.ref), 'route ribbon');
+// BMW withholds its road on a route: the generic lane, straight, through
+// 700 ms of TRANSIENT, with no ribbon and no dashes moving; and back.
+{
+    let at = 0;
+    const g = new Drive3D(preview.recorder(() => at), { info() {}, warn() {} });
+    const route = Object.assign({}, base, { turn: { uid: 9 }, metres: 900, routing: true, bendRoad: true,
+        geometry: { k: 0.004, c: 0, angle: 0, length: 80, source: 1 } });
+    const none = Object.assign({}, route, { road: null, stamp: null, geometry: null, generic: true });
+    const run = (i, ms) => { for (const to = at + ms; at < to;) { at += 50; g.frame(typeof i === 'function' ? i(at) : i, at); } };
+    const models = [];
+    const send = g.scene.road.bind(g.scene);
+    g.scene.road = (m) => { models.push([g.type, m.fading]); return send(m); };
+    g.ready();
+    run((t) => Object.assign({}, route, { stamp: t }), 2000);
+    assert.strictEqual(g.type, 'DYNAMIC');
+    run(none, 600);
+    assert.strictEqual(g.type, 'TRANSIENT');
+    run(none, 1000);
+    assert.strictEqual(g.type, 'STATIC');
+    assert(g.wanted && !g.scene.state.bend, 'shown, and straight whatever the last road did');
+    assert.deepStrictEqual(models[models.length - 1], ['STATIC', 'static']);
+    const count = models.length;
+    run((t) => Object.assign({}, route, { stamp: t }), 600);
+    assert.strictEqual(g.type, 'TRANSIENT');
+    assert.strictEqual(models.length, count, 'the generic road fades out as itself');
+    run((t) => Object.assign({}, route, { stamp: t }), 500);
+    assert.strictEqual(g.type, 'DYNAMIC');
+    assert.strictEqual(models[models.length - 1][1], 'dynamic');
+    // Without a route, or without the word for it: empty, as before.
+    run(Object.assign({}, none, { generic: false }), 1500);
+    assert.strictEqual(g.type, 'EMPTY');
+}
 // Not drawing (a BMW warning, another app): every object dropped once.
 before = c.ops.length;
 d.frame(Object.assign({}, base, { active: false }), now);

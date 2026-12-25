@@ -33,6 +33,8 @@ const STANDING = .3;
 const QUIET_MS = 250;
 // The dots of the route card: one after the other.
 const BEAT_MS = 500;
+// The donor's delayHiding, 3 s.
+const GENERIC_HOLD_MS = 3000;
 const STATES = {
     off: 'Off', connecting: 'Waiting for Cluster renderer', unsupported: 'Needs 030 High3 and Cluster renderer 0.11.2',
     'waiting-hud': 'Waiting for HUD selection', 'hud-off': 'BMW HUD is off', 'hud-mode': 'BMW HUD mode in use',
@@ -109,6 +111,7 @@ class Projection {
         this.art = new Art030();
         this.log.info('bend chevrons: ' + (this.art.chevrons ? 'SlopeHud pack' : 'own art, ' + this.art.chevronSource));
         this.programme = { state: 'connecting' };
+        this.genericAt = -Infinity;
         this.pictures = new Map();
         this.items = new Map();
         // Pictures the renderer refused: made plain (no handoff), or left out.
@@ -471,16 +474,29 @@ class Projection {
     // sample (no 2D interpolation), the assistance state, the turn and the
     // bend warning.
     _scene3d(p, now) {
-        const traffic = this.sources.traffic, on = !!p.road;
+        const traffic = this.sources.traffic, on = !!p.road, generic = this._generic(p, now);
         const road = on ? traffic.view(false, true) : null;
         const t = p.state === 'turn' && !p.calculating ? p.turn : null;
         const metres = t ? Nav.metres(t) : null;
-        this.drive3d.frame({ active: !QUIET.has(p.state), on, road, stamp: on ? traffic.stamp : null, turn: t, metres,
+        this.drive3d.frame({ active: !QUIET.has(p.state), on: on || generic, generic, road, stamp: on ? traffic.stamp : null, turn: t, metres,
             assist: on ? this.sources.view030.view(now) : null, geometry: on ? this.sources.shape() : null,
             lines: on ? this.sources.lines() : null, speed: on ? traffic.speed() : null, bendRoad: !!this.setting('roadBend'),
             routing: !!t, projected: !!(t && t.projected),
             final: t && t.kind === 'destination' && t.flag !== false ? metres : null,
             warning: this.bendWarning === undefined ? null : this.bendWarning }, now);
+    }
+    // BMW withholds its road view (reduced, or no lane it is sure of) while
+    // a turn is shown: the G65 draws its generic lane where it has no
+    // geometry (DEGRADED_GEOMETRY). Only for those two: a warning, a
+    // withdrawn view or a feed that stopped still leaves the road empty.
+    // It stays while BMW's road is taken up again, GENERIC_HOLD_MS at most.
+    _generic(p, now) {
+        const s = this.sources, t = s.traffic, may = !p.road && p.state === 'turn' && !p.calculating &&
+            !!this.setting('roadView') && !!t.active && !(s.view030 && s.view030.warning());
+        if (may && (t.status === 'reduced' || t.status === 'geometry')) this.genericAt = now;
+        else if (!may || !['wait', 'timing', 'lanes'].includes(t.status) || !(now - this.genericAt < GENERIC_HOLD_MS))
+            this.genericAt = -Infinity;
+        return this.genericAt !== -Infinity;
     }
     // The bend's chevron tightness from the ADAS curve profile, polled
     // only while the chevrons are up and the car moves (or its speed is
@@ -541,7 +557,7 @@ class Projection {
         }
         if (this.moving === moving && this.sentState === state && this.sentOver === this.client.overStock &&
             this.sentTest === this.client.hudTest && this.pulsed !== undefined &&
-            now - this.pulsed < (moving || this.sources.traffic.trace || this.client.hudTest ? 100 : 500)) return;
+            now - this.pulsed < (moving || this.drive3d.wanted || this.sources.traffic.trace || this.client.hudTest ? 100 : 500)) return;
         const traffic = this.sources.traffic;
         const fields = Object.assign({}, this.directions.laneStatus());
         if (traffic.active) {

@@ -56,13 +56,17 @@ function assistanceWarning(ego) {
 function sceneFrame(s) {
     if (!s || typeof s !== 'object') return { status: 'invalid' };
     if (s.displayState === 'DO_NOT_DISPLAY' || s.displayState === 0) return { status: 'hidden' };
-    if (s.displayState === 'DISPLAY_REDUCED' || s.displayState === 2) return { status: 'reduced' };
     const ego = s.egoVehicle, lanes = s.lanes, objects = s.detectedObjects, t = s.sourceTimeStamp;
+    const warned = (o) => !!o && (o.highlighting === 2 || o.highlighting === 'WARNING');
+    // A warning counts in a reduced view too: the generic road, which may
+    // stand in for that view, gives way to it as this one does.
+    if (s.displayState === 'DISPLAY_REDUCED' || s.displayState === 2)
+        return { status: ego && assistanceWarning(ego) || Array.isArray(objects) && objects.some(warned) ? 'warning' : 'reduced' };
     if (!(s.displayState === 'DISPLAY' || s.displayState === 1) || !t || !id(t.seconds) ||
         !id(t.nanoSeconds) || t.nanoSeconds >= 1e9 || !ego || !id(ego.laneId) ||
         !Array.isArray(lanes) || lanes.length > 32 || !Array.isArray(objects) || objects.length > 256)
         return { status: 'invalid' };
-    if (assistanceWarning(ego) || objects.some((o) => o && (o.highlighting === 2 || o.highlighting === 'WARNING')))
+    if (assistanceWarning(ego) || objects.some(warned))
         return { status: 'warning' };
     const matches = lanes.filter((l) => l && l.laneId === ego.laneId);
     const lane = matches[0];

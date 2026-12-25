@@ -18,6 +18,12 @@ the drive of 25 Dec 2026. That recording does not hold the kind of line,
 so whether the car reports it is not known yet: without it the lane stays
 unpainted. The road recording now includes it. Not yet tested on a car.
 
+The road no longer disappears for long stretches on a route. BMW withholds
+its road view when it is not sure of the lane, for 31 % of the drive of
+25 Dec 2026. As the G65 does without road geometry, the HUD then shows a
+plain straight lane. It is not the real road: no cars and no bends. BMW's
+warnings still clear it at once. Not yet tested on a car.
+
 While a route is being calculated, the HUD shows a card in the G65 style
 instead of BMW's own message. The app had nothing to show between the
 start of a route and its first turn, so it gave the HUD back and BMW's

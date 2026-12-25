@@ -164,7 +164,7 @@ class Scene3D {
         // Opacity is only ever set, never animated: a plain uniform, no
         // animation for the renderer to keep.
         a.uniform(l, 1, 'u_Opacity', null, this.state.vignette);
-        a.animateUniform(l, 1, 2, 'u_SceneMask', [[0, this.state.maskAll || 0]]);
+        a.animateUniform(l, 1, 'u_SceneMask', [[0, this.state.maskAll || 0]]);
     }
     // Vignette opacity (Interface_Vignette Opacity), at once.
     vignette(v) {
@@ -200,7 +200,7 @@ class Scene3D {
             st.wsent = keys[keys.length - 1].slice(1).join();
             for (const [key, l] of this.roadLayers) {
                 if (key !== 'markings' && key !== 'markingsFade') continue;
-                for (let no = 1; no <= l.made; ++no) this.adapter.animateUniform(l, no, 1, 'u_wscale', keys);
+                for (let no = 1; no <= l.made; ++no) this.adapter.animateUniform(l, no, 'u_wscale', keys);
             }
         }
         for (const e of this.elements) if (e.camera && e !== this.icon) e.camera(r, now);
@@ -219,8 +219,7 @@ class Scene3D {
         this.unbend();
         if (!this.built) return;
         if (ms > 0) this.adapter.animate(this.poseVal, 1, anim.linear(from.concat([0]), p.concat([0]), ms));
-        // At once: a one-key animation replaces any running one (a stop
-        // of none is refused).
+        // At once: one key ends any running animation (Adapter.animate).
         else this.adapter.animate(this.poseVal, 1, [[0].concat(p, [0])]);
     }
     // A dynamic road update (dynamic.js): new rows and/or the pose,
@@ -323,7 +322,7 @@ class Scene3D {
         if (m) {
             const from = this.maskWidth || m;
             this.maskWidth = m;
-            a.animateUniform(l, 1, 1, 'u_mask', anim.eased(from, m, compose.MASK.ANIMATION_MS));
+            a.animateUniform(l, 1, 'u_mask', anim.eased(from, m, compose.MASK.ANIMATION_MS));
         }
     }
     _roadUniforms(e) {
@@ -415,7 +414,7 @@ class Scene3D {
         const from = this._maskAllAt(now), to = s.maskAll || 0;
         this.maskAllAnim = { keys: anim.eased([from], [to], s.ms || 0), start: now };
         this.state.maskAll = to;
-        if (this.built) this.adapter.animateUniform(this.vignetteLayer, 1, 2, 'u_SceneMask', this.maskAllAnim.keys);
+        if (this.built) this.adapter.animateUniform(this.vignetteLayer, 1, 'u_SceneMask', this.maskAllAnim.keys);
         this.clearAt = null;
         if (s.type === 'STATIC' || s.type === 'BASIC') {
             this.pose([0, 0, 0], 0);

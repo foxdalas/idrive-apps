@@ -559,8 +559,8 @@ class Lateral {
     _width(keys) {
         const k = keys.map((x) => [x[0], x[1] * LSA.width]);
         for (const no of [1, 2]) {
-            this.s.adapter.animateUniform(this.lsa, no, 3, 'u_Width', k);
-            this.s.adapter.animateUniform(this.hoo, no, 3, 'u_Width', k);
+            this.s.adapter.animateUniform(this.lsa, no, 'u_Width', k);
+            this.s.adapter.animateUniform(this.hoo, no, 'u_Width', k);
         }
     }
     // A camera step: the LSA width follows the camera progress (§4.2).
@@ -568,11 +568,11 @@ class Lateral {
         if (this.lsa) this._width(this.width.step(r));
     }
     // Opacity to `to` over ms from where it is (hidden at first).
-    _fade(layer, no, slot, name, rec, to, ms, now) {
+    _fade(layer, no, name, rec, to, ms, now) {
         if (rec.op ? rec.op.to === to : to === 0) return;
         const from = rec.op ? anim.sample(rec.op.keys, now - rec.op.start)[0] : 0;
         rec.op = { to, keys: anim.eased([from], [to], ms), start: now };
-        this.s.adapter.animateUniform(layer, no, slot, name, rec.op.keys);
+        this.s.adapter.animateUniform(layer, no, name, rec.op.keys);
     }
     _geometry(layer, no, rec, g) {
         const key = g.i0.map((v) => v.toFixed(2)).join() + '|' + g.total.toFixed(2);
@@ -626,12 +626,12 @@ class Lateral {
                 a.uniform(this.lsa, no, 'u_ColorSurface', 'vec4', lsaMix(pack, colour, 'surface'));
                 a.uniform(this.lsa, no, 'u_ColorEdge', 'vec4', lsaMix(pack, colour, 'edge'));
             }
-            this._fade(this.lsa, no, 1, 'u_Opacity', rec, show ? LSA.maxOpacity : 0, LSA.fadeMs, now);
+            this._fade(this.lsa, no, 'u_Opacity', rec, show ? LSA.maxOpacity : 0, LSA.fadeMs, now);
             const hooRec = rec.hooFade || (rec.hooFade = {}), wall = show && i.style === 'HOO' && i.lcw !== name;
-            this._fade(this.hoo, no, 1, 'u_Opacity', hooRec, wall ? LSA.hooOpacity : 0, LSA.fadeMs, now);
+            this._fade(this.hoo, no, 'u_Opacity', hooRec, wall ? LSA.hooOpacity : 0, LSA.fadeMs, now);
             if (rec.op && rec.glob !== (show ? 1 : 0)) {
                 rec.glob = show ? 1 : 0;
-                a.animateUniform(this.hoo, no, 2, 'u_Opacity_Global', rec.op.keys);
+                a.animateUniform(this.hoo, no, 'u_Opacity_Global', rec.op.keys);
             }
             // Distance grows at 14 ms/m, no restart within 3 m.
             const d = rec.dist, target = show ? L : (d ? d.to : 0);
@@ -640,7 +640,7 @@ class Lateral {
             if (!d || Math.abs(target - d.to) > (running ? LSA.tolerance : 0.01)) {
                 const ms = Math.abs(target - cur) * LSA.growMsPerM;
                 rec.dist = { to: target, keys: anim.linear([cur], [target], ms), start: now, ms };
-                a.animateUniform(this.lsa, no, 2, 'u_Distance', rec.dist.keys);
+                a.animateUniform(this.lsa, no, 'u_Distance', rec.dist.keys);
             }
         });
         // LCW bands (§5.1).
@@ -657,7 +657,7 @@ class Lateral {
                     a.uniform(this.lcw, no, 'u_OuterColor', 'vec4', t('outerColor'));
                 }
             }
-            this._fade(this.lcw, no, 1, 'u_Opacity', rec, on ? 1 : 0, LCW.fadeMs, now);
+            this._fade(this.lcw, no, 'u_Opacity', rec, on ? 1 : 0, LCW.fadeMs, now);
         });
         // RGA band (§5.2): RGA_1 on the corridor side unless its LCW shows.
         const side = i.emergency === 'LEFT' ? 0 : i.emergency === 'RIGHT' ? 1 : -1;
@@ -680,7 +680,7 @@ class Lateral {
                 const v = f.from + (f.to - f.from) * anim.ease(k / 15);
                 keys.push([f.ms * k / 15, rgaOn ? Math.abs(v) * 0.5 : 0]);
             }
-            for (const no of [1, 2]) a.animateUniform(this.rga, no, 1, 'u_Opacity', rgaOn ? keys : [[0, 0]]);
+            for (const no of [1, 2]) a.animateUniform(this.rga, no, 'u_Opacity', rgaOn ? keys : [[0, 0]]);
         }
         this._arrow(i, now);
     }
@@ -698,8 +698,8 @@ class Lateral {
         if (!ar.visible) {
             a.count(this.alc, 1, 0);
             st.tip = [0, 0, 0, 0]; st.shape = [ALC.tipLength, ALC.tipWidth, ALC.tailWidth, 0];
-            a.animateUniform(this.alc, 1, 1, 'u_tip', [[0].concat(st.tip)]);
-            a.animateUniform(this.alc, 1, 2, 'u_shape', [[0].concat(st.shape)]);
+            a.animateUniform(this.alc, 1, 'u_tip', [[0].concat(st.tip)]);
+            a.animateUniform(this.alc, 1, 'u_shape', [[0].concat(st.shape)]);
             return;
         }
         const pack = this.s.pack, act = ar.colour === 'GREEN' ? 1 : 0;
@@ -722,8 +722,8 @@ class Lateral {
         }
         const shape = [ALC.tipLength, ALC.tipWidth, ALC.tailWidth, 1];
         st.anim = { tip: anim.eased(from, tip, ALC.ms), shape: anim.eased(sFrom, shape, ALC.ms), start: now };
-        a.animateUniform(this.alc, 1, 1, 'u_tip', st.anim.tip);
-        a.animateUniform(this.alc, 1, 2, 'u_shape', st.anim.shape);
+        a.animateUniform(this.alc, 1, 'u_tip', st.anim.tip);
+        a.animateUniform(this.alc, 1, 'u_shape', st.anim.shape);
         a.count(this.alc, 1, 1);
     }
     tick(now) {
@@ -732,7 +732,7 @@ class Lateral {
         this.st.side.forEach((rec, k) => {
             if (rec.op && rec.op.to === 0 && now >= rec.op.start + LSA.fadeMs && rec.dist && rec.dist.to !== 0) {
                 rec.dist = { to: 0, keys: [[0, 0]], start: now, ms: 0 };
-                this.s.adapter.animateUniform(this.lsa, k + 1, 2, 'u_Distance', [[0, 0]]);
+                this.s.adapter.animateUniform(this.lsa, k + 1, 'u_Distance', [[0, 0]]);
             }
         });
     }

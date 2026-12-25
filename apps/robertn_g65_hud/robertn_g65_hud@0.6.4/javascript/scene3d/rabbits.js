@@ -309,7 +309,7 @@ class Rabbits {
         slot.sent.place = key;
         this.s.adapter.set(slot.place, v);
     }
-    // Body opacity, brightness and tint: always the renderer's animation
+    // Body opacity, brightness and tint: through the adapter's animations
     // (one key, or the 1 s blink looping), so they never fight.
     _body(slot, v, blink) {
         const key = v.join(' ') + (blink ? ' blink' : '');
@@ -318,7 +318,7 @@ class Rabbits {
         const on = v.slice(), off = [v[0], 0, v[2], v[3]];
         const keys = blink ? anim.eased(on, off, CFG.blinkMs, 8).concat(anim.eased(off, on, CFG.blinkMs, 8).slice(1)
             .map((k) => [k[0] + CFG.blinkMs].concat(k.slice(1)))) : [[0].concat(v)];
-        for (const no of [1, 3, 4]) if (slot.parts.indexOf(no) >= 0) this.s.adapter.animateUniform(slot.layer, no, 1, 'u_body', keys, 'linear', blink);
+        for (const no of [1, 3, 4]) if (slot.parts.indexOf(no) >= 0) this.s.adapter.animateUniform(slot.layer, no, 'u_body', keys, 'linear', blink);
     }
     _marker(slot, v, blink) {
         const key = v.join(' ') + (blink ? ' blink' : '');
@@ -327,7 +327,7 @@ class Rabbits {
         const off = [v[0], v[1], v[2], 0];
         const keys = blink ? anim.eased(v, off, CFG.blinkMs, 8).concat(anim.eased(off, v, CFG.blinkMs, 8).slice(1)
             .map((k) => [k[0] + CFG.blinkMs].concat(k.slice(1)))) : [[0].concat(v)];
-        this.s.adapter.animateUniform(slot.layer, 2, 1, 'u_mkMix', keys, 'linear', blink);
+        this.s.adapter.animateUniform(slot.layer, 2, 'u_mkMix', keys, 'linear', blink);
     }
     // roles: [main, aux, alg, lcw], each null or { x, y, lane, classification,
     // state (MarkedState), secondaryShadow }; scene: the scene type.

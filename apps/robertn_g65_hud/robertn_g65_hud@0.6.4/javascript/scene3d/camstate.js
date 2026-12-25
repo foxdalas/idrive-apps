@@ -77,9 +77,16 @@ class CameraStates {
             // The first range snaps (start = target).
             this.first = false;
             this.s.result = result;
+            // A scene built on the way to a manoeuvre: the default view,
+            // which closes in as the car gets there, not the manoeuvre's
+            // from however far.
+            if (result === 'MANEUVER') {
+                this.range = { from: PARAMS.DEFAULT, to: PARAMS[result], curves: curves('DEFAULT', result) };
+                const p = this.progressAt = progress(this.s.initial, this.s.passed);
+                return Object.assign(this._keys(p, p, 0, now, result), { fresh: true });
+            }
             this.sent = PARAMS[result].slice();
             this.anim = { keys: [[0].concat(this.sent)], start: now };
-            this.progressAt = result === 'MANEUVER' ? progress(this.s.initial, this.s.passed) : 1;
             return { state: result, keys: this.anim.keys, xs: [[0, 1]], ms: 0, fresh: true };
         }
         if (result !== prev) {

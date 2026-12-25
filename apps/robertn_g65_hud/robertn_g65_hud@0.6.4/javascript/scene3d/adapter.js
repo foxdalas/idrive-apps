@@ -46,6 +46,10 @@ const CULL = { Disabled: 'none', BackFacing: 'back', FrontFacing: 'front' };
 // Protocol 1 bounds (PROTOCOL.md "Draw modes and instances").
 const BOUND = { part: 196605, layer: 393216, target: 786432 };
 const STUB_AFTER_MS = 10000, GEOMETRY_MS = 1000;
+// The animations a layer plays at once (PROTOCOL.md "Animations").
+const ANIMATIONS = 16;
+// An animation is replaced by its last value this long after its end.
+const REST_MS = 300;
 
 // G65 render state (scene28 appearance state) to part fields.
 function partState(state) {
@@ -173,6 +177,18 @@ function vectors(src) {
     }
     return n;
 }
+// The array uniforms a part's shaders declare: name → numbers in all.
+const WIDE = { float: 1, vec2: 2, vec3: 3, vec4: 4, mat4: 16 };
+function arrays(src) {
+    const out = new Map(), re = /\buniform\s+(?:(?:highp|mediump|lowp)\s+)?(\w+)\s+(\w+)\s*\[\s*(\d+)\s*\]/g;
+    let m;
+    while ((m = re.exec(src))) if (WIDE[m[1]]) out.set(m[2], WIDE[m[1]] * +m[3]);
+    return out;
+}
+const keysText = (keys) => keys.map((k) => fmt(Math.round(k[0])) + ':' + k.slice(1).map(fmt).join(',')).join(' ');
+// Keys that move something: over some time, between values that differ.
+const moves = (keys) => Math.round(keys[keys.length - 1][0]) > Math.round(keys[0][0]) &&
+    keys.some((k) => k.slice(1).some((x, i) => x !== keys[0][i + 1]));
 const fmt = (v) => (Number.isInteger(v) ? String(v) : String(Math.fround(v)));
 
 class Adapter {
@@ -195,6 +211,8 @@ class Adapter {
         this.refs = { layer: [], canvas: [], asset: [], value: [] };
         this.noted = this.noted || new Set();
         this.drawn = 0;
+        // Animations the renderer has and that have not come to rest.
+        this.moving = new Set();
         // A write the client would not queue (its backlog is full).
         this.lost = false;
     }
@@ -288,7 +306,7 @@ class Adapter {
         const ref = this._ref('layer');
         this._send(Object.assign({ op: 'layer', kind: 'mesh', ref, target: 'hud', yield: 1, guide_hold: 0,
             contend: 0, exclusive: 0 }, o));
-        const layer = { ref, parts: new Map(), links: 0 };
+        const layer = { ref, parts: new Map(), links: 0, anims: new Map(), own: new Map() };
         this.layers.set(ref, layer);
         return layer;
     }
@@ -310,14 +328,26 @@ class Adapter {
         if (o.parent) msg.parent = o.parent;
         this._send(msg);
         const p = { no, lay, instances, mesh: null, loaded: null, sentAt: -Infinity, idleSince: 0, active: false,
-            count: instances, indices: 0 };
+            count: instances, indices: 0, arrays: arrays(vs + '\n' + fs) };
         layer.parts.set(no, p);
         if (count) this.count(layer, no, 0);
         return p;
     }
-    // Uniform: values a number or an array; type for arrays.
+    // Uniform: values a number or an array; type for arrays. An array
+    // uniform goes whole, the elements not in use zero: RAMSES refuses one
+    // of fewer elements than the shader declares ("Appearance::set failed,
+    // element count does not match", the drives of 24 and 25 Dec 2026),
+    // which leaves the uniform at zero and the part with nothing to draw.
     uniform(layer, no, name, type, v) {
         const arr = Array.isArray(v) || ArrayBuffer.isView(v) ? Array.from(v) : [v];
+        const part = layer.parts.get(no), size = part && part.arrays.get(name);
+        if (size) {
+            if (arr.length > size) {
+                this.note('array:' + layer.ref + ':' + no + ':' + name, name + ' takes ' + size + ' numbers, ' + arr.length + ' given');
+                arr.length = size;
+            }
+            while (arr.length < size) arr.push(0);
+        }
         const msg = { op: 'uniform', ref: layer.ref, part: no, name, v: arr.map(fmt).join(' ') };
         if (type) msg.type = type;
         this._send(msg);
@@ -378,28 +408,89 @@ class Adapter {
     }
     tick(now) {
         for (const l of this.layers.values()) for (const no of l.parts.keys()) this.pump(l, no, now);
+        for (const m of Array.from(this.moving)) {
+            if (m.loop) continue;
+            if (m.at === null) m.at = now;
+            else if (now - m.at >= m.ms + REST_MS) m.rest();
+        }
     }
     transform(layer, no, t) { this._send(Object.assign({ op: 'transform', ref: layer.ref, part: no }, t)); }
     value(type, v) {
         const ref = this._ref('value');
-        const val = { ref, type, anims: 0 };
+        const val = { ref, type, anims: new Map(), own: v.map(fmt).join(' ') };
         this.values.set(ref, val);
         this._send({ op: 'value', ref, target: 'hud', type, v: v.map(fmt).join(' ') });
         return val;
     }
-    set(val, v) { this._send({ op: 'value', ref: val.ref, v: v.map(fmt).join(' ') }); }
-    // keys: [[t, v...], ...] ms ascending; anim 1..16 replaces in place.
+    set(val, v) {
+        val.own = v.map(fmt).join(' ');
+        this._send({ op: 'value', ref: val.ref, v: val.own });
+    }
+    // Animations. What is animated must still come out right on a display
+    // that did not play it: RAMSES never applies an animation whose end is
+    // not after its start, nor one already over when the display first
+    // draws it, and it plays them only while the scene is on screen (not
+    // behind a BMW pop-up). So a value that does not move is set, not
+    // animated, and an animation that has ended is replaced by its last
+    // value, set as the uniform's (or value's) own, which holds however
+    // late the display comes to it.
+    //
+    // keys: [[t, v...], ...] ms ascending; anim: the caller's number for it,
+    // replaced in place.
     animate(val, anim, keys, interp) {
-        this._send({ op: 'animate', ref: val.ref, anim, keys: keys.map((k) => fmt(Math.round(k[0])) + ':' +
-            k.slice(1).map(fmt).join(',')).join(' '), loop: 0, interp: interp || 'linear' });
+        const last = keys[keys.length - 1].slice(1);
+        const rest = () => {
+            if (val.own !== last.map(fmt).join(' ')) this.set(val, last);
+            if (this._still(val.anims, anim)) this._send({ op: 'stop', ref: val.ref, anim });
+        };
+        if (!moves(keys)) return rest();
+        this._send({ op: 'animate', ref: val.ref, anim, keys: keysText(keys), loop: 0, interp: interp || 'linear' });
+        this._moves(val.anims, anim, anim, keys, false, rest);
     }
-    // A part uniform (float, vec3 or vec4) animated by the renderer.
-    animateUniform(layer, no, anim, name, keys, interp, loop) {
-        this._send({ op: 'animate', ref: layer.ref, part: no, anim, property: 'uniform', name,
-            keys: keys.map((k) => fmt(Math.round(k[0])) + ':' + k.slice(1).map(fmt).join(',')).join(' '),
+    // A part uniform (float, vec3 or vec4) animated by the renderer. The
+    // renderer numbers animations by layer, not by part: one sent with a
+    // number in use moves that animation to the new part and uniform. So
+    // each part's uniform has a number of its own here.
+    animateUniform(layer, no, name, keys, interp, loop) {
+        const last = keys[keys.length - 1].slice(1), key = no + ':' + name;
+        const rest = () => {
+            const own = last.map(fmt).join(' ');
+            if (layer.own.get(key) !== own) {
+                layer.own.set(key, own);
+                this.uniform(layer, no, name, last.length > 1 ? 'vec' + last.length : null, last);
+            }
+            const was = this._still(layer.anims, key);
+            if (was) this._send({ op: 'stop', ref: layer.ref, anim: was.id });
+        };
+        if (!moves(keys)) return rest();
+        const id = this._number(layer.anims, key);
+        if (!id) {
+            this.note('anims:' + layer.ref, 'layer ' + layer.ref + ' plays ' + ANIMATIONS + ' animations: ' + name + ' set at once');
+            return rest();
+        }
+        this._send({ op: 'animate', ref: layer.ref, part: no, anim: id, property: 'uniform', name, keys: keysText(keys),
             loop: loop ? 1 : 0, interp: interp || 'linear' });
+        this._moves(layer.anims, key, id, keys, !!loop, rest);
     }
-    stop(val, anim) { this._send({ op: 'stop', ref: val.ref, anim }); }
+    _number(anims, key) {
+        if (anims.has(key)) return anims.get(key).id;
+        const used = new Set(Array.from(anims.values(), (m) => m.id));
+        for (let id = 1; id <= ANIMATIONS; ++id) if (!used.has(id)) return id;
+        return 0;
+    }
+    _moves(anims, key, id, keys, loop, rest) {
+        this._still(anims, key);
+        const m = { id, ms: Math.round(keys[keys.length - 1][0]), at: null, loop, rest };
+        anims.set(key, m);
+        this.moving.add(m);
+    }
+    _still(anims, key) {
+        const m = anims.get(key);
+        if (!m) return null;
+        anims.delete(key);
+        this.moving.delete(m);
+        return m;
+    }
     link(layer, no, name, val) {
         if (layer.links >= this.caps.links) throw new Error('layer ' + layer.ref + ' has ' + this.caps.links + ' links');
         layer.links++;
@@ -412,6 +503,8 @@ class Adapter {
     }
     setLayer(ref, o) { this._send(Object.assign({ op: 'set', ref }, o)); }
     drop(ref) {
+        const l = this.layers.get(ref);
+        if (l) for (const m of l.anims.values()) this.moving.delete(m);
         this.layers.delete(ref);
         this.refs.layer = this.refs.layer.filter((r) => r !== ref);
         this._drop(ref);

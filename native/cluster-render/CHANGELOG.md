@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.14
+
 Experimental, off unless an app asks: a canvas can choose the lighter way
 to be drawn for itself. `resolve` `filter` averages its four samples with
 one filtered read instead of four, and `rest_ms` lets it rest while

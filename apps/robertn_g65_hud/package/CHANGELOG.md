@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.8
+
 **Record road data** now also records two things the car may know and this
 HUD does not show yet: the objects around the car, with people on foot and
 on bicycles and the way each faces, and the traffic lights the camera sees.

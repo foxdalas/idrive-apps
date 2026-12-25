@@ -645,14 +645,14 @@ std::string Server::scene_stale_text(const Client &c) const
     return "the 3D lease lapsed: refused until scene_refresh with epoch " + std::to_string(c.scene_epoch);
 }
 
-void Server::op_scene_refresh(Client &c, const cr::Json &j, int64_t now_ms)
+void Server::op_scene_refresh(Client &c, const cr::Json &j)
 {
     if (!c.scene_lease) {
         error(c, "scene_refresh", 0, "for the G65 HUD client whose hello has scene_lease 1");
         return;
     }
     if (!c.scene_held) {
-        c.scene_ms = now_ms;
+        c.scene_ms = read_ms();
         return;
     }
     double epoch = 0;
@@ -667,7 +667,7 @@ void Server::op_scene_refresh(Client &c, const cr::Json &j, int64_t now_ms)
      * of its that arrives after this one can find them shown again */
     const bool discard = str(j, "discard") == "1";
     c.scene_held = false;
-    c.scene_ms = now_ms;
+    c.scene_ms = read_ms();
     if (!discard)
         for (const auto &kv : c.scene_visible) {
             auto it = c.refs.find(kv.first);
@@ -718,6 +718,8 @@ void Server::expire_cover(Client &c, int64_t now_ms)
 
 void Server::handle(const std::vector<pollfd> &fds, size_t first, int64_t now_ms)
 {
+    pass_ms_ = now_ms;
+    pass_clock_ = clock ? clock() : 0;
     const size_t n = clients_.size();
     for (size_t i = 0; i < n && first + 1 + i < fds.size(); i++) {
         Client &c = clients_[i];
@@ -1653,7 +1655,8 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
         if (c.hud_test)
             c.hud_test_ms = now_ms;
         comp_->hud_test(c.id, c.hud_test);
-        c.hud_alive_ms = now_ms;
+        c.hud_alive_ms = now_ms;   /* the pass's: moving vehicles are never kept longer for a slow pass */
+        c.scene_ms = read_ms();
         expire_cover(c, now_ms);
         c.hud_moving = str(j, "traffic") == "1";
         // Separate, opt-in anonymous road replay. A rejected or delayed
@@ -1795,7 +1798,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
             comp_->hud_test(c.id, c.hud_test);
             expire_cover(c, now_ms);
             c.scene_lease = str(j, "scene_lease") == "1";
-            c.scene_ms = now_ms;
+            c.scene_ms = read_ms();
         }
         for (const TargetSpec &t : slots_->targets())
             if (t.follows.empty() || trip_guide(t, backend_, c.app))
@@ -1859,7 +1862,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
         return;
     }
     if (op == "scene_refresh") {
-        op_scene_refresh(c, j, now_ms);
+        op_scene_refresh(c, j);
         return;
     }
     if (op == "layer") {

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+The standalone HUD's 3D scene no longer has to vanish and be made again
+when the service itself was slow. A renewal of its 3D lease was given the
+time at which the service's pass began, so in a pass longer than the 500 ms
+lease, such as one compiling the scene's shaders, it counted as expired
+once read. It now counts from when it is read. A client that stops renewing
+still loses its scene after 500 ms, and moving vehicles of the 2D road view
+are kept no longer than before. The drive of 25 Dec 2026 had five such
+lapses, one of them during a build of the scene; that this was their cause
+is not proven, and it has not been tried on a car.
+
 ## 0.11.11
 
 Experimental, off by default: a canvas nothing moves in can rest

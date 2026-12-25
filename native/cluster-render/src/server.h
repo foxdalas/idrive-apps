@@ -45,6 +45,9 @@ public:
      * output waits); handle() takes the same entries back from first on. */
     void poll_fds(std::vector<pollfd> *fds) const;
     void handle(const std::vector<pollfd> &fds, size_t first, int64_t now_ms);
+    /* The clock now_ms comes from, read again within a pass (read_ms()).
+     * Unset: a pass takes no time. */
+    std::function<int64_t()> clock;
     /* Sends what changed since the last call. */
     void report(int64_t now_ms);
 
@@ -188,6 +191,12 @@ private:
      * heartbeat holds: otherwise it is removed at once. */
     void expire_cover(Client &c, int64_t now_ms);
     static const int64_t kSceneLeaseMs = 500;
+    /* When the message at hand is read: the pass's now_ms plus what the
+     * pass has taken so far. A pass that compiles a scene's shaders takes
+     * longer than the 3D lease; a renewal it reads at its end is not as old
+     * as its start. */
+    int64_t read_ms() const { return pass_ms_ + (clock ? std::max<int64_t>(0, clock() - pass_clock_) : 0); }
+    int64_t pass_ms_ = 0, pass_clock_ = 0;
     /* Hides a G65 HUD client's 3D composites once their lease lapses. */
     void expire_scene(Client &c, int64_t now_ms);
     /* The client's layer is one of its 3D composites (Compositor::composite_3d()). */
@@ -200,7 +209,7 @@ private:
     static bool draw_fields(const cr::Json &j, uint32_t instances, std::string *err);
     /* scene_refresh: renews the lease, or with the epoch given shows what
      * it hid again. */
-    void op_scene_refresh(Client &c, const cr::Json &j, int64_t now_ms);
+    void op_scene_refresh(Client &c, const cr::Json &j);
     /* Refused while the lease is held; true, with the error sent, when so. */
     bool scene_stale(Client &c, const std::string &op, uint32_t ref);
     /* A part_set refused: the error carries the part, the update's seq

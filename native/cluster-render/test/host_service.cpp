@@ -65,6 +65,7 @@ int main(int argc, char **argv)
         std::fprintf(stderr, "host_service: %s\n", err.c_str());
         return 1;
     }
+    svc.server().clock = cld::now_ms;
     if (high3) {
         port.tick(cld::now_ms());
         for (auto slot : {0x300, 0x301, 0x302, 0x321, 0x322, 0x323}) {

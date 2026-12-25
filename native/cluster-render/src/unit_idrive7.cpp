@@ -139,6 +139,7 @@ int start(const cld::Config &cfg, char **)
                  t.scene_files ? ", takes scene files" : "", t.follows.empty() ? "" : ", held while shown: ",
                  t.follows.c_str());
 
+    service.server().clock = cld::now_ms;
     std::vector<pollfd> fds;
     for (;;) {
         fds.clear();

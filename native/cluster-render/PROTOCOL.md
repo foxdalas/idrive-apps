@@ -320,7 +320,8 @@ in time is not hidden and made to rebuild for the service's own delay.
 The lease can outlive its 500 ms this way by less than the time between
 that pass and the one before it (the service's stall), never by more: a
 pass on time finds nothing waiting and judges at the deadline, and a
-renewal read late renews from the moment it is read, as any other. Only
+renewal read late renews from the moment it is read, as any other, also
+within one long pass (one that compiles a scene's shaders). Only
 what one pass reads counts (a few megabytes at most); a renewal behind
 more than that is read a pass later, after the lapse. The 2500 ms
 heartbeat and the speed-test cover are judged before the read, as before.

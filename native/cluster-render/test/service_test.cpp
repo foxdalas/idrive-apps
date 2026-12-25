@@ -5396,6 +5396,53 @@ static void lease_after_stall()
     }
 }
 
+/* A pass slower than the lease (a scene's shaders compiled in it): a
+ * renewal is as old as when it was read, not as the pass's start, so the
+ * next pass, with nothing more to read, declares no lapse. A client silent
+ * for the lease after that still lapses, and moving vehicles' 500 ms run
+ * from the pass's start as ever. */
+static void lease_slow_pass()
+{
+    const char *renewals[] = {"{\"op\":\"scene_refresh\"}", "{\"op\":\"hud_alive\"}", nullptr};
+    for (const char *renewal : renewals) {
+        const std::string what = renewal ? renewal : "none";
+        Rig r;
+        g65_rig(r);
+        int calls = 0;
+        bool slow = false;
+        /* a slow pass: 600 ms gone by the time it reads the renewal */
+        r.svc->server().clock = [&]() { return r.now + (slow && calls++ ? 600 : 0); };
+        Raw raw(r.path);
+        raw.send("{\"op\":\"hello\",\"app\":\"robertn_g65_hud\",\"proto\":1,\"g65_split\":1,\"scene_lease\":1}");
+        raw.send("{\"op\":\"layer\",\"ref\":3,\"target\":\"hud\",\"kind\":\"mesh\",\"y\":46,\"w\":800,\"h\":240}");
+        r.pump(20);
+        raw.send("{\"op\":\"set\",\"ref\":3,\"opacity\":0.5}");
+        if (renewal)
+            raw.send(renewal);
+        usleep(20000);
+        std::vector<pollfd> fds;
+        const size_t first = r.svc->poll_fds(&fds);
+        ::poll(fds.data(), fds.size(), 0);
+        slow = true;
+        r.svc->after_poll(fds, first, r.now);
+        slow = false;
+        r.now += 600;
+        r.pump(5);
+        const bool lapsed = raw.events().find("scene_expired") != std::string::npos;
+        if (!renewal) {
+            ok("lease in a slow pass: no renewal, lapsed", lapsed && lease_view(r).mesh_off == 1);
+            continue;
+        }
+        ok(("lease in a slow pass: held after " + what).c_str(), !lapsed && lease_view(r).mesh_on == 1);
+        r.pump(450);
+        ok(("lease in a slow pass: still held 455 ms on after " + what).c_str(),
+           raw.events().find("scene_expired") == std::string::npos);
+        r.pump(60);
+        ok(("lease in a slow pass: then silent, lapsed after " + what).c_str(),
+           raw.events().find("scene_expired") != std::string::npos && lease_view(r).mesh_off == 1);
+    }
+}
+
 /* While the 3D lease is held, pixels a composite would show are refused
  * as its other updates are: a frame for an asset a composite samples (the
  * composites themselves take no frames). An asset no composite samples
@@ -7704,6 +7751,7 @@ int main()
     hud_handoff_with_scene();
     hud_turn_beside_shown_scene();
     lease_after_stall();
+    lease_slow_pass();
     heartbeat_after_stall();
     geo16_records();
     lease_hold_refuses_pixels();

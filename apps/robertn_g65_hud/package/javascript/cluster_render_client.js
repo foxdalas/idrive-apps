@@ -182,7 +182,7 @@ class ClusterRender extends EventEmitter {
             if (this.sock === sock) this._send(Object.assign({ op: 'hello', app: this.app, proto: 1, g65_split: 1, scene_lease: 1 }, this._over()));
         });
         sock.on('data', (d) => { if (this.sock === sock) this._data(d); });
-        sock.on('drain', () => { if (this.sock === sock) { this.blocked = false; this._pump(); } });
+        sock.on('drain', () => { if (this.sock === sock) { this.blocked = false; this._pump(); this.emit('drained'); } });
         sock.on('error', () => {}); // 'close' handles the retry
         sock.on('close', () => {
             if (this.sock !== sock) return;
@@ -446,10 +446,11 @@ class ClusterRender extends EventEmitter {
         this._pump();
         return true;
     }
-    /** True while the layer's latest texture still waits for a drain. */
-    queued(ref) {
+    /** True while the layer's latest texture still waits for a drain; with
+     *  a cell of a sheet, while that cell's pixels do. */
+    queued(ref, cell) {
         const l = this.layers.get(ref);
-        return !!(l && l.pending);
+        return !!(l && l.pending) && (!cell || !l.sent || !l.dirty || l.dirty.has(cell));
     }
     _pump() {
         // Only the latest complete texture is useful. Drop or expiry

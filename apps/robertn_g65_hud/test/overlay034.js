@@ -283,4 +283,65 @@ for (const how of ['refused', 'late', 'error']) {
     for (let y = 286; y < 480; ++y) for (let x = 0; x < 800; ++x) assert(!a.d[(y * 800 + x) * 4 + 3], 'nothing over KOMBI');
     h.ctx.cleanup();
 }
+// The socket is full: pixels wait, commands do not. Whatever the settings,
+// no layer shows a cell whose pixels have not been sent.
+{
+    const { ClusterRender } = require('../package/javascript/cluster_render_client');
+    const crypto = require('crypto'), hash = (b) => crypto.createHash('sha1').update(b).digest('hex');
+    const cellOf = (d, c) => { const b = Buffer.from(d.buffer, d.byteOffset, d.byteLength), out = [];
+        for (let y = 0; y < c.h; ++y) out.push(b.slice(((c.y + y) * O.SHEET.w + c.x) * 4, ((c.y + y) * O.SHEET.w + c.x + c.w) * 4)); return hash(Buffer.concat(out)); };
+    const rows = (hi) => ({ lanes: [L('LEFT', hi === 0), L('RIGHT', hi === 1)], rec: hi, ccp: hi ? 0 : 1 });
+    const C2 = Object.assign({}, C, { dir: 'LEFT' });
+    for (const motion of [true, false]) {
+        const h = start({ motion, lanes: true, laneCcp: true }), o = h.hud.overlay, STALL = 150;
+        h.client.queued = ClusterRender.prototype.queued;
+        const honest = (what) => {
+            const l = h.client.layers.get(o.sheet);
+            for (const name of ['first0', 'first1', 'second0', 'second1', 'row']) {
+                const at = h.look(name);
+                if (at && at.alpha > 0) assert.strictEqual(cellOf(h.glass.sheet.d, O.CELL[name]), cellOf(l.image, O.CELL[name]), what + ': ' + name + ' shows old pixels');
+            }
+        };
+        const names = (n) => [n + '0', n + '1'], up = (n) => names(n).filter((x) => h.look(x).alpha > 0);
+        const settle = () => h.run(1800);
+        const full = () => { h.client.blocked = true; }, drain = () => { h.client.blocked = false; h.client._pump(); h.client.emit('drained'); };
+        h.nav.show = Object.assign({}, A, { then: B, lanes: rows(1) }); settle(); honest('A');
+        h.nav.show = Object.assign({}, B, { then: C, lanes: rows(0) }); settle(); honest('B');
+        const old = up('first'); assert.strictEqual(old.length, 1);
+        // A new step while it is full: the old one a moment longer, then nothing.
+        full();
+        h.nav.show = Object.assign({}, C2, { lanes: rows(1) }); h.tick(50);
+        assert.deepStrictEqual(up('first'), old, 'the old panel until the new one can come');
+        h.run(STALL + 100); honest('C waits');
+        assert.deepStrictEqual([up('first'), up('second'), h.look('row').alpha], [[], [], 0], 'then none');
+        assert(!o.visible && !o.lanesShown);
+        h.run(3000);
+        assert(!o.failed && !up('first').length, 'a full socket is no refusal');
+        // Another takes its place before it was ever shown.
+        h.nav.show = Object.assign({}, A, { uid: 9, road: 'Fourth', then: C2, lanes: rows(0) }); h.run(300); honest('superseded');
+        assert(!up('first').length && !up('second').length);
+        drain();
+        for (let i = 0; i < 40; ++i) { h.tick(50); honest('drained'); }
+        assert(o.visible && o.lanesShown && up('first').length === 1 && up('second').length === 1);
+        near(h.look('row').alpha, 1); near(h.look(up('first')[0]).alpha, 1);
+        // Held, and back with another distance while it is full.
+        o.hold();
+        full();
+        for (let i = 0; i < 10; ++i) { h.nav.show = Object.assign({}, h.nav.show, { dist: '120' }); h.tick(50); honest('back'); }
+        assert(!o.visible && !up('first').length, 'not back with the old distance');
+        drain(); h.tick(50); honest('back, drained');
+        assert(o.visible && up('first').length === 1); near(h.look(up('first')[0]).alpha, 1);
+        // The same step's distance: gone too, once it has waited too long.
+        full();
+        h.nav.show = Object.assign({}, h.nav.show, { dist: '90' }); h.run(STALL + 150); honest('distance');
+        assert(!up('first').length);
+        drain(); near(h.look(up('first')[0]).alpha, 1); honest('distance, drained');
+        // A warning while it is full: all of it goes, and nothing comes back.
+        full();
+        h.nav.show = Object.assign({}, B, { lanes: rows(1) }); h.tick(50);
+        o.clear(); drain();
+        assert.strictEqual(h.glass.layers.size, 0);
+        h.ctx.cleanup();
+    }
+}
 console.log('PASS the G65 2D animations: panels, lane row, own-lane arrow and its copy, chevrons; at once for warnings, at rest without a renderer that can');

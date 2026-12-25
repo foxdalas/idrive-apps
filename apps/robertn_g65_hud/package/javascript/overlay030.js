@@ -32,6 +32,11 @@ const FROM = { x: -21, y: -43, scale: .75 }, TO = { x: 28, y: 57, scale: 4 / 3 }
 // A panel's layer that is not on the display this long after it was asked
 // for: the renderer cannot show it, the turn is drawn as an image.
 const LATE_MS = 1000;
+// Pixels wait while the socket is full, commands do not. So nothing is
+// shown from a cell of the sheet whose pixels still wait, and what is up is
+// kept for this long only: then the old picture goes, not to stand there
+// for the new one.
+const STALL_MS = 150;
 // An animation is replaced by its last value this long after its end: one
 // already over when the display first draws it is never applied.
 const REST_MS = 300;
@@ -155,6 +160,9 @@ class Sprite {
         this.cell = cell;
         this.z = z;
         this.shown = this.on = false;
+        this.staleAt = null;   // its cell's pixels wait since then
+        this.blank = false;    // transparent until they are sent
+        this.atOnce = false;   // then shown without its fade
         this.tracks = new Map();
         this.own = {};
         this.ref = client.sprite(Object.assign({ target: 'hud', klass: 'content', class: 'content', z, visible: 0, fs: row ? ROW_FS : FS }, rect));
@@ -205,6 +213,7 @@ class Sprite {
         }
     }
     hide() {
+        this.blank = this.atOnce = false;
         this.set('u_alpha', 0);
         for (const what of Array.from(this.tracks.keys())) this._stop(what);
         this.show(false);
@@ -259,6 +268,8 @@ class Overlay {
         this.rowNow = null;
         this.rowOn = false;
         this.dart = null;
+        this.job = null;         // a lane row whose pixels wait
+        this.resuming = false;   // back from hold(), once they are sent
         this.bend = null;
         this.bendKey = this.distKey = null;
     }
@@ -318,7 +329,8 @@ class Overlay {
     }
     // No turn any more: its panels and row at once, as the G65's view goes.
     endTurn() {
-        this.held = false;
+        this.held = this.resuming = false;
+        this.job = null;
         for (const p of [this.first, this.second]) if (p) {
             for (const s of p.slots) { s.leaving = false; s.hide(); }
             p.cur = -1;
@@ -338,14 +350,19 @@ class Overlay {
     hold() {
         if (!this.sheet) return;
         this.held = true;
+        this.resuming = false;
+        this.job = null;
         this.settle();
         for (const s of [this.first.now, this.second.now, this.rowOn ? this.row : null]) if (s) s.set('u_alpha', 0);
     }
     // Whatever was moving is where it was going; what was leaving is gone.
     settle() {
         for (const p of [this.first, this.second]) if (p) {
-            if (p.next) this._swap(p, true, 0);
-            p.slots.forEach((s, i) => { if (s.leaving || i !== p.cur) { s.leaving = false; s.hide(); } else s.rest(); });
+            const into = p.next && p.next.to >= 0 ? p.slots[p.next.to] : null;
+            if (p.next && !(into && this._stale(into))) this._swap(p, true, 0);
+            else if (p.next) { p.next.still = true; this._outdated(p); }
+            const to = p.next ? p.next.to : -1;
+            p.slots.forEach((s, i) => { if (i === to) return; if (s.leaving || i !== p.cur) { s.leaving = false; s.hide(); } else s.rest(); });
         }
         for (const s of [this.row, this.left, this.right, this.distance]) if (s) {
             s.rest();
@@ -358,13 +375,13 @@ class Overlay {
     // G65.lanePicture, or null. on: the turn is granted. still: no motion.
     turn(t, now, on, still) {
         this._make();
-        const back = this.held;
+        const back = this.held || this.resuming;
         this.held = false;
         this.granted = on;
-        if (back) for (const s of [this.first.now, this.second.now, this.rowOn ? this.row : null]) if (s) s.set('u_alpha', 1);
+        if (back) this.resuming = true;
         this._panel(this.first, t.key, t.first, now, still || back);
         this._panel(this.second, t.second ? t.then : null, t.second, now, still || back);
-        this._lanes(t.row, t.lanes, now, still || back, still);
+        this._row(t.row, t.lanes, now, still || back, still);
         this._start(now);
         this._late(now);
     }
@@ -372,7 +389,7 @@ class Overlay {
         const cell = (i) => p.slots[i].cell;
         if (p.next && p.next.key === key) {
             if (key !== null) this.client.patch(this.sheet, cell(p.next.to), G65.bytes(cv));
-            if (still) this._swap(p, true, now);
+            if (still) p.next.still = true;
             return;
         }
         if (!p.next && p.key === key) {
@@ -389,8 +406,7 @@ class Overlay {
             this.client.patch(this.sheet, s.cell, G65.bytes(cv));
             s.show(true);
         }
-        p.next = p.cur < 0 && to < 0 ? null : { key, to, at: now };
-        if (still && p.next) this._swap(p, true, now);
+        p.next = p.cur < 0 && to < 0 ? null : { key, to, at: now, still };
     }
     // The new panel in, the old one out, together.
     _swap(p, still, now) {
@@ -403,7 +419,7 @@ class Overlay {
         if (out) out.order(base);
         if (still) {
             if (out) { out.leaving = false; out.hide(); }
-            if (into) into.set('u_alpha', this.held ? 0 : 1);
+            if (into) into.set('u_alpha', this.held || this.resuming ? 0 : 1);
             return;
         }
         if (into) {
@@ -425,27 +441,92 @@ class Overlay {
     // together: the old second one lands where the new first one comes in.
     _start(now) {
         if (!this.sheet || this.held) return;
+        const pairs = [this.first, this.second].filter((p) => p.next);
+        const ready = (p) => { const n = p.next, s = n.to < 0 ? null : p.slots[n.to];
+            return !(s && this._stale(s)) && (n.still || this.granted && (!s || s.shown)); };
+        if (pairs.length && pairs.every(ready)) for (const p of pairs) this._swap(p, p.next.still, now);
+        const job = this.job;
+        if (job && !this._stale(this.row)) {
+            this.job = null;
+            this._lanes(job.row, job.lanes, now, job.still, job.motionless);
+        }
+        if (this.resuming && !this.job && !pairs.some((p) => p.next)) {
+            const up = [this.first.now, this.second.now, this.rowOn && !this.row.waiting ? this.row : null].filter(Boolean);
+            if (!up.some((s) => this._stale(s))) {
+                this.resuming = false;
+                for (const s of up) { s.blank = false; s.set('u_alpha', 1); }
+            }
+        }
         if (this.granted) {
-            const pairs = [this.first, this.second].filter((p) => p.next);
-            if (pairs.length && pairs.every((p) => p.next.to < 0 || p.slots[p.next.to].shown)) for (const p of pairs) this._swap(p, false, now);
             if (this.rowOn && this.row.waiting && this.row.shown) {
                 this.row.waiting = false;
                 this.row.fade(1, ROW_IN, now);
                 if (this.dart) this._slide(now);
             }
         }
-        for (const s of [this.left, this.right, this.distance]) if (s.waiting && s.shown) {
+        for (const s of [this.left, this.right, this.distance]) if (s.waiting && (s.shown || s.atOnce) && !this._stale(s)) {
             s.waiting = false;
-            s.fade(1, BEND_MS, now);
+            if (s.atOnce) s.set('u_alpha', 1); else s.fade(1, BEND_MS, now);
+            s.atOnce = false;
         }
+        this._stall(now);
     }
+    // Whether the pixels of a layer's cell still wait to be sent.
+    _stale(s) { return !!this.client.queued && this.client.queued(this.sheet, s.cell); }
+    // A panel of an older step: off, its place free, the new one to come.
+    _outdated(p) {
+        const s = p.now;
+        if (!s || !p.next) return;
+        s.leaving = false;
+        s.hide();
+        p.cur = -1;
+        p.key = null;
+    }
+    // Whatever waited too long for its pixels shows nothing until they are
+    // sent; then it is back at once.
+    _stall(now) {
+        for (const s of this.layers) {
+            if (!this._stale(s)) {
+                s.staleAt = null;
+                if (!s.blank) continue;
+                s.blank = false;
+                const current = s === this.row ? this.rowOn && !this.job && !this.resuming :
+                    s === this.first.now || s === this.second.now ? !this.resuming : s === this.left || s === this.right || s === this.distance;
+                if (current && s.on && !s.leaving && !s.waiting) s.set('u_alpha', 1);
+            } else if (s.staleAt === null) s.staleAt = now;
+            else if (now - s.staleAt > STALL_MS && !s.blank) {
+                s.blank = true;
+                s.rest();
+                s.set('u_alpha', 0);
+            }
+        }
+        // Both panels change together, so both old ones go.
+        const pairs = [this.first, this.second];
+        if (pairs.some((p) => p.next && p.next.to >= 0 && p.slots[p.next.to].blank)) for (const p of pairs) this._outdated(p);
+    }
+    // The socket has room again: what waited for its pixels goes on.
+    drained(now) { this._start(now); }
     _late(now) {
         for (const p of [this.first, this.second])
             if (p.next && p.next.to >= 0) {
                 // Counted from the grant: before it nothing is on the display.
-                if (!this.granted) p.next.at = now;
+                if (!this.granted || this._stale(p.slots[p.next.to])) p.next.at = now;
                 else if (now - p.next.at > LATE_MS) return this.fail('a panel was not shown in ' + LATE_MS + ' ms');
             }
+    }
+    // The row's one cell: its new pixels first, then what goes with them
+    // (the arrow's place, the fade), or none of it yet.
+    _row(row, lanes, now, still, motionless) {
+        const waited = this.job;
+        this.job = null;
+        if (row) {
+            this.client.patch(this.sheet, this.row.cell, row.px);
+            if (this._stale(this.row)) {
+                this.job = { row, lanes, still: still || !!waited && waited.still, motionless };
+                return;
+            }
+        } else if (waited && this.row.on) { this.row.leaving = false; still = true; }
+        this._lanes(row, lanes, now, still || !!waited && waited.still, motionless);
     }
     _lanes(row, lanes, now, still, motionless) {
         const s = this.row;
@@ -459,7 +540,6 @@ class Overlay {
             s.fade(0, ROW_OUT, now);
             return;
         }
-        this.client.patch(this.sheet, s.cell, row.px);
         const first = !this.rowOn, before = this.rowNow;
         this.rowOn = true;
         this.rowNow = row;
@@ -468,9 +548,9 @@ class Overlay {
             const again = s.leaving && s.shown;
             s.leaving = false;
             s.show(true);
-            if (still) { s.waiting = false; s.set('u_alpha', 1); } else if (again) s.fade(1, ROW_IN, now);
+            if (still) { s.waiting = false; s.set('u_alpha', this.resuming ? 0 : 1); } else if (again) s.fade(1, ROW_IN, now);
             else s.waiting = true;
-        } else if (still) { s.waiting = false; s.set('u_alpha', this.held ? 0 : 1); }
+        } else if (still) { s.waiting = false; s.set('u_alpha', this.held || this.resuming ? 0 : 1); }
         this._arrow(row, lanes, before, now, still, motionless);
     }
     // The own-lane arrow, and the copy that runs to the lane to take.
@@ -542,19 +622,23 @@ class Overlay {
     }
     _presence(s, on, now, still) {
         const is = s.on && !s.leaving;
-        if (on === is) { if (still && on) { s.waiting = false; s.set('u_alpha', 1); } return; }
+        const stale = on && this._stale(s);
+        if (on === is) { if (still && on && !s.blank) { if (stale && s.waiting) s.atOnce = true; else { s.waiting = false; s.set('u_alpha', 1); } } return; }
         if (on) {
             const again = s.leaving && s.shown;
             s.leaving = false;
             s.show(true);
-            if (still) s.set('u_alpha', 1); else if (again) s.fade(1, BEND_MS, now); else s.waiting = true;
+            if (stale) { s.waiting = true; s.atOnce = still; } else if (still) s.set('u_alpha', 1); else if (again) s.fade(1, BEND_MS, now); else s.waiting = true;
         } else if (still || s.waiting) { s.waiting = false; s.hide(); }
         else { s.leaving = true; s.fade(0, BEND_MS, now); }
     }
-    tick(now) { for (const s of this.layers) s.tick(now); }
+    tick(now) {
+        for (const s of this.layers) s.tick(now);
+        this._start(now);
+    }
     // The first panel is on the display and not transparent.
-    get visible() { return !!(this.first && !this.held && this.first.now && this.first.now.shown); }
-    get lanesShown() { return this.rowOn && !this.held && this.row.shown; }
+    get visible() { const s = this.first && this.first.now; return !!(s && !this.held && !this.resuming && !s.blank && s.shown); }
+    get lanesShown() { return this.rowOn && !this.held && !this.resuming && !this.row.blank && this.row.shown; }
     // Something is up or still leaving.
     get active() { return this.layers.some((s) => s.on); }
 }

@@ -65,6 +65,11 @@ function nearStandstill(v) {
     return code(v.qualifierSpeedVehicleCentreOfGravity, SECURED) === 1 && v.speedVehicleCentreOfGravity === 0 ? 'standing' : 'invalid';
 }
 const NEAR_FRESH_MS = 1000;
+// Its alive counter runs 0 to 14 and round again. A step on is at most
+// half a round (messages may be lost); more is a step back. After one, or
+// a pause, only a whole round on counts as alive again: a few old messages
+// said over and over always step back within that.
+const ALIVE_ROUND = 15, ALIVE_STEP = 7;
 class Sources030 {
     constructor(ctx, changed, clock) {
         this.ctx = ctx;
@@ -263,7 +268,7 @@ class Sources030 {
     // it, just when the car crawls or stands.
     standstill(enabled) {
         if (enabled === !!this.unwatchDirection) return;
-        this.direction = this.near = this.alive = null;
+        this._forgetStand();
         if (enabled) {
             this.unwatchDirection = this.watch('de.bmw.chassis.SpeedAcceleration', '1', {
                 drivingDirection: (v) => {
@@ -271,11 +276,16 @@ class Sources030 {
                     if (this.direction === 'moving') this.rolled = true;
                 },
                 vehicleSpeed: (v) => this._vehicleSpeed(v)
-            }, () => { this.direction = this.near = this.alive = null; });
+            }, () => this._forgetStand());
         } else {
             this.unwatchDirection();
             this.unwatchDirection = null;
         }
+    }
+    _forgetStand() {
+        this.direction = this.near = this.alive = null;
+        this.aliveAt = 0;
+        this.owed = 1;   // steps on before a message counts
     }
     // A message counts from the second value of its alive counter on: one
     // that repeats is no news, but what it takes back is taken back.
@@ -283,11 +293,23 @@ class Sources030 {
         const near = nearStandstill(v), n = v ? v.aliveSpeedVehicle : null, now = this.now();
         if (near === 'moving') this.rolled = true;
         const alive = Number.isInteger(n) && n >= 0 && n < 15 ? n : null;
-        const news = alive !== null && this.alive !== null && alive !== this.alive;
+        const step = alive === null || this.alive === null ? 0 : (alive - this.alive + ALIVE_ROUND) % ALIVE_ROUND;
+        const age = now - this.aliveAt;
+        let news = false;
+        if (alive === null) this.owed = ALIVE_ROUND;
+        else if (this.alive === null) this.aliveAt = now;
+        else if (step > ALIVE_STEP || !(age >= 0 && age < NEAR_FRESH_MS)) {
+            this.owed = ALIVE_ROUND;
+            this.aliveAt = now;
+        } else if (step) {
+            this.aliveAt = now;
+            if (this.owed) this.owed--;
+            news = !this.owed;
+        }
         this.alive = alive;
         if (near !== 'standing') this.near = near;
         else if (news) this.near = near;
-        else if (this.near !== 'standing') this.near = null;
+        else if (this.owed || this.near !== 'standing') this.near = null;
         if (news || near !== 'standing') this.nearAt = now;
     }
     // 'standing', 'invalid', 'moving' or null: vehicleSpeed's last word,

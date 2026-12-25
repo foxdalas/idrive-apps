@@ -202,6 +202,7 @@ class Projection {
                 this._status();
             }
         });
+        client.on('drained', () => { this.overlay.drained(Nav.mono()); });
         client.on('expired', (ref) => {
             const cover = this.pictures.get('cover');
             if (cover && cover.ref === ref) {

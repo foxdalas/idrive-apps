@@ -202,7 +202,22 @@ assert.deepStrictEqual(manifest.proxies['de.bmw.chassis.SpeedAcceleration'], { i
         assert.strictEqual(h.hud.statusText(), 'Speed test: no fresh standstill speed', 'the page says why');
         near(); h.tick(); h.tick();
         assert(!cover(), 'one message is no counting signal yet');
-        const stand = () => { near(); near(); h.tick(); h.tick(); assert(cover(), 'the car says it stands'); };
+        near(); h.tick(); h.tick();
+        assert(cover(), 'the second is');
+        // A step back is an old message; two of them in turn go on for ever.
+        near({ aliveSpeedVehicle: alive - 1 });
+        assert(!cover(), 'a step back: gone with it');
+        for (let i = 0; i < 12; ++i) { near({ aliveSpeedVehicle: i % 2 ? 1 : 2 }); h.tick(500); assert(!cover(), 'the same two again and again'); }
+        for (let i = 0; i < 40; ++i) { near({ aliveSpeedVehicle: i % 8 }); h.tick(50); assert(!cover(), 'nor eight of them'); }
+        alive = 1;
+        near(); for (let i = 0; i < 14; ++i) { near(); h.tick(); }
+        assert(!cover(), 'after that not before a whole round');
+        near(); h.tick(); h.tick();
+        assert(cover(), 'a whole round on, past 14 to 0');
+        // Some lost: still a step on.
+        alive = (alive + 5) % 15; near(); h.tick();
+        assert(cover(), 'six on');
+        const stand = () => { for (let i = 0; i < 17; ++i) near(); h.tick(); h.tick(); assert(cover(), 'the car says it stands'); };
         stand();
         assert.strictEqual(h.hud.statusText(), 'Speed test: shown');
         h.tick(1001);
@@ -306,12 +321,36 @@ assert.deepStrictEqual(manifest.proxies['de.bmw.chassis.SpeedAcceleration'], { i
         assert(!up(), '-0.2 m/s: gone on receipt');
         reduced(); say(5); g.tick();
         assert(!up(), 'and not back at once');
-        g.tick(1000); say(6); say(7); g.tick(); g.tick();
+        g.tick(1000); for (let i = 6; i < 22; ++i) say(i % 15); g.tick(); g.tick();
         assert(g.hud.pictures.has('cover'));
         push(2000, 2);
         assert(!up(), '2 m/s: gone on receipt');
-        reduced(); say(8); say(9); g.tick(); g.tick();
+        reduced(); say(7); say(8); g.tick(); g.tick();
         assert(!up() && g.hud.coverGate === 'moving', 'the motion is kept through the reduced frame');
+        g.ctx.cleanup();
+    }
+    // The speed in a frame that has no road to draw counts against the
+    // standstill as well, and never for one.
+    for (const [name, spoil] of [['reduced', (o) => { o.displayState = 2; }], ['no lanes', (o) => { o.lanes = []; }],
+        ['hidden', (o) => { o.displayState = 0; }], ['invalid', (o) => { o.sourceTimeStamp = null; }]]) {
+        const g = harness({ roadView: false, hideSpeedTest: true }), src = g.hud.sources, t = src.traffic;
+        src.now = t.now = () => g.clock.now;
+        g.tick(); await flush(); await flush();
+        g.nav.show = { kind: 'turn', dir: 'RIGHT', dist: '300', unit: 'm', road: 'A', routeEpoch: 1, src: 'events', uid: 2 };
+        for (let i = 0; i < 4; ++i) g.tick();
+        const up = () => g.hud.pictures.has('cover') || g.client.hudTest;
+        const push = (at, v) => { const o = scene(at); spoil(o); o.egoVehicle.absoluteVelocityX = v; g.ctx.emit('cyclicSceneUpdate', o); };
+        g.ctx.emit('drivingDirection', { drivingDirectionConfirmed: 0 }, 'SpeedAcceleration');
+        push(0, 0); g.tick(); g.tick();
+        assert(!up(), name + ': its 0 allows nothing');
+        for (const n of [3, 4]) g.ctx.emit('vehicleSpeed', { aliveSpeedVehicle: n, statusSpeedVehicleNearStandstill: 12,
+            speedVehicleCentreOfGravity: 0, qualifierSpeedVehicleCentreOfGravity: 1 }, 'SpeedAcceleration');
+        g.tick(); g.tick();
+        assert(g.hud.pictures.has('cover'), name);
+        push(100, 2);
+        assert(!up(), name + ': 2 m/s, gone on receipt');
+        g.tick(); g.tick();
+        assert(!up() && g.hud.coverGate === 'moving', name + ': and stays away');
         g.ctx.cleanup();
     }
     // A new renderer connection starts without the test flag.

@@ -235,8 +235,10 @@ class Traffic030 {
         // its clock again.
         const said = stampOf(scene), newer = said !== null && (this.mark === null || said > this.mark);
         if (newer) this.mark = said;
-        // Noted before any freshness rule: motion counts however it came.
-        const v0 = frame.road ? scene.egoVehicle.absoluteVelocityX : NaN;
+        // Noted before any freshness rule, and whether or not the frame has
+        // a road to draw: motion counts however it came. It only ever
+        // speaks against a standstill; one is granted elsewhere.
+        const v0 = scene && scene.egoVehicle ? scene.egoVehicle.absoluteVelocityX : NaN;
         if (Number.isFinite(v0) && Math.abs(v0) <= 100 && !(v0 >= 0 && v0 < STAND_MS)) {
             this.unrestAt = now;
             if (Math.abs(v0) >= STAND_MS) this.moved = true;

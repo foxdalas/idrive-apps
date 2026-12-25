@@ -22,12 +22,21 @@ The car's icon alone no longer takes the HUD on a route while there is no
 turn to show. A BMW warning is no longer lifted by a road frame that is
 older than it.
 
+A panel is never shown with the previous turn's picture when the renderer
+is slow to take the new one: the old panel then goes, and the new one
+comes in once its picture has arrived.
+
+**Hide BMW speed (test)** now also gives way when the car's speed comes in
+a frame that has no road to draw, and no longer takes a few old messages
+said again and again for a car that stands.
+
 **Record road data** also records the car ahead as the car's own sensors
 report it. Nothing of it is shown. BMW hides the cars together with the
 road when it is not sure of the lane; the recording is to show whether
 this source could fill that gap.
 
 None of this has been tested on a car.
+
 New and off by default: **Speed row (experimental)**, on the classic
 settings list. It draws the G65's dock row: your speed, the speed you set
 for cruise control with its icon, and the speed limit, with the G65's

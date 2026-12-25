@@ -304,6 +304,8 @@ class Projection {
         this.adas.stop();
         if (this.directions) this.directions.stop();
         this.client.close();
+        // A closed client says nothing of it: no step of the scene follows.
+        this.drive3d.disconnected();
         this.pictures.clear();
         HudClaim.standing(this.ctx.spec.id, false);
     }

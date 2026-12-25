@@ -205,6 +205,53 @@ const sent = (c) => c.ops.map((e) => JSON.stringify([e.o, e.bin, e.b]));
     r.d.frame(base, 100);
     assert(r.d.built);
 }
+// Stopped while only checked yet, not warmed before: nothing is made. A
+// lapse then: answered, and the scene made from the start.
+{
+    const r = rig();
+    r.d.frame(base, 0);
+    r.turn();
+    assert(r.d.scene.adapter.dry && r.d.making);
+    r.d.frame(off, 50);
+    r.all();
+    assert(!r.c.ops.length && !r.d._made() && !r.d.scene.adapter.dry, 'nothing sent');
+    r.d.frame(base, 100);
+    r.turn();
+    r.c.emit('scene_expired', 5);
+    r.all();
+    assert.strictEqual(r.c.ops.length, 0, 'nothing sent while lapsed');
+    r.d.frame(base, 150);
+    r.all();
+    assert.strictEqual(r.c.ops[0].o.op, 'scene_refresh', 'answered first');
+    r.d.frame(base, 200);
+    assert(r.d.built);
+}
+// The app stops (its client closes without a word), at any point: no step
+// follows, and the scene is made on a new connection.
+{
+    const Projection = require('../package/javascript/projection'), stop = () => {};
+    for (const stage of ['checked ahead', 'checked', 'part way', 'built']) {
+        const r = rig(), send = r.c.send, bin = r.c.sendBinary;
+        if (stage === 'checked ahead') { r.d.warm(); r.turn(); } else r.d.frame(base, 0);
+        if (stage === 'checked') r.turn();
+        if (stage === 'part way') r.partWay();
+        if (stage === 'built') { r.all(); r.d.frame(base, 0); assert(r.d.built); }
+        const n = r.c.ops.length;
+        Projection.prototype.stop.call({ drive3d: r.d, sources: { stop }, calls: { stop }, adas: { stop }, pictures: new Map(),
+            client: { close() { r.c.sock = null; r.c.send = r.c.sendBinary = () => false; } }, ctx: { spec: { id: 'probe' } } });
+        r.all();
+        assert.strictEqual(r.c.ops.length, n, stage);
+        assert(!r.d.connected && !r.d._made() && !r.d.job && !r.d.scene.adapter.dry, stage);
+        r.d.warm();
+        assert(!r.queue.length, stage + ': not warmed while stopped');
+        Object.assign(r.c, { send, sendBinary: bin });
+        r.d.ready();
+        r.d.frame(base, 100);
+        r.all();
+        r.d.frame(base, 150);
+        assert(r.d.built && !r.d.off, stage + ': made again');
+    }
+}
 // An error in a step stops the 3D scene only.
 {
     const r = rig();

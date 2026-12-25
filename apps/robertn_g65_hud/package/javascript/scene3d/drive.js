@@ -139,6 +139,8 @@ class Drive3D {
         this.stepping = false;
         // The job may be left for the scene, and taken up again later.
         this.spare = false;
+        // The job makes the scene, its check included.
+        this.making = false;
         this.client = client;
         this.scene = new Scene3D(client, log);
         this.types = new SceneTypes();
@@ -177,7 +179,7 @@ class Drive3D {
                 this.accepted = false;
                 this.expired = epoch;
                 // Nothing more of a scene being made would be taken.
-                if (this.scene.partial) this._stop();
+                if (this.making) this._stop();
                 this._event('lapsed');
             });
         }
@@ -205,9 +207,10 @@ class Drive3D {
     _made() { return this.built || this.scene.built || this.scene.partial; }
     // steps: a generator, run to its end, one step a turn of the event loop
     // (later). An error in it stops the scene as one in a frame does.
-    _work(steps) {
+    _work(steps, making) {
         this._stop();
         this.spare = false;
+        this.making = !!making;
         this.job = steps;
         this._step(steps);
     }
@@ -225,13 +228,17 @@ class Drive3D {
             }
             this.stepping = false;
             if (this.job !== job) job.return();   // stopped from within
-            else if (done) this.job = null;
+            else if (done) {
+                this.job = null;
+                this.making = false;
+            }
             else if (this.later) return void this.later(() => this._step(job));
         }
     }
     _stop() {
         const job = this.job;
         this.job = null;
+        this.making = false;
         if (job && !this.stepping) job.return();
     }
     // The road is wanted, none may be there yet: what the scene needs is
@@ -319,6 +326,9 @@ class Drive3D {
             this.resumeOut = null;
             this.types = new SceneTypes();
         }
+        // Being made, if only checked yet: no step follows. A check ahead
+        // (warm) goes on: it sends nothing.
+        if (this.making) this._stop();
         if (!this._made()) return;
         this._stop();
         this.scene.teardown();
@@ -451,7 +461,7 @@ class Drive3D {
                 if (!this.scene.able()) return;
                 this.awaitFresh = null;
                 this.reset();
-                this._work(this.scene.making());
+                this._work(this.scene.making(), true);
             }
             if (!this.scene.built) return;   // made in steps: a later frame goes on
             this.built = true;

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.13
+
 Layers and mesh parts with the same shaders share one compiled program, and
 up to 48 programs nothing uses any more are kept. The standalone HUD's 3D
 scene has 38 parts of 18 programs: it compiled 38, and all of them again

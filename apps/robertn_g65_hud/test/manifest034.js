@@ -142,7 +142,7 @@ for (const iface of [LAT, COORD, 'de.bmw.dass.driverassistanceapplications.Assis
     // method was added for the recording.
     const methods = Object.keys(manifest.proxies).filter((k) => manifest.proxies[k].methods).sort();
     assert.deepStrictEqual(methods, ['de.bmw.infotainment.dataprivacy.privacysettings.PrivacySettings',
-        'de.bmw.infotainment.hmi.usecasemanagement.UseCaseRegistry', 'de.bmw.infotainment.navigation.guiding.GuidanceEventList',
+        'de.bmw.infotainment.hmi.usecasemanagement.UseCaseRegistry', 'de.bmw.infotainment.navigation.guiding.GuidanceEventList', 'de.bmw.infotainment.navigation.navigationutils.NavigationUtils',
         'de.bmw.infotainment.telematic.oap.AppBookmarks', 'de.bmw.infotainment.telematic.oap.PrivateEntryPoint',
         'de.bmw.infotainment.telematic.oap.WakeUpOnDemand', 'de.bmw.infotainment.telematic.oap.WodControl',
         'de.bmw.infotainment.telematic.provisioning.Provisioning', 'org.genivi.nodestatemanager.Consumer']);

@@ -954,6 +954,15 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   previous queries. A phone step expires after three seconds. Confirmed
   lane recommendations follow the step until a change or an explicit clear.
 - Up to two explicit numbered road icons can become shields when they fit.
+- Road signs (`roadicons030.js`, not placed in the panel yet): the G65 draws
+  the finished pictures navigation gives it, and 030 has the same. A leading
+  road icon of a description has a resource handle, and
+  `NavigationUtils.resolveResource`, a read-only question, returns its
+  picture. The module asks for each sign once, one at a time, reads the PNG
+  and scales it to the G65's 28 px height. No sign is made up: until its
+  picture is there, or if it is refused or not a PNG, the road stays text.
+  The log has the outcome (`roadicon shown`, `refused`, `svg`, ...), never
+  the road. No car has shown yet what it answers.
   Lane rows use reported solid and dashed separators, closure marks
   and special lane labels where available.
   As in the G65, a second manoeuvre appears whenever BMW lists two,
@@ -1146,6 +1155,7 @@ node test/boot.js
 node test/hud_log.js
 node test/dockdata.js
 node test/dockrow.js
+node test/roadicons.js
 node test/controller.js
 node test/ui.js
 node test/settings_model.js

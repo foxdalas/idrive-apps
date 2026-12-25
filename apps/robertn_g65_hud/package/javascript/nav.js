@@ -47,6 +47,8 @@ const Lanes030 = require('./lanes030');
  */
 
 
+const { roadLine } = require('./roadicons030');
+
 const STALE_MS = 3000;       // maximum age of a requested step, in milliseconds
 const NEAR_M = 1000;         // "Near turns": under this ("1 km" is not yet; lanes always)
 
@@ -208,6 +210,9 @@ function decodeEvent(e) {
         const second = secondShield(b);
         if (second) m.secondShield = second;
     }
+    // The road signs navigation has pictures of (roadicons030.js).
+    const line = roadLine(b);
+    if (line) m.roadLine = line;
     if (Number.isSafeInteger(b.uid) && b.uid > 0) m.uid = b.uid;
     switch (u.kind) {
     case 'intersection':
@@ -475,8 +480,8 @@ function Tracker() {
     };
     /** Showing needs a route: once CarPlay / Android Auto / BMW said for certain, that; else the provider will do. */
     const routing = () => (route.sureSeen ? routeSure(route) : routingOf(route));
-    let epoch = 0, currentRoad = '', currentShield = null, currentSecond = null;
-    const reset = (now) => { epoch++; currentRoad = ''; currentShield = currentSecond = null; turn = null; dart = null; lanes.reset(); turnKey = ''; lapsedKey = ''; lapsedAt = -Infinity; keyAt = -Infinity; stepUid = null; route.resetAt = now; };
+    let epoch = 0, currentRoad = '', currentShield = null, currentSecond = null, currentLine = null;
+    const reset = (now) => { epoch++; currentRoad = ''; currentShield = currentSecond = currentLine = null; turn = null; dart = null; lanes.reset(); turnKey = ''; lapsedKey = ''; lapsedAt = -Infinity; keyAt = -Infinity; stepUid = null; route.resetAt = now; };
     const self = {
         nativeRoute: () => routing() && guide() === 'BMW',
         session: () => epoch + '/' + routing(),
@@ -489,7 +494,7 @@ function Tracker() {
                 if (v !== false) return;
                 if (src === 'phone' && (guide() === 'CAR_PLAY' || guide() === 'ANDROID_AUTO')) {
                     lanes.clear();
-                    currentRoad = ''; currentShield = currentSecond = null;
+                    currentRoad = ''; currentShield = currentSecond = currentLine = null;
                     turn = null;
                     route.resetAt = now;
                 }
@@ -519,6 +524,7 @@ function Tracker() {
                     currentRoad = roadOf({ description: v });
                     currentShield = shieldOf({ description: v });
                     currentSecond = secondShield({ description: v });
+                    currentLine = roadLine({ description: v });
                 }
             } else if (name === 'currentLaneGuiding') {
                 if (!routing() || phonesMismatch(route)) return;
@@ -623,6 +629,7 @@ function Tracker() {
                     m.road = currentRoad;
                     m.shield = currentShield;
                     m.secondShield = currentSecond;
+                    m.roadLine = currentLine;
                 }
             }
             return m;

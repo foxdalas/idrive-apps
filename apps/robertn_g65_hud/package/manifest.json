@@ -138,6 +138,12 @@
         "queryContent"
       ]
     },
+    "de.bmw.infotainment.navigation.navigationutils.NavigationUtils": {
+      "instances": "Main_Instance",
+      "methods": [
+        "resolveResource"
+      ]
+    },
     "de.bmw.infotainment.navigation.projectedmodeguiding.ProjectedModeGuiding": {
       "instances": "Main_Instance",
       "attributes": {

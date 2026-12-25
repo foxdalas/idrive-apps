@@ -17,7 +17,7 @@ const ALLOWED = {
     panel: 'single section inside tunnel border tollgate cleared',
     junction: 'shown cleared',
     bend: 'shown cleared',
-    road: 'expired stale timing geometry down hidden reduced warning invalid',
+    road: 'expired stale timing geometry down hidden reduced warning invalid unstamped',
     layer: 'waiting shown suspended stalled hidden error removed',
     // 'allowed' and the reasons are the app's, the rest the renderer's.
     cover: 'on off allowed moving no-speed no-standstill no-turn unsupported waiting shown suspended stalled hidden error removed',

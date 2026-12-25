@@ -161,6 +161,14 @@ function cues(a, b) {
 }
 
 
+// A frame's source time in ms, or null.
+function stampOf(s) {
+    const t = s && s.sourceTimeStamp;
+    return t && id(t.seconds) && id(t.nanoSeconds) && t.nanoSeconds < 1e9 ? t.seconds * 1000 + t.nanoSeconds / 1e6 : null;
+}
+// BMW says every 80 ms or so that it withholds the road; a second without
+// a word is no word.
+const WITHHELD_MS = 1000;
 class Traffic030 {
     constructor(clock, options) {
         this.now = clock;
@@ -168,6 +176,11 @@ class Traffic030 {
         this.active = false;
         this.counts = { gaps: 0, jumps: 0, late: 0, switches: 0, losses: 0,
             withdrawals: 0, cautions: 0, rejected: 0, holds: 0 };
+        // The newest source time of any frame; when BMW last said, in a
+        // newer frame than any before, that it withholds the road.
+        this.mark = null;
+        this.withheldAt = null;
+        this.unstamped = false;
         this.clear('off');
     }
     clear(status) {
@@ -186,7 +199,14 @@ class Traffic030 {
         // A timeout or withdrawal invalidates the picture, not the clock.
         // Otherwise the first queued sample after a stall would make all
         // following samples look fresh by redefining the clock offset.
-        if (status === 'off' || status === 'down') this.stamp = null;
+        if (status === 'off' || status === 'down') this.stamp = this.mark = null;
+        this.withheldAt = null;
+    }
+    /** BMW withholds the road (reduced, or no lane it is sure of), and
+     *  says so now: not a warning, an old frame or a feed that stopped. */
+    withholds() {
+        const age = this.withheldAt === null ? -1 : this.now() - this.withheldAt;
+        return age >= 0 && age < WITHHELD_MS;
     }
     enable(value) {
         if (value === this.active) return;
@@ -203,13 +223,22 @@ class Traffic030 {
         const scene = v && v.scene !== undefined ? v.scene : v;
         const frame = sceneFrame(scene);
         if (this.trace) this.trace.add(frame, now);
+        // Never lowered by a frame: only a provider that went (down) starts
+        // its clock again.
+        const said = stampOf(scene), newer = said !== null && (this.mark === null || said > this.mark);
+        if (newer) this.mark = said;
         if (!frame.road) {
             if (frame.status !== this.status) {
                 if (frame.status === 'warning') this.counts.cautions++;
                 else if (frame.status === 'hidden' || frame.status === 'reduced') this.counts.withdrawals++;
                 else this.counts.rejected++;
             }
-            return this.clear(frame.status);
+            this.clear(frame.status);
+            if (frame.status === 'reduced' || frame.status === 'geometry') {
+                if (newer) this.withheldAt = now;
+                else if (said === null) this.unstamped = true;
+            }
+            return;
         }
         const stamp = frame.stamp;
         if (stamp === this.stamp) return;   // never renew a duplicate

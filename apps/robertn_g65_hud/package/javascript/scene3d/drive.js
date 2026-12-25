@@ -359,6 +359,7 @@ class Drive3D {
     // valid lane clothoid, geometry030.js shape(), or null), lines (the
     // newest lines the camera saw, geometry030.js lines(), or null),
     // generic (no road from BMW on a route: show the generic one),
+    // cut (a BMW warning: the road goes at once, with no fade),
     // bendRoad (draw the bend: the "Bend the road" setting; else the road
     // is straight) }.
     // now: monotonic ms.
@@ -523,6 +524,8 @@ class Drive3D {
                 this.bend.reset();
                 sc.straighten(now);
             }
+            // A warning takes the road away, whatever it was fading to.
+            if (i.cut && out.type === 'EMPTY') out.ms = 0;
             this.lastOut = out;
             // The generic road fades out as it is, not as the next one.
             this.generic = this.type === 'STATIC' && out.type === 'TRANSIENT';
@@ -533,6 +536,7 @@ class Drive3D {
             // The generic road is straight (sceneType set the pose).
             if (out.type === 'STATIC' || out.type === 'BASIC') this.bend.reset();
         }
+        if (i.cut && this.type === 'EMPTY' && sc.clearAt !== null && sc.clearAt !== undefined && sc.clearAt > now) sc.sceneType(Object.assign({}, this.lastOut, { ms: 0 }), now);
         // The bend of the dynamic road, from a valid lane clothoid only:
         // filtered every tick. Without one (never valid, stale, rejected)
         // it holds briefly, then eases to straight. It is drawn with "Bend

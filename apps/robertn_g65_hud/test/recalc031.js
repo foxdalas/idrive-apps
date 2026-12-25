@@ -163,6 +163,24 @@ assert.strictEqual(RECALC_MS, 3000, "SlopeHud's delayHiding");
     assert.strictEqual(p.calculating(150).since, 100, 'a phone\'s route before its first step');
     p.field('androidauto', 'projectedGuidanceActive', true, 200);
     assert.strictEqual(p.calculating(250), null, 'two phones: no telling');
+
+    // BMW calculating while a phone owns the route: once the phone's route
+    // is cancelled only a new word from BMW counts.
+    for (const [src, name] of [['carplay', 'CAR_PLAY'], ['androidauto', 'ANDROID_AUTO']]) {
+        const c = new Nav.Tracker();
+        c.field('guidance', 'guidingProvider', name, 1);
+        c.field(src, 'projectedGuidanceActive', true, 10);
+        c.field('guidance', 'guidanceState', 'CALCULATING_ROUTE', 20);
+        c.field(src, 'projectedGuidanceActive', false, 1000);
+        assert.strictEqual(c.calculating(1100), null, name + ': cancelled');
+        c.field('guidance', 'guidingProvider', 'NONE', 1200);
+        assert.strictEqual(c.calculating(1300), null, name + ': no owner');
+        c.field('guidance', 'guidanceState', 'CALCULATING_ROUTE', 1400);
+        assert.strictEqual(c.calculating(1500).since, 1400, name + ': BMW\'s own now');
+        c.field(src, 'projectedGuidanceActive', true, 1600);
+        c.field(src, 'projectedGuidanceActive', false, 1700);
+        assert.strictEqual(c.calculating(1800), null, name + ': a phone in between ends it');
+    }
 }
 
 // On the HUD: the card has the turn's own layer, so the slot is never

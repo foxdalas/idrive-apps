@@ -562,6 +562,11 @@ feed that stopped still empty the road at once. Without a turn it stays
 empty. On the G65 the road on a route comes from the map, bends included;
 030 gives the app no such map.
 
+Only a frame with a source time newer than any before counts as BMW's
+word, for 1 s; a stopped feed, a replayed frame or one without a time
+(`road unstamped` in the log) shows no generic lane. A BMW warning takes
+the road away at once, with no fade.
+
 ### The painted lines
 
 The G65 has each boundary's type from its map. Here it comes from the

@@ -91,6 +91,23 @@ assert(c.ops.slice(before).some((e) => e.o && e.o.name === 'u_Distance' && e.o.r
     run((t) => Object.assign({}, route, { stamp: t }), 500);
     assert.strictEqual(g.type, 'DYNAMIC');
     assert.strictEqual(models[models.length - 1][1], 'dynamic');
+    // A BMW warning: gone in the same frame, from the generic lane, from
+    // BMW's own road, and from a fade already under way.
+    const road3 = () => g.scene.state.road ? g.scene.state.road.lanes.length : 0;
+    const warn = Object.assign({}, none, { on: false, generic: false, cut: true });
+    for (const from of [none, (t) => Object.assign({}, route, { stamp: t })]) {
+        run(from, 2500);
+        assert(road3() > 0 && g.type !== 'EMPTY');
+        run(warn, 50);
+        assert.strictEqual(g.type, 'EMPTY');
+        assert.strictEqual(road3(), 0, 'no fade over a warning');
+    }
+    run(none, 2500);
+    run(Object.assign({}, warn, { cut: false }), 100);
+    assert(road3() > 0, 'an ordinary withdrawal fades');
+    run(warn, 50);
+    assert.strictEqual(road3(), 0, 'the fade is cut');
+    run(none, 2500);
     // Without a route, or without the word for it: empty, as before.
     run(Object.assign({}, none, { generic: false }), 1500);
     assert.strictEqual(g.type, 'EMPTY');

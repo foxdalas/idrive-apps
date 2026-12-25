@@ -481,7 +481,8 @@ class Projection {
         const road = on ? traffic.view(false, true) : null;
         const t = p.state === 'turn' && !p.calculating ? p.turn : null;
         const metres = t ? Nav.metres(t) : null;
-        this.drive3d.frame({ active: !QUIET.has(p.state), on: on || generic, generic, road, stamp: on ? traffic.stamp : null, turn: t, metres,
+        this.drive3d.frame({ active: !QUIET.has(p.state), on: on || generic, generic, road,
+            cut: traffic.status === 'warning' || !!(this.sources.view030 && this.sources.view030.warning()), stamp: on ? traffic.stamp : null, turn: t, metres,
             assist: on ? this.sources.view030.view(now) : null, geometry: on ? this.sources.shape() : null,
             lines: on ? this.sources.lines() : null, speed: on ? traffic.speed() : null, bendRoad: !!this.setting('roadBend'),
             routing: !!t, projected: !!(t && t.projected),
@@ -491,12 +492,15 @@ class Projection {
     // BMW withholds its road view (reduced, or no lane it is sure of) while
     // a turn is shown: the G65 draws its generic lane where it has no
     // geometry (DEGRADED_GEOMETRY). Only for those two: a warning, a
-    // withdrawn view or a feed that stopped still leaves the road empty.
+    // withdrawn view or a feed that stopped still leaves the road empty,
+    // and only a frame newer than all before counts (traffic withholds()).
     // It stays while BMW's road is taken up again, GENERIC_HOLD_MS at most.
     _generic(p, now) {
         const s = this.sources, t = s.traffic, may = !p.road && p.state === 'turn' && !p.calculating &&
             !!this.setting('roadView') && !!t.active && !(s.view030 && s.view030.warning());
-        if (may && (t.status === 'reduced' || t.status === 'geometry')) this.genericAt = now;
+        if (t.unstamped && !this.unstamped) this._event('road.unstamped');
+        this.unstamped = t.unstamped;
+        if (may && t.withholds()) this.genericAt = now;
         else if (!may || !['wait', 'timing', 'lanes'].includes(t.status) || !(now - this.genericAt < GENERIC_HOLD_MS))
             this.genericAt = -Infinity;
         return this.genericAt !== -Infinity;

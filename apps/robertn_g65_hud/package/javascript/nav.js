@@ -500,7 +500,8 @@ function Tracker() {
                 // ACTIVE then CALCULATING_ROUTE on BMW's own route: a
                 // recalculation, not a new route. Never for a phone route.
                 const calculating = v === 1 || v === 'CALCULATING_ROUTE';
-                if (!calculating) route.calcSince = null;
+                // Said while a phone owns the route, it is not about BMW's.
+                if (!calculating || guide() !== 'BMW' || conflict) route.calcSince = null;
                 else if (route.calcSince === null) route.calcSince = now;
                 if (!calculating) route.recalcSince = null;
                 else if (routeSure(route) && guide() === 'BMW' && route.recalcSince === null) route.recalcSince = now;
@@ -538,7 +539,7 @@ function Tracker() {
             if (route.provider !== oldProvider || oldGuide !== guide() || conflict !== phonesMismatch(route) ||
                 (name === 'projectedGuidanceActive' && v === true) ||
                 (name === 'available' && (src === 'carplay' || src === 'androidauto' || src === 'phone')))
-                route.recalcSince = null;
+                route.recalcSince = route.calcSince = null;
             if ((was && !is) || (wasSure && !routeSure(route)) || route.provider !== oldProvider ||
                 oldGuide !== guide() || conflict !== phonesMismatch(route)) {
                 reset(now);
@@ -591,6 +592,8 @@ function Tracker() {
         calculating(now) {
             if (gaveWay || phonesMismatch(route)) return null;
             const began = Math.max(route.sureSince, route.resetAt);
+            // calcSince goes with any change of the route's owner (field()):
+            // after a phone's route only a new word from BMW counts.
             const s = route.calcSince !== null && guide() === 'BMW' ? route.calcSince :
                 routeSure(route) && lastTurnAt < began ? began : null;
             return s !== null && now >= s && now - s < CALC_MS ? { since: s, epoch } : null;

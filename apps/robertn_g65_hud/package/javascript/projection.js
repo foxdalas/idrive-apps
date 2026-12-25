@@ -53,6 +53,7 @@ const STATES = {
 };
 
 // The dock row's numbers as the status line names them.
+const ROAD_AGE_MS = 20;   // a tick's road view is made again after this long
 const ROW_NAMES = [['speed', 'speed'], ['cruise', 'set speed'], ['limit', 'limit']], ROW_NOTE_MS = 60000;
 
 // The assistants warn of leaving the lane, or ask the driver to take over.
@@ -70,7 +71,9 @@ function decision(hud) {
     if (hud.sources.takeover && hud.sources.takeover()) return { state: 'warning' };
     const nav = hud.directions;
     const mode = hud.setting('navDirections');
-    let road = hud.setting('roadView') && hud.sources.traffic.view(hud.setting('motion'), true) || null;
+    // The newest sample under its leases, as the 3D scene draws it (nothing
+    // reads a road between two samples), worked out once a tick for both.
+    let road = hud.setting('roadView') && (hud._roadNow ? hud._roadNow() : hud.sources.traffic.view(false, true)) || null;
     // A takeover or lane departure warning from the lateral assistant
     // withdraws the road view, as SichtAbsicht's does: BMW's warning stays.
     if (road && warned(hud.sources)) road = null;
@@ -394,10 +397,21 @@ class Projection {
         this.programme = { state: 'error' };
         this._status();
     }
+    // Traffic030's view for this tick: one, however many ask; made anew after
+    // long work, which its leases may not have outlived.
+    _roadNow() {
+        const now = Nav.mono();
+        if (this.roadTick === undefined || now - this.roadAt >= ROAD_AGE_MS) {
+            this.roadTick = this.sources.traffic.view(false, true);
+            this.roadAt = now;
+        }
+        return this.roadTick;
+    }
     _tick() {
         if (!this.started || this.failed) return;
         try {
             const now = Nav.mono();
+            this.roadTick = undefined;
             if (this.load) this.load.begin();
             if (this.setting('projection')) this._prepare();
             if (!this.nextClaim || now >= this.nextClaim) {
@@ -420,7 +434,9 @@ class Projection {
             this.sources.recordGeometry(!!traffic.trace);
             // Not by the trace: that ends while the renderer is gone, as after a stall.
             stalls.enable(!!(this.setting('recordRoad') && this.setting('roadView') && this.setting('projection')));
-            if (!!this.load !== !!(traffic.trace && this.client.geo16))
+            // What the app costs, once a minute, with the recording or without:
+            // the recording itself is part of the cost.
+            if (!!this.load !== !!this.client.geo16)
                 this.load = this.load ? null : new Load030(() => Nav.mono(), () => this.client.sentBytes);
             // The lane clothoid the 3D road bends by: only while the scene can draw it.
             this.sources.roadShape(this._contextWanted('roadView') && !this.drive3d.off);
@@ -560,7 +576,7 @@ class Projection {
     // bend warning.
     _scene3d(p, now) {
         const traffic = this.sources.traffic, on = !!p.road, generic = this._generic(p, now);
-        const road = on ? traffic.view(false, true) : null;
+        const road = on ? this._roadNow() : null;
         const t = p.state === 'turn' && !p.calculating ? p.turn : null;
         const metres = t ? Nav.metres(t) : null;
         this.drive3d.frame({ active: !QUIET.has(p.state), on: on || generic, generic, road,
@@ -677,6 +693,9 @@ class Projection {
         if (traffic.trace && this.sources.geometry && this.client.geo16) {
             const geo = this.sources.geometry.geo();
             if (geo) fields.geo16 = geo;
+        } else if (this.load) {
+            const load = this.load.take(now);
+            if (load) fields.geo16 = [9, 5].concat(load).join(',');
         }
         if (this.client.heartbeat(quiet, state, moving, traffic.status, this.directions.cameraStatus(), fields) === false) return;
         this.moving = moving;

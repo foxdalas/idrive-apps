@@ -126,7 +126,8 @@ const formed = (r) => { assert.ok(r.length <= R.GEO_BYTES && /^[1-9](,(0|-?[1-9]
 }
 
 // The whole HUD: the first turn finds its pictures made, a step a turn of
-// the event loop; the records only while the road is recorded.
+// the event loop; the turn's records only while the road is recorded, the
+// app's cost always.
 (async () => {
     const h = harness({ projection: true, navDirections: 'route', roadView: true, recordRoad: true, lanes: true }), hud = h.hud;
     hud.sources.now = hud.sources.traffic.now = hud.sources.view030.now = () => h.clock.now;
@@ -143,7 +144,7 @@ const formed = (r) => { assert.ok(r.length <= R.GEO_BYTES && /^[1-9](,(0|-?[1-9]
     await loop();
     assert.strictEqual(made.length, 3, 'once');
     Object.assign(G65, own);
-    // Recording needs a renderer that takes it.
+    // Both need a renderer that takes them.
     assert.strictEqual(hud.load, null);
     hud.client.geo16 = true;
     h.nav.show = { kind: 'turn', dir: 'RIGHT', uid: 5, routeEpoch: 1, src: 'events', dist: '300', unit: 'm', road: 'Secret' };
@@ -159,7 +160,11 @@ const formed = (r) => { assert.ok(r.length <= R.GEO_BYTES && /^[1-9](,(0|-?[1-9]
     assert.ok(load[0].values.ticks > 1100, JSON.stringify(load[0].values));
     h.ctx.settings.set('recordRoad', false);
     h.tick();
-    assert.strictEqual(hud.load, null, 'nothing measured without the recording');
+    seen.length = 0;
+    for (let i = 0; i < 2600; i++) h.tick();
+    // The app's cost alone, a record a minute.
+    const quiet = seen.map((r) => R.decodeGeo(formed(r)).name);
+    assert.ok(quiet.length >= 1 && quiet.length <= 3 && quiet.every((n) => n === 'load'), quiet.join());
     hud.stop();
     h.ctx.cleanup();
     console.log('PASS warm-up, pictures sent once, the turn and load records');

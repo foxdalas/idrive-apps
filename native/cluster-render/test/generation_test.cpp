@@ -9,6 +9,8 @@
 #include <fstream>
 #include <string>
 
+#include <unistd.h>   /* mkdtemp on macOS */
+
 #include "../src/generation.h"
 
 using namespace crs;

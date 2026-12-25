@@ -53,9 +53,8 @@ const lapses = (log) => (log.match(/3D lease lapsed after (\d+) ms/g) || []).map
         let once = true;
         a._drop = function (ref) {
             if (canvases.includes(ref)) {
-                // Only in the answer to the lapse: the tick right after the stall
-                // may take the scene down first, and an error there has the
-                // app wait 5 s by design (drive.js fail()).
+                // Only in the answer to the lapse: an error in another teardown
+                // has the app wait 5 s by design (drive.js fail()).
                 if (once && expired.length) { once = false; throw new Error('one teardown interruption'); }
                 dropped.push(ref);
             }
@@ -63,6 +62,10 @@ const lapses = (log) => (log.match(/3D lease lapsed after (\d+) ms/g) || []).map
         };
         // The app stalls for 1600 ms: the service hides the scene 1200 ms
         // after the last renewal and says so with an epoch.
+        // No tick runs before that event is read: one could take the scene
+        // down on its own, with no lapse to answer.
+        const tick = h._tick;
+        h._tick = function () { if (expired.length) { delete h._tick; return tick.call(h); } };
         const t = Date.now();
         while (Date.now() - t < 1600) { /* stall */ }
         await until(() => expired.length === 1, 'scene_expired', 1000);
@@ -74,6 +77,7 @@ const lapses = (log) => (log.match(/3D lease lapsed after (\d+) ms/g) || []).map
         await until(() => /3D lease renewed at epoch 1/.test(service.log()), 'refresh with the epoch', 2000);
         await until(() => h.drive3d.shown && states.get(h.drive3d.scene.driveLayer) === 'shown', 'shown again', 6000);
         await new Promise((r) => setTimeout(r, 1500));
+        assert(!once, 'the teardown was interrupted');
         assert.deepStrictEqual(expired, [1], 'one lapse');
         assert.strictEqual(lapses(service.log()).length, 1);
         assert.deepStrictEqual(refused, [], 'the renderer takes the scene');

@@ -235,35 +235,10 @@ void Service::trim(int64_t now_ms)
     }
 }
 
-namespace {
-
-/* The whole table at path; "" when it cannot be read. */
-std::string read_table(const std::string &path)
-{
-    std::string out;
-    const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
-    if (fd < 0)
-        return out;
-    char buf[16384];
-    for (;;) {
-        const ssize_t r = read(fd, buf, sizeof buf);
-        if (r <= 0 || out.size() > (4u << 20))
-            break;
-        out.append(buf, (size_t)r);
-    }
-    close(fd);
-    return out;
-}
-
-}  // namespace
-
 void Service::probe(int64_t now_ms)
 {
     probe_ms_ = now_ms;
-    std::vector<TcpRow> rows;
-    for (const std::string &path : cfg_.tcp_tables)
-        parse_tcp_rows(read_table(path), &rows);
-    probe_.read(rows, now_ms, &probe_second_);
+    probe_.poll(cfg_.tcp_tables, now_ms, &probe_second_);
 }
 
 void Service::sample(int64_t now_ms)
@@ -287,8 +262,13 @@ void Service::sample(int64_t now_ms)
     const uint64_t frames = since(w.frames, written_.frames);
     if (frames)
         s.flush_ms = (int64_t)(since(w.age_ms, written_.age_ms) / frames);
-    /* Read only while writes go. */
-    if (s.kb)
+    /* Only while writes go: the writes' connection as the probe just read
+     * it, or, while that is not known, the deepest of all. */
+    const int64_t queue = s.kb && cfg_.link_probe ? probe_.queue(now_ms) : -1;
+    if (queue >= 0) {
+        s.queue_kb = queue / 1024;
+        s.peer = probe_.peer();
+    } else if (s.kb) {
         for (const std::string &path : cfg_.tcp_tables) {
             std::string peer;
             const int64_t q = deepest_send_queue(read_table(path), &peer);
@@ -297,6 +277,7 @@ void Service::sample(int64_t now_ms)
                 s.peer = peer;
             }
         }
+    }
     if (cfg_.link_probe)
         probe_.second(since(w.bytes, written_.bytes));
     s.low_kb = probe_second_.low_kb;

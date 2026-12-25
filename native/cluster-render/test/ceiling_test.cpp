@@ -504,6 +504,59 @@ static void probe()
     little.second(5000 * 1024);
     ok("a connection whose queue held under 64 KB in the second: not taken", little.peer().empty());
 
+    /* From files: the whole tables until the connection is known, then no
+     * further than its row, which may span two pieces of the read. */
+    {
+        const std::string tcp = dir + "/tcp", tcp6 = dir + "/tcp6";
+        auto put = [](const std::string &path, const std::string &text) {
+            std::ofstream(path, std::ios::binary | std::ios::trunc) << text;
+        };
+        std::string many;
+        for (int i = 0; i < 400; i++)
+            many += ssh;
+        std::vector<TcpRow> one;
+        parse_tcp_rows(head + kombi, &one);
+        const std::string key = one[0].key;
+        std::string older = kombi;   /* the same addresses, another socket */
+        older.replace(older.find(" 4242 "), 6, " 4000 ");
+        bool all = true;
+        for (size_t cut = 0; cut <= kombi.size() + 8; cut += 3) {
+            std::string pad = head + many.substr(0, many.rfind('\n', 16384 - 200) + 1);
+            pad += std::string(16384 - cut - pad.size() - 1, ' ') + "\n";
+            put(tcp, pad + older + kombi + ssh);
+            TcpRow r;
+            all = all && find_tcp_row(tcp, key, &r) && r.queue == 300 * 1024 && r.timeouts == 2 && r.cwnd == 10;
+        }
+        ok("a connection's row found wherever a read ends, an older socket's with its addresses left out", all);
+        TcpRow r;
+        put(tcp, head + older + ssh);
+        ok("not listed, a cut table, no table: not found", !find_tcp_row(tcp, key, &r) &&
+           (put(tcp, head + kombi.substr(0, kombi.size() - 1)), !find_tcp_row(tcp, key, &r)) &&
+           !find_tcp_row(dir + "/none", key, &r) && !find_tcp_row(tcp, "", &r));
+
+        LinkProbe f;
+        LinkTrace::Second s;
+        const std::vector<std::string> tables = {tcp, tcp6};
+        put(tcp, head + ssh);
+        put(tcp6, head + lo + kombi);
+        f.poll(tables, 1000, &s);
+        ok("no connection yet: no queue of it", f.queue(1000) == -1 && s.low_kb == -1);
+        f.second(5000 * 1024);
+        f.poll(tables, 1100, &s);
+        ok("known, it is read from the table that lists it", f.queue(1100) == 300 * 1024 && s.low_kb == 300 && s.timeouts == 2);
+        ::unlink(tcp.c_str());
+        f.poll(tables, 1200, &s);
+        ok("from that one alone", f.queue(1200) == 300 * 1024);
+        ok("a queue read long ago is none", f.queue(1200 + LinkProbe::kGapMs) >= 0 && f.queue(1201 + LinkProbe::kGapMs) == -1);
+        put(tcp, head + kombi);
+        put(tcp6, head + lo);
+        f.poll(tables, 1300, &s);
+        ok("moved to the other table: still known", f.queue(1300) == 300 * 1024 && f.peer() == "160.48.199.96:32505");
+        put(tcp, head + ssh);
+        f.poll(tables, 1400, &s);
+        ok("gone from both: none", f.queue(1400) == -1 && f.peer().empty());
+    }
+
     /* reads every 100 ms: how low the queue came, how long it stayed above 16 KB, window probe time */
     auto row = [&](uint64_t queue_kb, unsigned timer) {
         std::vector<TcpRow> v;

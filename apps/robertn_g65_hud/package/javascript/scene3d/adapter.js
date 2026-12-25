@@ -201,6 +201,9 @@ class Adapter {
         this.client = client;
         this.owner = owner;
         this.log = log || { info() {}, warn() {} };
+        // The last tick's time: geometry() and active() come between two, and
+        // what they put off a later tick sends, so both go by one clock.
+        this.at = 0;
         this.reset();
     }
     // A fresh connection: nothing the renderer had is there any more.
@@ -385,14 +388,14 @@ class Adapter {
         p.indices = mesh.indices.length;
         p.dirty = true;
         if (p.instances === 1 && p.count === 1) p.active = true;
-        this.pump(layer, no, Date.now());
+        this.pump(layer, no, this.at);
     }
     active(layer, no, on) {
         const p = layer.parts.get(no);
         if (!p || p.active === on) return;
         p.active = on;
-        if (!on) p.idleSince = Date.now();
-        this.pump(layer, no, Date.now());
+        if (!on) p.idleSince = this.at;
+        this.pump(layer, no, this.at);
     }
     // Send what is due: the full mesh for an active part, a stub for one
     // idle long enough, each at most once a second.
@@ -419,6 +422,7 @@ class Adapter {
         p.sentAt = now;
     }
     tick(now) {
+        this.at = now;
         for (const l of this.layers.values()) for (const no of l.parts.keys()) this.pump(l, no, now);
         for (const m of Array.from(this.moving)) {
             if (m.loop) continue;

@@ -104,6 +104,33 @@ static void test_simd_equals_scalar()
 
 /* c0 red, c1 blue, row 0's selectors 0, 1, 2, 3: the four palette colours
  * left to right, as the shader reads the bytes. */
+/* A block made from the same bytes as the one left of it takes that one's
+ * packing: pictures of long runs, with single samples changed at every place
+ * that reaches a block (luma, chroma of its rows and the ones beside them,
+ * the column to its right), against the scalar packer, which fits each. */
+static void test_runs_equal_scalar()
+{
+    std::srand(11);
+    bool same = true;
+    for (int round = 0; round < 60 && same; round++) {
+        const uint32_t run = 4u << (round % 6);
+        std::vector<int> col(W / 4 + 1);
+        for (int &c : col)
+            c = std::rand();
+        std::vector<uint8_t> a = make_atlas(
+            [&](uint32_t x, uint32_t y) { return (col[x / run] >> (round % 3 ? y / 16 % 4 : x % 4)) & 0xff; },
+            [&](uint32_t x, uint32_t) { return (col[x * 2 / run] >> 5) & 0xff; },
+            [&](uint32_t x, uint32_t) { return (col[x * 2 / run] >> 9) & 0xff; });
+        for (int i = 0; i < round * 40; i++)
+            a[(size_t)std::rand() % a.size()] ^= (uint8_t)(1 << std::rand() % 8);
+        std::vector<uint8_t> fast(block_bytes(W, H)), slow(fast.size());
+        pack_blocks(a.data(), W, H, fast.data(), 1 + round % 3);
+        pack_blocks_scalar(a.data(), W, H, slow.data());
+        same = fast == slow;
+    }
+    ok("runs of equal blocks, single samples changed, pack as the scalar packer has them", same);
+}
+
 static void test_layout()
 {
     std::vector<uint8_t> p(block_bytes(W, H), 0);
@@ -267,6 +294,7 @@ int main()
     test_rect_and_differs();
     test_rgb_matches_atlas_shader();
     test_simd_equals_scalar();
+    test_runs_equal_scalar();
     test_layout();
     test_flat_and_two_level();
     test_busy_frame();

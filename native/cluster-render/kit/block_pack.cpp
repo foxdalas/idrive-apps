@@ -434,7 +434,7 @@ void fit_block(const Block &p, uint8_t *out, bool simd)
 }
 
 struct PackScratch {
-    std::vector<uint8_t> planes;
+    std::vector<uint8_t> planes, same;
     std::vector<int16_t> cu, cv;
 
     void ensure(uint32_t span_w)
@@ -450,31 +450,102 @@ struct PackScratch {
     }
 };
 
+/* Whether block (bx, by), bx > 0, is made from the same bytes as the block
+ * left of it: its 4x4 luma, and the chroma rgb_row_span reaches for it
+ * (three columns from 2 bx, the last held inside the plane, in chroma rows
+ * r0 .. r1). The packing is a function of those bytes alone within a block
+ * row, so the two blocks pack to the same 8 bytes. */
+inline bool same_as_left(const uint8_t *atlas, uint32_t w, uint32_t h, uint32_t bx, uint32_t by, uint32_t r0, uint32_t r1)
+{
+    const uint8_t *y = atlas + (size_t)by * 4 * w + (size_t)bx * 4;
+    for (int j = 0; j < 4; j++, y += w) {
+        uint32_t a, b;
+        std::memcpy(&a, y, 4);
+        std::memcpy(&b, y - 4, 4);
+        if (a != b)
+            return false;
+    }
+    const uint32_t cw = w / 2;
+    const uint32_t c2 = std::min(2 * bx + 2, cw - 1);   /* the third column, held inside */
+    for (uint32_t r = r0; r <= r1; r++) {
+        const uint8_t *u = atlas + (size_t)(h + r) * w, *v = u + cw;
+        uint16_t a, b;
+        std::memcpy(&a, u + 2 * bx, 2);
+        std::memcpy(&b, u + 2 * bx - 2, 2);
+        if (a != b || u[c2] != u[2 * bx])
+            return false;
+        std::memcpy(&a, v + 2 * bx, 2);
+        std::memcpy(&b, v + 2 * bx - 2, 2);
+        if (a != b || v[c2] != v[2 * bx])
+            return false;
+    }
+    return true;
+}
+
 /* Blocks bx0 .. bx1 - 1 of block rows by0 .. by1 - 1, block (bx, by) at
  * out + ((by - by0) * stride + bx - bx0) * 8. Converts only the horizontal
- * column span [bx0 * 4, bx1 * 4) using reusable scratch. */
+ * column span [bx0 * 4, bx1 * 4) using reusable scratch. With simd, a block
+ * made from the same bytes as the one left of it takes that one's 8 bytes,
+ * and a row converts only the columns of the blocks that are fitted. */
 void pack_part(const uint8_t *atlas, uint32_t w, uint32_t h, uint32_t bx0, uint32_t bx1, uint32_t by0, uint32_t by1,
                uint8_t *out, size_t stride, bool simd, PackScratch *scratch)
 {
     if (bx0 >= bx1 || by0 >= by1)
         return;
-    const uint32_t span_w = (bx1 - bx0) * 4;
+    const bool same_on = simd;
+    const uint32_t span_w = (bx1 - bx0) * 4, nb = bx1 - bx0, ch = h / 2;
     scratch->ensure(span_w);
     const size_t plane = (size_t)span_w * 4;
     uint8_t *planes = scratch->planes.data();
     int16_t *cu = scratch->cu.data(), *cv = scratch->cv.data();
+    if (same_on && scratch->same.size() < nb)
+        scratch->same.resize(nb);
+    uint8_t *same = scratch->same.data();
     for (uint32_t by = by0; by < by1; by++) {
-        for (uint32_t j = 0; j < 4; j++) {
-            uint8_t *r = planes + (size_t)j * span_w;
-            rgb_row_span(atlas, w, h, by * 4 + j, bx0 * 2, bx1 * 2, cu, cv, r, r + plane, r + 2 * plane, simd);
+        uint8_t *row_out = out + (size_t)(by - by0) * stride * 8;
+        /* the blocks to fit, as runs [a, b) of the span's blocks */
+        uint32_t fits = nb;
+        if (same_on) {
+            const uint32_t r0 = by ? 2 * by - 1 : 0, r1 = std::min(2 * by + 2, ch - 1);
+            same[0] = 0;
+            fits = 1;
+            for (uint32_t i = 1; i < nb; i++) {
+                same[i] = same_as_left(atlas, w, h, bx0 + i, by, r0, r1);
+                fits += !same[i];
+            }
         }
-        for (uint32_t bx = bx0; bx < bx1; bx++) {
-            Block p;
-            const size_t xoff = (size_t)(bx - bx0) * 4;
-            for (int c = 0; c < 3; c++)
-                for (int j = 0; j < 4; j++)
-                    std::memcpy(p.c[c] + 4 * j, planes + c * plane + (size_t)j * span_w + xoff, 4);
-            fit_block(p, out + ((size_t)(by - by0) * stride + (bx - bx0)) * 8, simd);
+        for (uint32_t a = 0; a < nb;) {
+            if (same_on && same[a]) {
+                std::memcpy(row_out + (size_t)a * 8, row_out + (size_t)(a - 1) * 8, 8);
+                a++;
+                continue;
+            }
+            /* convert from a to the end of its run; the whole rest of the
+             * span when most of the row is fitted anyway */
+            uint32_t b = nb;
+            if (same_on && fits * 2 < nb) {
+                b = a + 1;
+                while (b < nb && !same[b])
+                    b++;
+            }
+            for (uint32_t j = 0; j < 4; j++) {
+                uint8_t *r = planes + (size_t)j * span_w;
+                rgb_row_span(atlas, w, h, by * 4 + j, (bx0 + a) * 2, (bx0 + b) * 2, cu, cv, r, r + plane, r + 2 * plane,
+                             simd);
+            }
+            for (uint32_t i = a; i < b; i++) {
+                if (same_on && same[i]) {
+                    std::memcpy(row_out + (size_t)i * 8, row_out + (size_t)(i - 1) * 8, 8);
+                    continue;
+                }
+                Block p;
+                const size_t xoff = (size_t)(i - a) * 4;
+                for (int c = 0; c < 3; c++)
+                    for (int j = 0; j < 4; j++)
+                        std::memcpy(p.c[c] + 4 * j, planes + c * plane + (size_t)j * span_w + xoff, 4);
+                fit_block(p, row_out + (size_t)i * 8, simd);
+            }
+            a = b;
         }
     }
 }

@@ -28,6 +28,24 @@ function layer() {
     a.uniform(l, 1, 'u_rows', 'vec4', new Array(16).fill(1));
     assert.strictEqual(sent()[1].v.split(' ').length, 12, 'never longer either');
 }
+// A second mesh for a part within a second waits for the next tick that may
+// send it, whatever the clock of the day says (ticks go by the monotonic
+// one, far behind it).
+{
+    const { a, l, c } = layer(), pack = require('../package/javascript/scene3d/pack').open(), body = pack.mesh('ACC_Target');
+    const meshes = () => c.ops.filter((e) => e.bin === 0x4d).length;
+    a.tick(12000);
+    a.geometry(l, 1, body);
+    const one = meshes();
+    assert.ok(one >= 1, 'the first at once');
+    a.geometry(l, 1, body);
+    a.tick(12500);
+    assert.strictEqual(meshes(), one, 'at most one a second');
+    a.tick(13000);
+    assert.strictEqual(meshes(), one + 1, 'and the waiting one after that');
+    a.tick(20000);
+    assert.strictEqual(meshes(), one + 1);
+}
 // Two parts' animations play at once; each rests as the uniform's own value.
 {
     const { a, l, sent } = layer();

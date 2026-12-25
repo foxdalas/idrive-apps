@@ -39,6 +39,14 @@ struct TcpRow {
  * added to out. */
 void parse_tcp_rows(const std::string &table, std::vector<TcpRow> *out);
 
+/* The whole table at path; "" when it cannot be read. */
+std::string read_table(const std::string &path);
+
+/* The row with key in the table at path, read no further than it: the
+ * kernel walks every connection of the unit to list a whole table. false:
+ * not listed. */
+bool find_tcp_row(const std::string &path, const std::string &key, TcpRow *out);
+
 class LinkProbe {
 public:
     static const uint64_t kMinWritten = 64 * 1024;
@@ -53,6 +61,16 @@ public:
     /* A read at now_ms: the writes' connection among rows added to s's
      * connection fields (low_kb, undrained_ms, timeouts, probe_ms, cwnd). */
     void read(const std::vector<TcpRow> &rows, int64_t now_ms, LinkTrace::Second *s);
+    /* A read of tables (paths) at now_ms, into s as read() has it: every
+     * table while the writes' connection is not known or no longer where it
+     * was, else only the table that lists it, as far as its row. */
+    void poll(const std::vector<std::string> &tables, int64_t now_ms, LinkTrace::Second *s);
+    /* The connection's send queue at the last read, when that was at most
+     * kGapMs ago; -1: not known. */
+    int64_t queue(int64_t now_ms) const
+    {
+        return !locked_.empty() && queue_ >= 0 && now_ms - read_ms_ <= kGapMs ? queue_ : -1;
+    }
     /* A second ended in which the writes sent written bytes. */
     void second(uint64_t written);
     /* The writes' connection's peer, "" while none is known. */
@@ -62,6 +80,8 @@ private:
     std::map<std::string, uint64_t> held_;   /* each connection's summed queue in this second */
     std::map<std::string, std::string> peers_;
     std::string locked_, peer_;
+    size_t table_ = 0;     /* the one that listed it last, of poll()'s */
+    int64_t queue_ = -1;   /* bytes at the last read; -1: not listed */
     int64_t read_ms_ = -1;
     int64_t undrained_since_ms_ = -1;   /* its queue above LinkTrace::kDrainedKb since; -1: not */
 };

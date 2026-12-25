@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+Fixed: a vehicle could keep its old shape in the 3D scene when the car
+named it twice within a second, for example first a car and then a lorry.
+
+Changed: the road is worked out once for each picture, not twice. What is
+shown stays the same.
+
+Changed: once a minute the log now says how much of the processor the app
+uses, also with **Record road data in logs** off. The recording has the car
+send over three times as much, so leave it off when you are not collecting
+a drive for the logs. Not yet tested on a car.
+
 ## 0.6.13
 
 With Cluster renderer 0.11.17 the 3D scene stays up to

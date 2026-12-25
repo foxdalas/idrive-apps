@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+Less work for the same picture, on a head unit short of CPU:
+- a block of the map made from the same pixels as the one beside it is no
+  longer packed again. Packing is the largest cost while the map moves. A
+  moving test map took 45 % less of it, one with 2 % noisy pixels 13 %,
+  pure noise the same as before; what a phone's map saves is not measured
+  yet. The bytes are the same;
+- the connection the pictures go over is found in the kernel's table once
+  and then read no further than its line, ten times a second, instead of
+  every connection of the unit each time.
+
+Not yet tried on a car.
+
 ## 0.11.17
 
 The standalone HUD goes dark far less on an overloaded head unit. On

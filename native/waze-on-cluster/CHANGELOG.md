@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.21.2
+
 The G65 HUD preview of Maps on cluster no longer has the head unit write
 out its whole diagnostic log during every wireless CarPlay or Android Auto
 session. Upstream stopped that in its own 0.20.1; the preview's 0.20.1 was

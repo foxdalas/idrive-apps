@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.12
+
 Includes the iDrive 8 changes of 0.11.1 to 0.11.3: a bigger HUD map, the
 page in the display language, and no checkboxes that do not work there.
 

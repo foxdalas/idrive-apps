@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.19
+
 When the instrument cluster changes its layout it takes the HUD slot away
 for about 0.7 s. The standalone HUD's scene is now kept through that and
 back after about 0.8 s. On 26 Dec 2026 it was released instead 16 times

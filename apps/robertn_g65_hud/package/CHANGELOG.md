@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.15
+
 For finding the last stops of the app: with **Record road data in logs**
 on, a stop of a second or more now also says how long the app had no
 processor and how many memory pages had to be read from storage for it.

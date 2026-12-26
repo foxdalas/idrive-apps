@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.16
+
 From a drive on 26 Dec 2026 with 0.6.15:
 
 - A new turn right after a short gap in the guidance no longer costs the

@@ -458,6 +458,19 @@ unless another client's picture is on the HUD. BMW's navigation in 0x302
 and the 030 roadbook are only ever replaced by a turn. A turn of the same
 client may join the picture or leave it without a new request.
 
+The pop-up is also taken off the HUD at once. When 0x01000600 comes up
+over the standalone client's shown picture, the service unmaps it as the
+HMI at the first map callback, as the cluster's take-overs do
+(`target hud: pop-up 0x1000600 over our scene: unmapping it as the HMI`).
+It does so once until the pop-up has been away for more than 1 s, and never
+without `over_stock: 1`, during a KOMBI warning, with other content in 0x321
+or with nothing of the client on the HUD. If the HMI maps the pop-up
+again, the attempt below decides. KOMBI disables 0x323 for about 0.75 s when
+a pop-up comes; nothing of ours can show then. The picture stays fetched
+through that and is mapped again as soon as 0x323 is back, over a pop-up
+or list still there too. A turn that stands in the roadbook's place is
+released and offered again, 250 ms after 0x323 is back and not `yield_ms`.
+
 Each occupant episode, the time one of them stays in its slot, allows one
 attempt. The service latches it before it asks for 0x323. It keeps the
 latch through a gap of up to 1 s in the occupant, a lapse, an owner

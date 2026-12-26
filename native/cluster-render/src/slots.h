@@ -573,6 +573,11 @@ public:
     /* hud_over: a stock occupant away this long has ended its episode.
      * KOMBI brought 302's navigation back 284 ms after clearing it. */
     static const int64_t kOverGoneMs = 1000;
+    /* The quiet interval after a pop-up taken off the HUD, instead of
+     * yield_ms: KOMBI has kept 323 disabled for 0.75 s by then, and the
+     * roadbook pair was back 0.2 s before it was enabled. */
+    static const int64_t kOverQuietMs = 250;
+    static const int64_t kOverQuickMs = 3000;
     static const int64_t kRemovalWaitMs = 2000;
     /* On the car the fetches the KOMBI failed after removing a shown scene
      * did so 85-360 ms after the request; its answers to requests alone took
@@ -938,6 +943,11 @@ private:
         int64_t hud_revoked_ms = -1;     /* first reported disabled under the shown scene */
         int64_t hud_over_ms = -1;        /* the attempt's first request; fetch retries keep it */
         int64_t hud_over_past_ms = -1;   /* its occupants are gone since then (hud_over_past) */
+        /* The pop-up came up over our shown scene: taken off the HUD by the
+         * next tick (hud_popup_unmap), once until it has been away
+         * kOverGoneMs. */
+        bool hud_popup_due = false, hud_popup_sent = false;
+        int64_t hud_popup_ms = -1, hud_popup_gone_ms = -1;
         bool hud_over_keep = false;      /* a fresh fetch retry belongs to the attempt */
         bool hud_over_declined = false;  /* hud_declined came from a refused attempt */
         /* Accepted and not mapped since then (Accepted, not mapped); -1:
@@ -1097,6 +1107,10 @@ private:
     bool over_new(int i, int k) const;
     bool over_held(int i, int k) const;
     bool hud_over_pending(int i) const;
+    void hud_popup_unmap(int i, int64_t now_ms);
+    bool hud_popup_left(int i, int64_t now_ms) const;
+    bool hud_over_quick(int i, int64_t now_ms) const;
+    void hud_latch(int i, int64_t now_ms);
     bool hud_over_evidence(int i) const;
     bool hud_over_reasserted(int i) const;
     bool hud_over_normal(int i) const;

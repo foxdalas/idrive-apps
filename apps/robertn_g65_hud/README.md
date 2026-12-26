@@ -108,7 +108,10 @@ navigation display and never repeats the request while it stays.
 
 Without a turn the road picture and the speed row ask in the same way over
 a BMW pop-up or the media list (Cluster renderer 0.11.21 or newer), not over
-BMW's navigation. BMW's pop-up shows for a second or two first. What it said
+BMW's navigation. A BMW pop-up that comes up over the app's picture is taken
+off the HUD at once (Cluster renderer 0.11.22 or newer); the car locks the
+HUD for about 0.75 s then, so the picture is away that long. With 0.11.21 the
+pop-up shows for a second or two first. What it said
 is then not on the HUD unless the app shows it itself, as it does a call or
 a camera alert it has data for. Clear the setting to keep BMW's pop-ups.
 

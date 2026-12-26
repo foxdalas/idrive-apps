@@ -857,7 +857,7 @@ void SlotManager::hud_over_latch(int i, int64_t now_ms)
 {
     auto &t = t_[i];
     for (int k = 0; k < 3; ++k) {
-        if ((k == 0 && !t.hud_offer) || !over_new(i, k))
+        if ((k == 0 && !t.hud_offer) || (k == 1 && hud_popup_left(i, now_ms)) || !over_new(i, k))
             continue;
         auto &ep = t.hud_ep[k];
         const bool retry = ep.state == Target::HudEpisode::State::Pending;
@@ -875,6 +875,85 @@ void SlotManager::hud_over_latch(int i, int64_t now_ms)
                  (unsigned long long)ep.content, over_rows_text().c_str());
     }
     t.hud_over_keep = false;
+}
+
+/* The pop-up 0x01000600 came up over our shown scene. KOMBI disables 323
+ * for 0.75 s then, and nothing of ours can be shown before that ends, but the
+ * pop-up need not be on the glass meanwhile: it is unmapped as the HMI, as
+ * the cluster's take-overs do, at the first word of it. Once an episode: when
+ * the HMI maps it again, the attempt below decides. */
+void SlotManager::hud_popup_unmap(int i, int64_t now_ms)
+{
+    Target &t = t_[i];
+    const auto rows = slots_.find(kOverSlots[1].slot);
+    bool there = false, front = false, other = false;
+    if (rows != slots_.end())
+        for (const auto &r : rows->second) {
+            const bool popup = over_row(1, r);
+            there |= popup && r.map_status;
+            front |= popup && r.map_status == 1;
+            other |= !popup && !empty_row(r);
+        }
+    const bool ours = t.kept || (t.requested && t.status.state == TargetState::Shown);
+    const bool due = t.hud_popup_due || (front && ours);
+    t.hud_popup_due = false;
+    if (there || due) {
+        t.hud_popup_gone_ms = -1;
+    } else if (t.hud_popup_sent) {
+        if (t.hud_popup_gone_ms < 0)
+            t.hud_popup_gone_ms = now_ms;
+        else if (now_ms - t.hud_popup_gone_ms > kOverGoneMs)
+            t.hud_popup_sent = false;
+    }
+    // Nothing else may be in its slot.
+    if (!due || other || t.hud_popup_sent || !t.wanted || !port_->available() || !hud_over_on(i) ||
+        t.hud_ep[1].state != Target::HudEpisode::State::Free || hud_warning(i) || hud_unknown_warning(i) || hud_unnamed_warning())
+        return;
+    t.hud_popup_sent = true;
+    t.hud_popup_ms = now_ms;
+    log_info("target hud: pop-up 0x%llx over our scene: unmapping it as the HMI; %s",
+             (unsigned long long)kOverSlots[1].content, over_rows_text().c_str());
+    port_->take_over(specs_[i], kOverSlots[1].content);
+}
+
+/* Unmapped so, by its own latest callback, and its row still says mapped:
+ * the rows follow the callbacks by up to 600 ms. */
+bool SlotManager::hud_popup_left(int i, int64_t now_ms) const
+{
+    const Target &t = t_[i];
+    const auto cb = over_cb_.find(kOverSlots[1].content);
+    if (!t.hud_popup_sent || now_ms - t.hud_popup_ms >= kOverQuickMs || cb == over_cb_.end() || cb->second.first)
+        return false;
+    const auto rows = slots_.find(kOverSlots[1].slot);
+    if (rows != slots_.end())
+        for (const auto &r : rows->second)
+            if (!empty_row(r) && !over_row(1, r))
+                return false;
+    return true;
+}
+
+/* A pop-up or a list, and not the stock roadbook, is what the target waits
+ * for: no need of the whole quiet interval. With a turn of ours only once
+ * the roadbook it takes the place of is in the table. */
+bool SlotManager::hud_over_quick(int i, int64_t now_ms) const
+{
+    const Target &t = t_[i];
+    return hud_over_on(i) && !hud_warning(i) && (!t.hud_owner || hud_normal(i) || hud_over_normal(i)) &&
+           ((t.hud_popup_ms >= 0 && now_ms - t.hud_popup_ms < kOverQuickMs) || over_new(i, 1) || over_new(i, 2));
+}
+
+// Before a request or a re-map: what it is offered in place of, or over.
+void SlotManager::hud_latch(int i, int64_t now_ms)
+{
+    Target &t = t_[i];
+    t.hud_refreshed = false;
+    if (hud_normal(i) || hud_over_normal(i)) {
+        t.hud_offer = t.hud_owner;
+        t.hud_offered_layout = *hud_roadbooks_.begin();
+        log_info("target hud: offering 030 turn in 323, layout=%s, waiting for KOMBI arbitration",
+                 t.hud_offered_layout == 0x01000211 ? "compact" : "ordinary");
+    }
+    hud_over_latch(i, now_ms);
 }
 
 // Ends the pending attempt: each pending episode is refused (latched)
@@ -1261,14 +1340,19 @@ bool SlotManager::popup_blocks(int i, int64_t now_ms)
             continue;
         // Stock content a new or pending attempt stands over (hud_over).
         const int k = guarded ? over_index(slot) : -1;
-        if (k >= 0 && (t.requested ? over_held(i, k) : (over_new(i, k) || over_held(i, k))))
+        if (k == 1 && hud_popup_left(i, now_ms))
+            continue;
+        // Ours is still shown in the 323 KOMBI has just disabled for it: it
+        // is unmapped with the lock, kept, and mapped again over it.
+        if (k >= 0 && (over_held(i, k) || ((!t.requested || hud_lock_waits(i)) && over_new(i, k))))
             continue;
         // All three slots must report available before the first request.
         // An already shown High3 scene can itself disable the empty bank.
         if (guarded && slot_status(slot) != 1 && !(slot == 0x300 && hud_owns_navigation(i, now_ms)) &&
             !(slot == 0x300 && t.hud_bank_try && !slot_status(slot) &&
               (!t.requested || t.status.state != TargetState::Shown || now_ms - t.shown_ms < kHudConfirmMs)) &&
-            !(slot == 0x300 && !slot_status(slot) && hud_lock_due(i, now_ms)))
+            !(slot == 0x300 && !slot_status(slot) &&
+              (hud_lock_due(i, now_ms) || (t.kept && hud_over_on(i) && !slot_status(kHudSlotId)))))
             shown = true;
         auto rows = slots_.find(slot);
         if (rows == slots_.end())
@@ -1294,7 +1378,7 @@ bool SlotManager::popup_blocks(int i, int64_t now_ms)
     }
     if (t.popup_ms < 0)
         return false;
-    if (now_ms - t.popup_ms < spec.yield_ms)
+    if (now_ms - t.popup_ms < (guarded && hud_over_quick(i, now_ms) ? kOverQuietMs : (int64_t)spec.yield_ms))
         return true;
     log_info("target %s: the pop-up has gone; asking again", spec.name.c_str());
     t.popup_ms = -1;
@@ -1361,6 +1445,10 @@ void SlotManager::on_turn_visibility(uint64_t content, uint32_t status)
     for (const auto &o : kOverSlots)
         if (content == o.content)
             over_cb_[content] = {status, ++over_seq_};
+    if (content == kOverSlots[1].content)
+        for (size_t i = 0; i < t_.size(); ++i)
+            if (specs_[i].guarded_hud())
+                t_[i].hud_popup_due = status == 1 && t_[i].requested && t_[i].status.state == TargetState::Shown;
     if (content == 0x01000210 || content == 0x01000211) {
         hud_first_roadbook_ = false;
         hud_parked_.erase(content);
@@ -2276,16 +2364,8 @@ void SlotManager::acquire(int i, int64_t now_ms)
     preparing_ = -1;
     if (!prepared)
         return;
-    if (spec.guarded_hud()) {
-        t.hud_refreshed = false;
-        if (hud_normal(i) || hud_over_normal(i)) {
-            t.hud_offer = t.hud_owner;
-            t.hud_offered_layout = *hud_roadbooks_.begin();
-            log_info("target hud: offering 030 turn in 323, layout=%s, waiting for KOMBI arbitration",
-                     t.hud_offered_layout == 0x01000211 ? "compact" : "ordinary");
-        }
-        hud_over_latch(i, now_ms);
-    }
+    if (spec.guarded_hud())
+        hud_latch(i, now_ms);
     t.requested = true;
     t.remapped = false;
     t.incident_asked = true;
@@ -2512,6 +2592,8 @@ void SlotManager::remap(int i, int64_t now_ms)
         log_info("target %s: slot 0x%llx back after %lld ms locked: mapping its kept scene 0x%llx again, no fetch",
                  spec.name.c_str(), (unsigned long long)spec.slot, (long long)(now_ms - t.kept_ms),
                  (unsigned long long)spec.scene_id);
+    if (spec.guarded_hud())
+        hud_latch(i, now_ms);
     t.kept = t.loaded = t.load_done = t.unmapping = t.reshow = false;
     t.still_mapped_ms = -1;
     t.from_load = loaded;
@@ -3368,6 +3450,7 @@ void SlotManager::tick(int64_t now_ms)
             if (t.scene && !t.requested && !t.loaded && !t.kept && settled(i, now_ms))
                 drop_scene(i);
             hud_over_track(i, now_ms);
+            hud_popup_unmap(i, now_ms);
             if (!t.wanted && t.requested && !t.preload &&
                 (t.hud_offer || hud_unknown_warning(i) || !hud_roadbooks_.empty())) {
                 release(i, now_ms);
@@ -3694,6 +3777,8 @@ int64_t SlotManager::wake_in_ms(int64_t now_ms) const
                 at(std::max(t.status.retry_ms, t.last_request_ms + gap((int)i)));
             else
                 at(slot_poll_ms_);
+            if (specs_[i].guarded_hud() && t.popup_ms >= 0 && hud_over_quick((int)i, now_ms))
+                at(t.popup_ms + kOverQuietMs);
             break;
         case TargetState::Idle:
             if (t.wanted || loads((int)i))

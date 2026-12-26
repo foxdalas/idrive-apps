@@ -5990,6 +5990,183 @@ static void hud_over_scene()
     }
 }
 
+/* 26 Dec 2026, 17:13:03 and 17:14:06: the pop-up over the shown scene, no
+ * route. KOMBI maps it, disables 323 for 0.75 s and unmaps ours. The pop-up
+ * is taken off at its first callback, once, and ours comes back from what the
+ * display kept, with no fetch and no quiet interval. */
+static void hud_over_popup_unmapped()
+{
+    const auto bank = [](OverRig &r, uint32_t status) {
+        r.m.on_slots({{0x300, status}, {0x301, status}, {0x302, status}}, r.now);
+    };
+    const auto popup = [](OverRig &r, uint32_t status, uint32_t map) {
+        r.m.on_slots({{0x321, status, OverRig::popup, 0, map}}, r.now);
+    };
+    const auto own = [](OverRig &r, uint32_t status, uint32_t map) {
+        r.m.on_slots({{0x323, status, kPanelScene, 0, map}}, r.now);
+    };
+    // Shown by the ordinary rules, the bank disabled by it.
+    const auto shown = [&](OverRig &r, bool over) {
+        r.port.keeps = true;
+        bank(r, 1);
+        r.window_gone();
+        r.m.want(0, true, false, false, true);
+        r.m.hud_instruction(0, 0, false, over, 47);
+        r.run(1700);
+        r.m.on_shown(kPanelScene, r.now);
+        bank(r, 0);
+        own(r, 2, 1);
+        r.run(2500);
+        ok("pop-up unmapped: ours shown before it", r.state() == TargetState::Shown && !r.m.hud_hidden(0));
+        joined();
+    };
+    const auto comes = [&](OverRig &r) {
+        r.m.on_turn_visibility(OverRig::popup, 1);
+        popup(r, 1, 0);
+        own(r, 0, 1);
+        r.run(10);
+    };
+    // KOMBI unmaps ours with the lock. rows_first: 300 is reported enabled
+    // before that, else after it.
+    const auto lock = [&](OverRig &r, bool rows_first) {
+        if (rows_first)
+            bank(r, 1);
+        r.run(20);
+        r.m.on_lost(kPanelScene, "unmapped", r.now);
+        r.run(10);
+        bank(r, 1);
+        own(r, 0, 0);
+        r.run(10);
+    };
+    // 0: KOMBI takes the pop-up off as asked; 1: the same, its row lags;
+    // 2: the request does nothing.
+    for (int kind = 0; kind < 3; ++kind)
+        for (bool rows_first : {true, false}) {
+            OverRig r;
+            shown(r, true);
+            comes(r);
+            const std::string at_once = joined();
+            ok("pop-up unmapped: asked for at its first callback, ours kept",
+               has(at_once, "take over hud 0x1000600") && !has(at_once, "release hud") && r.m.hud_hidden(0));
+            popup(r, 2, 1);
+            if (kind < 2)
+                r.m.on_turn_visibility(OverRig::popup, 0);
+            lock(r, rows_first);
+            ok("pop-up unmapped: ours stays fetched through the lock", has(joined(), "keep hud"));
+            if (kind == 0)
+                popup(r, 1, 0);
+            r.run(700);
+            ok("pop-up unmapped: nothing is asked of the disabled slot", joined().empty());
+            own(r, 1, 0);
+            r.run(50);
+            const std::string back = joined();
+            ok("pop-up unmapped: mapped again as soon as 323 is back, no fetch",
+               has(back, "remap hud") && !has(back, "request hud") && !has(back, "take over"));
+            r.m.on_shown(kPanelScene, r.now);
+            bank(r, 0);
+            own(r, 2, 1);
+            if (kind == 2) {
+                r.run(10);
+                ok("pop-up unmapped: over a pop-up still there, transparent until it is parked", r.m.hud_hidden(0));
+                r.m.on_turn_visibility(OverRig::popup, 0);
+            }
+            popup(r, 0, 0);
+            r.run(20);
+            ok("pop-up unmapped: ours shown again", r.state() == TargetState::Shown && !r.m.hud_hidden(0));
+            popup(r, 1, 0);
+            r.run(3000);
+            ok("pop-up unmapped: and stays", r.state() == TargetState::Shown && !r.m.hud_hidden(0) &&
+                                                 !has(joined(), "release hud"));
+            // The next one, later, is a new episode.
+            comes(r);
+            ok("pop-up unmapped: the next one is unmapped too", has(joined(), "take over hud 0x1000600"));
+        }
+    // The HMI maps it again: not a second time, the attempt over it instead.
+    {
+        OverRig r;
+        shown(r, true);
+        comes(r);
+        r.m.on_turn_visibility(OverRig::popup, 0);
+        lock(r, true);
+        r.m.on_turn_visibility(OverRig::popup, 1);
+        popup(r, 2, 1);
+        r.run(700);
+        own(r, 1, 0);
+        r.run(50);
+        const std::string s = joined();
+        ok("pop-up unmapped: mapped again by the HMI: one request to unmap, then the attempt",
+           s.find("take over") == s.rfind("take over") && has(s, "remap hud") && r.m.hud_hidden(0));
+        r.run(3000);
+        ok("pop-up unmapped: the attempt not granted: ours gives way", !r.m.requested(0) && has(joined(), "release hud"));
+        r.run(15000);
+        const std::string rest = joined();
+        ok("pop-up unmapped: and stays away", !has(rest, "request hud") && !has(rest, "take over"));
+    }
+    /* 25 Dec 2026, 16:23:23, with a route: our turn stands where the roadbook
+     * was. The pop-up brings the compact roadbook forward in 300; ours is
+     * offered in its place again 0.25 s after 323 is back, not 1.5 s. */
+    for (bool honoured : {true, false}) {
+        OverRig r;
+        r.port.keeps = true;
+        r.m.want(0, true, false, false, true);
+        r.owner(47, true);
+        r.route(false);
+        r.run(1600);
+        r.grant_route(0, false);
+        r.m.on_slots({{0x302, 0, OverRig::nav, 0, 0}}, r.now);
+        r.run(3000);
+        ok("pop-up unmapped, route: our turn shown before it", r.state() == TargetState::Shown && !r.m.hud_hidden(0));
+        joined();
+        comes(r);
+        ok("pop-up unmapped, route: asked for at its first callback", has(joined(), "take over hud 0x1000600"));
+        r.m.on_slots({{0x300, 1, OverRig::road, 0, 0}, {0x300, 1, OverRig::phone, 1024, 0}, {0x301, 0}, {0x302, 0},
+                      {0x321, 2, OverRig::popup, 0, 1}, {0x323, 0, kPanelScene, 0, 0}}, r.now);
+        r.run(390);
+        if (honoured) {
+            r.m.on_turn_visibility(OverRig::popup, 0);
+            popup(r, 1, 0);
+            // 17:14:01.735: the bank is enabled 0.11 s after it.
+            r.m.on_slots({{0x301, 1}, {0x302, 1}}, r.now);
+        }
+        r.m.on_turn_visibility(OverRig::road, 3);
+        r.m.on_turn_visibility(OverRig::phone, 1);
+        r.m.on_other_foreground(OverRig::phone, r.now);
+        r.m.on_slots({{0x300, 2, OverRig::road, 0, 3}, {0x300, 2, OverRig::phone, 1024, 1}}, r.now);
+        r.run(390);
+        ok("pop-up unmapped, route: nothing is asked of the disabled slot", !has(joined(), "request hud"));
+        own(r, 1, 0);
+        r.run(200);
+        ok("pop-up unmapped, route: a short quiet interval first", !has(joined(), "request hud"));
+        r.run(100);
+        ok("pop-up unmapped, route: then ours is offered again, transparent",
+           has(joined(), "request hud") && r.m.hud_hidden(0));
+    }
+    // Never: the setting off, a KOMBI warning, other content in its slot,
+    // ours not on the HUD.
+    for (int n = 0; n < 4; ++n) {
+        OverRig r;
+        if (n < 3)
+            shown(r, n != 0);
+        if (n == 1)
+            r.m.on_turn_visibility(kGuideWarning, 1);
+        if (n == 2)
+            r.m.on_slots({{0x321, 2, 0x01000601, 0, 1}, {0x321, 2, OverRig::popup, 0, 3}}, r.now);
+        if (n == 3) {
+            r.m.want(0, true, false, false, true);
+            r.m.hud_instruction(0, 0, false, true, 47);
+        }
+        r.m.on_turn_visibility(OverRig::popup, 1);
+        if (n != 2)
+            r.window(1);
+        r.run(500);
+        static const char *const names[] = {"pop-up unmapped: not with the setting off",
+                                            "pop-up unmapped: not during a KOMBI warning",
+                                            "pop-up unmapped: not with other content in its slot",
+                                            "pop-up unmapped: not with nothing of ours shown"};
+        ok(names[n], !has(joined(), "take over"));
+    }
+}
+
 static void hud_over_warning()
 {
     // 0: warning before the attempt; 1: during the attempt; 2: while shown.
@@ -7456,6 +7633,7 @@ int main()
     hud_over_route_refused();
     hud_over_windows();
     hud_over_scene();
+    hud_over_popup_unmapped();
     hud_over_warning();
     hud_over_fetch_retry();
     hud_over_explicit();

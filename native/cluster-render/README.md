@@ -168,7 +168,8 @@ Every client's layers on a target are drawn in that target's scene.
   HUD (0x322: the media source list, playlists, recent calls) or its
   pop-ups (0x321: calls, apps' pop-ups such as Traffic Camera Information,
   the xOffroad and M Drift widgets), and comes back `hud_yield_ms` (1500)
-  after they go. Normally a layer with `yield` 0 keeps it shown over them.
+  after they go (sooner, and the pop-up is taken off, for the standalone
+  HUD with `over_stock`, PROTOCOL.md). Normally a layer with `yield` 0 keeps it shown over them.
   In the guarded 030 preview, both video maps and image cues also wait for
   the BMW roadbook (0x300). Even with `yield` 0, the roadbook callbacks and
   all three slots must clear before the 1500 ms quiet interval starts.

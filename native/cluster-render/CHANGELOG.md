@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+BMW's HUD pop-up (0x01000600) no longer has the HUD for a second or two
+before the standalone HUD, with its **Show over BMW HUD content** on. The
+renderer asks the display to take the pop-up off at the first word of it,
+as it does with BMW's map on the cluster. The display still keeps the HUD
+slot locked for about 0.75 s, so the HUD can be empty for that time; the
+picture then comes back at once, without being loaded again and without the
+1.5 s wait. If the car puts the pop-up back, the picture is asked for over
+it as before, about a second sooner. BMW's warnings are never touched.
+
+Not yet tried on a car.
+
 ## 0.11.21
 
 With its **Show over BMW HUD content** on, the standalone HUD now asks to

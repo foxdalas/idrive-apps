@@ -40,7 +40,7 @@
 //     source 8 (POPUP), what the event list had when a BMW pop-up came up;
 //     with source 11, what the map and the camera say of the road and its
 //     lanes with a route and without (maproad030.js)
-// 11: source 11 of type 9. 10: the last of source 9, two more of source 10.
+// 12: three more of source 10. 11: source 11 of type 9. 10: the last of source 9, two more of source 10.
 // 9: sources 9 and 10 of type 9. 8: source 8 of type 9.
 // 7: sources 6 and 7 of type 9.
 // 6: sources 4 and 5 of type 9.
@@ -51,7 +51,7 @@
 const { typeCode } = require('./lines030');
 const { stalls } = require('./stall030');
 const { MapRoad, WHICH, HEAD } = require('./maproad030');
-const VERSION = 11;
+const VERSION = 12;
 const GEO_MS = 150, GEO_FIELDS = 24, GEO_BYTES = 128;
 // A left and a right sample this close together are one cycle's (the
 // source sends about every 59 ms); one pair is recorded every PAIR_MS,
@@ -156,8 +156,11 @@ const REST = { name: 'beside', fields: ['source', 'what', 'all', 'no', 'idForm',
 // processor time the app used in it; age: s since its start. The last four
 // come again after each reconnection: the same age is the same stall.
 // steps, total: how many steps it timed in that time and their ms together:
-// many short ones name none in where.
-const STALL = { name: 'stall', fields: ['source', 'ms', 'where', 'longest', 'cpu', 'call', 'age', 'steps', 'total'] };
+// many short ones name none in where. ran, waited: ms the app's main thread
+// was on a processor and ms it was ready but had none; faults: major page
+// faults, pages read from swap or a file. -1: the kernel does not say.
+const STALL = { name: 'stall', fields: ['source', 'ms', 'where', 'longest', 'cpu', 'call', 'age', 'steps', 'total',
+    'ran', 'waited', 'faults'] };
 // available: 0 nothing heard yet, 1 offered, 2 not offered.
 // subscription: 0 not made yet, 1 made and no call threw (the binding
 // reports no acknowledgement beyond that), 2 the first event's subscribe
@@ -1054,6 +1057,8 @@ function decodeGeo(text) {
     // Before version 10 sources 9 and 10 ended earlier.
     if (f[0] === 9 && f[1] === 9 && f.length === 17) f.push(NO_VALUE);
     if (f[0] === 9 && f[1] === 10 && f.length === 8) f.push(-1, -1);
+    // And before version 12 source 10 again.
+    if (f[0] === 9 && f[1] === 10 && f.length === 10) f.push(-1, -1, -1);
     if (f[0] === 8 && f.length === 2) return { type: 8, name: t.name, values: { version: f[1] } };
     if (!t || f.length !== t.fields.length + 1) return null;
     const values = {};

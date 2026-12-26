@@ -48,6 +48,30 @@ function world() {
     for (const map of [{ 7: shape }, new Map([[7, shape]]), [[7, shape]], [{ key: 7, value: shape }]]) assert.strictEqual(M.attribute(map, 7), shape);
     for (const none of [null, undefined, {}, [], new Map(), 5, { 8: shape }]) assert.deepStrictEqual(M.attribute(none, 7), []);
 }
+// Why points were not used. In every answer of the drives of 26 Dec 2026 one
+// was; what the others were like is not known, so here is each way.
+{
+    const F = M.WHICH[8].fields.slice(2), why = (points) => { const v = M.refusals(points), o = {}; assert.strictEqual(v.length, F.length); F.forEach((n, i) => { o[n] = v[i]; }); return o; };
+    const clean = { missing: 0, odd: 0, oddType: -1, refused: 0, unsaid: 0, range: 0, digits: -1, zero: 0, same: 0, first: 0, unflagged: 200, steps: 0, scaled: 0 };
+    const but = (points, x) => assert.deepStrictEqual(Object.assign(why(points), x.steps === undefined ? { steps: 0 } : {}), Object.assign({}, clean, x));
+    const each = (f) => CORNER.map((p, i) => Object.assign({}, p, f(p, i)));
+    but(CORNER, {});
+    but(each((p, i) => ({ coordinatesValid: i === 0 })), { refused: 2 });
+    but(each(() => ({ coordinatesValid: undefined })), { unsaid: 3 });
+    // The first in degrees, each after it a step from the one before.
+    const step = (p, i) => (i ? { longitude: p.longitude - CORNER[i - 1].longitude, latitude: p.latitude - CORNER[i - 1].latitude } : {});
+    assert.strictEqual(why(each(step)).steps, 200);
+    // Whole numbers, 2^32 a turn: out of range, but one that is 0.
+    const whole = each((p) => ({ longitude: Math.round(p.longitude * Math.pow(2, 32) / 360), latitude: Math.round(p.latitude * Math.pow(2, 32) / 360) }));
+    but(whole, { range: 3, digits: 9, first: -1, unflagged: 0, scaled: 200 });
+    but([{ coordinatesValid: true, longitude: 1000, latitude: 5 }], { range: 1, digits: 4, first: -1, unflagged: 0 });
+    but([CORNER[0], CORNER[0]], { same: 1, unflagged: 0 });
+    but([CORNER[0], null, {}, { coordinatesValid: true, longitude: 1 }], { missing: 3, unsaid: 2, unflagged: 0 });
+    but(each((p, i) => (i ? { latitude: String(p.latitude) } : {})), { odd: 2, oddType: 1, unflagged: 0 });
+    but(each((p, i) => (i ? { longitude: NaN } : {})), { odd: 2, oddType: 3, unflagged: 0 });
+    but([{ coordinatesValid: true, longitude: 0, latitude: 0 }], { zero: 1, unflagged: 0 });
+    but([], { first: -1, unflagged: 0 });
+}
 // Nothing heard and nothing subscribed: no record. Offered: at once, and a
 // getter that failed is told from one that answered with nothing yet. -------
 {
@@ -205,6 +229,25 @@ for (const r of [0, 1]) {
         const back = [{ value: { coordinateListValue: CORNER.slice().reverse() } }];
         assert.deepStrictEqual(many([1, {}], [2, { 7: shape }]), [2, 3, 0, 0, 0]);
         assert.deepStrictEqual(many([2, { 7: shape }], [1, { 7: back }]), [2, 6, 3, -900, 0]);
+        // Points not used: a record of its own says why, with the link's
+        // length beside it, in the right form at its longest; none otherwise.
+        {
+            const m = world(); m.up('path'); m.map.mpp(path(1, 1)); m.run(100); await settle();
+            assert.deepStrictEqual(m.run(9000).filter((r) => r[0] === 'map points'), []);
+            const n = world(); n.up('path'); n.route = 2;
+            n.answer = (f) => Promise.resolve(reply({ 7: [{ value: { coordinateListValue: CORNER.map((p, i) => Object.assign({}, p, { coordinatesValid: i === 0 })) } }] }, f[0].linkDescriptor.linkId));
+            n.map.mpp(path(1, 1)); n.run(50); await settle();
+            const x = n.run(9000).filter((r) => /map (points|shape)/.test(r[0])).map((r) => r[1]);
+            assert.deepStrictEqual(x.map((r) => [r.which, r.route, r.arrivals, r.points]), [[2, 2, 1, 3], [8, 2, 1, 3]]);
+            assert.deepStrictEqual([x[0].usable, x[1].length, x[1].refused, x[1].first, x[1].unflagged], [1, 120, 2, 0, 200]);
+            const far = Array.from({ length: 900 }, (_, i) => ({ longitude: (i % 2 ? -1 : 1) * 1e300, latitude: 1e300 }));
+            n.map._shape({ LinkRequestError: 0, linksAttributes: [{ linkDescriptor: link(1), attributeMap: { 7: [{ value: { coordinateListValue: far } }] } }] },
+                [{ linkDescriptor: link(1), length: 1e12 }], 7, 0, 1);
+            const y = n.of(3000, 'map points')[0];
+            assert.deepStrictEqual([y.points, y.length, y.unsaid, y.range, y.digits, y.first], [500, 999999, 500, 500, 99, -1]);
+            for (let i = 0; i < 9; i++) n.map._shape({ LinkRequestError: 0, linksAttributes: [{ linkDescriptor: link(1), attributeMap: { 7: [{ value: { coordinateListValue: far } }] } }] }, [{ linkDescriptor: link(1) }], 7, 0, 1);
+            assert.strictEqual(n.map.points.length, 4, 'as many wait as shapes do');
+        }
         // The route the shape was asked under is the record's, however late it
         // goes out; one that changed before the answer makes it unknown.
         for (const [asked, answered, said] of [[1, 1, 1], [0, 0, 0], [1, 0, -1], [0, 1, -1]]) {
@@ -318,6 +361,8 @@ for (const r of [0, 1]) {
         assert.deepStrictEqual([sum.mapRoad[0].without, sum.mapRoad[0].routed, sum.mapRoad[0].last.without.slice(0, 3)], [1, 0, [1, 1, 18]]);
         assert.deepStrictEqual([sum.mapRoad[0].filled, sum.mapRoad[6].filled.without], [{ without: 1, routed: 0, unknown: 0 }, 1]);
         // A shape found under a route is none found without one.
+        const pt = geoSummary(['9,11,8,11,1,1,0,1,1390,3,120,0,0,-1,2,0,0,-1,0,0,0,200,0,0']);
+        assert.deepStrictEqual([pt.malformed, pt.mapRoad[8].filled.without, pt.mapRoad[8].last.without[5]], [0, 1, 2]);
         const s = geoSummary(['9,11,2,11,1,1,1,1,1390,0,20,1,1,1,9,3,3,200,900,1571,1', '9,11,2,11,1,0,0,1,1390,1000,350,1,0,0,-1,0,0,0,0,0,1', '9,11,1,11,1,2,0,1,1390,0,0,-1,0,-1,0']).mapRoad;
         assert.deepStrictEqual([s[2].filled, s[2].without, s[2].routed, s[1].filled.without, s[1].without], [{ without: 0, routed: 1, unknown: 0 }, 0, 1, 0, 2]);
         g.close();

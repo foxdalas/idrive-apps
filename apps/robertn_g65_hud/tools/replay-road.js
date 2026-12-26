@@ -87,7 +87,7 @@ function geoSummary(records) {
         lights: { records: 0, available: 0, subscription: 0, arrivals: 0, known: 0, states: {} },
         // Source 11, by which: arrivals without a route, with one and unknown;
         // the records of these that said something, and the last of them.
-        mapRoad: [14, 15, 21, 23, 24, 22, 20, 21].map((length) => ({ length, records: 0, available: 0, subscription: 0, got: 0, without: 0, routed: 0,
+        mapRoad: [14, 15, 21, 23, 24, 22, 20, 21, 24].map((length) => ({ length, records: 0, available: 0, subscription: 0, got: 0, without: 0, routed: 0,
             unknown: 0, filled: { without: 0, routed: 0, unknown: 0 }, last: { without: null, routed: null, unknown: null } })) };
     const beside = [0, 0, 0, 0, 0, 0], along = [0, 0, 0, 0, 0, 0];
     const both = (sums, x, y) => { [1, x, y, x * x, x * y, y * y].forEach((n, i) => { sums[i] += n; }); };
@@ -178,7 +178,7 @@ function geoSummary(records) {
             m[when] += f[5];
             // Did what arrived say anything: a road, a path, a shape, a lane.
             const said = [own[0] === 1, own[0] > 0, own[0] === 0 && own[7] > 1, own[0] < 2 && [2, 4, 6].some((i) => own[i] >= 0 && own[i] < 255), own[3] > 0,
-                own[0] > 0, [1, 3, 4, 6, 8, 10].some((i) => own[i] >= 0), own[0] < 2 && [2, 4, 6, 8, 10].some((i) => own[i] >= 0 && own[i] < 255000)][f[2]];
+                own[0] > 0, [1, 3, 4, 6, 8, 10].some((i) => own[i] >= 0), own[0] < 2 && [2, 4, 6, 8, 10].some((i) => own[i] >= 0 && own[i] < 255000), own[0] > 0][f[2]];
             if (f[5] > 0 && said) { m.filled[when]++; m.last[when] = own; }
             continue;
         }

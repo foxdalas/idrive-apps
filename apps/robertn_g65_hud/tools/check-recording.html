@@ -175,7 +175,7 @@ function geoSummary(records) {
         lights: { records: 0, available: 0, subscription: 0, arrivals: 0, known: 0, states: {} },
         // Source 11, by which: arrivals without a route, with one and unknown;
         // the records of these that said something, and the last of them.
-        mapRoad: [14, 15, 21, 23, 24, 22, 20, 21].map((length) => ({ length, records: 0, available: 0, subscription: 0, got: 0, without: 0, routed: 0,
+        mapRoad: [14, 15, 21, 23, 24, 22, 20, 21, 24].map((length) => ({ length, records: 0, available: 0, subscription: 0, got: 0, without: 0, routed: 0,
             unknown: 0, filled: { without: 0, routed: 0, unknown: 0 }, last: { without: null, routed: null, unknown: null } })) };
     const beside = [0, 0, 0, 0, 0, 0], along = [0, 0, 0, 0, 0, 0];
     const both = (sums, x, y) => { [1, x, y, x * x, x * y, y * y].forEach((n, i) => { sums[i] += n; }); };
@@ -266,7 +266,7 @@ function geoSummary(records) {
             m[when] += f[5];
             // Did what arrived say anything: a road, a path, a shape, a lane.
             const said = [own[0] === 1, own[0] > 0, own[0] === 0 && own[7] > 1, own[0] < 2 && [2, 4, 6].some((i) => own[i] >= 0 && own[i] < 255), own[3] > 0,
-                own[0] > 0, [1, 3, 4, 6, 8, 10].some((i) => own[i] >= 0), own[0] < 2 && [2, 4, 6, 8, 10].some((i) => own[i] >= 0 && own[i] < 255000)][f[2]];
+                own[0] > 0, [1, 3, 4, 6, 8, 10].some((i) => own[i] >= 0), own[0] < 2 && [2, 4, 6, 8, 10].some((i) => own[i] >= 0 && own[i] < 255000), own[0] > 0][f[2]];
             if (f[5] > 0 && said) { m.filled[when]++; m.last[when] = own; }
             continue;
         }
@@ -472,7 +472,7 @@ function render(r){
         const us=g.users, li=g.lights, what=['машины','грузовики','мотоциклы','другой транспорт','велосипедисты','пешеходы','неподвижное','неизвестно'];
         if (us.records) row(gb,'Объекты вокруг · ObjectListSuAAR (не показываются)',offer(us)+' · до '+us.most+' сразу · '+(Object.entries(us.kinds).map(([k,c])=>what[k]+' × '+c).join(' · ')||'объектов нет')+' · тот же номер, что у SichtAbsicht: '+us.byId+', только машина впереди: '+us.ahead+', без пары: '+us.apart+(us.scale===null?' · для масштаба мало данных: '+us.both:' · x в метрах = '+us.scale+' × значение + '+us.zero+', R² '+us.r2+' по '+us.both+' замерам'),'сообщений '+us.arrivals,!us.arrivals);
         if (li.records) row(gb,'Светофоры · камера (не показываются)',offer(li)+' · состояние/стрелка/направление/цвет: '+(Object.entries(li.states).sort((a,b)=>b[1].seen-a[1].seen).slice(0,8).map(([k,s])=>k+' × '+s.seen+' (стоя '+s.still+')').join(' · ')||'светофоров нет')+' · всего светофоров '+li.known,'сообщений '+li.arrivals,!li.arrivals);
-        const mn=['Текущая дорога · CurrentLinkInfo','Путь впереди · MapData','Форма дороги · MapData, запрос','Типы полос · LaneInformation','Полоса на карте · LanePosition','Линии полос · LanePosition','Место на карте · CCP','Полосы вокруг · Lanes'];
+        const mn=['Текущая дорога · CurrentLinkInfo','Путь впереди · MapData','Форма дороги · MapData, запрос','Типы полос · LaneInformation','Полоса на карте · LanePosition','Линии полос · LanePosition','Место на карте · CCP','Полосы вокруг · Lanes','Точки формы дороги · MapData, почему не подошли'];
         const said=(x,k)=>x.filled[k]+' записей с данными'+(x.last[k]?' (последняя '+x.last[k].join('/')+')':'');
         g.mapRoad.forEach((x,i)=>{ if (x.records) row(gb,mn[i]+' (не показывается)',offer(x)+(i<2?' · запрос значения: '+['нет ответа','получен','ошибка'][x.got]:'')+' · без маршрута: '+said(x,'without')+' · с маршрутом: '+said(x,'routed')+(x.unknown?' · маршрут неизвестен: '+said(x,'unknown'):''),'сообщений без маршрута '+x.without+' · с маршрутом '+x.routed+(x.unknown?' · неизвестно '+x.unknown:''),!x.filled.without); });
         const rt=g.route, ld=g.load;

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Record road data in logs: the car's map gives the shape of the road ahead
+without a route too, but the app could use only one point of each answer.
+The recording now says why, in counts and metres; no place is recorded.
+Nothing changes on the HUD.
+
 ## 0.6.17
 
 A lane that begins or ends now comes from ahead, as on the G65: the road

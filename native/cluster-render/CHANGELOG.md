@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.22
+
 BMW's HUD pop-up (0x01000600) no longer has the HUD for a second or two
 before the standalone HUD, with its **Show over BMW HUD content** on. The
 renderer asks the display to take the pop-up off at the first word of it,

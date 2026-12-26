@@ -441,6 +441,8 @@ class Projection {
                 this.load = this.load ? null : new Load030(() => Nav.mono(), () => this.client.sentBytes);
             // The lane clothoid the 3D road bends by: only while the scene can draw it.
             this.sources.roadShape(this._contextWanted('roadView') && !this.drive3d.off);
+            // The red light ahead, for the scene's stop line.
+            this.sources.trafficLights(this._contextWanted('roadView') && !this.drive3d.off);
             // The icon's tilt: the car's yaw rate and steering angle.
             this.sources.turning.enable((this._contextWanted('roadView') || this._contextWanted('positionMarker')) && !this.drive3d.off);
             const old = this.programme, p = decision(this);
@@ -591,7 +593,7 @@ class Projection {
                 (p.state !== 'no-turn' || !!this.held && this.drive3d.built),
             cut: traffic.status === 'warning' || warned(this.sources), stamp: on ? traffic.stamp : null, turn: t, metres,
             assist: on ? this.sources.view030.view(now) : null, geometry: on ? this.sources.shape() : null,
-            lines: on ? this.sources.lines() : null, speed: on ? traffic.speed() : null, bendRoad: !!this.setting('roadBend'),
+            lines: on ? this.sources.lines() : null, speed: on ? traffic.speed() : null, stop: on ? this.sources.lights.stop() : null, bendRoad: !!this.setting('roadBend'),
             light: !!this.setting('lightDrawing'), turning: this.sources.turning.view(now), routing: !!t, projected: !!(t && t.projected),
             final: t && t.kind === 'destination' && t.flag !== false ? metres : null,
             warning: this.bendWarning === undefined ? null : this.bendWarning }, now);

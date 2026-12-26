@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+## 0.6.17
+
+A lane that begins or ends now comes from ahead, as on the G65: the road
+widens or narrows in the distance and that place runs towards the car
+within a second. It used to appear or vanish along its whole length at
+once. A lane the car reports for a moment only goes back the way it came.
+
+Fixed: in a lane change the road could vanish for a second, and come back,
+because the car sets its place in the new lane to the middle at that
+moment. The road now goes on.
+
+New: the G65's stop line. At a red light the camera sees ahead, a bright
+bar lies across your lane where to stop, and the ACC carpet ends at it. A
+green light, a yellow one or a light for a turn lane alone shows nothing,
+as on the G65. The G65 has the line's place from its map; here it is
+worked out from the distance to the light, so it can be some metres off:
+stop where the road tells you to.
+
+New: **Show over BMW HUD content** also works without a turn, for the road
+picture and the speed row, over BMW's pop-up and the media list. On 26 Dec
+2026 such a pop-up kept the HUD for 58 s. It needs Cluster renderer 0.11.21;
+BMW's safety warnings always stay. Clear the setting to keep the pop-ups.
+
+Not yet tried on a car.
+
 ## 0.6.16
 
 From a drive on 26 Dec 2026 with 0.6.15:

@@ -17,8 +17,11 @@ const FRESH_MS = 300;
 // EDGE is no place in the lane.
 const EDGE = .55;
 // In a lane change the road goes on, seen from the next lane, if the car is
-// where it was within STEP metres.
-const STEP = 1.5;
+// where it was within this share of the way between the two lanes. The car
+// sets its place back to the middle of the new lane at the change (26 Dec
+// 2026: 0.33 to 0.00, two thirds of the way); one that did not move while
+// its lane took another number is the whole way off.
+const STEP = .75;
 // positionY grows to the left: 1 as the road
 // frame of the scene has it. On the drive of 25 Dec 2026 the ego lane's
 // offset had the sign of the camera's (LaneBoundariesLegacy: the middle
@@ -146,7 +149,7 @@ function sceneFrame(s) {
 function across(before, road) {
     const to = before.sides.find((l) => l.id === road.lane), from = road.sides.find((l) => l.id === before.lane);
     const step = to ? to.center : from ? -from.center : null;
-    return step !== null && before.road && Math.abs(road.offset - step - before.offset) < STEP ? step : null;
+    return step !== null && before.road && Math.abs(road.offset - step - before.offset) < STEP * Math.abs(step) ? step : null;
 }
 
 function same(a, b) {

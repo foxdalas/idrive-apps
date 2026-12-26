@@ -32,7 +32,7 @@ const GAPS = {
     'alc.target': 'alc: no lane-change target object or progression in 030; the big arrow stays on the next lane centre 20 m ahead',
     'street.distance': 'road: the ego position in its lane segment is unknown (Coordinate has no scale), so the distance to the next street type counts from the ego segment start',
     'lcw.nonAcute': 'lcw: the non-acute lane change warning has no G65 counterpart; not drawn',
-    'stopline': 'stop line and UCC: no stop line in 030; the codes of the traffic lights the camera sees are not known yet: only recorded'
+    'stopline': 'stop line: 030 has none; its place is worked out from the red light the camera sees (lights030.js), a yellow light and signs show none'
 };
 class Gaps {
     constructor(log) {

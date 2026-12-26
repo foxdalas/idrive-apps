@@ -9,7 +9,8 @@
 // lane-keeping lines, arrow) takes them to be: the measured width swings by
 // centimetres from one sample to the next. There is no curvature, length, boundary type or path, so the road is
 // straight, lane-relative, built in the ego lane's frame, and moved
-// sideways by the ego's offset from the lane centre. The type of the ego
+// sideways by the ego's offset from the lane centre. A lane that comes or
+// goes sweeps in or out from ahead (lanesweep.js). The type of the ego
 // lane's lines is the camera's (lines.js); one it does not know is the
 // G65's UNKNOWN, which paints nothing. The road geometry (uniform rows)
 // changes only when the lane set or a line's type
@@ -26,23 +27,35 @@ const spline = require('./spline');
 const { EgoPose } = require('./egopose');
 const { LENGTH } = require('./scenetype');
 const { PIECES } = require('./bend');
+const { LaneSweep, LANE } = require('./lanesweep');
 
-const BEHIND = 200, OFFSET_STEP = 0.005, LANE = 3.5;
+const BEHIND = 200, OFFSET_STEP = 0.005, REAR = 48;
 
+// The lanes beside the ego lane, by their side: { left, right }, IDs or null.
+function sidesOf(r) {
+    const sign = r.sign || 0, out = { left: null, right: null };
+    if (sign) for (const s of r.sides || []) out[sign * s.center > 0 ? 'left' : 'right'] = s.id === undefined ? -1 : s.id;
+    return out;
+}
 // Lanes (left to right) in the ego lane frame: [{ centre, width }].
+function lanesFor(left, right) {
+    const list = [];
+    for (let i = left; i >= -right; --i) list.push(Object.assign({ centre: LANE * i, width: LANE }, i ? {} : { ego: true }));
+    return list;
+}
 function lanesOf(r) {
-    const sign = r.sign || 0;
-    const list = [{ centre: 0, width: LANE, ego: true }];
-    if (sign) for (const s of r.sides || []) list.push({ centre: sign * s.center > 0 ? LANE : -LANE, width: LANE });
-    return list.sort((a, b) => b.centre - a.centre);
+    const s = sidesOf(r);
+    return lanesFor(s.left === null ? 0 : 1, s.right === null ? 0 : 1);
 }
 // A straight road model (road.js) for those lanes; split: ahead of the
 // ego in PIECES pieces, for the shaders to bend. lines: the types of the
-// ego lane's two lines and of the next one on each side.
+// ego lane's two lines and of the next one on each side. swept: the stretch
+// just behind the ego is a piece of its own, for a sweep to pass over.
 const NO_LINES = { left: 'UNKNOWN', right: 'UNKNOWN', nextLeft: 'UNKNOWN', nextRight: 'UNKNOWN' };
-function model(lanes, length, split, lines) {
+function model(lanes, length, split, lines, swept) {
     const along = (y) => {
-        const out = [spline.straight([-BEHIND, y], [0, y])];
+        const out = swept ? [spline.straight([-BEHIND, y], [-REAR, y]), spline.straight([-REAR, y], [0, y])] :
+            [spline.straight([-BEHIND, y], [0, y])];
         const n = split ? PIECES : 1;
         for (let i = 0; i < n; ++i) out.push(spline.straight([length * i / n, y], [length * (i + 1) / n, y]));
         return out;
@@ -69,13 +82,27 @@ class DynamicRoad {
         this.lane = null;
         this.heading = 0;
         this.split = false;
+        this.sweep = new LaneSweep();
+        this.sides = { left: null, right: null };
+        this.shown = null;
+        this.swept = false;
     }
-    reset() { this.key = null; this.offset = null; this.heading = 0; this.split = false; this.pose.reset(); }
+    reset() {
+        this.key = null;
+        this.offset = null;
+        this.lane = null;
+        this.heading = 0;
+        this.split = this.swept = false;
+        this.shown = null;
+        this.sweep.reset();
+        this.pose.reset();
+    }
     // r: Traffic030 view, or null. Returns what changed:
-    // { model?: road model, pose?: { pose: [Px, Pz, θ], keys } }.
+    // { model?: road model, sweep?: { edges, keys } (lanesweep.js), pose?: { pose: [Px, Pz, θ], keys } }.
     // bend: the road's bend (bend.js RoadBend: split, heading), or none.
-    // lines: the lines' types (lines.js), or none.
-    update(r, bend, lines) {
+    // lines: the lines' types (lines.js), or none. now: ms; without it
+    // lanes come and go at once.
+    update(r, bend, lines, now) {
         if (!r) { this.reset(); return {}; }
         const split = !!(bend && bend.split), heading = bend && bend.heading || 0;
         if (!split) this.gaps.hit('road.curvature');
@@ -83,18 +110,34 @@ class DynamicRoad {
         if (seen.left === 'UNKNOWN' && seen.right === 'UNKNOWN') this.gaps.hit('road.boundaryType');
         for (const g of ['pad.absent', 'road.length', 'road.mpp', 'road.ramps', 'pose.odometry']) this.gaps.hit(g);
         const out = {};
-        const lanes = lanesOf(r), key = JSON.stringify(lanes) + (split ? '+' : '') +
+        const sides = sidesOf(r), before = this.sides;
+        // Gone over to the lane beside, the road stays where it is.
+        const step = this.lane === null || r.lane === this.lane ? 0 : r.lane === before.left || sides.right === this.lane ? 1 :
+            r.lane === before.right || sides.left === this.lane ? -1 : 0;
+        this.sides = sides;
+        const sweep = this.sweep.update(sides.left === null ? 0 : 1, sides.right === null ? 0 : 1, step, now);
+        if (sweep) {
+            this.shown = sweep;
+            this.swept = this.swept || sweep.moving;
+            out.sweep = { edges: sweep.edges, keys: sweep.keys };
+        }
+        const lanes = lanesFor(this.shown.left, this.shown.right), cut = split || this.swept;
+        const key = JSON.stringify(lanes) + (split ? '+' : '') + (this.swept ? '~' : '') +
             [seen.left, seen.right, seen.nextLeft, seen.nextRight].join();
         if (key !== this.key) {
             this.key = key;
             this.split = split;
-            out.model = model(lanes, LENGTH.DYNAMIC, split, seen);
+            out.model = model(lanes, LENGTH.DYNAMIC, cut, seen, this.swept);
         }
         // Ego lateral position in the lane frame (left positive): −offset.
         const y = -(r.offset || 0) * LANE / r.width || 0;
-        // Another lane is another frame: the pose is there at once, not led
-        // over from where it was in the old one.
-        if (r.lane !== this.lane) { this.lane = r.lane; this.pose.reset(); }
+        // Another lane is another frame: the pose goes on from where the car
+        // is on the road, or is there at once if nobody knows.
+        if (r.lane !== this.lane) {
+            this.lane = r.lane;
+            if (step) this.pose.shift(step * LANE);
+            else this.pose.reset();
+        }
         // The ego's heading in the lane frame is the lane's from the ego, reversed.
         if (this.offset === null || Math.abs(y - this.offset) >= OFFSET_STEP || heading !== this.heading) {
             this.offset = y;

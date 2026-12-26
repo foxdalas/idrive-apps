@@ -9,6 +9,8 @@ const { Geometry, RoadShape } = require('./geometry030');
 const { Traffic030 } = require('./traffic030');
 const { Turning030 } = require('./turning030');
 const DV = require('./drivingview030');
+const { Lights030 } = require('./lights030');
+const { IFACE: REC, EVENT: REC_EVENT } = require('./roadrecord030');
 const Dock = require('./dockdata030');
 const { Alive } = require('./alive030');
 
@@ -79,6 +81,7 @@ class Sources030 {
         this.turning = new Turning030({ now: () => this.now(), log: ctx.log, speed: () => this.traffic.speed(),
             standing: () => this.traffic.standing(), shape: () => this.shape(),
             watch: (name, handlers, reset) => this.watch(name, '1', handlers, reset, true) });
+        this.lights = new Lights030(() => this.now(), () => this.traffic.speed());
         this.mode = 'waiting-hud';
         this.fixed = null;
         this.brake = this.emergency = null;
@@ -144,6 +147,7 @@ class Sources030 {
         }
         this.street();
         this._shape();
+        this._lights();
     }
     // The lane clothoid the 3D road bends by (scene3d/bend.js), watched
     // only while the scene wants it: by the recorder's subscriptions while
@@ -160,6 +164,23 @@ class Sources030 {
             this.shapeWatch.close();
             this.shapeWatch = null;
         }
+    }
+    // The traffic lights the front camera sees (lights030.js), for the
+    // scene's stop line: the recorder's subscription while it records, else
+    // one of its own; never two.
+    trafficLights(enabled) {
+        this.lightsWanted = !!enabled;
+        this._lights();
+    }
+    _lights() {
+        const own = !!(this.lightsWanted && !this.geometry);
+        if (own && !this.unwatchLights) this.unwatchLights = this.watch(REC.lights, '1',
+            { [REC_EVENT.lights]: (v) => this.lights.take(v) }, () => this.lights.lost(), true);
+        if (!own && this.unwatchLights) {
+            this.unwatchLights();
+            this.unwatchLights = null;
+        }
+        if (!this.lightsWanted) this.lights.lost();
     }
     // The speed limit the car's sign recognition displays, { value, unit }
     // or null. Known only while recording, and not what the
@@ -189,6 +210,11 @@ class Sources030 {
                 const sub = self.subs.filter((s) => s.iface === iface && s.proxy).pop();
                 return sub ? self.ctx.signals.call(sub.proxy, method, params, ms) : Promise.reject(new Error('not connected'));
             }, watch: (name, instance, handlers, reset, periodic, up) => {
+            if (name === REC.lights && handlers[REC_EVENT.lights]) {
+                const own = handlers[REC_EVENT.lights], lights = this.lights;
+                return this.watch(name, instance, Object.assign({}, handlers, { [REC_EVENT.lights]: (v) => { own(v); lights.take(v); } }),
+                    (why) => { reset(why); lights.lost(); }, periodic, up);
+            }
             if (name !== road || !handlers[event]) return this.watch(name, instance, handlers, reset, periodic, up);
             const own = handlers[event];
             return this.watch(name, instance, Object.assign({}, handlers, { [event]: (v) => { own(v); d.shared(v); } }),
@@ -368,7 +394,7 @@ class Sources030 {
         };
     }
     stop() {
-        this.shapeWanted = false;
+        this.shapeWanted = this.lightsWanted = false;
         this.turning.enable(false);
         this.recordGeometry(false);
         this.stopped = true;

@@ -143,17 +143,27 @@ function fading(kind) {
 // Array sizes are filled in per element (@N@: its instances a part).
 const instanceArrays = (k) => Array.from({ length: k }, (_, i) => 'uniform vec4 u_i' + i + '[@N@];').join('\n');
 const VS_HEAD = glsl.CAMERA + glsl.POSE + glsl.BEZIER + glsl.CULL;
+// A point of the road kept between its edges while a lane comes or goes
+// (lanesweep.js). The scene's +Z is left, −X ahead.
+const IN_LANES = `
+uniform vec4 u_edge;
+uniform vec3 u_front;
+vec3 inLanes(vec3 p) {
+    vec2 e = mix(u_edge.xz, u_edge.yw, smoothstep(u_front.xy, u_front.xy + u_front.z, vec2(-p.x)));
+    return vec3(p.x, p.y, clamp(p.z, -e.y, e.x));
+}
+`;
 const at3 = (a, sw, y) => 'vec3(' + a + '.' + sw[0] + ', ' + (y || '0.0') + ', ' + a + '.' + sw[1] + ')';
 
 // R342 RoadSurface (plain): the strip between two edge curves.
-const LANE_VS = VS_HEAD + instanceArrays(4) + `
+const LANE_VS = VS_HEAD + instanceArrays(4) + IN_LANES + `
 void main() {
     if (g65Unused()) { gl_Position = G65_GONE; return; }
     int i = gl_InstanceID;
     float t = A_POS.x + 0.5;
     vec3 l = bez(${at3('u_i0[i]', 'xy')}, ${at3('u_i0[i]', 'zw')}, ${at3('u_i1[i]', 'xy')}, ${at3('u_i1[i]', 'zw')}, t);
     vec3 r = bez(${at3('u_i2[i]', 'xy')}, ${at3('u_i2[i]', 'zw')}, ${at3('u_i3[i]', 'xy')}, ${at3('u_i3[i]', 'zw')}, t);
-    gl_Position = g65Clip(roadToScene(mix(l, r, A_POS.z + 0.5)));
+    gl_Position = g65Clip(roadToScene(mix(inLanes(l), inLanes(r), A_POS.z + 0.5)));
 }
 `;
 const SURFACE_FS = `
@@ -167,7 +177,7 @@ void main() {
 `;
 // R331 RoadSurface IS_BOUNDARY: a band of u_Width (+ u_AddWidth) under
 // one boundary piece.
-const BG_VS = VS_HEAD + instanceArrays(2) + `
+const BG_VS = VS_HEAD + instanceArrays(2) + IN_LANES + `
 uniform float u_Width;
 uniform float u_AddWidth;
 out float v_g;
@@ -176,7 +186,7 @@ void main() {
     int i = gl_InstanceID;
     float t = A_POS.x + 0.5;
     vec3 a = ${at3('u_i0[i]', 'xy')}, b = ${at3('u_i0[i]', 'zw')}, c = ${at3('u_i1[i]', 'xy')}, d = ${at3('u_i1[i]', 'zw')};
-    vec3 p = bez(a, b, c, d, t) + side3(dbez(a, b, c, d, t)) * A_POS.z * (-u_Width - max(u_AddWidth, 0.0));
+    vec3 p = inLanes(bez(a, b, c, d, t)) + side3(dbez(a, b, c, d, t)) * A_POS.z * (-u_Width - max(u_AddWidth, 0.0));
     v_g = A_POS.z;
     gl_Position = g65Clip(roadToScene(p));
 }
@@ -204,7 +214,7 @@ void main() {
 // R329 / R343 BoundaryMarkings (and the fading copy): a tent-shaped
 // ribbon whose paint pattern the fragment stage draws.
 function markingsVs(fade) {
-    return VS_HEAD + instanceArrays(fade ? 5 : 4) + `
+    return VS_HEAD + instanceArrays(fade ? 5 : 4) + IN_LANES + `
 uniform float u_Dash_TotalLength;
 uniform float u_DashShift;   // the road driven, in dash periods
 uniform vec3 u_wscale;   // camera inner, outer lane boundary width scale
@@ -225,7 +235,7 @@ void main() {
     float cam = mt > 3.5 && mt < 8.5 ? 1.0 : mix(u_wscale.x, u_wscale.y, outer);
     float h = m.x, len = m.z, w = m.w * cam;
     vec3 a = ${at3('u_i0[i]', 'xy', 'h')}, b = ${at3('u_i0[i]', 'zw', 'h')}, c = ${at3('u_i1[i]', 'xy', 'h')}, d = ${at3('u_i1[i]', 'zw', 'h')};
-    vec3 p = bez(a, b, c, d, t);
+    vec3 p = inLanes(bez(a, b, c, d, t));
     p.y *= 1.0 - abs(2.0 * z);
     vec3 fa = vec3(a.x, 0.0, a.z), fb = vec3(b.x, 0.0, b.z), fc = vec3(c.x, 0.0, c.z), fd = vec3(d.x, 0.0, d.z);
     vec3 tg = dbez(fa, fb, fc, fd, t);

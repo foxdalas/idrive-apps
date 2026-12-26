@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { Stalls, BEAT_MS, TICK, NATIVE, SCENE } = require('../package/javascript/stall030');
-const { FileLog, LIMIT, QUEUE } = require('../package/javascript/kit/file_log');
+const { FileLog, LIMIT, QUEUE, STUCK_MS, TRIES } = require('../package/javascript/kit/file_log');
 const { decodeGeo } = require('../package/javascript/roadrecord030');
 
 let now = 0, cpu = 0, sys = [100, 50, 7];
@@ -99,6 +99,34 @@ const until = (f) => new Promise((ok) => { const go = () => (f() ? ok() : setTim
     await until(() => !bad.writing);
     assert(/^four\n\S+ WARN 3 log lines lost\n$/.test(fs.readFileSync(path.join(dir, 'd.log'), 'utf8')));
     assert.strictEqual(bad.lost, 0);
+    // Writes that never end: after half a minute the lines go again, twice at
+    // most, and an end that comes after all does not count.
+    let at = 0;
+    const late = [], hung = new FileLog(path.join(dir, 'e.log'), () => at);
+    fs.appendFile = (f, t, done) => { late.push([t, done]); };
+    hung.write('one\n');
+    await until(() => late.length === 1);
+    at = 4000; hung.write('two\n');
+    assert.deepStrictEqual([late.length, hung.trouble()], [1, null], 'only slow');
+    at = STUCK_MS - 1; hung.write('three\n');
+    await new Promise((ok) => setTimeout(ok, 20));
+    assert.deepStrictEqual([late.length, hung.trouble()], [1, [29, 0, 0]]);
+    at = STUCK_MS; hung.write('four\n');
+    await until(() => late.length === 2);
+    assert.strictEqual(late[1][0], 'one\ntwo\nthree\nfour\n');
+    assert.deepStrictEqual(hung.trouble(), [30, 1, 0]);
+    late[0][1](new Error('EIO'));
+    assert(hung.writing && !hung.lost, 'an old end does not count');
+    at = 3 * STUCK_MS; hung.write('five\n');
+    await until(() => late.length === 3);
+    at = 9 * STUCK_MS; hung.write('six\n');
+    await new Promise((ok) => setTimeout(ok, 20));
+    assert.deepStrictEqual([late.length, hung.trouble()], [3, [270, TRIES, 0]], 'no more threads than that');
+    fs.appendFile = append;
+    late[2][1](null);
+    await until(() => !hung.writing);
+    assert.strictEqual(fs.readFileSync(path.join(dir, 'e.log'), 'utf8'), 'six\n');
+    assert.deepStrictEqual([hung.trouble(), hung.bytes, hung.busy], [[0, 2, 0], 0, 0]);
     // No folder to write in: nothing thrown.
     fs.appendFile = append;
     const none = new FileLog(path.join(dir, 'no', 'c.log'));

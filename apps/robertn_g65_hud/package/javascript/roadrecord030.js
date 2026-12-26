@@ -39,8 +39,9 @@
 //     and with source 7 (LIGHT), a traffic light the camera reports, with
 //     source 8 (POPUP), what the event list had when a BMW pop-up came up;
 //     with source 11, what the map and the camera say of the road and its
-//     lanes with a route and without (maproad030.js)
-// 12: three more of source 10. 11: source 11 of type 9. 10: the last of source 9, two more of source 10.
+//     lanes with a route and without (maproad030.js); with source 12, that
+//     the app's log file is in trouble
+// 13: source 12 of type 9, where 5 in its source 10. 12: three more of source 10. 11: source 11 of type 9. 10: the last of source 9, two more of source 10.
 // 9: sources 9 and 10 of type 9. 8: source 8 of type 9.
 // 7: sources 6 and 7 of type 9.
 // 6: sources 4 and 5 of type 9.
@@ -51,7 +52,7 @@
 const { typeCode } = require('./lines030');
 const { stalls } = require('./stall030');
 const { MapRoad, WHICH, HEAD } = require('./maproad030');
-const VERSION = 12;
+const VERSION = 13;
 const GEO_MS = 150, GEO_FIELDS = 24, GEO_BYTES = 128;
 // A left and a right sample this close together are one cycle's (the
 // source sends about every 59 ms); one pair is recorded every PAIR_MS,
@@ -152,7 +153,7 @@ const REST = { name: 'beside', fields: ['source', 'what', 'all', 'no', 'idForm',
 // Type 9 with source 10: the app stood still (stall030.js) for so many ms;
 // where: 0 in no step it times, 1 a HUD tick, 2 a native SOME/IP call (call:
 // the how manieth since the start), 3 a step of making the 3D scene, 4 a
-// signal's handler; longest: the longest step in that time; cpu: ms of
+// signal's handler, 5 a step of opening the drawn settings page; longest: the longest step in that time; cpu: ms of
 // processor time the app used in it; age: s since its start. The last four
 // come again after each reconnection: the same age is the same stall.
 // steps, total: how many steps it timed in that time and their ms together:
@@ -161,6 +162,11 @@ const REST = { name: 'beside', fields: ['source', 'what', 'all', 'no', 'idForm',
 // faults, pages read from swap or a file. -1: the kernel does not say.
 const STALL = { name: 'stall', fields: ['source', 'ms', 'where', 'longest', 'cpu', 'call', 'age', 'steps', 'total',
     'ran', 'waited', 'faults'] };
+// Type 9 with source 12: the app's own log file (kit/file_log.js), once a
+// minute while something is wrong with it: seconds its write has been under
+// way (0: none is), writes given up as hung, lines lost.
+const LOG = { name: 'log file', fields: ['source', 'writing', 'given', 'lost'] };
+const LOG_MS = 60000;
 // available: 0 nothing heard yet, 1 offered, 2 not offered.
 // subscription: 0 not made yet, 1 made and no call threw (the binding
 // reports no acknowledgement beyond that), 2 the first event's subscribe
@@ -981,6 +987,8 @@ class RoadRecord {
         this.map = new MapRoad({ now, speed: opts.speed, subs, route: opts.route, call: opts.call }, this.mapOffers, subscription);
         this.own = this.first = 0;
         this.load = opts.load || (() => null);
+        this.log = opts.log || (() => null);
+        this.logAt = null;
         this.queue = [];
         this.stalled = 0;
         this.sentAt = this.helloAt = null;
@@ -1031,6 +1039,10 @@ class RoadRecord {
             this.sign.due(now, this.queue);
             const load = this.load(now);
             if (load) this.queue.push([9, 5].concat(load).join(','));
+            if (this.logAt === null || now < this.logAt || now - this.logAt >= LOG_MS) {
+                const log = this.log();
+                if (log) { this.logAt = now; this.queue.push([9, 12].concat(log).join(',')); }
+            }
             const stall = stalls.after(this.stalled);
             if (stall) { this.stalled = stall.no; this.queue.push([9].concat(stall.row).join(',')); }
         }
@@ -1049,7 +1061,7 @@ function decodeGeo(text) {
     if (typeof text !== 'string' || text.length > GEO_BYTES || !/^[1-9](,(0|-?[1-9]\d{0,5})){1,23}$/.test(text)) return null;
     const f = text.split(',').map(Number), map = f[0] === 9 && f[1] === 11 ? WHICH[f[2]] : null;
     const t = map ? { name: map.name, fields: HEAD.concat(map.fields) } :
-        f[0] === 9 && f[1] >= 3 ? [FRONT, TURN, LOAD, OBJECT, LIGHT, POPUP, REST, STALL][f[1] - 3] : TYPES[f[0]];
+        f[0] === 9 && f[1] >= 3 ? [FRONT, TURN, LOAD, OBJECT, LIGHT, POPUP, REST, STALL, null, LOG][f[1] - 3] : TYPES[f[0]];
     // Before version 4 type 9 ended at the speed.
     if (f[0] === 9 && f[1] < 3 && f.length === 17) f.push(-1, -1, -1, -1, -1, -1, -1);
     // Before version 5 type 1 ended at the speed and type 8 was the version.
@@ -1065,6 +1077,6 @@ function decodeGeo(text) {
     t.fields.forEach((name, i) => { values[name] = f[i + 1]; });
     return { type: f[0], name: t.name, values };
 }
-module.exports = { RoadRecord, FrontVehicle, FRONT, RoadObjects, OBJECT, TrafficLights, LIGHT, POPUP, SceneRest, REST, STALL, ShownTurn, TURN, LOAD, KINDS, DIRS, PHASES, LegacyPairs, Clothoids, Turning, MaskCounts, RoadOutput, MapCurvature, SpeedLimit030, Offer, subscription, decodeGeo,
+module.exports = { RoadRecord, FrontVehicle, FRONT, RoadObjects, OBJECT, TrafficLights, LIGHT, POPUP, SceneRest, REST, STALL, LOG, ShownTurn, TURN, LOAD, KINDS, DIRS, PHASES, LegacyPairs, Clothoids, Turning, MaskCounts, RoadOutput, MapCurvature, SpeedLimit030, Offer, subscription, decodeGeo,
     TYPES, IFACE, EVENT, VERSION, GEO_MS, GEO_FIELDS, GEO_BYTES, MATCH_MS, PAIR_MS, LONE_MS, MASK_MS, OFFER_MS, MAP_MS, SIGN_MS,
     SIGN_CHANGE_MS, MAP_RATE, MAP_VALUES, YAW_NONE, NO_VALUE, CLOTHOID_FRESH_MS };

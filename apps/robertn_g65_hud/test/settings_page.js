@@ -382,7 +382,7 @@ async function errors() {
         await h.close();
     }
     // An upload the renderer has no room for: the atlas, a pixmap, the preview.
-    for (const errorOn of [{ type: 'X_ATLAS_Z' }, { type: 'X_PIXMAP', id: PIX.BG }, { type: 'X_PIXELS', id: PIX.GLOW },
+    for (const errorOn of [{ type: 'ATLAS' }, { type: 'X_PIXMAP', id: PIX.BG }, { type: 'X_PIXELS', id: PIX.GLOW },
         { type: 'X_PIXELS', id: PIX.PREVIEW[0] }]) {
         const h = await setup({ server: { errorOn }, retry: [60000] });
         h.page.visible(true);
@@ -393,6 +393,43 @@ async function errors() {
         await h.close();
     }
     console.log('PASS settings page: an ERROR after the grant (a late one, or an upload: atlas, pixmap, preview) opens the list once and drops the page until it is offered again');
+}
+
+// The first showing in steps, so that what waits (the HUD's heartbeat) gets
+// in between; hidden, or the renderer gone, in the midst of it: no more of it.
+async function inSteps() {
+    const { stalls, PAGE } = require('../package/javascript/stall030');
+    const run = stalls.run;
+    let steps = 0, between = 0;
+    stalls.run = function (where, fn) { if (where === PAGE) { steps++; setImmediate(() => { between++; }); } return run.call(this, where, fn); };
+    try {
+        for (const stop of [null, 'hidden', 'gone']) {
+            const h = await setup({ retry: [60000] });
+            const c = h.server.client;
+            steps = between = 0;
+            h.page.visible(true);
+            assert(!steps && !c.shown, 'nothing at once');
+            await until(() => steps >= 3, 'three steps');
+            if (stop === 'hidden') h.page.visible(false);
+            else if (stop === 'gone') h.server.drop();
+            if (stop) {
+                await until(() => !h.page.building, 'stopped');
+                const n = steps;
+                await wait(60);
+                assert(steps === n && steps < 8 && !c.shown && !c.frames, stop + ': ' + steps);
+                assert.strictEqual(h.events.fallback.length, stop === 'gone' ? 1 : 0);
+                if (stop === 'hidden') {
+                    h.page.visible(true);
+                    await until(() => c.frames === 1 && c.shown, 'shown the next time');
+                }
+            } else {
+                await until(() => c.frames === 1 && c.shown, 'first frame');
+                assert(steps === 9 && between >= 7, steps + ' steps, ' + between + ' turns of the loop between');
+            }
+            await h.close();
+        }
+    } finally { stalls.run = run; }
+    console.log('PASS settings page: made in steps that leave the event loop free, stopped when hidden or cut off');
 }
 
 async function staleFront() {
@@ -549,6 +586,7 @@ async function previewParts() {
 (async () => {
     await previewParts();
     await errors();
+    await inSteps();
     await staleFront();
     await confirmation();
     await fallbacks();

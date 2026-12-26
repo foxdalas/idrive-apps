@@ -245,8 +245,8 @@ async function arbitration(h, ctx, host, states, other) {
     await until(() => h.drawn(), 'position after other app', 5000);
     clearTimeout(h.tickTimer); // deliberate producer freeze with the socket still open
     h.client.once('disconnected', () => { h.client.close(); });
-    await until(() => !h.client.ready, 'heartbeat withdrawal', 4000);
-    assert(host.log().includes('G65 HUD heartbeat expired'));
+    await until(() => !h.client.ready, 'heartbeat withdrawal', 6500);
+    assert(host.log().includes('G65 HUD heartbeat missing') && host.log().includes('G65 HUD heartbeat expired'));
     await until(() => maps.state[old] === 'shown', 'Maps after producer failure', 5000);
     assert.strictEqual(h.client.layers.size, 0);
     assert.strictEqual(h.client.g65, false);
@@ -328,7 +328,7 @@ async function context030(h, ctx, host) {
         // An older renderer (HUD_TEST_SERVICE 0.11.9/0.11.10) offers no
         // geo16: then the app sends none and nothing is logged.
         if (h.client.geo16) {
-            await until(() => host.log().includes('G65 geo16 8,12,1,0,'),'geo16 version record');
+            await until(() => host.log().includes('G65 geo16 8,13,1,0,'),'geo16 version record');
             await until(() => /G65 geo16 5,\d+,[02],0,[01],[015],0,0\n/.test(host.log()),'geo16 RoadOutput record');
             await until(() => /G65 geo16 9,4,[0-3](,-?\d+){21}\n/.test(host.log()),'geo16 turn record');
             // Legacy pairs and clothoids reach the renderer's log on the
@@ -454,7 +454,7 @@ async function context030(h, ctx, host) {
         clearInterval(interval);
         clearInterval(h.tickTimer);
         h.client.once('disconnected', () => h.client.close());
-        await until(() => !h.client.ready, 'full producer expiry', 3000);
+        await until(() => !h.client.ready, 'full producer expiry', 6000);
         assert(host.log().includes('G65 HUD heartbeat expired'));
         assert.strictEqual(h.client.layers.size, 0);
     } finally { clearInterval(interval); }

@@ -9,16 +9,15 @@ const fs = require('fs');
 const net = require('net');
 const os = require('os');
 const path = require('path');
-const zlib = require('zlib');
 const EventEmitter = require('events');
 
 const T = { HELLO: 1, PLACE: 2, SHOW: 3, ATLAS: 4, RAMP: 5, FRAME: 7, CLAIM: 9, FPS: 12,
-    X_MODE: 0x4d520001, X_GRAB: 0x4d520002, X_PIXMAP: 0x4d520003, X_PIXELS: 0x4d520004, X_ATLAS_Z: 0x4d520008 };
+    X_MODE: 0x4d520001, X_GRAB: 0x4d520002, X_PIXMAP: 0x4d520003, X_PIXELS: 0x4d520004 };
 const E = { READY: 101, TICK: 102, ERROR: 103, TOUCH: 105, X_READY: 0x4d520101, X_STATE: 0x4d520102, X_CCU: 0x4d520103 };
 const NAMES = {};
 for (const k of Object.keys(T)) NAMES[T[k]] = k;
 
-const CAPS = { touch: 1, controller: 2, front: 4, pixmap: 8, packed: 512 };
+const CAPS = { touch: 1, controller: 2, front: 4, pixmap: 8 };
 
 // fs.rmSync is newer than the unit's Node 8.
 function rmrf(p) {
@@ -39,11 +38,11 @@ function u32s(list) {
 
 class FakeRender extends EventEmitter {
     // opts: { legacy: READY only, layouts (bits), caps, refuse: ERROR on X_MODE, grant: X_STATE on X_MODE (default),
-    //   silentShow: no X_STATE on SHOW (default: on screen, not yet in front), errorOn: { type: 'X_ATLAS_Z', id } an
+    //   silentShow: no X_STATE on SHOW (default: on screen, not yet in front), errorOn: { type: 'ATLAS', id } an
     //   ERROR for that message (and that pixmap id), as a renderer out of room answers an upload }
     constructor(opts) {
         super();
-        this.opts = Object.assign({ layouts: 0b11, caps: CAPS.touch | CAPS.controller | CAPS.front | CAPS.pixmap | CAPS.packed, grant: true }, opts);
+        this.opts = Object.assign({ layouts: 0b11, caps: CAPS.touch | CAPS.controller | CAPS.front | CAPS.pixmap, grant: true }, opts);
         this.dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mgu-render-'));
         this.path = path.join(this.dir, 'render.sock');
         this.clients = [];
@@ -107,7 +106,6 @@ class FakeRender extends EventEmitter {
             case T.X_GRAB: c.grab = [w(0), p.length >= 8 ? w(1) : 0]; break;
             case T.RAMP: { const n = w(1), cs = []; for (let i = 0; i < n; ++i) cs.push(w(2 + i)); c.res.ramps.set(w(0), cs); break; }
             case T.ATLAS: c.res.atlases.set(w(0), { w: w(1), h: w(2), alpha: new Uint8Array(p.slice(12)) }); break;
-            case T.X_ATLAS_Z: c.res.atlases.set(w(0), { w: w(1), h: w(2), alpha: new Uint8Array(zlib.inflateSync(p.slice(12))) }); break;
             case T.X_PIXMAP: c.res.pixmaps.set(w(0), { w: w(1), h: w(2), opaque: w(3) === 2, d: new Uint8Array(w(1) * w(2) * 4) }); break;
             case T.X_PIXELS: {
                 const pix = c.res.pixmaps.get(w(0)), n = w(1);

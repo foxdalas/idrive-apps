@@ -256,12 +256,26 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     assert.deepStrictEqual(due(), ['7,2,1,1,9,9,-1,-1,-1']);
 }
 
+// The app's log file in trouble: said once a minute, nothing while it is well.
+{
+    let now = 0, log = null;
+    const rec = new R.RoadRecord({ now: () => now, speed: () => 20, subs: () => [], log: () => log }), said = [];
+    const run = (ms) => { for (const end = now + ms; now < end;) { now += R.GEO_MS; const r = rec.next(); if (r && /^9,12,/.test(r)) said.push([now, formed(r)]); } };
+    run(5000);
+    assert.strictEqual(said.length, 0);
+    log = [31, 1, 7];
+    run(130000);
+    assert.strictEqual(said.length, 3);
+    assert(said[1][0] - said[0][0] >= 59000);
+    assert.deepStrictEqual(R.decodeGeo(said[0][1]), { type: 9, name: 'log file', values: { source: 12, writing: 31, given: 1, lost: 7 } });
+}
+
 // The recorder as a whole: one record per 150 ms, counts and pairs in turn.
 {
     let now = 0;
     const rec = new R.RoadRecord({ now: () => now, speed: () => 20, subs: () => [] });
     assert.strictEqual(rec.next(), '8,' + R.VERSION);
-    assert.strictEqual(R.VERSION, 12);
+    assert.strictEqual(R.VERSION, 13);
     assert.strictEqual(rec.next(), null, 'not twice within 150 ms');
     now += R.GEO_MS;
     assert.strictEqual(rec.next(), '5,0,0,0,0,0,0,0');
@@ -397,7 +411,7 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     by('TrafficSignDisplayControl').fields.displaySpeedLimitAndNoPassingRestriction({ invalidFlag: 0, displaySpeedLimit: 80, displaySpeedLimitUnit: 0 });
     const out = all();
     const first = (t, pick) => out.map(R.decodeGeo).filter((d) => d.type === t && (!pick || pick(d.values)))[0].values;
-    assert.strictEqual(out[0], '8,12');
+    assert.strictEqual(out[0], '8,13');
     assert.deepStrictEqual([first(1)['left.curvature'], first(1)['right.curvature'], first(1).yaw, first(1).speed], [480, 478, 2000, 1390]);
     assert.deepStrictEqual([first(2).seen, first(2).egoZero, first(2).bothZero], [1, 1, 1]);
     assert.deepStrictEqual([first(3).entry, first(3).present, first(3).zero, first(3).model0, first(4).anyClean], [0, 1, 0, 1, 0]);
@@ -423,7 +437,7 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     // The offline tools read them.
     const stats = replay(out.map((r) => '2026-12-24 19:17:15.000 I G65 geo16 ' + r).join('\n') + '\nG65 geo16 8,x\nG65 geo16 0,1', () => {});
     assert.ok(stats.geo.records === out.length && stats.geo.malformed === 2 && stats.geo.types['1 LaneBoundariesLegacy ego pair'] >= 1, JSON.stringify(stats.geo));
-    assert.strictEqual(stats.geo.version, 12);
+    assert.strictEqual(stats.geo.version, 13);
     g.close();
     assert.ok(watches.every((w) => w.stopped), 'closing ends every subscription');
 }

@@ -233,6 +233,43 @@ assert.deepStrictEqual([O.ease(0), O.ease(1)], [0, 1]);
     assert(!h.glass.log.slice(n).some((m) => m.op === 'animate'));
     h.ctx.cleanup();
 }
+// A gap that ends with another step, or another route's: the image that
+// holds the slot stays, the old panel is gone and never seen again, the new
+// one comes in as after any step (the drive of 26 Dec 2026, 19:03:20: the
+// slot went back to BMW for 2.6 s).
+for (const next of [B, Object.assign({}, B, { routeEpoch: 2 }), Object.assign({}, A, { uid: 9 })]) for (const gap of [1, 8]) {
+    const h = start();
+    h.nav.show = Object.assign({}, A, { then: C, lanes: { lanes: [L('LEFT'), L('RIGHT', true)], rec: 1, ccp: 0 } });
+    h.nav.routing = () => true;
+    h.tick(); h.run(1000);
+    const ref = h.hud.pictures.get('turn').ref;
+    h.nav.show = null;
+    for (let i = 0; i < gap; ++i) h.tick();
+    assert(h.hud.held, 'held');
+    h.nav.show = next;
+    const n = h.glass.log.length;
+    h.tick();
+    assert.strictEqual(h.hud.pictures.get('turn').ref, ref, 'the slot keeps its image');
+    assert(!h.glass.log.slice(n).some((m) => m.op === 'drop' || m.op === 'layer'), 'nothing dropped, nothing made');
+    assert(!h.hud.held && !h.hud.pictures.get('turn').held && h.hud.pictures.get('turn').alpha === 1);
+    assert(!h.look('second0').on && !h.look('second1').on && !h.look('row').on, 'the old one\'s other parts are gone');
+    const t0 = h.clock.now;
+    near(h.glass.look('first0', t0 + 250).alpha, .5); assert(!h.look('first1').on);
+    h.run(700);
+    near(h.look('first0').alpha, 1);
+    h.ctx.cleanup();
+}
+// Longer than the hold: the slot is given back.
+{
+    const h = start();
+    h.nav.show = A;
+    h.nav.routing = () => true;
+    h.tick(); h.run(1000);
+    h.nav.show = null;
+    h.run(2200);
+    assert(!h.hud.pictures.has('turn'));
+    h.ctx.cleanup();
+}
 // Behind a BMW pop-up an animation runs out: back, all is at rest.
 {
     const h = start();

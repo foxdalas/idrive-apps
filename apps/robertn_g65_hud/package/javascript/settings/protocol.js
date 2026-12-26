@@ -8,7 +8,7 @@
 const M = {
     HELLO: 1, PLACE: 2, SHOW: 3, ATLAS: 4, RAMP: 5, FRAME: 7,
     CLAIM: 9, DROP_IMAGE: 11, FPS: 12,
-    X_MODE: 0x4d520001, X_GRAB: 0x4d520002, X_PIXMAP: 0x4d520003, X_PIXELS: 0x4d520004, X_ATLAS_Z: 0x4d520008
+    X_MODE: 0x4d520001, X_GRAB: 0x4d520002, X_PIXMAP: 0x4d520003, X_PIXELS: 0x4d520004
 };
 const E = {
     READY: 101, TICK: 102, ERROR: 103, STATS: 104, TOUCH: 105, CLOSED: 106,
@@ -16,7 +16,7 @@ const E = {
 };
 const MODE = { LAYER: 1, EMBED: 2 };
 const LAYOUT = { PAGE: 0, WIDE: 1, WIDE_NOBACK: 2, WIDE_NOBACK_TALL: 3 };
-const CAP = { TOUCH: 1, CONTROLLER: 2, FRONT_GATE: 4, PIXMAP: 8, CONTROLLER_HOLD: 128, PACKED: 512 };
+const CAP = { TOUCH: 1, CONTROLLER: 2, FRONT_GATE: 4, PIXMAP: 8, CONTROLLER_HOLD: 128 };
 const HOLD = { KNOB: 1, PRESS: 2, TILT: 4 };
 const PIX = { PREMUL: 1, OPAQUE: 2 };
 // The template the HMI page names for each embed layout (PROTOCOL.md,
@@ -60,11 +60,6 @@ const encode = {
         const head = Buffer.alloc(12);
         head.writeUInt32LE(id, 0); head.writeUInt32LE(w, 4); head.writeUInt32LE(h, 8);
         return message(M.ATLAS, Buffer.concat([head, Buffer.from(alpha.buffer, alpha.byteOffset, alpha.length)]));
-    },
-    atlasZ: (id, w, h, deflated) => {
-        const head = Buffer.alloc(12);
-        head.writeUInt32LE(id, 0); head.writeUInt32LE(w, 4); head.writeUInt32LE(h, 8);
-        return message(M.X_ATLAS_Z, Buffer.concat([head, deflated]));
     },
     pixmap: (id, w, h, format, linear) => words(M.X_PIXMAP, [id, w, h, format, linear ? 1 : 0]),
     // One rect of premultiplied RGBA rows.

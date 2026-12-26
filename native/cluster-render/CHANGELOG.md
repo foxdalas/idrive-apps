@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+When the standalone HUD's app stands still, its picture is hidden after
+2.5 s as before, but its layers and the HUD's slot are now kept until 5 s:
+the app's next word shows them again at once. On 26 Dec 2026 a stall just
+over 2.5 s made the renderer drop everything, and the HUD was back 3.5 s
+after the stall had ended. BMW's warnings and pop-ups still take the HUD
+at once, and an app that ends is still released at once.
+
+Not yet tried on a car.
+
 ## 0.11.19
 
 When the instrument cluster changes its layout it takes the HUD slot away

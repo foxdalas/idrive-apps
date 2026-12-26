@@ -563,9 +563,22 @@ void Server::expire_hud(Client &c, int64_t now_ms, bool release)
     if (c.hud_alive_ms < 0 || c.parked || c.closing || now_ms < c.hud_deadline())
         return;
     const int64_t elapsed = now_ms - c.hud_alive_ms;
+    /* A stall of the app's one thread, not its end (its socket is still
+     * there): nothing of it is drawn any more, but its layers and the
+     * display's slot stay for its next hud_alive. Released, a stall of 2.6 s
+     * became 5 s without a HUD: a new client, a new scene, a new request
+     * (26 Dec 2026, 19:01:31). */
+    if (release && c.scene_keep && !c.hud_held && elapsed >= kHudAliveMs && elapsed < kHudHoldMs) {
+        c.hud_held = true;
+        comp_->hud_silent(c.id, true);
+        log_warn("G65 HUD heartbeat missing for %lld ms: client %llu hidden, kept for %lld ms more",
+                 (long long)elapsed, (unsigned long long)c.id, (long long)(kHudHoldMs - elapsed));
+        if (!c.hud_moving)
+            return;
+    }
     /* Before the read (release false) moving vehicles go however long
      * it has been: a queued hud_alive must not revive their old pixels. */
-    if (!c.hud_split || !c.hud_moving || (release && elapsed >= 2500)) {
+    if (!c.hud_split || !c.hud_moving || (release && elapsed >= kHudAliveMs && !c.hud_held)) {
         if (!release)
             return;
         log_warn("G65 HUD heartbeat expired after %lld ms, releasing client %llu",
@@ -1698,6 +1711,12 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
         if (c.hud_test)
             c.hud_test_ms = now_ms;
         comp_->hud_test(c.id, c.hud_test);
+        if (c.hud_held) {
+            c.hud_held = false;
+            comp_->hud_silent(c.id, false);
+            log_info("G65 HUD heartbeat back after %lld ms: client %llu shown again",
+                     (long long)(now_ms - c.hud_alive_ms), (unsigned long long)c.id);
+        }
         c.hud_alive_ms = now_ms;   /* the pass's: moving vehicles are never kept longer for a slow pass */
         c.scene_ms = read_ms();
         expire_cover(c, now_ms);

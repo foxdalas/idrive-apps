@@ -203,7 +203,10 @@ moving traffic. After 500 ms without a renewal during traffic display
 service removes the 224×80 context layer and sends `hud_context_expired`
 with its `ref`. The client must use a new layer with fresh data to resume.
 After 2500 ms without a renewal the service drops all layers and releases
-the claim. Legacy clients with moving traffic lose the whole claim at
+the claim. A client whose hello has `scene_keep: 1` is hidden then, its layers
+suspended, but kept with its slot until 5000 ms: the next `hud_alive` shows it
+again. Meanwhile it stands over no stock content, stock warnings and pop-ups
+take the HUD as ever, and a closed connection still releases it at once. Legacy clients with moving traffic lose the whole claim at
 500 ms. `quiet: 1` keeps the optional Maps position and turn images out
 during a change of scene or a warning. `quiet: 0` yields them on switch-off.
 The optional `state` field reports the programme selected by the app. A log
@@ -386,7 +389,7 @@ such a client drops them before the refresh.
 
 The client's nav instruction layers (`hud_instruction`), its other image
 layers and the 224×80 context layer keep their own rules. The 2500 ms
-heartbeat expiry still releases the whole client. Without `scene_lease: 1`
+heartbeat expiry still applies to the whole client (above). Without `scene_lease: 1`
 in hello, nothing is hidden and `scene_refresh` is refused.
 
 #### 3D composites and the hand-off

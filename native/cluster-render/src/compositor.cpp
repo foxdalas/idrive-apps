@@ -2446,6 +2446,12 @@ void Compositor::hud_over(uint64_t owner, bool over)
         mark_arrangement_dirty();
 }
 
+void Compositor::hud_silent(uint64_t owner, bool silent)
+{
+    if (silent ? hud_silent_.insert(owner).second : hud_silent_.erase(owner) != 0)
+        mark_arrangement_dirty();
+}
+
 void Compositor::hud_test(uint64_t owner, bool test)
 {
     if (test ? hud_test_.insert(owner).second : hud_test_.erase(owner) != 0)
@@ -2456,6 +2462,7 @@ void Compositor::remove_owner(uint64_t owner)
 {
     hud_quiet_.erase(owner);
     hud_over_.erase(owner);
+    hud_silent_.erase(owner);
     hud_test_.erase(owner);
     mark_arrangement_dirty();
     for (Target &t : targets_) {
@@ -2737,9 +2744,11 @@ void Compositor::arrange(int64_t now_ms)
                 hud_owner = e.owner;
             }
             slots_->hud_instruction((int)ti, eligible && (parts & 1) ? hud_owner : 0,
-                                    standalone && standalone == hud_owner, hud_over_.count(hud_owner) != 0);
+                                    standalone && standalone == hud_owner,
+                                    hud_over_.count(hud_owner) != 0 && !hud_silent_.count(hud_owner));
         }
         t.hud_hidden = slots_->hud_hidden((int)ti);
+        t.hud_silent = standalone && hud_silent_.count(standalone) != 0;
         if (slots_->targets()[ti].trip_preview) {
             bool present = false;
             for (StackItem &item : items) {
@@ -2767,6 +2776,8 @@ void Compositor::arrange(int64_t now_ms)
             t.arr.contend = t.arr.contend || scenes_[sc].contend;
         }
         fade((int)ti, t, now_ms);
+        if (t.hud_silent)
+            t.arr.drawn.clear();
         if (t.hud_hidden)
             t.arr.drawn.clear();  // do not display a turn until KOMBI has yielded the normal roadbook
         if (t.trip_blocked)
@@ -4029,7 +4040,7 @@ LayerState Compositor::state(uint32_t id, std::string *reason) const
     // A stock alert can outlast the client's initial display timeout.
     // Keep the layer pending on the hold until the alert leaves.
     if ((stock_turn_ && top_turn_card(l.params)) || slots_->hold_yielding(l.target()) ||
-        slots_->trip_blocked(l.target()) || slots_->hud_hidden(l.target()))
+        slots_->trip_blocked(l.target()) || slots_->hud_hidden(l.target()) || targets_[l.target()].hud_silent)
         return LayerState::Suspended;
     if (slots_->trip_obscured(l.target())) {
         *reason = "normal lane strip";

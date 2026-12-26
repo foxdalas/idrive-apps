@@ -98,7 +98,13 @@ private:
         bool hud_test = false;   /* hud_test=1: its speed-cover test runs (layer.h) */
         int64_t hud_test_ms = -1;   /* its last hello or hud_alive with hud_test=1 */
         uint32_t hud_test_ref = 0;  /* the admitted cover's ref: the only layer expire_cover removes */
-        int64_t hud_deadline() const { return hud_alive_ms + (!hud_moving ? 2500 : scene_lease ? kSceneLeaseMs : 500); }
+        /* silent for kHudAliveMs: nothing of it is drawn, its layers and
+         * the display's slot are kept until kHudHoldMs (expire_hud) */
+        bool hud_held = false;
+        int64_t hud_deadline() const
+        {
+            return hud_alive_ms + (hud_held ? kHudHoldMs : !hud_moving ? kHudAliveMs : scene_lease ? kSceneLeaseMs : 500);
+        }
         /* The lease of its 3D composites (PROTOCOL.md "3D lease"): renewed
          * by hud_alive and scene_refresh; lapsed, they are hidden
          * (scene_held) and their updates refused (scene_keep: taken) until a scene_refresh
@@ -121,7 +127,7 @@ private:
         bool hud_test_live(int64_t now_ms) const
         {
             return hud_test && hud_test_ms >= 0 && now_ms - hud_test_ms < kHudTestLeaseMs && hud_alive_ms >= 0 &&
-                   !parked && !closing && now_ms < hud_deadline();
+                   !parked && !closing && !hud_held && now_ms < hud_deadline();
         }
         std::string hud_state;
         std::string hud_inputs;
@@ -195,6 +201,7 @@ private:
      * keeps saying hud_test=1, at least every kHudTestLeaseMs, and its HUD
      * heartbeat holds: otherwise it is removed at once. */
     void expire_cover(Client &c, int64_t now_ms);
+    static const int64_t kHudAliveMs = 2500, kHudHoldMs = 5000;
     /* The G65's watchdog empties its driving scene after 1200 ms without data. */
     static const int64_t kSceneLeaseMs = 1200;
     static const unsigned kHudRefusedLines = 20;

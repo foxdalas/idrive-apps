@@ -5286,6 +5286,104 @@ static void hud_turn_beside_shown_scene()
     }
 }
 
+/* A client with scene_keep that falls silent (its one thread stands still)
+ * is hidden at 2500 ms and kept with its slot until 5000 ms: its next
+ * hud_alive shows it again without a release. A stock pop-up takes the HUD
+ * meanwhile as ever; a client that never comes back, one without
+ * scene_keep and one that closes its socket are released. */
+static void heartbeat_hold()
+{
+    enum { Back, Popup, Never, Closed, Plain, Twice };
+    for (int how : {Back, Popup, Never, Closed, Plain, Twice}) {
+        const std::string tag = "heartbeat hold " + std::to_string(how) + ": ";
+        Rig r;
+        g65_rig(r);
+        std::vector<SlotInfo> rows;
+        for (uint64_t slot : {0x300, 0x301, 0x302, 0x321, 0x322, 0x323}) {
+            SlotInfo si;
+            si.slot = slot;
+            si.status = 1;
+            rows.push_back(si);
+        }
+        r.port.has_table = true;
+        r.svc->slots().on_slots(rows, r.now);
+        const int hud = r.svc->slots().index("hud");
+        std::unique_ptr<Raw> raw(new Raw(r.path));
+        raw->send(std::string("{\"op\":\"hello\",\"app\":\"robertn_g65_hud\",\"proto\":1,\"g65_split\":1,\"scene_lease\":1") +
+                  (how == Plain ? "}" : ",\"scene_keep\":1}"));
+        raw->send("{\"op\":\"layer\",\"ref\":12,\"target\":\"hud\",\"kind\":\"image\",\"x\":465,\"y\":117,\"w\":310,\"h\":110,"
+                  "\"hud_instruction\":1}");
+        const std::string px(310 * 110 * 4, '\x7f');
+        const std::string m = cr::frame_head(12, 1, {cr::FrameRect{0, 0, 310, 110}}, px.size()) + px;
+        fcntl(raw->fd, F_SETFL, fcntl(raw->fd, F_GETFL) | O_NONBLOCK);
+        for (size_t at = 0; at < m.size();) {
+            const ssize_t n = write(raw->fd, m.data() + at, m.size() - at);
+            if (n > 0)
+                at += (size_t)n;
+            r.pump(5);
+        }
+        fcntl(raw->fd, F_SETFL, fcntl(raw->fd, F_GETFL) & ~O_NONBLOCK);
+        const auto alive = [&](int ms) {
+            for (int t = 0; t < ms; t += 100) {
+                raw->send("{\"op\":\"hud_alive\"}");
+                r.pump(100);
+            }
+        };
+        const auto shown = [&]() { return r.svc->slots().status(hud).state == TargetState::Shown; };
+        const auto layers = [&]() { return r.svc->compositor().layers().size(); };
+        const auto state = [&]() {   /* the last the client was told */
+            const std::string ev = raw->events(), key = "\"state\":\"";
+            const size_t at = ev.rfind("\"ev\":\"layer\""), from = at == std::string::npos ? at : ev.find(key, at);
+            return from == std::string::npos ? std::string() : ev.substr(from + key.size(), ev.find('"', from + key.size()) - from - key.size());
+        };
+        alive(4000);
+        ok((tag + "shown").c_str(), shown() && layers() == 1 && state() == "shown");
+        const int releases = r.port.releases;
+        r.pump(2350);
+        ok((tag + "2.4 s of silence: still shown").c_str(), shown() && state() == "shown");
+        r.pump(200);
+        if (how == Plain) {
+            ok((tag + "without scene_keep: gone at 2.5 s").c_str(), layers() == 0);
+            continue;
+        }
+        ok((tag + "hidden at 2.5 s, the slot kept").c_str(),
+           shown() && layers() == 1 && state() == "suspended" && r.port.releases == releases);
+        ok((tag + "woken in time for the end").c_str(),
+           r.svc->timeout_ms(r.now) <= 2500);
+        if (how == Popup) {
+            rows[3].content = 0x01000600;
+            rows[3].status = 2;
+            rows[3].map_status = 1;
+            r.svc->slots().on_slots(rows, r.now);
+            r.pump(300);
+            ok((tag + "a stock pop-up takes the HUD").c_str(), !shown() && r.port.releases == releases + 1);
+            continue;
+        }
+        if (how == Closed) {
+            raw.reset();
+            r.pump(20);
+            ok((tag + "its end: released at once").c_str(), layers() == 0);
+            continue;
+        }
+        r.pump(2300);
+        ok((tag + "kept to 4.9 s").c_str(), shown() && layers() == 1 && r.port.releases == releases);
+        if (how == Never) {
+            r.pump(200);
+            ok((tag + "gone at 5 s").c_str(), layers() == 0);
+            continue;
+        }
+        alive(100);
+        ok((tag + "back: shown at once, never released").c_str(),
+           shown() && layers() == 1 && state() == "shown" && r.port.releases == releases);
+        if (how == Twice) {
+            r.pump(2550);
+            ok((tag + "and held again").c_str(), layers() == 1 && state() == "suspended");
+            alive(1000);
+            ok((tag + "and back").c_str(), state() == "shown" && r.port.releases == releases);
+        }
+    }
+}
+
 /* The heartbeat is judged after what the client already sent is read,
  * like the 3D lease: a pass that comes late (the service busy with a
  * scene build) finds the hud_alive queued and does not release the
@@ -7863,6 +7961,7 @@ int main()
     lease_after_stall();
     lease_slow_pass();
     heartbeat_after_stall();
+    heartbeat_hold();
     geo16_records();
     lease_hold_refuses_pixels();
     refused_part_leaves_nothing();

@@ -550,6 +550,9 @@ public:
     // The standalone HUD asks to stand over stock HUD content (SlotManager
     // hud_instruction, PROTOCOL.md over_stock). Off until it says so.
     void hud_over(uint64_t owner, bool over);
+    // The owner's heartbeat is missing: nothing of the HUD is drawn while its
+    // layers lead there, and it stands over no stock content; the slot stays.
+    void hud_silent(uint64_t owner, bool silent);
     // The owner runs the G65 HUD's speed-cover test (hud_test=1): its
     // cover layer may take part in a handoff (layer.h hud_test_part).
     void hud_test(uint64_t owner, bool test);
@@ -858,7 +861,7 @@ private:
         std::vector<uint32_t> touched;
         /* Cached slot snapshot from the last arrange(). */
         bool trip_blocked = false;
-        bool hud_hidden = false;
+        bool hud_hidden = false, hud_silent = false;
         TargetState last_slot_state = TargetState::Idle;
         Rendering last_rendering = Rendering();
         bool last_kept = false;
@@ -1181,6 +1184,7 @@ private:
     int64_t turn_resume_ms_ = -1;
     std::set<uint64_t> hud_quiet_;
     std::set<uint64_t> hud_over_;
+    std::set<uint64_t> hud_silent_;
     std::set<uint64_t> hud_test_;
     bool arrangement_dirty_ = true;
     /* Shader pacing (set_shader_pace_ms): by effect, its shaders' hash. */

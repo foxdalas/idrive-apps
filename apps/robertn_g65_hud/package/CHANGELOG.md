@@ -4,7 +4,7 @@
 
 For finding the last stops of the app: with **Record road data in logs**
 on, a stop of a second or more now also says how long the app had no
-processor and how much of it had to be read back from memory swapped out.
+processor and how many memory pages had to be read from storage for it.
 
 The HUD log no longer repeats every minute that the car sends no speed, set
 speed or limit for the speed row. It says so once.

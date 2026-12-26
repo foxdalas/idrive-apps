@@ -157,8 +157,8 @@ const REST = { name: 'beside', fields: ['source', 'what', 'all', 'no', 'idForm',
 // come again after each reconnection: the same age is the same stall.
 // steps, total: how many steps it timed in that time and their ms together:
 // many short ones name none in where. ran, waited: ms the app's main thread
-// was on a processor and ms it was ready but had none; faults: pages the app
-// had to have read back (swap). -1: the kernel does not say.
+// was on a processor and ms it was ready but had none; faults: major page
+// faults, pages read from swap or a file. -1: the kernel does not say.
 const STALL = { name: 'stall', fields: ['source', 'ms', 'where', 'longest', 'cpu', 'call', 'age', 'steps', 'total',
     'ran', 'waited', 'faults'] };
 // available: 0 nothing heard yet, 1 offered, 2 not offered.

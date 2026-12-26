@@ -9,8 +9,8 @@ const STALL_MS = 1000, BEAT_MS = 250, KEPT = 4;
 // collector, or the process did not get to run).
 const TICK = 1, NATIVE = 2, SCENE = 3, SIGNAL = 4;
 // The main thread's ms on a processor and ms ready to run without one (the
-// process's schedstat is its first thread's), and the process's page faults
-// that had to read (swap): what a stop in no timed step was spent on.
+// process's schedstat is its first thread's), and the process's major page
+// faults (read from swap or a file, its code too): what a stop in no timed step was spent on.
 const fs = require('fs');
 function kernel() {
     try {

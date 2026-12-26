@@ -208,6 +208,10 @@ assert(ROW.x >= 0 && ROW.x + ROW.w <= 520);
     hud.drawn = () => true;
     assert.strictEqual(hud.statusText(), 'Speed row: set speed no signal, limit no signal');
     assert(seen.includes('dockrow.no-limit') && !seen.some((e) => /50/.test(e)));
+    // A number the car never sends is noted once, not every minute.
+    const notes = () => seen.filter((e) => e === 'dockrow.no-limit').length, before = notes();
+    drive(2500);
+    assert.strictEqual(notes(), before);
     src.brake = 1;
     h.tick();
     assert.strictEqual(hud.dockRow.layer, null, 'a BMW warning');

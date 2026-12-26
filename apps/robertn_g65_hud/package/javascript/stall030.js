@@ -8,11 +8,23 @@ const STALL_MS = 1000, BEAT_MS = 250, KEPT = 4;
 // The steps timed. 0: none of them (a native callback, the garbage
 // collector, or the process did not get to run).
 const TICK = 1, NATIVE = 2, SCENE = 3, SIGNAL = 4;
+// The main thread's ms on a processor and ms ready to run without one (the
+// process's schedstat is its first thread's), and the process's page faults
+// that had to read (swap): what a stop in no timed step was spent on.
+const fs = require('fs');
+function kernel() {
+    try {
+        const run = fs.readFileSync('/proc/self/schedstat', 'latin1').split(' '), stat = fs.readFileSync('/proc/self/stat', 'latin1');
+        const row = [run[0] / 1e6, run[1] / 1e6, +stat.slice(stat.lastIndexOf(')') + 2).split(' ')[9]];
+        return row.every((n) => n >= 0) ? row : null;
+    } catch (e) { return null; }
+}
 const ms = () => { const t = process.hrtime(); return t[0] * 1000 + t[1] / 1e6; };
 class Stalls {
     constructor(now, host) {
         this.now = now || ms;
         this.host = host || process;
+        this.kernel = this.host.kernel || kernel;
         this.on = false;
         this.start = this.now();
         this.rows = [];
@@ -21,7 +33,7 @@ class Stalls {
         this._clear();
     }
     _clear() {
-        this.at = this.cpu = null;
+        this.at = this.cpu = this.sys = null;
         this.longest = this.where = this.call = this.steps = this.total = this.depth = 0;
     }
     enable(on) {
@@ -52,17 +64,19 @@ class Stalls {
         }
     }
     beat() {
-        const now = this.now(), cpu = this.host.cpuUsage(), late = this.at === null ? 0 : now - this.at - BEAT_MS;
+        const now = this.now(), cpu = this.host.cpuUsage(), sys = this.kernel(), late = this.at === null ? 0 : now - this.at - BEAT_MS;
         if (late >= STALL_MS) {
             const known = this.longest >= late / 2, used = cpu.user + cpu.system - this.cpu;
             this.no++;
             this.rows.push([10, Math.min(999999, Math.round(late)), known ? this.where : 0, Math.min(999999, Math.round(this.longest)),
                 Math.min(999999, Math.round(used / 1000)), known && this.where === NATIVE ? Math.min(9999, this.call) : -1,
-                Math.min(999999, Math.round((now - this.start) / 1000)), Math.min(99999, this.steps), Math.min(999999, Math.round(this.total))]);
+                Math.min(999999, Math.round((now - this.start) / 1000)), Math.min(99999, this.steps), Math.min(999999, Math.round(this.total))]
+                .concat([0, 1, 2].map((i) => (sys && this.sys ? Math.max(0, Math.min(999999, Math.round(sys[i] - this.sys[i]))) : -1))));
             if (this.rows.length > KEPT) this.rows.shift();
         }
         this.at = now;
         this.cpu = cpu.user + cpu.system;
+        this.sys = sys;
         this.longest = this.where = this.call = this.steps = this.total = 0;
     }
     // The oldest kept stall after number `no`: { no, row }, or null. It stays:

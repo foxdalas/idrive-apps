@@ -819,10 +819,13 @@ class Projection {
         this.rowMissing = !active ? '' : unable || (!view ? 'waiting' : ROW_NAMES.filter(([k]) => view.why[k])
             .map(([k, name]) => name + ' ' + view.why[k]).join(', '));
         if (!view) return;
-        // Which number is missing, never one: each once a minute at most.
+        // Which number is missing, never one: when its reason changes, once
+        // a minute at most. A car that never sends one says so once.
         for (const [k] of ROW_NAMES) {
-            if (!view.why[k] || view.why[k] === 'checking' || now - this.rowNoted[k] < ROW_NOTE_MS) continue;
-            this.rowNoted[k] = now;
+            const why = view.why[k], noted = this.rowNoted[k];
+            if (why === 'checking' || (noted ? noted.why === why || now - noted.at < ROW_NOTE_MS : !why)) continue;
+            this.rowNoted[k] = { why, at: now };
+            if (!why) continue;
             this._event('dockrow.no-' + k);
         }
     }

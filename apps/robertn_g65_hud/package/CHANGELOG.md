@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+For finding the last stops of the app: with **Record road data in logs**
+on, a stop of a second or more now also says how long the app had no
+processor and how much of it had to be read back from memory swapped out.
+
+The HUD log no longer repeats every minute that the car sends no speed, set
+speed or limit for the speed row. It says so once.
+
+Best with Cluster renderer 0.11.19, which has the HUD back about a second
+sooner after a layout change of the instrument cluster. Not yet tested on a
+car.
+
 ## 0.6.14
 
 Fixed: a vehicle could keep its old shape in the 3D scene when the car

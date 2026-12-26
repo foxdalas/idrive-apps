@@ -9,8 +9,8 @@ const { Stalls, BEAT_MS, TICK, NATIVE, SCENE } = require('../package/javascript/
 const { FileLog, LIMIT, QUEUE } = require('../package/javascript/kit/file_log');
 const { decodeGeo } = require('../package/javascript/roadrecord030');
 
-let now = 0, cpu = 0;
-const s = new Stalls(() => now, { cpuUsage: () => ({ user: cpu * 1000, system: 0 }) });
+let now = 0, cpu = 0, sys = [100, 50, 7];
+const s = new Stalls(() => now, { cpuUsage: () => ({ user: cpu * 1000, system: 0 }), kernel: () => sys });
 s.run(TICK, () => { now += 5000; });
 s.beat();
 let seen = 0;
@@ -22,10 +22,11 @@ now += 900 + BEAT_MS;
 s.beat();
 assert.strictEqual(take(), null, 'on time, or under a second late');
 s.run(NATIVE, () => { now += 1; });
-s.run(NATIVE, () => { now += 5500; cpu += 20; });
+s.run(NATIVE, () => { now += 5500; cpu += 20; sys = [118.4, 5050, 319]; });
 s.beat();
 const row = take(), d = decodeGeo([9].concat(row).join(','));
-assert.deepStrictEqual(d, { type: 9, name: 'stall', values: { source: 10, ms: 5251, where: 2, longest: 5500, cpu: 20, call: 2, age: 17, steps: 2, total: 5501 } });
+assert.deepStrictEqual(d, { type: 9, name: 'stall', values: { source: 10, ms: 5251, where: 2, longest: 5500, cpu: 20, call: 2, age: 17, steps: 2, total: 5501, ran: 18, waited: 5000, faults: 312 } });
+assert.strictEqual(decodeGeo([9].concat(row.slice(0, -3)).join(',')).values.waited, -1, 'a record of version 11');
 now += 4000 + BEAT_MS;
 s.beat();
 assert.deepStrictEqual(take().slice(0, 4), [10, 4000, 0, 0], 'in no step timed');
@@ -34,13 +35,15 @@ s.beat();
 {
     const inner = take();
     assert.strictEqual(inner[2], SCENE, 'the inner step is named');
-    assert.deepStrictEqual(inner.slice(7), [1, 3003], 'and counted with the one it is in');
+    assert.deepStrictEqual(inner.slice(7), [1, 3003, 0, 0, 0], 'and counted with the one it is in');
+    sys = null;
 }
 for (let i = 0; i < 100; i++) s.run(TICK, () => { now += 20; });
 s.beat();
 {
     const many = take();
     assert.deepStrictEqual([many[2], many[7], many[8]], [0, 100, 2000], 'many short steps');
+    assert.deepStrictEqual(many.slice(9), [-1, -1, -1], 'a kernel that does not say');
 }
 assert.throws(() => s.run(TICK, () => { throw new Error('x'); }), /x/);
 assert.strictEqual(s.run(TICK, () => 7), 7);

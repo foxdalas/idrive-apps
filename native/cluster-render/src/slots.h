@@ -1105,6 +1105,7 @@ private:
     bool hud_lock_waits(int i) const;
     int64_t hud_lock_end_ms(int i) const;
     bool hud_lock_due(int i, int64_t now_ms) const;
+    bool hud_lock_stock(int i) const;
     bool hud_lock_over(int i, int64_t now_ms) const;
     /* A shown scene the display removed: evidence for the governor, a
      * share target's only logged. */

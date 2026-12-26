@@ -1112,11 +1112,12 @@ int64_t SlotManager::hud_lock_end_ms(int i) const
     return t.hud_revoked_ms >= 0 ? t.hud_revoked_ms + kHudConfirmMs : t.shown_ms + kHudGrantMs;
 }
 
-/* It has waited long enough, whatever 323's status says now, or stock
- * content came into the navigation bank meanwhile. */
-bool SlotManager::hud_lock_over(int i, int64_t now_ms) const
+/* Stock content came into the navigation bank since 323 was disabled: ours
+ * gives way, though 300 be free and our own row back by now. Not after a
+ * re-map: KOMBI parks what it showed meanwhile behind ours. */
+bool SlotManager::hud_lock_stock(int i) const
 {
-    if (!hud_lock_waits(i))
+    if (!hud_lock_waits(i) || t_[i].hud_revoked_ms < 0)
         return false;
     for (uint64_t id : {0x300, 0x301, 0x302}) {
         const auto rows = slots_.find(id);
@@ -1125,7 +1126,13 @@ bool SlotManager::hud_lock_over(int i, int64_t now_ms) const
                 if (r.content && (r.map_status == 1 || r.map_status == 2))
                     return true;
     }
-    return now_ms >= hud_lock_end_ms(i);
+    return false;
+}
+
+/* It has waited long enough, whatever 323's status says now. */
+bool SlotManager::hud_lock_over(int i, int64_t now_ms) const
+{
+    return hud_lock_waits(i) && (hud_lock_stock(i) || now_ms >= hud_lock_end_ms(i));
 }
 
 bool SlotManager::popup_blocks(int i, int64_t now_ms)
@@ -3287,7 +3294,7 @@ void SlotManager::on_slots(const std::vector<SlotInfo> &slots, int64_t now_ms)
 void SlotManager::tick(int64_t now_ms)
 {
     for (size_t i = 0; i < t_.size(); i++) {
-        if (t_[i].hud_revoked && hud_slot_back((int)i)) {
+        if (t_[i].hud_revoked && hud_slot_back((int)i) && !hud_lock_stock((int)i)) {
             t_[i].hud_revoked = false;
             log_info("target %s: slot 0x%llx enabled with our row mapped: no longer revoked",
                      specs_[i].name.c_str(), (unsigned long long)kHudSlotId);

@@ -6557,8 +6557,11 @@ static void hud_layout_lock_030()
     // enabled again, our row gone, no unmap reported; 8: the same, but the
     // bank stays and our row still mapped behind 323 disabled; 9: 323
     // enabled and disabled over and over between ticks; 10 to 12: stock
-    // content in the bank, 300 still disabled or, 12, enabled.
-    for (int n = 0; n < 13; ++n) {
+    // content in the bank, 300 still disabled or, 12 and 13, enabled, 13 with
+    // our own row back before any tick; 14 to 17: 7, 9, 12 and 13 with the
+    // owner of an instruction, as the car's HUD has.
+    for (int k = 0; k < 18; ++k) {
+        const int owned[] = {7, 9, 12, 13}, n = k < 14 ? k : owned[k - 14];
         FakePort port;
         FakeScenes scenes;
         port.keeps = n != 5;
@@ -6577,6 +6580,8 @@ static void hud_layout_lock_030()
         bank(1);
         m.on_slots({{0x321, 1}, {0x322, 1}, {0x323, 1}}, now);
         m.want(0, true, false, false, true);
+        if (k >= 14)
+            m.hud_instruction(0, 47, true, true);
         run(2500);
         m.on_shown(kPanelScene, now);
         bank(0);
@@ -6647,11 +6652,12 @@ static void hud_layout_lock_030()
             continue;
         }
         if (n >= 10) {
-            if (n == 12)
+            if (n >= 12)
                 m.on_slots({{0x300, 1}, {0x301, 1}}, now);
             m.on_slots({{n == 10 ? 0x301u : 0x302u, 2, n == 10 ? road : 0x01000200, 0, 1}}, now);
-            if (n == 12)
-                m.on_slots({{0x323, 0, kPanelScene, 0, 1}}, now);
+            if (n >= 12)
+                m.on_slots({{0x323, n == 12 ? 0u : 2u, kPanelScene, 0, 1}}, now);
+            ok("layout lock: beside stock content no pixel", m.hud_hidden(0));
             run(10);
             ok("layout lock: stock content in the bank releases at once", !m.requested(0) && has(joined(), "release hud"));
             continue;

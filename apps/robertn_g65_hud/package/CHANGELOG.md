@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+A lane that begins or ends now comes from ahead, as on the G65: the road
+widens or narrows in the distance and that place runs towards the car
+within a second. It used to appear or vanish along its whole length at
+once. A lane the car reports for a moment only goes back the way it came.
+
+Fixed: in a lane change the road could vanish for a second, and come back,
+because the car sets its place in the new lane to the middle at that
+moment. The road now goes on.
+
+
 From a drive on 26 Dec 2026 with 0.6.15:
 
 - A new turn right after a short gap in the guidance no longer costs the

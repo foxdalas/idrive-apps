@@ -9,6 +9,7 @@ const road = require('./road');
 const compose = require('./compose');
 const mix = require('./mix');
 const anim = require('./anim');
+const sweep = require('./lanesweep');
 const camera = require('./camera');
 
 // Lane boundary width scale per camera, inner / outer (AppSettingsModel
@@ -152,6 +153,7 @@ class Scene3D {
         this.poseVal = a.value('vec4', [this.state.pose[0], this.state.pose[1], this.state.pose[2], this.state.bend || 0]);
         this.brightVal = a.value('float', [this.state.brightness]);
         this.dashVal = a.value('float', [0]);
+        this.frontVal = a.value('vec3', sweep.REST);
         this.shiftTrack = null;
         this.arrowBig = this.dimmed = false;
         this.dash = { phase: 0, rate: 0, speed: 0, period: null, sent: null };
@@ -279,7 +281,12 @@ class Scene3D {
     // A dynamic road update (dynamic.js): new rows and/or the pose,
     // interpolated by the renderer along the given keys.
     dynamic(u, now) {
+        // The road's edges with its rows, in one frame: a lane that comes
+        // or goes (lanesweep.js).
+        if (u.sweep) this.state.edges = u.sweep.edges;
         if (u.model) this.road(u.model);
+        else if (u.sweep) this._applyRoad();
+        if (u.sweep && this.built) this.adapter.animate(this.frontVal, 1, u.sweep.keys);
         if (!u.pose) return;
         const p = u.pose;
         this.state.pose = p.pose;
@@ -425,17 +432,17 @@ class Scene3D {
     _roadUniforms(e) {
         const colors = mix.road(this.pack, this.state.colorize), cs = this.state.colorize;
         const f = road.fading(this.state.roadFading);
-        const T = road.CONFIG.dashLength + road.CONFIG.dashSpacing;
+        const T = road.CONFIG.dashLength + road.CONFIG.dashSpacing, edges = this.state.roadFading === 'dynamic' && this.state.edges || sweep.NONE;
         switch (e.key) {
-        case 'lanes': return { u_Color_Lane: colors.RoadSurface, u_Opacity: [1] };
-        case 'background': return { u_Color_Lane: colors.RoadSurface, u_Opacity: [1], u_Width: [SETTINGS.boundaryBG.Width],
+        case 'lanes': return { u_Color_Lane: colors.RoadSurface, u_Opacity: [1], u_edge: edges };
+        case 'background': return { u_Color_Lane: colors.RoadSurface, u_Opacity: [1], u_edge: edges, u_Width: [SETTINGS.boundaryBG.Width],
             u_AddWidth: [SETTINGS.boundaryBG.WidthExtension], u_EdgeGradient: [SETTINGS.boundaryBG.Gradient] };
         case 'markings': case 'markingsFade': return { u_Color_BoundaryMarkings: colors.LaneMarking,
             u_Color_BoundaryMarkingsTwo: colors.LaneMarkingTwo, u_Dash_TotalLength: [T], u_Dash_Limit: [road.CONFIG.dashLength / T],
             u_DashGradient: [road.CONFIG.dashGradient], u_Opacity: [1], u_EnableColorGradient: [cs[1]],
             u_EnableColorGradient2: [cs[2]], u_ColorGradient: SETTINGS.colorMask, u_ColorGradientOffsetY: [0],
             u_MaskPosition: SETTINGS.spotMask.position, u_MaskScale: SETTINGS.spotMask.scale,
-            u_MaskFade: SETTINGS.spotMask.fading, u_Resolution: this.adapter.caps.msaa ? [1600, 480] : [800, 240], u_wscale: this.state.wscale };
+            u_MaskFade: SETTINGS.spotMask.fading, u_Resolution: this.adapter.caps.msaa ? [1600, 480] : [800, 240], u_wscale: this.state.wscale, u_edge: edges };
         case 'highlight': return { u_Opacity: [f.highlightOpacity] };
         case 'cover': {
             const c = f.cover || { position: 3, smoothness: 0.05, width: 100 };
@@ -467,6 +474,7 @@ class Scene3D {
             a.link(l, no, 'u_pose', this.poseVal);
             if (/u_Brightness/.test(e.fs)) a.link(l, no, 'u_Brightness', this.brightVal);
             if (/u_DashShift/.test(e.vs)) a.link(l, no, 'u_DashShift', this.dashVal);
+            if (/u_front/.test(e.vs)) a.link(l, no, 'u_front', this.frontVal);
             this._uniforms(l, no, Object.assign({}, l.defaults, this._roadUniforms(e)));
             a.geometry(l, no, this.pack.mesh(l.el.mesh));
         }
@@ -481,7 +489,7 @@ class Scene3D {
             l = this._roadLayer(e);
             let parts = road.chunks(rows, e.arrays, e.per);
             // A layer takes 32 links: as many parts as their links allow.
-            const links = 2 + /u_Brightness/.test(e.fs) + /u_DashShift/.test(e.vs), most = Math.floor(32 / links);
+            const links = 2 + /u_Brightness/.test(e.fs) + /u_DashShift/.test(e.vs) + /u_front/.test(e.vs), most = Math.floor(32 / links);
             if (parts.length > most) {
                 a.note('roadparts:' + e.key, 'road ' + e.key + ': ' + rows.length + ' pieces, ' + most * e.per + ' drawn (32 links a layer)');
                 parts = parts.slice(0, most);

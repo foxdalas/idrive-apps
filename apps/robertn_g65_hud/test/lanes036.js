@@ -71,7 +71,8 @@ function drive(lists, animate) {
     for (const s of seen) assert.deepStrictEqual(s.r.sides.map((l) => [l.id, Math.sign(l.center)]), s.r.lane === 1 ? [[4, 1]] : [[1, -1]]);
     // The drawn road jumps to the new lane's frame, not led over to it.
     const turn = seen.find((s, i) => i && s.r.lane !== seen[i - 1].r.lane);
-    assert(turn.u.model && turn.u.pose && turn.u.pose.keys === null);
+    const before = seen[seen.indexOf(turn) - 1].at, from = turn.u.pose.keys ? turn.u.pose.keys[0][2] : turn.u.pose.pose[1];
+    assert(turn.u.model && turn.u.pose && Math.abs(3.5 - from - before) < .16, 'from ' + (3.5 - from) + ', it was at ' + before);
     assert.strictEqual(seen.filter((s) => s.u.model).length, 1, 'and is built anew only there');
     // Both cars were known: the one now ahead does not fade in anew.
     assert(turn.r.cars.some((c) => c.id === 5 && c.alpha === 1));

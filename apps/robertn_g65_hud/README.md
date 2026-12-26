@@ -294,7 +294,11 @@ sample that has them. SichtAbsicht sends the lanes from left to right and
 their middles as 0, so the one before the car's own in the list is the left
 one and the one after it the right one, as the stock HMI has it; the car's
 place is a share of the lane's width. In a change to a lane that was sent
-the road goes on under the car without a break. Do not manoeuvre to provoke a display. The geometry
+the road goes on under the car without a break. A lane that begins
+or ends does so from ahead: the place where the road widens or narrows runs
+from the far end to behind the car within a second, as the G65's map brings
+it. SichtAbsicht says only what lies beside the car now, so ours comes later
+than the G65's would. Do not manoeuvre to provoke a display. The geometry
 is experimental and unverified in a car.
 
 For a diagnostic run, enable **Record road data in logs** while parked.

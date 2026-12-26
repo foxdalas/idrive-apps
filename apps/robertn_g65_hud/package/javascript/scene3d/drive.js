@@ -414,7 +414,7 @@ class Drive3D {
     // The road's rows and pose, with the lines' types it now shows.
     _road(r, bend, lines, now) {
         this.roadLines = typesOf(lines);
-        this.scene.dynamic(this.road.update(r, bend, lines), now);
+        this.scene.dynamic(this.road.update(r, bend, lines, now), now);
     }
     // i: { active (the projection draws), road (Traffic030 view without
     // interpolation, or null), assist (drivingview030 view(), or null), stamp

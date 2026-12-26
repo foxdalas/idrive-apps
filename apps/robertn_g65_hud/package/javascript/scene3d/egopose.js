@@ -57,6 +57,9 @@ class EgoPose {
         this.reset();
     }
     reset() { this.prev = null; this.filtered = null; }
+    // The road's frame moved sideways by y metres: the next pose starts from
+    // the same place on the road.
+    shift(y) { if (this.prev) this.prev = [this.prev[0], this.prev[1] - y, this.prev[2]]; }
     // fix: { x, y, heading (deg), speed (m/s), source: 'LOW'|'HIGH',
     // path: [[x, y], …] most probable path or null, pathId }.
     // Returns { pose: [x, y, heading], keys: [[ms, x, y, heading], …] | null }.

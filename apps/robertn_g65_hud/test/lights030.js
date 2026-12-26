@@ -87,13 +87,22 @@ assert.deepStrictEqual([place(40), place(0), place(7.75), place(200)], [44, CFG.
     // Braking: sent again once it is off.
     now = 1300;
     s.update(29.5, 5, now);
-    assert.strictEqual(ops().length, 1);
+    o = ops();
+    assert.strictEqual(o.length, 1);
+    // It glides there from where it was drawn; no key twice at one time.
+    const keys = o[0].keys.split(' ').map((k) => k.split(':').map(Number));
+    near(keys[0][1], 31, .01);
+    near(keys[keys.length - 1][1], 28.5, .01);
+    assert.strictEqual(new Set(keys.map((k) => k[0])).size, keys.length);
+    // Another line: there at once.
+    s.update(60, 5, now + 50);
+    near(Number(ops()[0].keys.split(' ')[0].split(':')[1]), 64, .01);
     // Standing: still.
     now = 3000;
     s.update(0, 0, now);
     ops();
     for (; now < 6000; now += 50) s.update(0, 0, now);
-    assert(ops().length <= 4);
+    assert(ops().length <= 1, 'nothing to send while the car stands');
     s.update(null, 0, now);
     assert.deepStrictEqual(ops().filter((x) => x.op === 'part_set').map((x) => x.count), [0, 0]);
 }

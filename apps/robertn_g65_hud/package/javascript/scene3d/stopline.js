@@ -7,7 +7,8 @@
 // it with the lane. The ACC carpet ends at it (acc.js).
 //
 // Its place runs on in the renderer at the car's speed, STRETCH_MS at a
-// time, and is sent again when it would be off by more than OFF metres.
+// time, and is sent again when that is off by more than OFF metres, or
+// SHARE of the way far ahead, where a metre is a pixel. It glides there.
 const glsl = require('./glsl');
 const anim = require('./anim');
 const tokens = require('./tokens');
@@ -15,7 +16,7 @@ const tokens = require('./tokens');
 // StopLineConfig$SHUD; the length is the base configuration's.
 const CFG = { offset: 4, nearest: 11.75, width: 2.75, length: 0.3, thickness: 0.07, hover: 0.075, glowFade: 3,
     glowIntensity: 0.35, emerge: 1.5, brightness: 1, opacity: 1, farthest: 150 };
-const STRETCH_MS = 1000, OFF = 0.3, LIFT = 0.01;
+const STRETCH_MS = 1000, GLIDE_MS = 300, OFF = 0.3, SHARE = 0.02, JUMP = 10, LIFT = 0.01;
 // Where the G65 puts a line `metres` ahead, or null past the road.
 const place = (metres) => {
     const d = Math.max(metres + CFG.offset, CFG.nearest);
@@ -106,7 +107,7 @@ void main() {
 class StopLine {
     constructor(scene) {
         this.s = scene;
-        this.at = null;   // { keys, start } while it shows
+        this.at = null;   // while it shows: the keys sent and when, the place, speed and end they are for
     }
     build() {
         const s = this.s, a = s.adapter, tok = (p) => tokens.token(s.pack, 'Surface.Scene.ADASInactive.' + p);
@@ -142,15 +143,17 @@ class StopLine {
             this.at = null;
             return null;
         }
-        const t = this.at ? now - this.at.start : 0;
-        if (this.at && t < STRETCH_MS - 100 && Math.abs(anim.sample(this.at.keys, t)[0] - d) <= OFF) return d;
-        const end = Math.max(CFG.nearest, d - Math.max(0, speed || 0) * STRETCH_MS / 1000), v = speed > 0 ? speed : 0;
-        const ms = v ? Math.min(STRETCH_MS, (d - end) / v * 1000) : 0;
-        const keys = anim.linear([d], [end], Math.round(ms));
+        const v = speed > 0 ? speed : 0, was = this.at, t = was ? now - was.start : 0;
+        const off = was ? Math.abs(Math.max(CFG.nearest, was.from - was.speed * t / 1000) - d) : 0, end = Math.max(CFG.nearest, d - v * STRETCH_MS / 1000);
+        if (was && off <= Math.max(OFF, d * SHARE) && (t < STRETCH_MS - 100 || Math.abs(was.end - end) < 0.01)) return d;
+        // From where it is drawn, unless this is another line.
+        const drawn = was && off <= JUMP ? anim.sample(was.keys, t)[0] : d;
+        const ms = Math.round(Math.min(STRETCH_MS, Math.max(v ? (d - end) / v * 1000 : 0, drawn === d ? 0 : GLIDE_MS)));
+        const keys = anim.linear([drawn], [end], ms);
         if (ms > 0 && ms < STRETCH_MS) keys.push([STRETCH_MS, end]);
         a.animate(this.placeVal, 1, keys);
-        if (!this.at) for (const l of this.layers) a.count(l, 1, 1);
-        this.at = { keys, start: now };
+        if (!was) for (const l of this.layers) a.count(l, 1, 1);
+        this.at = { keys, start: now, from: d, speed: v, end };
         return d;
     }
 }

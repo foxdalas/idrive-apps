@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+With its **Show over BMW HUD content** on, the standalone HUD now asks to
+stand over BMW's pop-up (0x01000600) and media list without a turn too, for
+its 3D scene alone. On 26 Dec 2026 that pop-up covered the scene for 58 s
+on a drive without a route. As with a turn: one request for each pop-up,
+nothing visible until the display has parked BMW's content, and BMW's
+warnings always win. Once a pop-up we stood over has gone, the next one gets
+a request of its own; before, it was given way to.
+
+Not yet tried on a car.
+
 ## 0.11.20
 
 When the standalone HUD's app stands still, its picture is hidden after
@@ -10,14 +20,6 @@ the app's next word shows them again at once. On 26 Dec 2026 a stall just
 over 2.5 s made the renderer drop everything, and the HUD was back 3.5 s
 after the stall had ended. BMW's warnings and pop-ups still take the HUD
 at once, and an app that ends is still released at once.
-
-With its **Show over BMW HUD content** on, the standalone HUD now asks to
-stand over BMW's pop-up (0x01000600) and media list without a turn too, for
-its 3D scene alone. On 26 Dec 2026 that pop-up covered the scene for 58 s
-on a drive without a route. As with a turn: one request for each pop-up,
-nothing visible until the display has parked BMW's content, and BMW's
-warnings always win. Once a pop-up we stood over has gone, the next one gets
-a request of its own; before, it was given way to.
 
 Not yet tried on a car.
 

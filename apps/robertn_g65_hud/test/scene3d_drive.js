@@ -196,6 +196,19 @@ assert.strictEqual(new Set(c.retired).size, made, 'refs retired');
     assert.deepStrictEqual(roles(Object.assign({}, road, { cars: [Object.assign({}, road.cars[0], { alpha: 0 })] })),
         [null, null, null, null]);
 }
+// A red light's stop line comes and goes between two samples of the road:
+// the carpet ends at it at once, and at the car ahead again.
+{
+    let t = 0;
+    const dd = new Drive3D(preview.recorder(() => t), { info() {}, warn() {} });
+    dd.ready();
+    dd.frame(base, t);
+    for (const [stamp, stop, end] of [[1, null, 30], [1, 10, 14], [2, 10, 14], [2, null, 30], [3, null, 30]]) {
+        dd.frame(Object.assign({}, base, { stamp, stop }), t += 50);
+        assert.strictEqual(!!dd.scene.stopLine.at, stop !== null);
+        assert.strictEqual(dd.scene.carpet.target.L, end, 'stamp ' + stamp + ' stop ' + stop);
+    }
+}
 // Preflight: a display linking 128 vertex vectors refuses the mask part;
 // nothing is made and only the 3D scene stops.
 {

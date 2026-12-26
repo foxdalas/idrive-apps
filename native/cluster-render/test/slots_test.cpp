@@ -5910,6 +5910,8 @@ static void hud_over_scene()
         gone(r, k);
         r.run(900);
         ok("hud over scene: still the attempt within a second", r.m.hud_over_shown(0));
+        const int64_t wake = r.m.wake_in_ms(r.now);
+        ok("hud over scene: a tick is asked for when that second ends", wake > 0 && wake <= 111);
         r.run(200);
         ok("hud over scene: ordinary once the window has gone",
            !r.m.hud_over_shown(0) && !r.m.hud_hidden(0) && r.m.requested(0) && joined().empty());

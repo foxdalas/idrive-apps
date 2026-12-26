@@ -3702,6 +3702,8 @@ int64_t SlotManager::wake_in_ms(int64_t now_ms) const
         case TargetState::Shown:
             if (t.hud_unnamed_ms >= 0 && !t.hud_unnamed)
                 at(t.hud_unnamed_ms + kHudConfirmMs);
+            if (hud_over_pending((int)i) && t.hud_over_past_ms >= 0)
+                at(t.hud_over_past_ms + kOverGoneMs + 1);
             if (hud_lock_due((int)i, now_ms))
                 at(t.hud_revoked_ms + kHudLockMs);
             if (hud_lock_waits((int)i))

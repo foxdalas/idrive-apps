@@ -467,8 +467,9 @@ stays transparent until the slot table shows our own 0x323 row at status
 occupant has reported a map status callback before, a newer one must say
 the same; that newer callback also stands for the row of a slot KOMBI has
 disabled but still reports as mapped. The limits of the roadbook offer
-apply: 2000 ms from the request and 1000 ms from shown. The reduced
-cluster layouts above count as a warning here. A timeout, a refusal, a lost owner, a
+apply: 2000 ms from the request and 1000 ms from shown. Of the
+reduced cluster layouts above, 0x01000314 counts as a warning here at any
+time, and 0x01000312 only until the attempt is granted. A timeout, a refusal, a lost owner, a
 warning, contradictory rows or the occupant returning to the foreground
 hides the picture, releases 0x323 and refuses the episode. A refused
 episode gives way exactly as with `over_stock: 0` until its occupant has

@@ -701,10 +701,11 @@ class Drive3D {
         const mask = this.lastOut ? this.lastOut.mask : 'NO_MASK';
         const latIn = { lateral: lat, style: v && v.style || 'NORMAL', lcw: v && v.lcw ? v.lcw.side : 'NONE',
             emergency: v && v.emergency || 'NONE', laneChange: change, alg, arrow: arrowOf(change, alg, v) };
-        const cueKey = JSON.stringify([who, !!(r && r.acc), kd0, r ? r.assist : null, latIn, mask]);
         const fresh = stamp !== this.sample || (this.type === 'DYNAMIC') !== this.sampleDyn;
         // A red light's stop line, on a road that is drawn.
         const stop = sc.stopLine.update(r && this.type === 'DYNAMIC' && i.stop !== undefined ? i.stop : null, i.speed, now);
+        // The carpet ends at the line as soon as it shows, and no longer.
+        const cueKey = JSON.stringify([who, !!(r && r.acc), kd0, r ? r.assist : null, latIn, mask, stop !== null]);
         if (fresh || cueKey !== this.cueKey) {
             if (stamp !== this.sample) this.sampleAt = now;
             this.sample = stamp;

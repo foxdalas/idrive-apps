@@ -5965,21 +5965,29 @@ static void hud_scene_over_popup()
             other.send("{\"op\":\"hello\",\"app\":\"raw\",\"proto\":1}");
             picture(other);
         }
-        bool asked = false;
+        bool asked = false, away = false;
         const auto alive = [&](int ms) {
             for (int t = 0; t < ms; t += 100) {
                 raw.send("{\"op\":\"hud_alive\"" + over + "}");
                 r.pump(100);
-                asked |= r.svc->slots().requested(hud);
+                asked |= away && r.svc->slots().requested(hud);
+                away |= !r.svc->slots().requested(hud);
             }
         };
         alive(2500);
         ok("scene over a pop-up: shown before it", r.svc->slots().status(hud).state == TargetState::Shown);
         table(true);
         r.pump(20);
-        ok("scene over a pop-up: BMW's pop-up has the HUD first", !r.svc->slots().requested(hud));
+        // Asked off the HUD at once. This display does not take the pop-up
+        // off, nor disable 323 for it: ours gives way after 0.3 s.
+        const auto &taken = r.port.taken_over;
+        ok("scene over a pop-up: only the standalone client's request takes it off",
+           (std::count(taken.begin(), taken.end(), (uint64_t)0x01000600) == 1) == (mode == 0));
+        ok("scene over a pop-up: given way to at once without it", mode == 0 || !r.svc->slots().requested(hud));
         asked = false;
+        away = !r.svc->slots().requested(hud);
         alive(2500);
+        ok("scene over a pop-up: BMW's pop-up has the HUD first", away);
         static const char *const names[] = {"scene over a pop-up: asked for without a turn",
                                             "scene over a pop-up: without over_stock it gives way",
                                             "scene over a pop-up: not with another client's picture on the HUD"};

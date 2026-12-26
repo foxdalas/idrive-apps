@@ -6,17 +6,19 @@ Check the settings and display with the vehicle parked.
 
 | What to install | Components from this branch |
 | --- | --- |
-| Windshield directions | G65 HUD 0.6.17 and Cluster renderer 0.11.21 |
-| Cluster card and ETA | Maps on cluster (card preview) 0.11.12, waze-on-cluster 0.21.2 and Cluster renderer 0.11.21 |
+| Windshield directions | G65 HUD 0.6.17 and Cluster renderer 0.11.22 |
+| Cluster card and ETA | Maps on cluster (card preview) 0.11.12, waze-on-cluster 0.21.2 and Cluster renderer 0.11.22 |
 | Both | All four components with one shared renderer |
 
-## Cluster renderer 0.11.21
+## Cluster renderer 0.11.22
 
-With **Show over BMW HUD content** enabled, the road view and speed row
-can now request the HUD over a BMW pop-up or media list without a turn.
-BMW's pop-up appears first for about 1–2 seconds. If KOMBI grants the
-request, the message disappears from the windshield unless G65 HUD
-also shows that information. BMW warnings retain priority.
+If you have G65 HUD 0.6.17, update only Cluster renderer.
+With **Show over BMW HUD content** enabled, the renderer asks KOMBI
+to dismiss BMW's HUD pop-up (0x01000600) as soon as it appears
+over the app's picture. The pop-up may still flash. Its message will
+then be missing unless G65 HUD shows the information itself.
+KOMBI can leave the HUD blank for about 0.75 seconds while it locks
+the slot. Disable the setting to keep BMW pop-ups. Tested on computers only.
 
 If G65 HUD stops responding, the renderer hides its picture after
 2.5 seconds and keeps its layers and slot for up to 5 seconds in total.
@@ -213,7 +215,7 @@ With BMW camera alerts enabled, version 11 also records counts of nearby
 navigation events when BMW content appears. Use the journal for replay.
 The renderer no longer writes road samples to its rotating log file.
 
-Only G65 HUD 0.6.17 and Cluster renderer 0.11.21
+Only G65 HUD 0.6.17 and Cluster renderer 0.11.22
 are needed for recording. Switch recording off after the trip.
 The setting persists. The diagnostic journal can include relative
 positions, relative speed, selected ACC gap, anonymous track numbers,
@@ -240,4 +242,4 @@ See the [offline replay tool](https://github.com/foxdalas/idrive-apps/tree/card-
 
 ## Corresponding source
 
-[G65 HUD source](https://github.com/foxdalas/idrive-apps/tree/a91953e65cfe72a18cf07ee914315dd498ae1ea2) and [Cluster renderer source](https://github.com/foxdalas/idrive-apps/tree/a91953e65cfe72a18cf07ee914315dd498ae1ea2) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud` or `node release/release.js build cluster-render` at the respective commit with the project build dependencies. Build the [Maps app and service](https://github.com/foxdalas/idrive-apps/tree/9a8c1e5cbaeef05338dc68b18b2a4d044dbffe32) together with `node release/release.js build waze-on-cluster robertn_waze_cluster`. The Store tree unpacks the artifacts and points the native component manifest at the prebuilt files. See LICENSE and bundled third-party notices.
+[G65 HUD source](https://github.com/foxdalas/idrive-apps/tree/a91953e65cfe72a18cf07ee914315dd498ae1ea2) and [Cluster renderer source](https://github.com/foxdalas/idrive-apps/tree/19a8db227a53352d77bb787ddec161058fa750a3) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud` or `node release/release.js build cluster-render` at the respective commit with the project build dependencies. Build the [Maps app and service](https://github.com/foxdalas/idrive-apps/tree/9a8c1e5cbaeef05338dc68b18b2a4d044dbffe32) together with `node release/release.js build waze-on-cluster robertn_waze_cluster`. The Store tree unpacks the artifacts and points the native component manifest at the prebuilt files. See LICENSE and bundled third-party notices.

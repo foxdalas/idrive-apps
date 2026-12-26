@@ -6168,6 +6168,35 @@ static void hud_over_popup_unmapped()
         const std::string s = joined();
         ok("pop-up unmapped: not with something else in our way", !has(s, "take over") && has(s, "release hud"));
     }
+    // A turn offered over the roadbook and not visible yet: the pop-up is
+    // left alone, by its callback as by its row. Without a callback, over a
+    // visible picture, its row is enough, before 323's or after it.
+    for (int n = 0; n < 5; ++n) {
+        OverRig r;
+        if (n < 3) {
+            r.port.keeps = true;
+            r.m.want(0, true, false, false, true);
+            r.owner(47, true);
+            r.route(false);
+            r.run(1600);
+            r.m.on_shown(kPanelScene, r.now);
+            r.run(30);
+            ok("pop-up unmapped: an offered turn, shown and not visible",
+               r.state() == TargetState::Shown && r.m.hud_hidden(0));
+            joined();
+        } else {
+            shown(r, true);
+        }
+        if (n == 0 || n == 2)
+            r.m.on_turn_visibility(OverRig::popup, 1);
+        if (n == 2 || n == 4)
+            own(r, 0, 1);
+        if (n)
+            popup(r, 2, 1);
+        r.run(100);
+        ok(n < 3 ? "pop-up unmapped: not for a turn never visible" : "pop-up unmapped: by its row alone too",
+           has(joined(), "take over") == (n >= 3));
+    }
     // The HMI maps it again: not a second time, the attempt over it instead.
     {
         OverRig r;

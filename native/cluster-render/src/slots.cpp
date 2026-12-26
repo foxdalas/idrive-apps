@@ -877,6 +877,18 @@ void SlotManager::hud_over_latch(int i, int64_t now_ms)
     t.hud_over_keep = false;
 }
 
+/* Shown is not yet visible: a turn just offered stays transparent until KOMBI
+ * has parked the roadbook. Kept for kHudLockMs from 323 being disabled. */
+void SlotManager::hud_note_seen(int i, int64_t now_ms)
+{
+    Target &t = t_[i];
+    const bool shown = t.requested && t.status.state == TargetState::Shown;
+    if (shown && !hud_hidden(i))
+        t.hud_seen = true;
+    else if (!shown || !t.hud_revoked || t.hud_revoked_ms < 0 || now_ms - t.hud_revoked_ms >= kHudLockMs)
+        t.hud_seen = false;
+}
+
 /* The pop-up 0x01000600 came up over our shown scene. KOMBI disables 323
  * for 0.75 s then, and nothing of ours can be shown before that ends, but the
  * pop-up need not be on the glass meanwhile: it is unmapped as the HMI, as
@@ -891,9 +903,8 @@ void SlotManager::hud_popup_unmap(int i, int64_t now_ms)
     const auto cb = over_cb_.find(kOverSlots[1].content);
     const bool left = cb != over_cb_.end() && !cb->second.first;
     // By its row, when the callback is missing or came after 323's row.
-    const bool ours = t.requested && t.status.state == TargetState::Shown &&
-                      (!t.hud_revoked || (t.hud_revoked_ms >= 0 && now_ms - t.hud_revoked_ms < kHudLockMs));
-    const bool came = t.hud_popup_came || (ours && !left && !t.hud_popup_sent && over_new(i, 1));
+    hud_note_seen(i, now_ms);
+    const bool came = t.hud_popup_came || (t.hud_seen && !left && !t.hud_popup_sent && over_new(i, 1));
     t.hud_popup_came = false;
     if (there || came) {
         t.hud_popup_gone_ms = -1;
@@ -3210,6 +3221,10 @@ bool SlotManager::hud_slot_back(int i) const
 
 void SlotManager::on_slots(const std::vector<SlotInfo> &slots, int64_t now_ms)
 {
+    // Before the rows: what they take off the HUD was on it until now.
+    for (size_t i = 0; i < t_.size(); i++)
+        if (specs_[i].guarded_hud())
+            hud_note_seen((int)i, now_ms);
     const int hud_was = slot_status(kHudSlotId);
     /* A slot named in the report is replaced by its rows there; one it
      * leaves out keeps its last rows. */

@@ -947,6 +947,9 @@ private:
          * next tick (hud_popup_unmap), once until it has been away
          * kOverGoneMs. hud_popup_ms: when it last came so. */
         bool hud_popup_came = false, hud_popup_sent = false;
+        /* Our picture is on the HUD, or was until 323 was disabled under it
+         * a moment ago (hud_note_seen). */
+        bool hud_seen = false;
         int64_t hud_popup_ms = -1, hud_popup_gone_ms = -1;
         bool hud_over_keep = false;      /* a fresh fetch retry belongs to the attempt */
         bool hud_over_declined = false;  /* hud_declined came from a refused attempt */
@@ -1107,6 +1110,7 @@ private:
     bool over_new(int i, int k) const;
     bool over_held(int i, int k) const;
     bool hud_over_pending(int i) const;
+    void hud_note_seen(int i, int64_t now_ms);
     void hud_popup_unmap(int i, int64_t now_ms);
     bool hud_popup_left(int i, int64_t now_ms) const;
     bool hud_popup_alone(int i, int64_t now_ms) const;

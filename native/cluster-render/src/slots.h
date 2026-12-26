@@ -945,8 +945,8 @@ private:
         int64_t hud_over_past_ms = -1;   /* its occupants are gone since then (hud_over_past) */
         /* The pop-up came up over our shown scene: taken off the HUD by the
          * next tick (hud_popup_unmap), once until it has been away
-         * kOverGoneMs. */
-        bool hud_popup_due = false, hud_popup_sent = false;
+         * kOverGoneMs. hud_popup_ms: when it last came so. */
+        bool hud_popup_came = false, hud_popup_sent = false;
         int64_t hud_popup_ms = -1, hud_popup_gone_ms = -1;
         bool hud_over_keep = false;      /* a fresh fetch retry belongs to the attempt */
         bool hud_over_declined = false;  /* hud_declined came from a refused attempt */
@@ -1109,7 +1109,10 @@ private:
     bool hud_over_pending(int i) const;
     void hud_popup_unmap(int i, int64_t now_ms);
     bool hud_popup_left(int i, int64_t now_ms) const;
+    bool hud_popup_alone(int i, int64_t now_ms) const;
+    bool hud_popup_prelock(int i, int64_t now_ms) const;
     bool hud_over_quick(int i, int64_t now_ms) const;
+    bool hud_bank_quick(int i, int64_t now_ms) const;
     void hud_latch(int i, int64_t now_ms);
     bool hud_over_evidence(int i) const;
     bool hud_over_reasserted(int i) const;

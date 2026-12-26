@@ -463,8 +463,9 @@ over the standalone client's shown picture, the service unmaps it as the
 HMI at the first map callback, as the cluster's take-overs do
 (`target hud: pop-up 0x1000600 over our scene: unmapping it as the HMI`).
 It does so once until the pop-up has been away for more than 1 s, and never
-without `over_stock: 1`, during a KOMBI warning, with other content in 0x321
-or with nothing of the client on the HUD. If the HMI maps the pop-up
+without `over_stock: 1`, during a KOMBI warning, with nothing of the client
+shown on the HUD, or with anything else in the way of its coming back: other
+content in 0x321, a list in 0x322, or stock navigation without a turn. If the HMI maps the pop-up
 again, the attempt below decides. KOMBI disables 0x323 for about 0.75 s when
 a pop-up comes; nothing of ours can show then. The picture stays fetched
 through that and is mapped again as soon as 0x323 is back, over a pop-up

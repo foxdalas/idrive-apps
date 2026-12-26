@@ -6081,6 +6081,93 @@ static void hud_over_popup_unmapped()
             comes(r);
             ok("pop-up unmapped: the next one is unmapped too", has(joined(), "take over hud 0x1000600"));
         }
+    /* The reports in other orders. 0: a tick before 323 is reported
+     * disabled; 1: the bank still disabled when 323 is back; 2: the same, the
+     * bank enabled after ours is asked for; 3: as 1, the pop-up still there;
+     * 4: the pop-up gone again before a tick, its row late. */
+    for (int n = 0; n < 5; ++n) {
+        OverRig r;
+        shown(r, true);
+        r.m.on_turn_visibility(OverRig::popup, 1);
+        popup(r, 2, 1);
+        if (n == 4)
+            r.m.on_turn_visibility(OverRig::popup, 0);
+        if (n == 0)
+            r.run(100);
+        own(r, 0, 1);
+        r.run(10);
+        std::string s = joined();
+        ok("pop-up unmapped, orders: ours kept, a pop-up already gone left alone",
+           !has(s, "release hud") && has(s, "take over") == (n != 4));
+        if (n != 3)
+            r.m.on_turn_visibility(OverRig::popup, 0);
+        r.m.on_lost(kPanelScene, "unmapped", r.now);
+        own(r, 0, 0);
+        r.run(700);
+        if (n == 0 || n == 4)
+            bank(r, 1);
+        own(r, 1, 0);
+        r.run(50);
+        if (n == 2)
+            bank(r, 1);
+        s = joined();
+        ok("pop-up unmapped, orders: mapped again at once", has(s, "remap hud") && !has(s, "release hud"));
+        r.run(50);
+        r.m.on_shown(kPanelScene, r.now);
+        if (n == 0 || n == 2 || n == 4)
+            bank(r, 0);
+        own(r, 2, 1);
+        r.m.on_turn_visibility(OverRig::popup, 0);
+        popup(r, 1, 0);
+        r.run(20);
+        ok("pop-up unmapped, orders: shown again", r.state() == TargetState::Shown && !r.m.hud_hidden(0));
+        r.run(5000);
+        ok("pop-up unmapped, orders: and stays",
+           r.state() == TargetState::Shown && !r.m.hud_hidden(0) && !has(joined(), "release hud"));
+    }
+    // 323 is not disabled for it after all: given way to, not waited for.
+    {
+        OverRig r;
+        shown(r, true);
+        r.m.on_turn_visibility(OverRig::popup, 1);
+        popup(r, 2, 1);
+        r.run(280);
+        ok("pop-up unmapped: 0.3 s for KOMBI to disable 323", !has(joined(), "release hud"));
+        r.run(40);
+        ok("pop-up unmapped: then the pop-up has the HUD", has(joined(), "release hud"));
+    }
+    // It comes while ours is only kept, not on the HUD: not unmapped.
+    for (bool callback : {true, false}) {
+        OverRig r;
+        shown(r, true);
+        comes(r);
+        r.m.on_turn_visibility(OverRig::popup, 0);
+        popup(r, 1, 0);
+        lock(r, true);
+        r.run(1900);
+        joined();
+        if (callback)
+            r.m.on_turn_visibility(OverRig::popup, 1);
+        popup(r, 2, 1);
+        r.run(100);
+        ok("pop-up unmapped: not while ours is only kept", !has(joined(), "take over"));
+    }
+    // A list or the stock roadbook, which a scene without a turn gives way to,
+    // stands in the way as well: both stay.
+    for (bool road : {true, false}) {
+        OverRig r;
+        shown(r, true);
+        r.m.on_turn_visibility(OverRig::popup, 1);
+        popup(r, 2, 1);
+        if (road)
+            r.m.on_slots({{0x300, 2, OverRig::road, 0, 1}}, r.now);
+        else
+            r.m.on_slots({{0x322, 2, 0x01000001, 0, 1}}, r.now);
+        own(r, 0, 1);
+        r.run(20);
+        const std::string s = joined();
+        ok("pop-up unmapped: not with something else in our way", !has(s, "take over") && has(s, "release hud"));
+    }
     // The HMI maps it again: not a second time, the attempt over it instead.
     {
         OverRig r;

@@ -12,12 +12,13 @@
 // "far". First in the queue the car stood at x 23 to 27: the light stands
 // some BEYOND metres past the line. Not checked against a measured place.
 //
-// The line shows while every light for the whole road (arrow and direction
-// 0) about as near as the nearest is red: next to a green one nobody here
-// knows which is ours. A light counts from its second message and for
-// LEASE_MS after its last; between messages the car's speed carries it on.
+// The line stands before the nearest light for the whole road (arrow and
+// direction 0) seen red twice, while no such light nearer or about as near
+// has any other colour, seen once or more: next to a green or a yellow one
+// nobody here knows which is ours. A light counts for LEASE_MS after its
+// last message; between messages the car's speed carries it on.
 const UNIT = 0.5, FAR = 250, NO_ID = 63, BEYOND = 10, SAME = 15, LEASE_MS = 1000, FOLLOW = 0.25, JUMP = 15;
-const RED = 0, GREEN = 2;
+const RED = 0;
 const byte = (v) => (Number.isInteger(v) && v >= 0 && v <= 255 ? v : -1);
 
 class Lights030 {
@@ -33,16 +34,17 @@ class Lights030 {
     take(v) {
         if (!v || typeof v !== 'object') return;
         const id = byte(v.trafficLightID), x = byte(v.trafficLightPositionX), colour = byte(v.trafficLightColor), now = this.now();
-        if (id < 0 || id === NO_ID || x <= 0) return;
+        if (id < 0 || id === NO_ID) return;
         this._drive(now);
-        if (x >= FAR || byte(v.trafficLightArrow) !== 0 || byte(v.trafficLightIndicateDirection) !== 0 || (colour !== RED && colour !== GREEN)) {
+        if (x <= 0 || x >= FAR || byte(v.trafficLightArrow) !== 0 || byte(v.trafficLightIndicateDirection) !== 0) {
             this.lights.delete(id);
             return;
         }
         const seen = x * UNIT, l = this.lights.get(id);
-        if (!l || Math.abs(seen - l.x) > JUMP) this.lights.set(id, { x: seen, colour, n: 1, at: now });
+        if (!l || Math.abs(seen - l.x) > JUMP) this.lights.set(id, { x: seen, seen, colour, n: 1, at: now });
         else {
             l.x += FOLLOW * (seen - l.x);
+            l.seen = seen;
             l.n = colour === l.colour ? l.n + 1 : 1;
             l.colour = colour;
             l.at = now;
@@ -54,6 +56,7 @@ class Lights030 {
         this.last = now;
         for (const [id, l] of this.lights) {
             l.x -= way;
+            l.seen -= way;
             if (now - l.at >= LEASE_MS || l.x < 0) this.lights.delete(id);
         }
     }
@@ -61,9 +64,8 @@ class Lights030 {
     stop() {
         this._drive(this.now());
         const all = Array.from(this.lights.values());
-        if (!all.length) return null;
-        const near = Math.min.apply(null, all.map((l) => l.x)), here = all.filter((l) => l.x <= near + SAME);
-        if (here.some((l) => l.colour !== RED) || !here.some((l) => l.n > 1)) return null;
+        const near = Math.min.apply(null, all.filter((l) => l.colour === RED && l.n > 1).map((l) => l.x));
+        if (near === Infinity || all.some((l) => l.colour !== RED && Math.min(l.x, l.seen) <= near + SAME)) return null;
         return Math.max(0, near - BEYOND);
     }
 }

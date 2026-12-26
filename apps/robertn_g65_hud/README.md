@@ -311,7 +311,7 @@ and the ACC carpet ends at it. The car has no stop line for us: its camera
 reports the lights ahead, half a metre a unit, and the line is drawn 10 m
 before a red one (the distance seen while standing first in the queue), then
 placed by the G65's own rule: 4 m further on and never nearer than 11.75 m.
-It can be metres off. With a red and a green light side by side, a light with
+It can be metres off. With a light of another colour beside the red one, a light with
 an arrow, a yellow one, one more than 125 m away or no road on the HUD there
 is no line.
 

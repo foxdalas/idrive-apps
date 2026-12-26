@@ -34,6 +34,15 @@ near(feed([R, none, R, none]).l.stop(), 40);
 assert.strictEqual(feed([R, G, R, G]).l.stop(), null, 'a green one beside it: nobody knows which is ours');
 near(feed([R, G2, R, G2]).l.stop(), 40);
 assert.strictEqual(feed([light(3, 200, 0), light(1, 100, 2), light(3, 200, 0), light(1, 100, 2)]).l.stop(), null, 'the near one is green');
+// Any other colour beside it hides it, from one message; a new red one does
+// not place it; a green one coming near counts from where it was last seen.
+for (const c of [1, 2, 3, 15, undefined]) assert.strictEqual(feed([R, R, light(2, 104, c)]).l.stop(), null, 'colour ' + c);
+assert.strictEqual(feed([R, R, G, light(2, 104, 1)]).l.stop(), null, 'green, then yellow');
+near(feed([R, R, light(2, 72, 0)]).l.stop(), 40);
+near(feed([R, R, light(2, 72, 0), light(2, 72, 0)]).l.stop(), 26);
+assert.strictEqual(feed([R, R, light(2, 140, 2), light(2, 115, 2)]).l.stop(), null);
+// Its place no longer said: gone.
+for (const x of [0, undefined, 252]) assert.strictEqual(feed([R, R, light(1, x, 2)]).l.stop(), null, 'x ' + x);
 // It turns green: gone at once. Nothing more of it: gone after the lease.
 {
     const s = feed([R, R]);

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.17
+
 A lane that begins or ends now comes from ahead, as on the G65: the road
 widens or narrows in the distance and that place runs towards the car
 within a second. It used to appear or vanish along its whole length at

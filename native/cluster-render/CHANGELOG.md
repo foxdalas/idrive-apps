@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.21
+
 With its **Show over BMW HUD content** on, the standalone HUD now asks to
 stand over BMW's pop-up (0x01000600) and media list without a turn too, for
 its 3D scene alone. On 26 Dec 2026 that pop-up covered the scene for 58 s

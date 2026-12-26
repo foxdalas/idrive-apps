@@ -106,10 +106,16 @@ The app then waits, as with the setting off, until that BMW content has
 gone for more than a second. It asks once for each BMW pop-up, list or
 navigation display and never repeats the request while it stays.
 
+Without a turn the road picture and the speed row ask in the same way over
+a BMW pop-up or the media list (Cluster renderer 0.11.21 or newer), not over
+BMW's navigation. BMW's pop-up shows for a second or two first. What it said
+is then not on the HUD unless the app shows it itself, as it does a call or
+a camera alert it has data for. Clear the setting to keep BMW's pop-ups.
+
 BMW safety warnings always stay on the HUD. Other BMW content and
 anything the app does not recognise are never covered. BMW's call pop-up
-uses the same pop-up container as a camera alert, so while a turn is
-shown it can be covered too; the app's own call card then shows the call
+uses the same pop-up container as a camera alert, so it can be
+covered too; the app's own call card then shows the call
 (see Calls on the HUD). Clear the
 setting to give way to all BMW HUD content as before. The setting needs
 Cluster renderer with `over_stock` support; an older renderer ignores it.
@@ -241,8 +247,8 @@ active or is on hold:
 With a turn shown, the card takes the companion place left of the turn
 (the same rectangle as a camera alert, part of the over-stock handoff)
 and the turn arrow stays. Without a route it takes the SOLO place as
-ordinary content and gives way to BMW's own call pop-up while that is
-up. A BMW camera alert keeps its place; the card comes back after it. A
+ordinary content. BMW's own call pop-up is then covered or given way to
+as **Show over BMW HUD content** says. A BMW camera alert keeps its place; the card comes back after it. A
 call card replaces bend chevrons, a passive road label and Road view's
 picture while it shows.
 

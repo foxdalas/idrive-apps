@@ -452,10 +452,16 @@ when a pop-up interrupts guidance; any content or map status there
 still blocks, and without such an occupant the offer stays strict. Any other content in 0x301, 0x302,
 0x321 or 0x322 still blocks, and KOMBI warnings always win.
 
+The pop-up and the list are also stood over without a turn, for the
+standalone client's visible picture (its 3D scene, speed row or a card),
+unless another client's picture is on the HUD. BMW's navigation in 0x302
+and the 030 roadbook are only ever replaced by a turn. A turn of the same
+client may join the picture or leave it without a new request.
+
 Each occupant episode, the time one of them stays in its slot, allows one
 attempt. The service latches it before it asks for 0x323. It keeps the
 latch through a gap of up to 1 s in the occupant, a lapse, an owner
-reconnect, a grant followed by a bounce and a failed fetch. The turn
+reconnect, a grant followed by a bounce and a failed fetch. The picture
 stays transparent until the slot table shows our own 0x323 row at status
 2, map 1, and each occupant unmapped or parked (map 0 or 3). If the
 occupant has reported a map status callback before, a newer one must say
@@ -464,9 +470,12 @@ disabled but still reports as mapped. The limits of the roadbook offer
 apply: 2000 ms from the request and 1000 ms from shown. The reduced
 cluster layouts above count as a warning here. A timeout, a refusal, a lost owner, a
 warning, contradictory rows or the occupant returning to the foreground
-hides the turn, releases 0x323 and refuses the episode. A refused
+hides the picture, releases 0x323 and refuses the episode. A refused
 episode gives way exactly as with `over_stock: 0` until its occupant has
-been away for more than 1 s. While shown over such content the `target`
+been away for more than 1 s. When the occupant of a granted attempt has
+been away that long, and the ordinary rules hold, the attempt is over: the
+target stays shown as ordinary content, and the next pop-up or list gets an
+attempt of its own. While shown over such content the `target`
 event has `hud_over: 1`. The log has one line for each decision
 (`target hud: takeover 0x302 requested`, `... granted, stock parked`,
 `... refused: <reason>`, `... stock reasserted`), with the slot rows.

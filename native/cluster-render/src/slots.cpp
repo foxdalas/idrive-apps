@@ -367,7 +367,7 @@ bool SlotManager::hud_warning(int i) const
     // a veto for a new grant. On an independently confirmed HUD keep
     // guidance unless an actual warning or HUD conflict is reported.
     const auto &t = t_[i];
-    const bool keep = t.hud_owner && !t.hud_unconfirmed && (!t.hud_offer || t.hud_confirmed) &&
+    const bool keep = (t.hud_owner || (t.hud_over_by && t.hud_over_granted)) && !t.hud_unconfirmed && (!t.hud_offer || t.hud_confirmed) &&
                       hud_owns_navigation(i, t.shown_ms, true, t.hud_recheck_ms >= 0);
     if (visible_turns_.count(kGuideWarning) || (!keep && visible_turns_.count(0x01000312)))
         return true;
@@ -449,9 +449,11 @@ const char *SlotManager::hud_window() const
     return label ? label : "none";
 }
 
-void SlotManager::hud_instruction(int i, uint64_t owner, bool standalone, bool over)
+void SlotManager::hud_instruction(int i, uint64_t owner, bool standalone, bool over, uint64_t scene)
 {
     Target &t = t_[i];
+    // The turn's client, or without a turn the one whose scene is shown.
+    const uint64_t by = !over ? 0 : owner ? (standalone ? owner : 0) : scene;
     if (!owner && t.hud_owner && hud_route_ended(i)) {
         /* The route is over: BMW's roadbook is gone from the cluster as
          * from the HUD, so nothing waits for 323. Our scene stays, by the
@@ -477,14 +479,18 @@ void SlotManager::hud_instruction(int i, uint64_t owner, bool standalone, bool o
         bool plain = t.requested && t.status.state == TargetState::Shown && t.popup_ms < 0 && !t.hud_settle &&
                      !t.hud_offer && !t.hud_declined && !t.hud_unconfirmed && t.hud_recheck_ms < 0 &&
                      hud_roadbooks_.empty() && hud_parked_.empty() && (!owner || !t.hud_owner);
+        // A granted attempt over a pop-up or a list goes on with the same
+        // client's picture, whether a turn has joined it or left it.
+        const bool kept = hud_over_pending(i) && t.hud_over_granted && by && by == t.hud_over_owner;
         for (const auto &ep : t.hud_ep)
-            plain = plain && !ep.content && ep.state == Target::HudEpisode::State::Free;
+            plain = plain && ((!ep.content && ep.state == Target::HudEpisode::State::Free) ||
+                              (kept && ep.state == Target::HudEpisode::State::Pending));
         t.hud_owner = owner;
         t.hud_standalone = owner && standalone;
         if (!plain)
             t.hud_settle = true;
     }
-    t.hud_over = owner && standalone && over;
+    t.hud_over_by = by;
 }
 
 /* Our confirmed turn stood where the stock roadbook was, and the HMI has
@@ -554,7 +560,7 @@ bool SlotManager::hud_hidden(int i) const
     // parked or unmapped each occupant and granted our own row.
     // Only a grant validated within the deadlines (hud_over_fail, each
     // tick) and still matching the rows now shows a pixel.
-    if (hud_over_pending(i) && (!t.hud_over_granted || !hud_over_on(i) || t.hud_owner != t.hud_over_owner ||
+    if (hud_over_pending(i) && (!t.hud_over_granted || !hud_over_on(i) || t.hud_over_by != t.hud_over_owner ||
                                 hud_warning(i) || !hud_over_evidence(i)))
         return true;
     return t.hud_recheck_ms >= 0 || (t.hud_owner && (!hud_roadbooks_.empty() || hud_unnamed_warning() || hud_unknown_warning(i) || slot_status(0x300) == 2));
@@ -631,7 +637,7 @@ bool SlotManager::over_bank_exact(int i, bool granted) const
 bool SlotManager::hud_over_on(int i) const
 {
     const auto &t = t_[i];
-    return t.hud_over && t.hud_owner && t.hud_standalone && specs_[i].guarded_hud() &&
+    return t.hud_over_by && specs_[i].guarded_hud() &&
            specs_[i].scene_id == 0x01000400;
 }
 
@@ -860,9 +866,10 @@ void SlotManager::hud_over_latch(int i, int64_t now_ms)
         ep.cb_seq = over_seq_;
         if (!retry) {
             t.hud_over_granted = false;
+            t.hud_over_past_ms = -1;
             t.hud_over_ms = now_ms;
         }
-        t.hud_over_owner = t.hud_owner;
+        t.hud_over_owner = t.hud_over_by;
         log_info("target hud: takeover 0x%llx %s (0x%llx); %s",
                  (unsigned long long)kOverSlots[k].slot, retry ? "requested again after a failed fetch" : "requested",
                  (unsigned long long)ep.content, over_rows_text().c_str());
@@ -894,6 +901,22 @@ void SlotManager::hud_over_end(int i, const char *why, bool refused)
     t.hud_over_keep = false;
 }
 
+// What a granted attempt stood over has left its slot, and nothing stands
+// where the target would give way: it is shown by the ordinary rules. A
+// roadbook handed over (hud_offer) keeps its own.
+bool SlotManager::hud_over_past(int i, int64_t now_ms) const
+{
+    if (!t_[i].hud_over_granted || t_[i].hud_offer || !hud_roadbooks_.empty())
+        return false;
+    for (int k = 0; k < 3; ++k)
+        if (over_present(k))
+            return false;
+    for (uint64_t slot : specs_[i].yield_slots)
+        if (slot_status(slot) != 1 && !(slot == 0x300 && hud_owns_navigation(i, now_ms)))
+            return false;
+    return true;
+}
+
 // Checks a pending attempt each tick. True: it has just ended, and the
 // target must give way at once.
 bool SlotManager::hud_over_fail(int i, int64_t now_ms)
@@ -903,7 +926,7 @@ bool SlotManager::hud_over_fail(int i, int64_t now_ms)
         return false;
     const char *why = nullptr;
     const bool retry = t.hud_over_keep && t.status.state == TargetState::Waiting && t.fresh_retry;
-    if (!hud_over_on(i) || t.hud_owner != t.hud_over_owner)
+    if (!hud_over_on(i) || t.hud_over_by != t.hud_over_owner)
         why = "owner lost or takeover switched off";
     else if (hud_warning(i))
         why = "BMW warning";
@@ -943,8 +966,24 @@ bool SlotManager::hud_over_fail(int i, int64_t now_ms)
             why = "contradictory rows";
         }
     }
-    if (!why)
+    if (!why) {
+        // The episode of an occupant away for kOverGoneMs is over: the next
+        // pop-up is a new one, with an attempt of its own.
+        int64_t &gone = t.hud_over_past_ms;
+        if (!hud_over_past(i, now_ms)) {
+            gone = -1;
+        } else if (gone < 0) {
+            gone = now_ms;
+        } else if (now_ms - gone > kOverGoneMs) {
+            log_info("target hud: takeover over, stock content gone; %s", over_rows_text().c_str());
+            for (auto &ep : t.hud_ep)
+                if (ep.state == Target::HudEpisode::State::Pending)
+                    ep = Target::HudEpisode{};
+            t.hud_over_granted = false;
+            gone = -1;
+        }
         return false;
+    }
     hud_over_end(i, why, true);
     return true;
 }

@@ -5868,6 +5868,126 @@ static void hud_over_windows()
         }
 }
 
+/* 26 Dec 2026, 17:13:03-17:14:01 (030): the G65 scene without a route, and
+ * BMW's pop-up over it for 58 s. The scene asks as a turn does. */
+static void hud_over_scene()
+{
+    const auto scene = [](OverRig &r, uint64_t turn, uint64_t by, bool over = true) {
+        r.m.hud_instruction(0, turn, turn != 0, over, by);
+    };
+    const auto start = [&](OverRig &r, int k, uint64_t by, bool over = true) {
+        r.m.want(0, true, false, false, true);
+        scene(r, 0, by, over);
+        r.m.on_turn_visibility(k == 1 ? OverRig::popup : OverRig::list, 1);
+        r.window(k);
+        r.run(1600);
+    };
+    // KOMBI takes the window away; ours stays granted.
+    const auto gone = [](OverRig &r, int k) {
+        r.m.on_turn_visibility(k == 1 ? OverRig::popup : OverRig::list, 0);
+        r.window_gone();
+        r.m.on_slots({{0x323, 2, kPanelScene, 0, 1}}, r.now);
+    };
+    for (int k = 1; k <= 2; ++k) {
+        OverRig r;
+        start(r, k, 47);
+        ok("hud over scene: one transparent request without a turn",
+           r.m.requested(0) && r.m.hud_hidden(0) && has(joined(), "request hud"));
+        r.grant_window(k, 3);
+        r.run(50);
+        ok("hud over scene: shown once KOMBI parked the window", !r.m.hud_hidden(0) && r.m.hud_over_shown(0));
+        // A turn of the same app joins the scene and leaves it.
+        bool dark = false;
+        for (uint64_t turn : {47, 0}) {
+            scene(r, turn, 47);
+            for (int n = 0; n < 200; ++n) {
+                r.run(10);
+                dark |= !r.m.requested(0) || r.m.hud_hidden(0);
+            }
+        }
+        ok("hud over scene: a turn comes and goes without a gap", !dark && r.m.hud_over_shown(0) && joined().empty());
+        // The window goes: ours by the ordinary rules after a second.
+        gone(r, k);
+        r.run(900);
+        ok("hud over scene: still the attempt within a second", r.m.hud_over_shown(0));
+        r.run(200);
+        ok("hud over scene: ordinary once the window has gone",
+           !r.m.hud_over_shown(0) && !r.m.hud_hidden(0) && r.m.requested(0) && joined().empty());
+        // The next window is a new episode with one attempt.
+        r.m.on_turn_visibility(k == 1 ? OverRig::popup : OverRig::list, 1);
+        r.window(k);
+        r.run(20);
+        ok("hud over scene: a new window has the HUD first", !r.m.requested(0) && has(joined(), "release hud"));
+        r.run(1700);
+        ok("hud over scene: and gets one attempt of its own",
+           r.m.requested(0) && r.m.hud_hidden(0) && has(joined(), "request hud"));
+        r.run(3000);
+        ok("hud over scene: not granted: withdrawn", !r.m.requested(0));
+        joined();
+        r.run(15000);
+        ok("hud over scene: and not repeated while it stays", !r.m.requested(0) && !has(joined(), "request hud"));
+    }
+    // A window back within a second of leaving is the same episode.
+    {
+        OverRig r;
+        start(r, 1, 47);
+        r.grant_window(1, 3);
+        r.run(50);
+        gone(r, 1);
+        r.run(600);
+        r.grant_window(1, 1);
+        r.run(20);
+        ok("hud over scene: back within a second: withdrawn", !r.m.requested(0));
+        joined();
+        r.window(1);
+        r.run(15000);
+        ok("hud over scene: the same episode is not asked again", !has(joined(), "request hud"));
+    }
+    // 0: setting off; 1: no scene; 2: stock navigation in 302; 3: a warning;
+    // 4: a roadbook in 300: only a turn is offered in its place.
+    for (int n = 0; n < 5; ++n) {
+        OverRig r;
+        if (n == 2)
+            r.m.on_slots({{0x300, 1}, {0x301, 1}, {0x302, 2, OverRig::nav, 0, 1}}, r.now);
+        if (n == 3)
+            r.m.on_turn_visibility(kGuideWarning, 1);
+        r.m.want(0, true, false, false, true);
+        scene(r, 0, n == 1 ? 0 : 47, n != 0);
+        if (n == 4) {
+            r.route(false);
+            r.m.on_slots({{0x321, 2, OverRig::popup, 0, 1}}, r.now);
+        } else {
+            r.window(1);
+        }
+        if (n == 2)
+            r.m.on_slots({{0x302, 2, OverRig::nav, 0, 1}}, r.now);
+        r.run(6000);
+        static const char *const names[] = {"hud over scene: setting off: the pop-up keeps the HUD",
+                                            "hud over scene: nothing shown: no request",
+                                            "hud over scene: stock navigation is not taken over without a turn",
+                                            "hud over scene: no attempt during a KOMBI warning",
+                                            "hud over scene: a stock roadbook is not taken over without a turn"};
+        ok(names[n], !r.m.requested(0) && !has(joined(), "request hud"));
+    }
+    // While shown: the scene goes, another client's takes its place, the
+    // setting is switched off, a warning comes.
+    for (int n = 0; n < 4; ++n) {
+        OverRig r;
+        start(r, 1, 47);
+        r.grant_window(1, 3);
+        r.run(50);
+        ok("hud over scene: shown before it ends", !r.m.hud_hidden(0));
+        joined();
+        if (n == 3)
+            r.m.on_turn_visibility(kGuideWarning, 1);
+        else
+            scene(r, 0, n == 0 ? 0 : n == 1 ? 48 : 47, n != 2);
+        ok("hud over scene: hidden at once when it ends", r.m.hud_hidden(0));
+        r.run(10);
+        ok("hud over scene: released", !r.m.requested(0) && has(joined(), "release hud"));
+    }
+}
+
 static void hud_over_warning()
 {
     // 0: warning before the attempt; 1: during the attempt; 2: while shown.
@@ -7333,6 +7453,7 @@ int main()
     hud_over_route_302();
     hud_over_route_refused();
     hud_over_windows();
+    hud_over_scene();
     hud_over_warning();
     hud_over_fetch_retry();
     hud_over_explicit();

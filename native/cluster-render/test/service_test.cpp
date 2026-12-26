@@ -5925,6 +5925,68 @@ static void hud_handoff_with_scene()
     }
 }
 
+/* The G65 scene without a turn under BMW's pop-up (PROTOCOL.md "Standing
+ * over stock HUD content"): asked for once with over_stock, given way to
+ * without it, or while another client's picture is on the HUD. */
+static void hud_scene_over_popup()
+{
+    for (int mode = 0; mode < 3; mode++) {
+        Rig r;
+        g65_rig(r);
+        const auto table = [&](bool popup) {
+            std::vector<SlotInfo> rows;
+            for (uint64_t slot : {0x300, 0x301, 0x302, 0x321, 0x322, 0x323}) {
+                SlotInfo si;
+                si.slot = slot;
+                si.status = 1;
+                if (popup && slot == 0x321) {
+                    si.status = 2;
+                    si.content = 0x01000600;
+                    si.map_status = 1;
+                }
+                rows.push_back(si);
+            }
+            r.port.has_table = true;
+            r.svc->slots().on_slots(rows, r.now);
+        };
+        table(false);
+        const int hud = r.svc->slots().index("hud");
+        Raw raw(r.path), other(r.path);
+        const std::string over = mode == 1 ? "" : ",\"over_stock\":1";
+        raw.send("{\"op\":\"hello\",\"app\":\"robertn_g65_hud\",\"proto\":1,\"g65_split\":1" + over + "}");
+        const std::string px(40 * 20 * 4, '\x7f');
+        const auto picture = [&](Raw &c) {
+            c.send("{\"op\":\"layer\",\"ref\":1,\"target\":\"hud\",\"kind\":\"image\",\"w\":40,\"h\":20}");
+            const std::string m = cr::frame_head(1, 1, {cr::FrameRect{0, 0, 40, 20}}, px.size()) + px;
+            ok("scene over a pop-up: the picture is sent", write(c.fd, m.data(), m.size()) == (ssize_t)m.size());
+        };
+        picture(raw);
+        if (mode == 2) {
+            other.send("{\"op\":\"hello\",\"app\":\"raw\",\"proto\":1}");
+            picture(other);
+        }
+        bool asked = false;
+        const auto alive = [&](int ms) {
+            for (int t = 0; t < ms; t += 100) {
+                raw.send("{\"op\":\"hud_alive\"" + over + "}");
+                r.pump(100);
+                asked |= r.svc->slots().requested(hud);
+            }
+        };
+        alive(2500);
+        ok("scene over a pop-up: shown before it", r.svc->slots().status(hud).state == TargetState::Shown);
+        table(true);
+        r.pump(20);
+        ok("scene over a pop-up: BMW's pop-up has the HUD first", !r.svc->slots().requested(hud));
+        asked = false;
+        alive(2500);
+        static const char *const names[] = {"scene over a pop-up: asked for without a turn",
+                                            "scene over a pop-up: without over_stock it gives way",
+                                            "scene over a pop-up: not with another client's picture on the HUD"};
+        ok(names[mode], asked == (mode == 0) && r.svc->slots().hud_instruction_owner(hud) == 0);
+    }
+}
+
 /* The G65 passes (PROTOCOL.md "Canvas passes"): the road canvas, 800x240
  * with depth and 4 samples, and the driving canvas sharing its buffers fit
  * a client's half of the pixel memory together (7,680,000 bytes) where two
@@ -7977,6 +8039,7 @@ int main()
     scene_lease_quiet();
     scene_keep();
     hud_handoff_with_scene();
+    hud_scene_over_popup();
     hud_turn_beside_shown_scene();
     lease_after_stall();
     lease_slow_pass();

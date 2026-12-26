@@ -694,7 +694,9 @@ public:
     // over: the standalone HUD asks to stand over stock HUD content
     // (hud_over): stock navigation in 0x302, the 0x321 pop-up 0x01000600,
     // the 0x322 list 0x01000251. Off: it gives way as before.
-    void hud_instruction(int i, uint64_t owner, bool standalone = false, bool over = false);
+    // scene: the standalone client whose picture is on the HUD, with a turn
+    // or without one; without one it may stand over the pop-up and the list.
+    void hud_instruction(int i, uint64_t owner, bool standalone = false, bool over = false, uint64_t scene = 0);
     const char *hud_window() const;
     bool hud_hidden(int i) const;
     /* The owner whose HUD instructions hand off the guarded HUD now
@@ -926,7 +928,7 @@ private:
             uint64_t cb_seq = 0;    /* the callback count at the request */
         };
         HudEpisode hud_ep[3];
-        bool hud_over = false;           /* the owner asks for it (hud_instruction) */
+        uint64_t hud_over_by = 0;        /* the client that asks for it (hud_instruction); 0: none */
         uint64_t hud_over_owner = 0;     /* the owner of the pending attempt */
         bool hud_over_granted = false;   /* the attempt's evidence was complete once, in time */
         /* Its HUD slot was reported disabled: revoked until a tick sees the
@@ -935,6 +937,7 @@ private:
         bool hud_revoked = false;
         int64_t hud_revoked_ms = -1;     /* first reported disabled under the shown scene */
         int64_t hud_over_ms = -1;        /* the attempt's first request; fetch retries keep it */
+        int64_t hud_over_past_ms = -1;   /* its occupants are gone since then (hud_over_past) */
         bool hud_over_keep = false;      /* a fresh fetch retry belongs to the attempt */
         bool hud_over_declined = false;  /* hud_declined came from a refused attempt */
         /* Accepted and not mapped since then (Accepted, not mapped); -1:
@@ -1100,6 +1103,7 @@ private:
     void hud_over_track(int i, int64_t now_ms);
     void hud_over_latch(int i, int64_t now_ms);
     bool hud_over_fail(int i, int64_t now_ms);
+    bool hud_over_past(int i, int64_t now_ms) const;
     void hud_over_end(int i, const char *why, bool refused);
     bool popup_blocks(int i, int64_t now_ms);
     bool hud_lock_waits(int i) const;

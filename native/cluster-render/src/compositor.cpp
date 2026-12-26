@@ -2745,7 +2745,8 @@ void Compositor::arrange(int64_t now_ms)
             }
             slots_->hud_instruction((int)ti, eligible && (parts & 1) ? hud_owner : 0,
                                     standalone && standalone == hud_owner,
-                                    hud_over_.count(hud_owner) != 0 && !hud_silent_.count(hud_owner));
+                                    hud_over_.count(standalone) != 0 && !hud_silent_.count(standalone),
+                                    other_hud || content((int)ti) ? 0 : standalone);
         }
         t.hud_hidden = slots_->hud_hidden((int)ti);
         /* Another app's layer has the HUD before the standalone one: it stays. */

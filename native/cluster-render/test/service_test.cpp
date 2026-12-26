@@ -5293,8 +5293,8 @@ static void hud_turn_beside_shown_scene()
  * scene_keep and one that closes its socket are released. */
 static void heartbeat_hold()
 {
-    enum { Back, Popup, Never, Closed, Plain, Twice };
-    for (int how : {Back, Popup, Never, Closed, Plain, Twice}) {
+    enum { Back, Popup, Never, Closed, Plain, Twice, Other };
+    for (int how : {Back, Popup, Never, Closed, Plain, Twice, Other}) {
         const std::string tag = "heartbeat hold " + std::to_string(how) + ": ";
         Rig r;
         g65_rig(r);
@@ -5311,18 +5311,21 @@ static void heartbeat_hold()
         std::unique_ptr<Raw> raw(new Raw(r.path));
         raw->send(std::string("{\"op\":\"hello\",\"app\":\"robertn_g65_hud\",\"proto\":1,\"g65_split\":1,\"scene_lease\":1") +
                   (how == Plain ? "}" : ",\"scene_keep\":1}"));
-        raw->send("{\"op\":\"layer\",\"ref\":12,\"target\":\"hud\",\"kind\":\"image\",\"x\":465,\"y\":117,\"w\":310,\"h\":110,"
-                  "\"hud_instruction\":1}");
-        const std::string px(310 * 110 * 4, '\x7f');
-        const std::string m = cr::frame_head(12, 1, {cr::FrameRect{0, 0, 310, 110}}, px.size()) + px;
-        fcntl(raw->fd, F_SETFL, fcntl(raw->fd, F_GETFL) | O_NONBLOCK);
-        for (size_t at = 0; at < m.size();) {
-            const ssize_t n = write(raw->fd, m.data() + at, m.size() - at);
-            if (n > 0)
-                at += (size_t)n;
-            r.pump(5);
-        }
-        fcntl(raw->fd, F_SETFL, fcntl(raw->fd, F_GETFL) & ~O_NONBLOCK);
+        const auto image = [&](Raw &to, const char *more) {
+            to.send(std::string("{\"op\":\"layer\",\"ref\":12,\"target\":\"hud\",\"kind\":\"image\",\"x\":465,\"y\":117,\"w\":310,"
+                                "\"h\":110") + more + "}");
+            const std::string px(310 * 110 * 4, '\x7f');
+            const std::string m = cr::frame_head(12, 1, {cr::FrameRect{0, 0, 310, 110}}, px.size()) + px;
+            fcntl(to.fd, F_SETFL, fcntl(to.fd, F_GETFL) | O_NONBLOCK);
+            for (size_t at = 0; at < m.size();) {
+                const ssize_t n = write(to.fd, m.data() + at, m.size() - at);
+                if (n > 0)
+                    at += (size_t)n;
+                r.pump(5);
+            }
+            fcntl(to.fd, F_SETFL, fcntl(to.fd, F_GETFL) & ~O_NONBLOCK);
+        };
+        image(*raw, ",\"hud_instruction\":1,\"guide_hold\":0");
         const auto alive = [&](int ms) {
             for (int t = 0; t < ms; t += 100) {
                 raw->send("{\"op\":\"hud_alive\"}");
@@ -5331,13 +5334,15 @@ static void heartbeat_hold()
         };
         const auto shown = [&]() { return r.svc->slots().status(hud).state == TargetState::Shown; };
         const auto layers = [&]() { return r.svc->compositor().layers().size(); };
-        const auto state = [&]() {   /* the last the client was told */
-            const std::string ev = raw->events(), key = "\"state\":\"";
+        const auto told = [](Raw &to) {   /* its layer's state, the last it was told */
+            const std::string ev = to.events(), key = "\"state\":\"";
             const size_t at = ev.rfind("\"ev\":\"layer\""), from = at == std::string::npos ? at : ev.find(key, at);
             return from == std::string::npos ? std::string() : ev.substr(from + key.size(), ev.find('"', from + key.size()) - from - key.size());
         };
+        const auto state = [&]() { return told(*raw); };
         alive(4000);
-        ok((tag + "shown").c_str(), shown() && layers() == 1 && state() == "shown");
+        ok((tag + "shown, the owner of the turn").c_str(), shown() && layers() == 1 && state() == "shown" &&
+           r.svc->slots().hud_instruction_owner(hud) != 0);
         const int releases = r.port.releases;
         r.pump(2350);
         ok((tag + "2.4 s of silence: still shown").c_str(), shown() && state() == "shown");
@@ -5350,6 +5355,21 @@ static void heartbeat_hold()
            shown() && layers() == 1 && state() == "suspended" && r.port.releases == releases);
         ok((tag + "woken in time for the end").c_str(),
            r.svc->timeout_ms(r.now) <= 2500);
+        if (how == Other) {
+            /* another app's picture goes before the G65 HUD's, silent or not */
+            Raw app(r.path);
+            app.send("{\"op\":\"hello\",\"app\":\"example\",\"proto\":1}");
+            image(app, "");
+            int wait = 0;
+            while (wait < 2000 && told(app) != "shown") {
+                r.pump(100);
+                wait += 100;
+            }
+            ok((tag + "another app's picture is shown meanwhile").c_str(), told(app) == "shown" && layers() == 2);
+            alive(200);
+            ok((tag + "and stays when the client is back").c_str(), told(app) == "shown" && state() != "shown");
+            continue;
+        }
         if (how == Popup) {
             rows[3].content = 0x01000600;
             rows[3].status = 2;

@@ -551,7 +551,7 @@ public:
     // hud_instruction, PROTOCOL.md over_stock). Off until it says so.
     void hud_over(uint64_t owner, bool over);
     // The owner's heartbeat is missing: nothing of the HUD is drawn while its
-    // layers lead there, and it stands over no stock content; the slot stays.
+    // layers lead there (another app's go before them), and it stands over no stock content; the slot stays.
     void hud_silent(uint64_t owner, bool silent);
     // The owner runs the G65 HUD's speed-cover test (hud_test=1): its
     // cover layer may take part in a handoff (layer.h hud_test_part).

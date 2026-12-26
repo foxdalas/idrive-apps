@@ -2748,7 +2748,8 @@ void Compositor::arrange(int64_t now_ms)
                                     hud_over_.count(hud_owner) != 0 && !hud_silent_.count(hud_owner));
         }
         t.hud_hidden = slots_->hud_hidden((int)ti);
-        t.hud_silent = standalone && hud_silent_.count(standalone) != 0;
+        /* Another app's layer has the HUD before the standalone one: it stays. */
+        t.hud_silent = standalone && !other_hud && hud_silent_.count(standalone) != 0;
         if (slots_->targets()[ti].trip_preview) {
             bool present = false;
             for (StackItem &item : items) {

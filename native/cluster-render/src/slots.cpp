@@ -1091,9 +1091,41 @@ void SlotManager::hud_missed(int i, int64_t now_ms)
 bool SlotManager::hud_lock_due(int i, int64_t now_ms) const
 {
     const Target &t = t_[i];
-    return specs_[i].guarded_hud() && t.requested && t.status.state == TargetState::Shown && !t.hud_offer &&
-           !hud_over_pending(i) && !slot_status(kHudSlotId) && hud_slot_revoked(i) && t.hud_revoked_ms >= 0 &&
+    return hud_lock_waits(i) && !slot_status(kHudSlotId) && t.hud_revoked_ms >= 0 &&
            now_ms - t.hud_revoked_ms < kHudLockMs;
+}
+
+/* Shown and asked for, but hidden: 323 was disabled, and neither our own row
+ * in the enabled slot nor our unmap has come since. A turn handed over and an
+ * attempt over stock content have their own deadlines. */
+bool SlotManager::hud_lock_waits(int i) const
+{
+    const Target &t = t_[i];
+    return specs_[i].guarded_hud() && t.wanted && t.requested && t.status.state == TargetState::Shown &&
+           t.hud_revoked && !t.hud_offer && !hud_over_pending(i);
+}
+
+/* A scene mapped only after 323 was disabled has the time of a grant. */
+int64_t SlotManager::hud_lock_end_ms(int i) const
+{
+    const Target &t = t_[i];
+    return t.hud_revoked_ms >= 0 ? t.hud_revoked_ms + kHudConfirmMs : t.shown_ms + kHudGrantMs;
+}
+
+/* It has waited long enough, whatever 323's status says now, or stock
+ * content came into the navigation bank meanwhile. */
+bool SlotManager::hud_lock_over(int i, int64_t now_ms) const
+{
+    if (!hud_lock_waits(i))
+        return false;
+    for (uint64_t id : {0x300, 0x301, 0x302}) {
+        const auto rows = slots_.find(id);
+        if (rows != slots_.end())
+            for (const SlotInfo &r : rows->second)
+                if (r.content && (r.map_status == 1 || r.map_status == 2))
+                    return true;
+    }
+    return now_ms >= hud_lock_end_ms(i);
 }
 
 bool SlotManager::popup_blocks(int i, int64_t now_ms)
@@ -1171,6 +1203,12 @@ bool SlotManager::popup_blocks(int i, int64_t now_ms)
             for (const SlotInfo &r : rows->second)
                 shown = shown || (r.content != 0 && r.content != spec.scene_id && r.map_status == 3 &&
                                   !hud_parked_card(i, r));
+    }
+    if (hud_lock_over(i, now_ms)) {
+        // Asked for again and still no row of ours: longer each time.
+        if (t.hud_revoked_ms < 0 && slot_status(kHudSlotId) > 0)
+            hud_missed(i, now_ms);
+        shown = true;
     }
     for (uint64_t slot : spec.yield_slots) {
         if (slot == 0x300 && offer)
@@ -3126,18 +3164,18 @@ void SlotManager::on_slots(const std::vector<SlotInfo> &slots, int64_t now_ms)
     }
     if (slot_status(kHudSlotId) == 0)
         for (size_t i = 0; i < t_.size(); i++)
-            if (specs_[i].slot == kHudSlotId)
+            if (specs_[i].slot == kHudSlotId) {
                 t_[i].hud_revoked = true;
+                // The first of them counts while our row has not been back.
+                if (t_[i].hud_revoked_ms < 0 && t_[i].requested && t_[i].status.state == TargetState::Shown)
+                    t_[i].hud_revoked_ms = now_ms;
+            }
     if (hud_was != 0 && slot_status(kHudSlotId) == 0)
-        for (size_t i = 0; i < t_.size(); i++) {
-            if (specs_[i].slot != kHudSlotId)
-                continue;
-            t_[i].hud_revoked_ms = now_ms;
-            if (t_[i].requested || t_[i].status.state != TargetState::Idle)
+        for (size_t i = 0; i < t_.size(); i++)
+            if (specs_[i].slot == kHudSlotId && (t_[i].requested || t_[i].status.state != TargetState::Idle))
                 log_info("target %s: slot 0x%llx disabled (status 0, was %d): revoked, hidden at once (target %s); %s",
                          specs_[i].name.c_str(), (unsigned long long)kHudSlotId, hud_was,
                          target_state_name(t_[i].status.state), rows_text(kHudSlotId).c_str());
-        }
     for (const auto &kv : away)
         away_[kv.first] = kv.second;
     for (const auto &kv : disabled)
@@ -3248,12 +3286,15 @@ void SlotManager::on_slots(const std::vector<SlotInfo> &slots, int64_t now_ms)
 
 void SlotManager::tick(int64_t now_ms)
 {
-    for (size_t i = 0; i < t_.size(); i++)
+    for (size_t i = 0; i < t_.size(); i++) {
         if (t_[i].hud_revoked && hud_slot_back((int)i)) {
             t_[i].hud_revoked = false;
             log_info("target %s: slot 0x%llx enabled with our row mapped: no longer revoked",
                      specs_[i].name.c_str(), (unsigned long long)kHudSlotId);
         }
+        if (!t_[i].hud_revoked || !t_[i].requested || t_[i].status.state != TargetState::Shown)
+            t_[i].hud_revoked_ms = -1;
+    }
     if (console_live_since && (console_live_since(now_ms) >= 0) != console_live_) {
         console_live_ = !console_live_;
         if (console_live_)
@@ -3617,6 +3658,8 @@ int64_t SlotManager::wake_in_ms(int64_t now_ms) const
                 at(t.hud_unnamed_ms + kHudConfirmMs);
             if (hud_lock_due((int)i, now_ms))
                 at(t.hud_revoked_ms + kHudLockMs);
+            if (hud_lock_waits((int)i))
+                at(hud_lock_end_ms((int)i));
             if (specs_[i].guarded_hud() && (slot_status(specs_[i].slot) != 2 ||
                 (t.hud_offer && !t.hud_confirmed) || (hud_over_pending((int)i) && !t.hud_over_granted))) {
                 if (!t.hud_refreshed)

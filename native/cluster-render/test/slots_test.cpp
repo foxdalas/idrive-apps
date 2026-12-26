@@ -6553,8 +6553,12 @@ static void hud_layout_lock_030()
     const uint64_t road = 0x01000210, popup = 0x01000600;
     // 0: unmapped by the lock; 1: 323 back without an unmap; 2: neither;
     // 3: a pop-up comes meanwhile; 4: a roadbook does; 5: the display does
-    // not keep the fetch; 6: not wanted meanwhile.
-    for (int n = 0; n < 7; ++n) {
+    // not keep the fetch; 6: not wanted meanwhile; 7: 323 and the bank
+    // enabled again, our row gone, no unmap reported; 8: the same, but the
+    // bank stays and our row still mapped behind 323 disabled; 9: 323
+    // enabled and disabled over and over between ticks; 10 to 12: stock
+    // content in the bank, 300 still disabled or, 12, enabled.
+    for (int n = 0; n < 13; ++n) {
         FakePort port;
         FakeScenes scenes;
         port.keeps = n != 5;
@@ -6596,6 +6600,60 @@ static void hud_layout_lock_030()
             m.on_other_foreground(road, now);
             run(10);
             ok("layout lock: a stock roadbook releases at once", !m.requested(0) && has(joined(), "release hud"));
+            continue;
+        }
+        if (n == 7 || n == 8) {
+            run(200);
+            bank(1);
+            if (n == 7)
+                m.on_slots({{0x323, 1, 0, 0, 0}}, now);
+            run(740);
+            ok("layout lock: no unmap, no row of ours: still hidden, a timer running", m.requested(0) && m.hud_hidden(0) &&
+               m.wake_in_ms(now) >= 0 && m.wake_in_ms(now) <= SlotManager::kHudConfirmMs);
+            joined();
+            run(40);
+            ok("layout lock: released after a second", !m.requested(0) && has(joined(), "release hud"));
+            if (n == 8)
+                continue;
+            run(2700);
+            ok("layout lock: asked for again", m.requested(0) && has(joined(), "request hud"));
+            m.on_shown(kPanelScene, now);
+            run(1900);
+            ok("layout lock: a grant's time for our row", m.requested(0) && m.hud_hidden(0));
+            run(200);
+            ok("layout lock: released when it does not come", !m.requested(0) && has(joined(), "release hud"));
+            run(4500);
+            ok("layout lock: and not asked for at once", !m.requested(0) && !has(joined(), "request hud"));
+            run(2500);
+            ok("layout lock: but later", m.requested(0));
+            m.on_shown(kPanelScene, now);
+            bank(0);
+            m.on_slots({{0x323, 2, kPanelScene, 0, 1}}, now);
+            run(20);
+            ok("layout lock: shown once our row is there", m.requested(0) && !m.hud_hidden(0));
+            continue;
+        }
+        if (n == 9) {
+            for (int j = 0; j < 27; ++j) {
+                m.on_slots({{0x323, 1, 0, 0, 0}}, now);
+                m.on_slots({{0x323, 0, kPanelScene, 0, 1}}, now);
+                run(10);
+            }
+            ok("layout lock: flapping: still waits", m.requested(0) && m.hud_hidden(0));
+            m.on_slots({{0x323, 1, 0, 0, 0}}, now);
+            m.on_slots({{0x323, 0, kPanelScene, 0, 1}}, now);
+            run(20);
+            ok("layout lock: flapping: from the first report on", !m.requested(0) && has(joined(), "release hud"));
+            continue;
+        }
+        if (n >= 10) {
+            if (n == 12)
+                m.on_slots({{0x300, 1}, {0x301, 1}}, now);
+            m.on_slots({{n == 10 ? 0x301u : 0x302u, 2, n == 10 ? road : 0x01000200, 0, 1}}, now);
+            if (n == 12)
+                m.on_slots({{0x323, 0, kPanelScene, 0, 1}}, now);
+            run(10);
+            ok("layout lock: stock content in the bank releases at once", !m.requested(0) && has(joined(), "release hud"));
             continue;
         }
         if (n == 6) {

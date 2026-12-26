@@ -560,7 +560,8 @@ public:
     static const int64_t kHudGrantMs = 2000, kHudConfirmMs = 1000;
     /* KOMBI disables 323 and unmaps our scene a moment later (25 to 51 ms on
      * 26 Dec 2026), the fetch kept: hidden, the target waits this long for it
-     * (hud_lock_due). */
+     * (hud_lock_due), and kHudConfirmMs at most for its own row or the unmap
+     * when nothing else sends it away (hud_lock_over). */
     static const int64_t kHudLockMs = 300;
     /* A navigation bank left disabled blocks no longer after this; also the
      * first wait after a grant that was not confirmed, doubled up to 16
@@ -932,7 +933,7 @@ private:
          * slot enabled with our row mapped again, so a 0 then 1 within one
          * drain of reports never shows a pixel in between. */
         bool hud_revoked = false;
-        int64_t hud_revoked_ms = -1;     /* the first report of it disabled */
+        int64_t hud_revoked_ms = -1;     /* first reported disabled under the shown scene */
         int64_t hud_over_ms = -1;        /* the attempt's first request; fetch retries keep it */
         bool hud_over_keep = false;      /* a fresh fetch retry belongs to the attempt */
         bool hud_over_declined = false;  /* hud_declined came from a refused attempt */
@@ -1101,7 +1102,10 @@ private:
     bool hud_over_fail(int i, int64_t now_ms);
     void hud_over_end(int i, const char *why, bool refused);
     bool popup_blocks(int i, int64_t now_ms);
+    bool hud_lock_waits(int i) const;
+    int64_t hud_lock_end_ms(int i) const;
     bool hud_lock_due(int i, int64_t now_ms) const;
+    bool hud_lock_over(int i, int64_t now_ms) const;
     /* A shown scene the display removed: evidence for the governor, a
      * share target's only logged. */
     void removal_evidence(int i, const std::string &why, int64_t ms);

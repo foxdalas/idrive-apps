@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.20
+
 When the standalone HUD's app stands still, its picture is hidden after
 2.5 s as before, but its layers and the HUD's slot are now kept until 5 s:
 the app's next word shows them again at once. On 26 Dec 2026 a stall just

@@ -23,6 +23,7 @@ picture and the speed row, over BMW's pop-up and the media list. On 26 Dec
 2026 such a pop-up kept the HUD for 58 s. It needs Cluster renderer 0.11.21;
 BMW's safety warnings always stay. Clear the setting to keep the pop-ups.
 
+## 0.6.16
 
 From a drive on 26 Dec 2026 with 0.6.15:
 

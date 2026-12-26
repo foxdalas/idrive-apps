@@ -21,7 +21,7 @@
 // another route. A map link's ID and a
 // coordinate are compared or measured here, never recorded.
 const NAV = 'de.bmw.infotainment.navigation.';
-const LINK = 0, PATH = 1, SHAPE = 2, SIDES = 3, POSITION = 4, EDGES = 5, CCP = 6, LANES = 7;
+const LINK = 0, PATH = 1, SHAPE = 2, SIDES = 3, POSITION = 4, EDGES = 5, CCP = 6, LANES = 7, POINTS = 8;
 const HEAD = ['source', 'which', 'offer', 'got', 'arrivals', 'route', 'match', 'speed'];
 const pairs = (names, a, b) => names.reduce((all, n) => all.concat(n + a, n + b), []);
 const FIVE = ['leftNext', 'left', 'ego', 'right', 'rightNext'];
@@ -58,7 +58,20 @@ const WHICH = [
     // environmentalmodel.Lanes: does the lane exist, its probability, and its
     // type, for the five round the car: mask and type as 1000 times the mask
     // plus the type, the probability of the lane in thousandths.
-    { name: 'lanes seen', fields: ['event', 'extended'].concat(pairs(FIVE, '', 'Odds')) }
+    { name: 'lanes seen', fields: ['event', 'extended'].concat(pairs(FIVE, '', 'Odds')) },
+    // Beside a map shape with points that measure() could not use (on the
+    // drives of 26 Dec 2026 all but one in every answer): why, of the first
+    // link's points (refusals()). length: that link's, as the path sent it.
+    // missing: points without a number to look at; odd: with something else
+    // in its place, oddType: what (1 string, 2 bigint, 3 other); refused and
+    // unsaid: coordinatesValid false, and neither true nor false; range:
+    // numbers no coordinate in degrees has, digits: the most before the point
+    // of these; zero: both 0; same: as the one before; first: the place of
+    // the first usable one. Then metres along the points, read in three other
+    // ways: unflagged, whatever coordinatesValid says; steps, each after the
+    // first a step from the one before; scaled, in parts of 2^32 a turn.
+    { name: 'map points', fields: ['points', 'length', 'missing', 'odd', 'oddType', 'refused', 'unsaid', 'range', 'digits', 'zero', 'same', 'first',
+        'unflagged', 'steps', 'scaled'] }
 ];
 const IFACE = { link: NAV + 'currentlinkinfo.CurrentLinkInfo', path: NAV + 'mapdata.MapData', position: NAV + 'foresight.LanePosition',
     ccp: NAV + 'externalize.adasng.CCP', lanes: 'de.bmw.environmentalmodel.Lanes', sides: 'de.bmw.environmentalmodel.DAADataServer',
@@ -103,6 +116,7 @@ function named(what, x) {
 const list = (x) => (Array.isArray(x) ? x : []);
 const obj = (x) => (x && typeof x === 'object' ? x : {});
 const cap = (n, most) => Math.min(most || CAP, n);
+const length = (l) => (Number.isFinite(l.length) && l.length >= 0 ? l.length : 0);
 // One number for a link, to tell it from the next: kept here only.
 const linkKey = (l) => {
     const t = obj(obj(l).tileDescriptor);
@@ -120,9 +134,11 @@ function attribute(map, id) {
 }
 // Length, turning and sharpest bend of a line of WGS84 points (degrees).
 const METRES = 111320, RAD = Math.PI / 180;
+const numbers = (p) => !!p && Number.isFinite(p.longitude) && Number.isFinite(p.latitude);
+const degrees = (p) => numbers(p) && Math.abs(p.latitude) <= 90 && Math.abs(p.longitude) <= 180;
+const usable = (p) => degrees(p) && p.coordinatesValid !== false;
 function measure(points) {
-    const at = points.filter((p) => p && p.coordinatesValid !== false && Number.isFinite(p.longitude) && Number.isFinite(p.latitude) &&
-        Math.abs(p.latitude) <= 90 && Math.abs(p.longitude) <= 180);
+    const at = points.filter(usable);
     let metres = 0, turn = 0, sharpest = 0, last = null;
     for (let i = 1; i < at.length; i++) {
         const dx = (at[i].longitude - at[i - 1].longitude) * METRES * Math.cos(at[i].latitude * RAD), dy = (at[i].latitude - at[i - 1].latitude) * METRES;
@@ -139,6 +155,39 @@ function measure(points) {
     }
     const signed = (x) => Math.max(-WIDE, Math.min(WIDE, Math.round(x))) + 0;
     return [cap(at.length), cap(Math.round(metres), WIDE), signed(turn * 10), signed(sharpest * 1e5)];
+}
+
+// Why measure() uses some of these points only: 'map points' without its
+// length. Counts and metres, of no point where it is.
+const PART = 360 / Math.pow(2, 32);
+function refusals(points) {
+    const none = (x) => x === undefined || x === null, both = (p, f) => f(p.longitude) || f(p.latitude);
+    const n = { missing: 0, odd: 0, refused: 0, unsaid: 0, range: 0, zero: 0, same: 0 };
+    let type = -1, digits = -1, last = null;
+    points.forEach((p) => {
+        const o = obj(p);
+        if (o.coordinatesValid === false) n.refused++;
+        else if (o.coordinatesValid !== true) n.unsaid++;
+        if (both(o, none)) n.missing++;
+        else if (!numbers(o)) {
+            const bad = Number.isFinite(o.longitude) ? o.latitude : o.longitude;
+            n.odd++;
+            if (type < 0) type = typeof bad === 'string' ? 1 : typeof bad === 'bigint' ? 2 : 3;
+        } else {
+            if (!degrees(o)) {
+                n.range++;
+                digits = Math.max(digits, Math.min(99, Math.floor(Math.log(Math.max(Math.abs(o.longitude), Math.abs(o.latitude))) / Math.LN10 + 1e-9) + 1));
+            }
+            if (o.longitude === 0 && o.latitude === 0) n.zero++;
+            if (last && last.longitude === o.longitude && last.latitude === o.latitude) n.same++;
+        }
+        last = numbers(o) ? o : null;
+    });
+    const all = points.filter(numbers), bare = (longitude, latitude) => ({ longitude, latitude }), metres = (line) => measure(line)[1];
+    let at = null;
+    const steps = all.map((p) => { at = at ? bare(at.longitude + p.longitude, at.latitude + p.latitude) : bare(p.longitude, p.latitude); return at; });
+    return [n.missing, n.odd, type, n.refused, n.unsaid, n.range, digits, n.zero, n.same, points.findIndex(usable),
+        metres(all.map((p) => bare(p.longitude, p.latitude))), metres(steps), metres(all.map((p) => bare(p.longitude * PART, p.latitude * PART)))];
 }
 
 // A record of one source: at once when it says something new, though not
@@ -219,7 +268,7 @@ class MapRoad {
         this.offers = offers;
         this.subscription = subscription;
         this.parts = WHICH.map((_, i) => new Part(i, now));
-        [offers.link, offers.path, offers.path, offers.sides, offers.position, offers.position, offers.ccp, offers.lanes]
+        [offers.link, offers.path, offers.path, offers.sides, offers.position, offers.position, offers.ccp, offers.lanes, offers.path]
             .forEach((offer, i) => { this.parts[i].offer = offer; });
         this.matched = -1;
         this.turn = this.lane = 0;
@@ -228,6 +277,7 @@ class MapRoad {
             [CCP, () => { this.ccp = { n: [0, 0, 0, 0, 0], v: [-1, -1, -1, -1, -1, -1] }; }]];
         sums.forEach(([i, clear]) => { clear(); this.parts[i].forget = clear; });
         this.shapes = [];
+        this.points = [];        // what some shapes' points were like
         this.asking = this.answered = false;
         this.asked = null;
         this.askAt = -Infinity;
@@ -258,7 +308,6 @@ class MapRoad {
         const main = list(v.mainPathLinks).filter((l) => l && typeof l === 'object'), first = main.length ? linkKey(main[0].linkDescriptor) : null;
         if (m.first !== null && first !== null && first !== m.first) m.links++;
         if (first !== null) m.first = first;
-        const length = (l) => (Number.isFinite(l.length) && l.length >= 0 ? l.length : 0);
         p.set([cap(main.length), cap(list(v.sidePathLinks).length), main.length ? cap(Math.round(length(main[0])), 999999) : -1,
             cap(Math.round(main.reduce((n, l) => n + length(l), 0)), 999999), main.length ? cap(list(main[0].nextLinks).length) : -1, cap(m.links)],
         (main.length > 0) + '/' + m.links);
@@ -300,7 +349,11 @@ class MapRoad {
         const line = points(own.find((v) => points(v).length) || {}), any = own[0] || values[0];
         const kind = any ? KINDS.findIndex((k) => any[k] !== undefined) : -1, all = values.reduce((n, v) => n + points(v).length, 0);
         this.fails = error ? this.fails + 1 : 0;
-        const shape = measure(line.slice(0, 500));
+        const some = line.slice(0, 500), shape = measure(some);
+        if (shape[0] < some.length) {
+            this.points.push({ arrivals: 1, route, match, values: [some.length, cap(Math.round(length(asked[0])), 999999)].concat(refusals(some)) });
+            if (this.points.length > 4) this.points.shift();
+        }
         if (shape[0] > 1) this.answered = true;
         this.wait = error || shape[0] < 2 || took > SLOW_MS ? FAIL_MS : ASK_MS;
         this.shapes.push({ arrivals: reply ? 1 : 0, route, match, values: [error, cap(Math.round(took)), asked.length, cap((answers || []).length), cap(values.length), kind, cap(all)]
@@ -365,7 +418,7 @@ class MapRoad {
     }
     // The binding's word on one source: [offer, got].
     _state(which) {
-        const key = ['link', 'path', 'path', 'sides', 'position', 'position', 'ccp', 'lanes'][which], iface = IFACE[key], events = [].concat(EVENT[key]);
+        const key = ['link', 'path', 'path', 'sides', 'position', 'position', 'ccp', 'lanes', 'path'][which], iface = IFACE[key], events = [].concat(EVENT[key]);
         const all = events.map((e) => this.subscription(this.o.subs(), iface, [e])), p = this.parts[which];
         const sub = p.dropped ? 6 : all.includes(5) ? 5 : all.includes(0) ? 0 : all.includes(2) ? 2 : 1;
         const s = list(this.o.subs()).filter((x) => x && x.iface === iface).pop();
@@ -377,9 +430,9 @@ class MapRoad {
         this._ask(now);
         const speed = this.o.speed ? this.o.speed() : null, route = this._route();
         for (let n = 0; n < this.parts.length; n++) {
-            const which = (this.turn + n) % this.parts.length, p = this.parts[which], state = this._state(which), shape = which === SHAPE;
-            if (shape ? !this.shapes.length : !state[0] && !p.arrivals && !p.over.length) continue;
-            const w = shape ? this.shapes[0] : p.next(route, this.matched), key = [state.join(), w.route, w.match, w.key].join('/');
+            const which = (this.turn + n) % this.parts.length, p = this.parts[which], state = this._state(which), shape = which === SHAPE ? this.shapes : which === POINTS ? this.points : null;
+            if (shape ? !shape.length : !state[0] && !p.arrivals && !p.over.length) continue;
+            const w = shape ? shape[0] : p.next(route, this.matched), key = [state.join(), w.route, w.match, w.key].join('/');
             // The lines only beside a message that had some; the lanes' own
             // record says what is offered.
             if (which === EDGES && !(w.values && w.values[0] > 0)) { p.took(); continue; }
@@ -388,7 +441,7 @@ class MapRoad {
             const own = w.values && which === POSITION ? w.values.concat(this._lane(w.lanes)) : w.values;
             const row = [9, 11, which].concat(state, cap(w.arrivals), w.route, w.match,
                 typeof speed === 'number' && Number.isFinite(speed) && speed >= 0 ? cap(Math.round(speed * 100)) : -1, own || WHICH[which].fields.map(() => -1));
-            if (shape) this.shapes.shift();
+            if (shape) shape.shift();
             else { p.took(); p.sent = key; p.sentAt = now; }
             return row.join(',');
         }
@@ -396,4 +449,4 @@ class MapRoad {
     }
     close() { this.closed = true; this.epoch++; }
 }
-module.exports = { MapRoad, WHICH, HEAD, IFACE, EVENT, METHOD, KINDS, measure, attribute, RATE, ASK_MS, FAIL_MS, CALL_MS, FAILS };
+module.exports = { MapRoad, WHICH, HEAD, IFACE, EVENT, METHOD, KINDS, measure, refusals, attribute, RATE, ASK_MS, FAIL_MS, CALL_MS, FAILS };

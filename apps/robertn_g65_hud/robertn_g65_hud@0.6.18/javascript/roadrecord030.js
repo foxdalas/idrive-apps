@@ -41,7 +41,7 @@
 //     with source 11, what the map and the camera say of the road and its
 //     lanes with a route and without (maproad030.js); with source 12, that
 //     the app's log file is in trouble
-// 13: source 12 of type 9, where 5 in its source 10. 12: three more of source 10. 11: source 11 of type 9. 10: the last of source 9, two more of source 10.
+// 14: which 8 of source 11. 13: source 12 of type 9, where 5 in its source 10. 12: three more of source 10. 11: source 11 of type 9. 10: the last of source 9, two more of source 10.
 // 9: sources 9 and 10 of type 9. 8: source 8 of type 9.
 // 7: sources 6 and 7 of type 9.
 // 6: sources 4 and 5 of type 9.
@@ -52,7 +52,7 @@
 const { typeCode } = require('./lines030');
 const { stalls } = require('./stall030');
 const { MapRoad, WHICH, HEAD } = require('./maproad030');
-const VERSION = 13;
+const VERSION = 14;
 const GEO_MS = 150, GEO_FIELDS = 24, GEO_BYTES = 128;
 // A left and a right sample this close together are one cycle's (the
 // source sends about every 59 ms); one pair is recorded every PAIR_MS,

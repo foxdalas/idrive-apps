@@ -6,13 +6,13 @@ Check the settings and display with the vehicle parked.
 
 | What to install | Components from this branch |
 | --- | --- |
-| Windshield directions | G65 HUD 0.6.17 and Cluster renderer 0.11.22 |
+| Windshield directions | G65 HUD 0.6.18 and Cluster renderer 0.11.22 |
 | Cluster card and ETA | Maps on cluster (card preview) 0.11.12, waze-on-cluster 0.21.2 and Cluster renderer 0.11.22 |
 | Both | All four components with one shared renderer |
 
 ## Cluster renderer 0.11.22
 
-If you have G65 HUD 0.6.17, update only Cluster renderer.
+Cluster renderer remains at 0.11.22.
 With **Show over BMW HUD content** enabled, the renderer asks KOMBI
 to dismiss BMW's HUD pop-up (0x01000600) as soon as it appears
 over the app's picture. The pop-up may still flash. Its message will
@@ -64,7 +64,13 @@ in front. The app does not replace BMW warning graphics.
 If KOMBI disables the HUD slot, the renderer hides the layer immediately.
 It waits for an enabled slot with its own scene mapped before resuming.
 
-## G65 HUD 0.6.17
+## G65 HUD 0.6.18
+
+This update changes optional road recording only. Version 14 counts
+missing, invalid and out-of-range map points without logging their
+coordinates. It reports three distance estimates in metres. To compare
+them with the first link, divide its raw length by 100, as NavController
+does. These estimates are diagnostic only. Tested on computers only.
 
 Lanes now open and close from ahead. At a red light the HUD estimates
 a stop line 10 m before the light detected by the camera. Its position
@@ -87,7 +93,7 @@ even with road recording off. Tested offline only.
 
 With **Record road data in logs** enabled, the HUD checks which map and
 camera data the car provides with and without route guidance. Recorder
-version 13 logs road type, path shape summaries and lane information
+version 14 logs road type, path shape summaries and lane information
 when available. These checks are read-only and do not change the display.
 Availability on this car still needs testing. Keep the logs private.
 
@@ -215,7 +221,7 @@ With BMW camera alerts enabled, version 11 also records counts of nearby
 navigation events when BMW content appears. Use the journal for replay.
 The renderer no longer writes road samples to its rotating log file.
 
-Only G65 HUD 0.6.17 and Cluster renderer 0.11.22
+Only G65 HUD 0.6.18 and Cluster renderer 0.11.22
 are needed for recording. Switch recording off after the trip.
 The setting persists. The diagnostic journal can include relative
 positions, relative speed, selected ACC gap, anonymous track numbers,
@@ -242,4 +248,4 @@ See the [offline replay tool](https://github.com/foxdalas/idrive-apps/tree/card-
 
 ## Corresponding source
 
-[G65 HUD source](https://github.com/foxdalas/idrive-apps/tree/a91953e65cfe72a18cf07ee914315dd498ae1ea2) and [Cluster renderer source](https://github.com/foxdalas/idrive-apps/tree/19a8db227a53352d77bb787ddec161058fa750a3) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud` or `node release/release.js build cluster-render` at the respective commit with the project build dependencies. Build the [Maps app and service](https://github.com/foxdalas/idrive-apps/tree/9a8c1e5cbaeef05338dc68b18b2a4d044dbffe32) together with `node release/release.js build waze-on-cluster robertn_waze_cluster`. The Store tree unpacks the artifacts and points the native component manifest at the prebuilt files. See LICENSE and bundled third-party notices.
+[G65 HUD source](https://github.com/foxdalas/idrive-apps/tree/d3c309b22d712f9acfc2e018d17ba02ac7131ea8) and [Cluster renderer source](https://github.com/foxdalas/idrive-apps/tree/19a8db227a53352d77bb787ddec161058fa750a3) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud` or `node release/release.js build cluster-render` at the respective commit with the project build dependencies. Build the [Maps app and service](https://github.com/foxdalas/idrive-apps/tree/9a8c1e5cbaeef05338dc68b18b2a4d044dbffe32) together with `node release/release.js build waze-on-cluster robertn_waze_cluster`. The Store tree unpacks the artifacts and points the native component manifest at the prebuilt files. See LICENSE and bundled third-party notices.

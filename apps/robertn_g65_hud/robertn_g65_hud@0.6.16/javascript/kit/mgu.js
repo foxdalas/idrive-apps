@@ -43,6 +43,7 @@ function fileLog(level, msg) { fileLogs.write(new Date().toISOString() + ' ' + l
 const log = {};
 const { valid } = require('../hud_log');
 log.unwritten = () => fileLogs.unwritten();
+log.trouble = () => fileLogs.trouble();
 // Never record a raw string from the navigation provider as a HUD event.
 // The ordinary log is private and can include unrelated SDK messages.
 log.event = (event) => {

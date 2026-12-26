@@ -147,6 +147,7 @@ class Projection {
         this.sources.shown = () => { const p = this.programme, t = p.state === 'turn' ? p.turn : null;
             return { turn: t, metres: t ? Nav.metres(t) : null, calculating: !!p.calculating, recalc: !!p.recalc }; };
         this.sources.load = (now) => (this.load ? this.load.take(now) : null);
+        this.sources.logTrouble = () => (this.log.trouble ? this.log.trouble() : null);
         this.sources.route = () => (this.directions && this.directions.route ? this.directions.route() : -1);
         this.adas = new Adas030(ctx, () => Nav.mono());
         // Phone calls for the call card. Its own changes tick like the
@@ -499,9 +500,11 @@ class Projection {
             const same = (h) => !!h && p.state === 'turn' && h.epoch === p.turn.routeEpoch &&
                 h.source === p.turn.src && h.phone === p.turn.projected &&
                 h.id === turnId(p.turn) && h.lanes === this._laneKey(p.turn);
+            let next = false;
             if (this.held && (now - this.held.at >= HOLD_MS || !(SOFT.includes(p.state) || same(this.held)))) {
                 // Expired, or something other than this route's step.
                 this.held = null;
+                next = p.state === 'turn' && this._nextStep();
                 if (p.state === old.state) this._release();
             }
             if (p.state !== old.state) {
@@ -518,7 +521,7 @@ class Projection {
                 } else if (this.held) {
                     // SOLO and COMPANION context rectangles differ.
                     this._remove('context');
-                } else this._clear();
+                } else if (!next) this._clear();
             }
             // A whole RGBA texture routinely fills Node's write buffer.
             // Check the lease BEFORE a frame write, even on continuous data.
@@ -942,6 +945,20 @@ class Projection {
         this.overlay.clear();
         this._lanesEvent();
         this.panels = this.lane = null;
+    }
+    // Another step ends the gap: everything of the old one goes but the turn
+    // image that holds the slot. It is empty under the overlays, so no old
+    // pixel can come back with it. Dropped with the rest, it gave 0x323 back
+    // to BMW's roadbook for 2.6 s (26 Dec 2026, 19:03:20). False: images of
+    // the turn itself, which must go.
+    _nextStep() {
+        const turn = this.pictures.get('turn');
+        if (!turn || turn.key !== 'overlay' || !this.overlay.able) return false;
+        for (const name of Array.from(this.pictures.keys())) if (name !== 'turn') this._remove(name);
+        this.overlay.endTurn();
+        this._lanesEvent();
+        this.panels = this.lane = null;
+        return true;
     }
     _hide() {
         // A lapsed step is never shown: transparent, still holding 323.

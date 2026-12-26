@@ -147,4 +147,4 @@ function render(art, m) {
     return out;
 }
 
-module.exports = { model, key, parts, place, render, W, H, RECT, EXAMPLE_CALL };
+module.exports = { model, key, parts, place, render, W, H, RECT, EXAMPLE_CALL, PARTS: ORDER.length };

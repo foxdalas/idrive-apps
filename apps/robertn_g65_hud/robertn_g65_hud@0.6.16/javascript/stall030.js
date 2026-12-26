@@ -7,7 +7,7 @@
 const STALL_MS = 1000, BEAT_MS = 250, KEPT = 4;
 // The steps timed. 0: none of them (a native callback, the garbage
 // collector, or the process did not get to run).
-const TICK = 1, NATIVE = 2, SCENE = 3, SIGNAL = 4;
+const TICK = 1, NATIVE = 2, SCENE = 3, SIGNAL = 4, PAGE = 5;
 // The main thread's ms on a processor and ms ready to run without one (the
 // process's schedstat is its first thread's), and the process's major page
 // faults (read from swap or a file, its code too): what a stop in no timed step was spent on.
@@ -87,4 +87,4 @@ class Stalls {
         return next > this.no ? null : { no: next, row: this.rows[next - first] };
     }
 }
-module.exports = { Stalls, stalls: new Stalls(), STALL_MS, BEAT_MS, TICK, NATIVE, SCENE, SIGNAL };
+module.exports = { Stalls, stalls: new Stalls(), STALL_MS, BEAT_MS, TICK, NATIVE, SCENE, SIGNAL, PAGE };

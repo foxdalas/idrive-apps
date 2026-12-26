@@ -14,7 +14,6 @@
 // the head-up display is four parts, each drawn and sent only when its
 // content is new to the pixmap it goes to (preview.js).
 const fs = require('fs');
-const zlib = require('zlib');
 const EventEmitter = require('events');
 const P = require('./protocol');
 const { RenderConnection, SOCKET } = require('./client');
@@ -25,6 +24,7 @@ const Faces = require('./faces');
 const View = require('./view');
 const Art = require('./art');
 const Preview = require('./preview');
+const { stalls, PAGE } = require('../stall030');
 
 const PIX = { BG: View.ID.BG, GLOW: View.ID.GLOW, PREVIEW: [20, 21] };
 const BG_SIZE = { w: 480, h: 158 }, GLOW_SIZE = 128;
@@ -96,6 +96,7 @@ class SettingsPage extends EventEmitter {
         // have: per pixmap, the key of each part of the picture it holds (null: never written).
         this.previewState = { key: null, slot: -1, at: 0, live: false, off: false, note: '', have: [null, null] };
         this.animReady = false;     // the faces and values load on the first showing
+        this.building = null;       // the showing whose steps still run (_show)
         this.settings.onChange((key) => this._settingChanged(key));
     }
 
@@ -177,8 +178,9 @@ class SettingsPage extends EventEmitter {
         else if (this.granted) return this._unoffered(c, 'the renderer moved us to mode ' + s.mode + ' layout ' + s.layout);
         else return;
         // Only a state that comes while our page is shown counts: one from
-        // before (the list in front, a hidden page) is stale.
-        if (!this.shown) return;
+        // before (the list in front, a hidden page, one not made yet: SHOW
+        // goes out after its last step) is stale.
+        if (!this.shown || this.building) return;
         // Only an on-screen report confirms a showing: the answer to an
         // earlier hide (onScreen 0) must not stop the new confirm timer.
         // On screen but covered (onScreen 1, front 0) is a confirmation.
@@ -222,7 +224,7 @@ class SettingsPage extends EventEmitter {
     // Forget the connection; a shown page falls back.
     _drop(fallback) {
         const c = this.conn;
-        this.conn = null;
+        this.conn = this.building = null;
         this._clear('grant');
         this._stopTimers();
         this.granted = this.uploaded = this.inflight = this.grabbed = this.front = this.confirmed = false;
@@ -249,14 +251,35 @@ class SettingsPage extends EventEmitter {
     }
 
     // -------- showing --------
+    // The first showing makes its glyphs and pictures: 240 ms of processor
+    // time on a computer, a second or more on the head unit, and the app's one
+    // thread also says that the HUD is alive. So each step gives way to
+    // whatever waits; the page is shown after the last.
     _show() {
         const c = this.conn;
         if (!c || !this.granted) throw new Error('not granted');
-        if (!this.animReady) this._initAnim();
-        this._upload(c);
+        const token = this.building = {}, first = !this.uploaded;
+        const steps = [() => { if (!this.animReady) this._initAnim(); }];
+        if (first) steps.push(() => Faces.load(), () => this._uploadType(c), () => this._uploadPictures(c));
+        for (let i = 0; i < Preview.PARTS; ++i) steps.push(() => this._warmPreview(i));
+        steps.push(() => { this.building = null; this._present(c); });
+        const next = () => setImmediate(() => {
+            if (this.building !== token) return;
+            try { stalls.run(PAGE, steps.shift()); } catch (e) { return this._fallback('show: ' + (e && e.message || e)); }
+            if (steps.length) next();
+        });
+        next();
+    }
+    // One part of the preview drawn ahead; _updatePreview finds it kept.
+    _warmPreview(i) {
+        try { Preview.parts(this.makeArt(), Preview.model((k) => this.settings.get(k), this.hud(), this.demoCall))[i].pixels(); }
+        catch (e) { /* _updatePreview says it */ }
+    }
+    _present(c) {
         this._updatePreview(true);
         this.dirty = true;
-        this.front = this.confirmed = false;
+        if (this.grabbed) c.send(P.encode.grab(false));
+        this.grabbed = this.front = this.confirmed = false;
         this.ccu = null;
         c.send(P.encode.show(true));
         this.showAt = this.clock();
@@ -274,6 +297,7 @@ class SettingsPage extends EventEmitter {
         this._kick();
     }
     _hide() {
+        this.building = null;
         this._stopTimers();
         this._cancelPress();
         if (this.conn && this.granted) {
@@ -299,13 +323,15 @@ class SettingsPage extends EventEmitter {
         if (!c || !this.shown) return;
         if (this.clock() - c.lastSent >= KEEPALIVE_MS - 100) c.send(P.encode.grab(this.grabbed, 0));
     }
-    _upload(c) {
-        if (this.uploaded) return;
+    // As it is: packing its 1.2 MB for a socket of the same unit cost 40 times
+    // the copy.
+    _uploadType(c) {
         const { atlas } = Faces.load();
-        if (this.info.caps & P.CAP.PACKED) c.send(P.encode.atlasZ(View.ID.ATLAS, atlas.w, atlas.h, zlib.deflateSync(Buffer.from(atlas.alpha.buffer, atlas.alpha.byteOffset, atlas.alpha.length), { level: 6 })));
-        else c.send(P.encode.atlas(View.ID.ATLAS, atlas.w, atlas.h, atlas.alpha));
+        c.send(P.encode.atlas(View.ID.ATLAS, atlas.w, atlas.h, atlas.alpha));
         c.send(P.encode.ramp(View.ID.RAMP_FOCUS, [0x0088ff57, 0x0088ff26, 0x0088ff0d]));
         c.send(P.encode.ramp(View.ID.RAMP_NAV, [0x0088ff3d, 0x0088ff12]));
+    }
+    _uploadPictures(c) {
         c.send(P.encode.pixmap(PIX.BG, BG_SIZE.w, BG_SIZE.h, P.PIX.OPAQUE, true));
         c.send(P.encode.pixels(PIX.BG, 0, 0, BG_SIZE.w, BG_SIZE.h, Art.backdrop(BG_SIZE.w, BG_SIZE.h)));
         c.send(P.encode.pixmap(PIX.GLOW, GLOW_SIZE, GLOW_SIZE, P.PIX.PREMUL, true));
@@ -317,7 +343,7 @@ class SettingsPage extends EventEmitter {
     // -------- frames --------
     _invalidate() { this.dirty = true; this._kick(); }
     _kick() {
-        if (!this.shown || !this.conn || !this.granted || this.inflight || this.conn.congested) return;
+        if (!this.shown || this.building || !this.conn || !this.granted || this.inflight || this.conn.congested) return;
         if (!this.dirty && this.settled) return;
         this._frame();
     }
@@ -355,7 +381,7 @@ class SettingsPage extends EventEmitter {
 
     // -------- preview --------
     _updatePreview(force) {
-        if (!this.shown || !this.conn || !this.uploaded) return;
+        if (!this.shown || this.building || !this.conn || !this.uploaded) return;
         const now = this.clock(), ps = this.previewState;
         if (!force && now - ps.at < PREVIEW_MIN_MS) return;
         const get = (k) => this.settings.get(k);

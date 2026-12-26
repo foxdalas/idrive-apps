@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## 0.6.16
+
+From a drive on 26 Dec 2026 with 0.6.15:
+
+- A new turn right after a short gap in the guidance no longer costs the
+  HUD. The slot was given back to BMW's own display then, and the picture
+  was gone for 2.6 s.
+- Opening the settings page no longer holds up the HUD in one go. Its
+  first opening is made in short steps, the longest 48 ms instead of 172
+  on a computer. It is the likeliest cause of a stall of 2.4 s, not a
+  proven one.
+- The log goes on when a write to the flash never ends. Such a write
+  probably ended the log of that drive after a minute and a half.
+- With **Record road data in logs** on, a stall also names the settings
+  page, and trouble with the log file is recorded.
+
+Not yet tried on a car.
+
 ## 0.6.15
 
 For finding the last stops of the app: with **Record road data in logs**

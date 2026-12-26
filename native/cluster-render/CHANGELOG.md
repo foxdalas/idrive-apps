@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+When the instrument cluster changes its layout it takes the HUD slot away
+for about 0.7 s. The standalone HUD's scene is now kept through that and
+back after about 0.8 s. On 26 Dec 2026 it was released instead 16 times
+out of 20, and fetching it again made that 1.8 s, five times in a row at
+17:40. A BMW pop-up or a stock instruction still takes the HUD at once.
+With a turn handed over from the stock guidance nothing changes yet.
+
+From the same drive: 0.11.18's shorter packing made no difference that can
+be measured on a phone's map (161 ms of processor time a second at 1930
+KB/s; 154 before).
+
+Not yet tried on a car.
+
 ## 0.11.18
 
 Less work for the same picture, on a head unit short of CPU:

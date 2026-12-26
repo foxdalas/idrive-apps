@@ -1082,6 +1082,20 @@ void SlotManager::hud_missed(int i, int64_t now_ms)
              (long long)((t.hud_retry_ms - now_ms) / 1000));
 }
 
+/* KOMBI has just disabled 323 under our shown scene, as it does for 0.7 s
+ * when it changes its layout, and is about to unmap it. The bank's 300, which
+ * our own scene had disabled, is reported enabled only after that: until then
+ * it is no pop-up. Released for it, the scene is fetched anew and is back
+ * after 1.8 s; unmapped by the lock it is kept and back after 0.8 s (26 Dec
+ * 2026: 16 of 20 went the long way). Hidden all the while (hud_revoked). */
+bool SlotManager::hud_lock_due(int i, int64_t now_ms) const
+{
+    const Target &t = t_[i];
+    return specs_[i].guarded_hud() && t.requested && t.status.state == TargetState::Shown && !t.hud_offer &&
+           !hud_over_pending(i) && !slot_status(kHudSlotId) && hud_slot_revoked(i) && t.hud_revoked_ms >= 0 &&
+           now_ms - t.hud_revoked_ms < kHudLockMs;
+}
+
 bool SlotManager::popup_blocks(int i, int64_t now_ms)
 {
     Target &t = t_[i];
@@ -1169,7 +1183,8 @@ bool SlotManager::popup_blocks(int i, int64_t now_ms)
         // An already shown High3 scene can itself disable the empty bank.
         if (guarded && slot_status(slot) != 1 && !(slot == 0x300 && hud_owns_navigation(i, now_ms)) &&
             !(slot == 0x300 && t.hud_bank_try && !slot_status(slot) &&
-              (!t.requested || t.status.state != TargetState::Shown || now_ms - t.shown_ms < kHudConfirmMs)))
+              (!t.requested || t.status.state != TargetState::Shown || now_ms - t.shown_ms < kHudConfirmMs)) &&
+            !(slot == 0x300 && !slot_status(slot) && hud_lock_due(i, now_ms)))
             shown = true;
         auto rows = slots_.find(slot);
         if (rows == slots_.end())
@@ -3114,11 +3129,15 @@ void SlotManager::on_slots(const std::vector<SlotInfo> &slots, int64_t now_ms)
             if (specs_[i].slot == kHudSlotId)
                 t_[i].hud_revoked = true;
     if (hud_was != 0 && slot_status(kHudSlotId) == 0)
-        for (size_t i = 0; i < t_.size(); i++)
-            if (specs_[i].slot == kHudSlotId && (t_[i].requested || t_[i].status.state != TargetState::Idle))
+        for (size_t i = 0; i < t_.size(); i++) {
+            if (specs_[i].slot != kHudSlotId)
+                continue;
+            t_[i].hud_revoked_ms = now_ms;
+            if (t_[i].requested || t_[i].status.state != TargetState::Idle)
                 log_info("target %s: slot 0x%llx disabled (status 0, was %d): revoked, hidden at once (target %s); %s",
                          specs_[i].name.c_str(), (unsigned long long)kHudSlotId, hud_was,
                          target_state_name(t_[i].status.state), rows_text(kHudSlotId).c_str());
+        }
     for (const auto &kv : away)
         away_[kv.first] = kv.second;
     for (const auto &kv : disabled)
@@ -3596,6 +3615,8 @@ int64_t SlotManager::wake_in_ms(int64_t now_ms) const
         case TargetState::Shown:
             if (t.hud_unnamed_ms >= 0 && !t.hud_unnamed)
                 at(t.hud_unnamed_ms + kHudConfirmMs);
+            if (hud_lock_due((int)i, now_ms))
+                at(t.hud_revoked_ms + kHudLockMs);
             if (specs_[i].guarded_hud() && (slot_status(specs_[i].slot) != 2 ||
                 (t.hud_offer && !t.hud_confirmed) || (hud_over_pending((int)i) && !t.hud_over_granted))) {
                 if (!t.hud_refreshed)

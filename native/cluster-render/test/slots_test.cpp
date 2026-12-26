@@ -6544,6 +6544,102 @@ static void hud_slot_disabled()
     }
 }
 
+// 26 Dec 2026, 17:38:08 to 17:49:54: KOMBI changes its layout. 323 is
+// reported disabled, 300 (which our scene had disabled) only a moment later,
+// and our scene is unmapped 25 to 51 ms after that report, with ticks in
+// between. 1.8 s dark when it was released, 0.8 s when kept.
+static void hud_layout_lock_030()
+{
+    const uint64_t road = 0x01000210, popup = 0x01000600;
+    // 0: unmapped by the lock; 1: 323 back without an unmap; 2: neither;
+    // 3: a pop-up comes meanwhile; 4: a roadbook does; 5: the display does
+    // not keep the fetch; 6: not wanted meanwhile.
+    for (int n = 0; n < 7; ++n) {
+        FakePort port;
+        FakeScenes scenes;
+        port.keeps = n != 5;
+        SlotManager m{&port, &scenes};
+        TargetSpec hud;
+        hud.name = "hud"; hud.slot = 0x323; hud.scene_id = kPanelScene;
+        hud.width = 800; hud.height = 480;
+        hud.yield_slots = {0x300, 0x321, 0x322};
+        m.add(hud);
+        int64_t now = 100000;
+        const auto run = [&](int ms) { for (int d = 0; d < ms; d += 10) m.tick(now += 10); };
+        calls.clear();
+        const auto bank = [&](uint32_t status) {
+            m.on_slots({{0x300, status}, {0x301, status}, {0x302, status}}, now);
+        };
+        bank(1);
+        m.on_slots({{0x321, 1}, {0x322, 1}, {0x323, 1}}, now);
+        m.want(0, true, false, false, true);
+        run(2500);
+        m.on_shown(kPanelScene, now);
+        bank(0);
+        m.on_slots({{0x323, 2, kPanelScene, 0, 1}}, now);
+        run(3000);
+        ok("layout lock: shown before", m.requested(0) && !m.hud_hidden(0) && m.status(0).state == TargetState::Shown);
+        joined();
+        m.on_slots({{0x323, 0, kPanelScene, 0, 1}}, now);
+        ok("layout lock: hidden at once", m.hud_hidden(0));
+        run(20);
+        const std::string sent = joined();
+        ok("layout lock: still asked for, nothing sent, a timer running", m.requested(0) && m.hud_hidden(0) &&
+           sent.find("hud") == std::string::npos && m.wake_in_ms(now) >= 0 && m.wake_in_ms(now) <= SlotManager::kHudLockMs);
+        if (n == 3) {
+            m.on_slots({{0x321, 2, popup, 0, 1}}, now);
+            run(10);
+            ok("layout lock: a pop-up releases at once", !m.requested(0) && has(joined(), "release hud"));
+            continue;
+        }
+        if (n == 4) {
+            m.on_other_foreground(road, now);
+            run(10);
+            ok("layout lock: a stock roadbook releases at once", !m.requested(0) && has(joined(), "release hud"));
+            continue;
+        }
+        if (n == 6) {
+            m.want(0, false, false);
+            run(10);
+            ok("layout lock: hidden when not wanted any more", m.hud_hidden(0) || !m.requested(0));
+            continue;
+        }
+        if (n == 2) {
+            run(260);
+            ok("layout lock: waits less than 0.3 s", m.requested(0) && m.hud_hidden(0));
+            run(40);
+            ok("layout lock: then released as before", !m.requested(0) && has(joined(), "release hud"));
+            continue;
+        }
+        bank(1);
+        if (n == 1) {
+            m.on_slots({{0x323, 2, kPanelScene, 0, 1}}, now);
+            bank(0);
+            run(10);
+            ok("layout lock: back without an unmap: shown again", m.requested(0) && !m.hud_hidden(0) && joined().empty());
+            continue;
+        }
+        m.on_lost(kPanelScene, "unmapped", now);
+        m.on_slots({{0x323, 0, kPanelScene, 0, 0}}, now);
+        run(650);
+        const std::string locked = joined();
+        ok("layout lock: hidden while locked", m.hud_hidden(0));
+        if (n == 5) {
+            ok("layout lock: a fetch not kept is asked for anew", !has(locked, "remap hud"));
+            continue;
+        }
+        ok("layout lock: kept fetched", has(locked, "keep hud") && !has(locked, "release hud") && !has(locked, "remap hud"));
+        m.on_slots({{0x323, 1, kPanelScene, 0, 0}}, now);
+        run(20);
+        ok("layout lock: mapped again as soon as 323 is back", has(joined(), "remap hud") && m.hud_hidden(0));
+        m.on_shown(kPanelScene, now);
+        bank(0);
+        m.on_slots({{0x323, 2, kPanelScene, 0, 1}}, now);
+        run(20);
+        ok("layout lock: shown again", m.requested(0) && !m.hud_hidden(0) && m.status(0).state == TargetState::Shown);
+    }
+}
+
 // 030 after a shared pop-up. The compact navigation layout can be the
 // surviving foreground, or briefly coexist with an older 210 callback.
 static void hud_compact_030()
@@ -7184,6 +7280,7 @@ int main()
     hud_over_switch_off();
     hud_over_warning_content();
     hud_after_popup_030();
+    hud_layout_lock_030();
     hud_compact_030();
     {
         FakePort port;

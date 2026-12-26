@@ -77,7 +77,9 @@ class Scene3D {
         this.wlink = new camstate.Linked(wt);
         const { Rabbits } = require('./rabbits');
         this.rabbits = new Rabbits(this);
-        this.elements = [this.lateral, this.ribbon, this.carpet, this.rabbits, this.icon];
+        const { StopLine } = require('./stopline');
+        this.stopLine = new StopLine(this);
+        this.elements = [this.lateral, this.ribbon, this.carpet, this.rabbits, this.stopLine, this.icon];
     }
     // A scene texture as a renderer asset, once per connection.
     texture(name) {

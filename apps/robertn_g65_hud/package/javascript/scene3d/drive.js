@@ -426,6 +426,7 @@ class Drive3D {
     // newest lines the camera saw, geometry030.js lines(), or null),
     // generic (no road from BMW on a route: show the generic one),
     // turning (turning030.js view(): yaw rate and steering angle, or null),
+    // stop (metres to the stop line of a red light, lights030.js, or null),
     // cut (a BMW warning: the road goes at once, with no fade),
     // icon (the ego icon shows with no road too, as the G65's does; false:
     // the scene goes once its road has faded),
@@ -702,6 +703,8 @@ class Drive3D {
             emergency: v && v.emergency || 'NONE', laneChange: change, alg, arrow: arrowOf(change, alg, v) };
         const cueKey = JSON.stringify([who, !!(r && r.acc), kd0, r ? r.assist : null, latIn, mask]);
         const fresh = stamp !== this.sample || (this.type === 'DYNAMIC') !== this.sampleDyn;
+        // A red light's stop line, on a road that is drawn.
+        const stop = sc.stopLine.update(r && this.type === 'DYNAMIC' && i.stop !== undefined ? i.stop : null, i.speed, now);
         if (fresh || cueKey !== this.cueKey) {
             if (stamp !== this.sample) this.sampleAt = now;
             this.sample = stamp;
@@ -710,7 +713,7 @@ class Drive3D {
             if (fresh && drawn) this._road(r, draw ? this.bend : null, lines, now);
             const main = who[0];
             sc.carpet.update({ keepDistance: r && (r.acc || r.go) ? kd0 : 'OFF', lateral: lat, scene: this.type, mask,
-                target: main ? { x: main.x, egoLane: true } : null, stopLine: null, path: null, cut: !fresh || lapsed }, now);
+                target: main ? { x: main.x, egoLane: true } : null, stopLine: stop, path: null, cut: !fresh || lapsed }, now);
             sc.rabbits.update(who, this.type, now);
             sc.lateral.update(Object.assign({ scene: this.type, mask, path: null }, latIn), now);
             if (r) for (const g of ['lsa.nextLanes', 'lsa.cp60', 'alc.target']) gaps.hit(g);

@@ -298,7 +298,18 @@ the road goes on under the car without a break. A lane that begins
 or ends does so from ahead: the place where the road widens or narrows runs
 from the far end to behind the car within a second, as the G65's map brings
 it. SichtAbsicht says only what lies beside the car now, so ours comes later
-than the G65's would. Do not manoeuvre to provoke a display. The geometry
+than the G65's would.
+
+At a red traffic light the scene shows the G65's stop line across your lane,
+and the ACC carpet ends at it. The car has no stop line for us: its camera
+reports the lights ahead, half a metre a unit, and the line is drawn 10 m
+before a red one (the distance seen while standing first in the queue), then
+placed by the G65's own rule: 4 m further on and never nearer than 11.75 m.
+It can be metres off. With a red and a green light side by side, a light with
+an arrow, a yellow one, one more than 125 m away or no road on the HUD there
+is no line.
+
+Do not manoeuvre to provoke a display. The geometry
 is experimental and unverified in a car.
 
 For a diagnostic run, enable **Record road data in logs** while parked.

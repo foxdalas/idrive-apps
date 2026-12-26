@@ -41,6 +41,7 @@ assert.strictEqual(feed([R, R, G, light(2, 104, 1)]).l.stop(), null, 'green, the
 near(feed([R, R, light(2, 72, 0)]).l.stop(), 40);
 near(feed([R, R, light(2, 72, 0), light(2, 72, 0)]).l.stop(), 26);
 assert.strictEqual(feed([R, R, light(2, 140, 2), light(2, 115, 2)]).l.stop(), null);
+assert.strictEqual(feed([R, R, light(1, 110, 0), light(2, 136, 2)]).l.stop(), null);
 // Its place no longer said: gone.
 for (const x of [0, undefined, 252]) assert.strictEqual(feed([R, R, light(1, x, 2)]).l.stop(), null, 'x ' + x);
 // It turns green: gone at once. Nothing more of it: gone after the lease.

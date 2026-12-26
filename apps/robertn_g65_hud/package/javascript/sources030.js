@@ -394,7 +394,7 @@ class Sources030 {
         };
     }
     stop() {
-        this.shapeWanted = false;
+        this.shapeWanted = this.lightsWanted = false;
         this.turning.enable(false);
         this.recordGeometry(false);
         this.stopped = true;

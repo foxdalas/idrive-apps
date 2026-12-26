@@ -64,9 +64,13 @@ class Lights030 {
     stop() {
         this._drive(this.now());
         const all = Array.from(this.lights.values());
-        const near = Math.min.apply(null, all.filter((l) => l.colour === RED && l.n > 1).map((l) => l.x));
-        if (near === Infinity || all.some((l) => l.colour !== RED && Math.min(l.x, l.seen) <= near + SAME)) return null;
-        return Math.max(0, near - BEYOND);
+        const red = all.filter((l) => l.colour === RED && l.n > 1).reduce((a, l) => (a && a.x <= l.x ? a : l), null);
+        if (!red) return null;
+        // How near they are to one another: by the averaged place or the
+        // last one seen, whichever brings them closer.
+        const reach = Math.max(red.x, red.seen) + SAME;
+        if (all.some((l) => l.colour !== RED && Math.min(l.x, l.seen) <= reach)) return null;
+        return Math.max(0, red.x - BEYOND);
     }
 }
 module.exports = { Lights030, UNIT, BEYOND, LEASE_MS };

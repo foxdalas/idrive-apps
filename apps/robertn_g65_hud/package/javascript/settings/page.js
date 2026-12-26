@@ -178,8 +178,9 @@ class SettingsPage extends EventEmitter {
         else if (this.granted) return this._unoffered(c, 'the renderer moved us to mode ' + s.mode + ' layout ' + s.layout);
         else return;
         // Only a state that comes while our page is shown counts: one from
-        // before (the list in front, a hidden page) is stale.
-        if (!this.shown) return;
+        // before (the list in front, a hidden page, one not made yet: SHOW
+        // goes out after its last step) is stale.
+        if (!this.shown || this.building) return;
         // Only an on-screen report confirms a showing: the answer to an
         // earlier hide (onScreen 0) must not stop the new confirm timer.
         // On screen but covered (onScreen 1, front 0) is a confirmation.
@@ -277,7 +278,8 @@ class SettingsPage extends EventEmitter {
     _present(c) {
         this._updatePreview(true);
         this.dirty = true;
-        this.front = this.confirmed = false;
+        if (this.grabbed) c.send(P.encode.grab(false));
+        this.grabbed = this.front = this.confirmed = false;
         this.ccu = null;
         c.send(P.encode.show(true));
         this.showAt = this.clock();

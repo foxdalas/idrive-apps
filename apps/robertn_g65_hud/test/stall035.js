@@ -113,7 +113,7 @@ const until = (f) => new Promise((ok) => { const go = () => (f() ? ok() : setTim
     assert.deepStrictEqual([late.length, hung.trouble()], [1, [29, 0, 0]]);
     at = STUCK_MS; hung.write('four\n');
     await until(() => late.length === 2);
-    assert.strictEqual(late[1][0], 'one\ntwo\nthree\nfour\n');
+    assert.strictEqual(late[1][0], 'one\ntwo\nthree\n');
     assert.deepStrictEqual(hung.trouble(), [30, 1, 0]);
     late[0][1](new Error('EIO'));
     assert(hung.writing && !hung.lost, 'an old end does not count');
@@ -125,8 +125,38 @@ const until = (f) => new Promise((ok) => { const go = () => (f() ? ok() : setTim
     fs.appendFile = append;
     late[2][1](null);
     await until(() => !hung.writing);
-    assert.strictEqual(fs.readFileSync(path.join(dir, 'e.log'), 'utf8'), 'six\n');
+    assert.strictEqual(fs.readFileSync(path.join(dir, 'e.log'), 'utf8'), 'five\nsix\n');
     assert.deepStrictEqual([hung.trouble(), hung.bytes, hung.busy], [[0, 2, 0], 0, 0]);
+    // A full queue does not keep a hung write from going again.
+    at = 0;
+    const stats = [], asked = fs.stat;
+    fs.stat = (f, done) => { stats.push(done); };
+    const filled = new FileLog(path.join(dir, 'f.log'), () => at);
+    for (let i = 0; i < 300; i++) filled.write('z'.repeat(1023) + '\n');
+    assert(filled.lost > 0 && stats.length === 1);
+    at = 40000; filled.write('late\n');
+    assert.deepStrictEqual([stats.length, filled.again], [2, 1]);
+    fs.stat = asked;
+    // A step that ends after its write was given up, or after the end, starts nothing.
+    const renames = [], move = fs.rename, sent = [];
+    fs.rename = (a, b, done) => { renames.push(done); };
+    fs.appendFile = (f, t, done) => { sent.push(t); append.call(fs, f, t, done); };
+    const slow = path.join(dir, 'g.log');
+    fs.writeFileSync(slow, 'x'.repeat(LIMIT));
+    at = 0;
+    const turned = new FileLog(slow, () => at);
+    turned.write('old\n');
+    await until(() => renames.length === 1);
+    at = STUCK_MS; turned.write('new\n');
+    await until(() => renames.length === 2);
+    renames[0](null);
+    assert.strictEqual(sent.length, 0, 'the first is not sent any more');
+    turned.finish();
+    renames[1](null);
+    assert.strictEqual(sent.length, 0, 'nor the second after the end');
+    fs.rename = move;
+    fs.appendFile = append;
+    assert.strictEqual(fs.readFileSync(slow, 'utf8'), 'old\nnew\n');
     // No folder to write in: nothing thrown.
     fs.appendFile = append;
     const none = new FileLog(path.join(dir, 'no', 'c.log'));

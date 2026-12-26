@@ -428,6 +428,20 @@ async function inSteps() {
             }
             await h.close();
         }
+        // In front, says a renderer before our SHOW: it does not count, and
+        // no controller is taken that a covered page would then keep.
+        const h = await setup({ server: { silentShow: true }, confirmMs: 60000 }), c = h.server.client;
+        steps = 0;
+        h.page.visible(true);
+        for (let i = 0; !c.shown; i++) { h.server.state(null, { onScreen: 1, front: 1 }); await new Promise((ok) => setImmediate(ok)); }
+        await wait(30);
+        const early = c.sent.slice(0, c.sent.lastIndexOf('SHOW'));
+        assert(!early.includes('X_GRAB'), 'no controller before SHOW');
+        h.server.state(null, { onScreen: 1, front: 0 });
+        await until(() => h.page.confirmed && !h.page.front, 'covered');
+        await until(() => !c.grab || c.grab[0] === 0, 'no controller while covered');
+        assert(!h.page.grabbed);
+        await h.close();
     } finally { stalls.run = run; }
     console.log('PASS settings page: made in steps that leave the event loop free, stopped when hidden or cut off');
 }

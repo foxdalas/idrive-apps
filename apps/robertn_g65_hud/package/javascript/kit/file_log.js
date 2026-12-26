@@ -26,11 +26,12 @@ class FileLog {
     write(line) {
         if (this.done) return this._sync(line);
         const n = Buffer.byteLength(line);
+        // Before the queue is found full: a hung write is what fills it.
+        if (this.writing && this.again < TRIES && this.now() - this.sent >= STUCK_MS) this._retry();
         if (this.busy + this.bytes + n > QUEUE) { this.lost++; return; }
         this.queue += line;
         this.bytes += n;
         if (!this.writing) this._next();
-        else if (this.again < TRIES && this.now() - this.sent >= STUCK_MS) this._retry();
     }
     // What was under way goes first; should it end after all, its lines are
     // there twice, never lost.
@@ -59,12 +60,17 @@ class FileLog {
         this.busy = Buffer.byteLength(text);
         this.queue = '';
         this.bytes = this.lost = 0;
-        const append = () => fs.appendFile(this.file, text, (e) => {
+        // Each step only while this write still counts: not after _retry or
+        // finish, which send its lines themselves.
+        const append = () => {
             if (turn !== this.turn) return;
-            // Part of it may be there: said as lost all the same.
-            if (e) this.lost += lost + text.split('\n').length - 1 - (lost ? 1 : 0);
-            this._next();
-        });
+            fs.appendFile(this.file, text, (e) => {
+                if (turn !== this.turn) return;
+                // Part of it may be there: said as lost all the same.
+                if (e) this.lost += lost + text.split('\n').length - 1 - (lost ? 1 : 0);
+                this._next();
+            });
+        };
         fs.stat(this.file, (e, st) => {
             if (turn !== this.turn) return;
             if (!e && st.size && st.size + this.busy > LIMIT) fs.rename(this.file, this.file + '.1', append);
@@ -87,6 +93,7 @@ class FileLog {
     finish() {
         if (this.done) return;
         this.done = true;
+        this.turn++;
         const rest = this.writing + this.queue + this._marker();
         this.queue = this.writing = '';
         this.lost = 0;

@@ -148,6 +148,14 @@ public:
      * back to the navigation's route box. */
     int pick(int provider) const;
     int carplay_step() const { return update_.list.empty() ? -1 : int(update_.list.front()); }
+    /* The route of provider's phone for other apps (route_share.h, README.md
+     * "The phone's next manoeuvres"): the fields of its line, without names;
+     * "" with none. CarPlay's only: Android Auto's distances and roundabouts
+     * are those BMW's navigation passes on already. */
+    std::string route(int provider) const;
+    /* The next CarPlay manoeuvre for the log, numbers only; "" with none or
+     * before it is described. */
+    std::string step_log() const;
     int carplay_state() const { return (update_.fields & 1) ? update_.state : -1; }
     // A row belongs only to the currently active CarPlay instruction.
     void set_lanes(const std::vector<Lane> &row, int64_t now, uint64_t id = 0,

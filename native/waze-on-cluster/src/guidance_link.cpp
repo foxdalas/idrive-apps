@@ -1032,6 +1032,12 @@ bool GuidanceLink::take(Maneuver *m)
         }
         carplay_step_ = source == PhoneGuidance::CarPlay && !phone_.list(PhoneGuidance::CarPlay).empty()
                             ? phone_.carplay_step() : -1;
+        route_ = phone_.route(card_.provider());
+        const std::string step = source == PhoneGuidance::CarPlay ? phone_.step_log() : std::string();
+        if (!step.empty() && step + std::to_string(carplay_step_) != step_said_) {
+            step_said_ = step + std::to_string(carplay_step_);
+            log_info("guidance: CarPlay's next step: %s", step.c_str());
+        }
         on_hook_.store(source >= 0);
         // The destination still belongs to the same provider during
         // a short transition. Never retain the previous instruction.

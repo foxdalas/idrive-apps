@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.21.7
+
+**The phone's next manoeuvres for other apps.** A CarPlay route's metres to the next
+turn, the angles of a junction's roads and the turns after it can be read from a
+socket; G65 HUD 0.6.27 draws its roundabouts and turns with them. No street name and no
+place is among them (README.md, "The phone's next manoeuvres"). The log notes for each
+turn its type and how many of these the phone gave. Not yet tested on a car.
+
 ## 0.21.6
 
 Saved logs now keep what G65 HUD 0.6.26 notes about its 3D road (from the car's

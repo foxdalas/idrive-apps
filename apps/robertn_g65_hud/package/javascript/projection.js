@@ -598,8 +598,8 @@ class Projection {
     _scene3d(p, now) {
         const traffic = this.sources.traffic, on = !!p.road, generic = this._generic(p, now);
         const road = on ? this._roadNow() : null;
-        const t = p.state === 'turn' && !p.calculating ? p.turn : null;
-        const metres = t ? Nav.metres(t) : null;
+        const said = p.state === 'turn' && !p.calculating ? p.turn : null;
+        const { turn: t, metres } = this.sources.phoneTurn(said, said ? Nav.metres(said) : null);
         // A route whose turn is not shown yet is guided all the same.
         const guided = !p.calculating && this.setting('navDirections') !== 'off' && !!(this.directions && this.directions.routing());
         this.drive3d.frame({ active: !QUIET.has(p.state), on: on || generic, generic, road,

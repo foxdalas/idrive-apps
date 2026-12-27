@@ -13,8 +13,20 @@ leaves the roundabout by the exit CarPlay names:
   redrawn as you leave.
 - The same at a turn: the road bends into the street the phone names. Before, there was
   a plain straight lane until you had turned.
+- And at forks and exits of a motorway: the road takes the side the phone names.
 - Where the map has no shape for the road out, the road ends in the ring at your
   exit. Where the exit is not known, the plain lane is drawn, never the way round and back.
+
+**More from the phone itself**, with Maps on cluster 0.21.7 or later installed. This goes
+beyond the G65, which draws neither road nor blue line for a phone's route:
+
+- CarPlay's distance to the turn in metres, not rounded to 100 m, places the road's bend.
+- The angles of all roads of a junction, where the phone gives them, are laid over the
+  map's: that tells two exits or two streets close together apart.
+- The view goes in on the turn as you get near, as the G65's does with BMW's own route.
+
+Without Maps on cluster, or with Android Auto, the HUD uses what BMW passes on, as before.
+Whether an iPhone fills in all the angles has not been seen on a drive yet.
 
 **A steadier picture:**
 

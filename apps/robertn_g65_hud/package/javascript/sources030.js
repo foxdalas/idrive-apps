@@ -6,6 +6,7 @@ const fields = require('./hud/fields030.json');
 const { mono } = require('./nav');
 const VehicleState = require('./vehicle_state');
 const { Geometry, RoadShape } = require('./geometry030');
+const { PhoneRoute } = require('./phoneroute030');
 const { RoadAhead030 } = require('./roadahead030');
 const { Traffic030 } = require('./traffic030');
 const { Turning030 } = require('./turning030');
@@ -160,6 +161,8 @@ class Sources030 {
             this.ahead.close();
             this.ahead = null;
         }
+        if (!this.phone && this.ahead) this.phone = new PhoneRoute({ now: this.now, log: this.ctx.log });
+        if (this.phone) this.phone.enable(!!this.ahead);
     }
     // Its bends for the newest place of the car, or null.
     aheadRoad(turn, metres) { return this.ahead ? this.ahead.profile(turn, metres) : null; }
@@ -392,6 +395,8 @@ class Sources030 {
             }
         };
     }
+    // The turn and its metres, with what the phone itself says of it (phoneroute030.js).
+    phoneTurn(turn, metres) { return this.phone ? this.phone.view(turn, metres) : { turn, metres }; }
     stop() {
         this.shapeWanted = this.lightsWanted = false;
         this.turning.enable(false);

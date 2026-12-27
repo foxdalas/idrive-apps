@@ -765,5 +765,44 @@ int main()
     }
 
     std::printf(failures ? "%d FAILED\n" : "all ok\n", failures);
+    {   /* the route for other apps (route_share.h): numbers, no name */
+        PhoneGuidance g;
+        const auto feed = [&](const Dgram &d) { return g.on_datagram(d.b.data(), d.b.size(), 7, 0); };
+        const auto at = [](uint8_t state, uint32_t metres, const std::vector<uint16_t> &list, uint16_t fields) {
+            Dgram d(kHookCarPlayUpdate);
+            d.u16(fields).u8(state).u8(0).u32(metres).u8(2).u16((unsigned)list.size()).str("300").str("Rua Secreta");
+            d.u16((unsigned)list.size());
+            for (uint16_t i : list)
+                d.u16(i);
+            return d;
+        };
+        const uint16_t all = 1 | 4 | 8 | 16 | 32 | 64 | 128;
+        ok("no route yet", g.route(1).empty() && g.step_log().empty());
+        feed(at(1, 312, {4, 5}, all));
+        ok("a step not described is not told", g.route(1).empty() && g.step_log().empty());
+        Dgram ring(kHookCarPlayManeuver);
+        ring.u16(1 | 2 | 4 | 8 | 64 | 128 | 256).u16(4).u8(29).u8(0).u8(1).u16((uint16_t)(int16_t)-85);
+        ring.u32(900).u8(2).str("").str("Rua Secreta").str("Na rotunda").u8(2).u16((uint16_t)(int16_t)90).u16(5);
+        feed(ring);
+        const std::string first = "\"source\":\"carplay\",\"metres\":312,\"steps\":[{\"id\":4,\"type\":29,\"side\":0,\"junction\":1,"
+                                  "\"exit_angle\":-85,\"between\":900,\"angles\":[90,5]}";
+        ok("the metres, the exit's angle and the other arms'", g.route(1) == first + "]");
+        ok("the log's step has no name", g.step_log() == "type 29 junction 1 exit angle given arms 2 between given, list 2 described 1");
+        feed(maneuver(5, 2, "Rua Secreta", "", 2, 0, 0x7FFF, "", 120));
+        ok("the step after it", g.route(1) == first + ",{\"id\":5,\"type\":2,\"side\":0,\"junction\":0,\"between\":120,\"angles\":[]}]" ||
+                                g.route(1) == first + ",{\"id\":5,\"type\":2,\"side\":0,\"between\":120,\"angles\":[]}]");
+        ok("another provider's route is not the phone's", g.route(0).empty() && g.route(2).empty());
+        feed(at(1, 298, {}, 4));
+        ok("the distance alone", g.route(1).find("\"metres\":298,\"steps\":[{\"id\":4,") != std::string::npos);
+        feed(at(1, 0, {5}, 128));
+        ok("the next step before its distance: none", g.route(1).find("metres") == std::string::npos &&
+                                                      g.route(1).find("\"id\":5,") != std::string::npos);
+        feed(at(1, 118, {}, 4));
+        ok("and then its own", g.route(1).find("\"metres\":118,") != std::string::npos);
+        feed(at(5, 0, {}, 1));
+        ok("nothing while the phone works out another route", g.route(1).empty());
+        feed(at(0, 0, {}, 1));
+        ok("nor after its end", g.route(1).empty() && g.step_log().empty());
+    }
     return failures ? 1 : 0;
 }

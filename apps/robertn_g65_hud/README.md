@@ -439,7 +439,7 @@ offsets or names are read into a record.
 | | 6: adasng.CCP, the place on the map | arrivals and last value of laneNumber, roadClass (two), urbanFlag, roundaboutFlag and rampFlag |
 | | 7: environmentalmodel.Lanes, the lanes the car sees | `event`, `extended`; for the lanes next to the left one, left, own, right and next to the right one: 1000 × the mask + the type (1 hard shoulder, 2 carpool, 3 oncoming, 4 own direction), the lane's probability in thousandths |
 | | 8: why points of the first link's shape were not used, beside a record of `which` 2 where some were not (from version 14); counts and metres, no place | its `points`, its `length` as the path sent it, points `missing` a coordinate, points with something `odd` for one (`oddType`: 1 a string, 2 a bigint, 3 other), `refused` by their coordinatesValid and `unsaid` (it is neither true nor false), out of `range` of degrees and the most `digits` such a number has, `zero` (both 0), `same` as the one before, place of the `first` usable one; metres along the points whatever coordinatesValid says (`unflagged`), with each a step from the one before (`steps`), and in parts of 2^32 a turn (`scaled`): the one near `length` / 100 (it is sent in cm, going by how the head unit's navigation reads it) is how they are meant |
-| | 9: a roundabout the path goes round (from version 18), each time what is made of it changes | `links` and `metres` of it, `turn` in degrees, `open` (what is left open of it, in hundredths of its length); `exits` the map names and those with points (`shaped`); the phone's `exit` and `exitAngle` (999 none); `chosen` of the places to leave it (-1 none), `known` (1 that road's points are there), `off` in degrees between it and the phone's angle; `gap` in metres from the phone's place to it (999 not known) |
+| | 9: a roundabout the path goes round (from version 18), each time what is made of it changes | `links` and `metres` of it, `turn` in degrees, `open` (what is left open of it, in hundredths of its length); `exits` the map names and those with points (`shaped`); the phone's `exit` and `exitAngle` (999 none); `chosen` of the places to leave it (-1 none), `known` (1 that road's points are there), `off` in degrees between it and the phone's angle; `gap` in metres from the phone's place to it (999 not known). From the phone itself: `arms`, how many other roads it gives an angle for (-1 it says nothing); `fit`, the degrees a road these are off the map's (-1 not compared); `by` (0 no exit, 1 by number and angle, 2 by the arms); `exact` (1 its metres are known); `steps` it names ahead; `next`, metres from this one to the one after (-1 not known) |
 
 `available`: 0 nothing heard yet, 1 offered, 2 not offered (the binding's
 availability callback). `subscription`: 0 not made yet, 1 made and no
@@ -646,7 +646,8 @@ from it (`nextLinks`), whose points are asked for as the path's are. The exit is
 one of that number within a radian of the angle, unless another fits it better by
 half a radian; without it the one nearest to the angle. The same goes for a crossing the
 phone turns off at, where the likely path goes on another way: the road to that side
-nearest to the phone's distance, within 30 m, or where it rounds to 100 m the only one.
+nearest to the phone's distance, within 30 m, or where it rounds to 100 m the only one;
+and for a fork or a motorway's exit: the road furthest to that side.
 Past it the path itself takes over, along the same points.
 The phone goes on to its next step as the car gets there, and the road stays for that;
 a step for the same place (within 20 m), another route or BMW's own is taken at once,
@@ -654,8 +655,26 @@ and with no step for 5 s the road is the map's path again. Where the map has no 
 for the road out, the road ends in the ring at the exit; where the exit is not to be told, or
 the phone says nothing of the ring, the plain lane is drawn. Whether the map gives
 the points of such side roads was not seen on a drive before 0.6.27; the recording says
-so (type 9, source 11, `which` 9). It is not known what the G65 itself
-draws there with a phone's route.
+so (type 9, source 11, `which` 9).
+
+The G65 itself draws none of this for a phone's route: by its own code it shows its plain
+lane then, with no ribbon and the default camera. This HUD goes further on purpose, to
+come near what the G65 does with BMW's route.
+
+For that it also asks the phone's own data of Maps on cluster (0.21.7 or later;
+`phoneroute030.js`, its README "The phone's next manoeuvres"): BMW's service rounds
+CarPlay's distance, and names one angle. A step of the phone's is taken for the turn
+BMW's service names only where kind, side, exit and angle agree and the distances are
+within 110 m and a tenth. Then its metres replace the rounded ones for the road and the
+camera (the panel shows the phone's own text as before); the angles of a roundabout's other
+roads are laid over the map's in the order one passes them, and the exit is the one that
+fits, if they lie 25 degrees a road off at most and no other exit is near as good; angles
+that do not fit are left aside, and number and angle decide as above. At a crossing the
+street is the one nearest to the phone's angle. The manoeuvre camera comes with the
+phone's metres too, by the car's place on the road between two of them. How the phone
+counts the angles is taken from how Maps on cluster draws its turn card; no drive has
+confirmed those of the other roads (`arms` and `fit` of `which` 9 will). Without Maps on
+cluster, and for Android Auto, nothing changes.
 
 The road then runs along the map's points (`scene3d/mapline.js`), so a 90°
 corner and the way round a roundabout have their shape, and the road just

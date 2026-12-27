@@ -78,7 +78,11 @@ const WHICH = [
     // points (shaped); the phone's exit and exitAngle (999 none); chosen: which of the
     // places to leave it (-1 none), known: with that road's points, off: degrees
     // between it and the phone's angle; gap: metres from the phone's place to it (999 not known).
-    { name: 'ring', fields: ['links', 'metres', 'turn', 'open', 'exits', 'shaped', 'exit', 'exitAngle', 'chosen', 'known', 'off', 'gap'] }
+    // From the phone itself (phoneroute030.js): arms, the junction's other roads it gives an
+    // angle for (-1 it says nothing), fit: degrees a road these are off the map's (-1 not
+    // compared), by: 1 chosen by number and angle, 2 by the arms; exact: its metres are
+    // known; steps: the manoeuvres it names ahead; next: metres from this one to the one after.
+    { name: 'ring', fields: ['links', 'metres', 'turn', 'open', 'exits', 'shaped', 'exit', 'exitAngle', 'chosen', 'known', 'off', 'gap', 'arms', 'fit', 'by', 'exact', 'steps', 'next'] }
 ];
 const IFACE = { link: NAV + 'currentlinkinfo.CurrentLinkInfo', path: NAV + 'mapdata.MapData', position: NAV + 'foresight.LanePosition',
     ccp: NAV + 'externalize.adasng.CCP', lanes: 'de.bmw.environmentalmodel.Lanes', sides: 'de.bmw.environmentalmodel.DAADataServer',

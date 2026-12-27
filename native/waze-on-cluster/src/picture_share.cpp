@@ -6,47 +6,14 @@
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
-#include <grp.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
-#include <sys/stat.h>
-#include <sys/un.h>
 #include <unistd.h>
 
 #include "log.h"
+#include "share_socket.h"
 
 namespace woc {
-
-namespace {
-
-/* Mode and group of a path or descriptor made for the readers. */
-bool give(const std::string &path, const std::string &group, mode_t mode)
-{
-    if (!group.empty()) {
-        const struct group *g = getgrnam(group.c_str());
-        if (!g || chown(path.c_str(), (uid_t)-1, g->gr_gid) != 0)
-            return false;
-    }
-    return chmod(path.c_str(), mode) == 0;
-}
-
-/* Who a client is, for the log. */
-std::string peer(int fd)
-{
-    struct ucred c;
-    socklen_t n = sizeof c;
-    if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &c, &n) != 0)
-        return "unknown";
-    char name[64] = "?";
-    if (FILE *f = std::fopen(("/proc/" + std::to_string(c.pid) + "/comm").c_str(), "r")) {
-        if (std::fgets(name, sizeof name, f))
-            name[std::strcspn(name, "\n")] = 0;
-        std::fclose(f);
-    }
-    return std::string(name) + " (pid " + std::to_string(c.pid) + ", uid " + std::to_string(c.uid) + ")";
-}
-
-}  // namespace
 
 PictureShare::~PictureShare()
 {
@@ -62,28 +29,9 @@ PictureShare::~PictureShare()
 bool PictureShare::listen(std::string *err)
 {
     const std::string sock = path_ + ".sock";
-    struct sockaddr_un addr;
-    std::memset(&addr, 0, sizeof addr);
-    addr.sun_family = AF_UNIX;
-    if (sock.size() >= sizeof addr.sun_path) {
-        *err = "socket path too long";
-        return false;
-    }
-    std::strcpy(addr.sun_path, sock.c_str());
-    unlink(sock.c_str());
     unlink(path_.c_str());   /* a run's that ended without removing it */
-    const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
-    if (fd < 0 || bind(fd, (struct sockaddr *)&addr, sizeof addr) != 0 || !give(sock, group_, 0660) ||
-        ::listen(fd, 16) != 0) {
-        *err = sock + ": " + std::strerror(errno);
-        if (fd >= 0) {
-            close(fd);
-            unlink(sock.c_str());
-        }
-        return false;
-    }
-    listen_fd_ = fd;
-    return true;
+    listen_fd_ = listen_for_group(sock, group_, err);
+    return listen_fd_ >= 0;
 }
 
 void PictureShare::poll_fds(std::vector<pollfd> *fds) const
@@ -116,7 +64,7 @@ void PictureShare::accept_client()
         close(fd);
         return;
     }
-    clients_.push_back(Client{fd, peer(fd)});
+    clients_.push_back(Client{fd, socket_peer(fd)});
     log_info("pictures: read by %s", clients_.back().who.c_str());
     const std::string hello = "{\"ev\":\"hello\",\"version\":1,\"path\":\"" + path_ + "\",\"slots\":" +
                               std::to_string(kSlots) + ",\"slot_bytes\":" + std::to_string(kSlotBytes) +
@@ -135,7 +83,7 @@ bool PictureShare::open_ring(std::string *err)
     void *p = MAP_FAILED;
     if (!e) {
         p = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-        if (p == MAP_FAILED || !give(path_, group_, 0640))
+        if (p == MAP_FAILED || !give_to_group(path_, group_, 0640))
             e = errno;
     }
     if (fd >= 0)

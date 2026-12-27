@@ -46,6 +46,7 @@
 #include "control.h"
 #include "opt_in.h"
 #include "picture_share.h"
+#include "route_share.h"
 #include "guide_setting.h"
 #include "cluster_nav_view.h"
 #include "guidance_link.h"
@@ -631,6 +632,9 @@ int serve(Config cfg)
     PictureShare share("/run/waze-on-cluster/pictures", "tm_oap_app");
     if (!share.listen(&err))
         log_warn("pictures: not shared: %s", err.c_str());
+    RouteShare route_share("/run/waze-on-cluster/route.sock", "tm_oap_app");
+    if (!route_share.listen(&err))
+        log_warn("route: not shared: %s", err.c_str());
 
     std::vector<uint8_t> frame;
     StatusLog status_log;
@@ -689,6 +693,8 @@ int serve(Config cfg)
             p.push_back(pollfd{guidance.hook_fd(), POLLIN, 0});   /* the phone's own guidance */
         const size_t share_at = p.size();
         share.poll_fds(&p);
+        const size_t route_at = p.size();
+        route_share.poll_fds(&p);
         const size_t view_at = p.size();
         if (layouts.fd() >= 0)
             p.push_back(pollfd{layouts.fd(), POLLIN, 0});   /* carplay's and aapd's view notices */
@@ -715,8 +721,10 @@ int serve(Config cfg)
         if (view_at < p.size() && (p[view_at].revents & POLLIN))
             layouts.read_notices();
         share.poll(p, share_at);
+        route_share.poll(p, route_at, now_ms());
         if (guided && guidance.take(&instruction))   /* each pass: it also subscribes once due */
             server.set_guided(instruction);
+        route_share.set(guided ? guidance.route() : std::string(), now_ms());
         const int64_t now = now_ms();
         server.tick(now, guided && guidance.guiding() == 1);
         feed.set_bmw_route(guided && guidance.bmw_route());

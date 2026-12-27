@@ -73,10 +73,23 @@ const ASK_MS = 700, FAIL_MS = 8000, CALL_MS = 500, BATCH = 4, KEEP = 90, MOST = 
 // stays when the phone goes on to its next step, unless that is for the SAME_PLACE;
 // a step may be missing for STEP_MS.
 const RING_LEAST = 15, RING_MOST = 400, RING_TURN = 200 * RAD, CLOSED = 3, RING_OPEN = 0.5;
-const EARLY = 45, LATE = 75, EXIT_OFF = 1, EXIT_NEAR = 0.6, EXIT_CLEAR = 0.5, WAY_OUT = 30, IN_RING = 30, SAME_PLACE = 20, STEP_MS = 5000;
+const EARLY = 45, LATE = 75, EXIT_OFF = 1, EXIT_NEAR = 0.6, EXIT_CLEAR = 0.5, EXIT_SURE = 0.35, WAY_OUT = 30, IN_RING = 30, SAME_PLACE = 20, STEP_MS = 5000;
 // A turn: the degrees to the right a road may leave a crossing by, for what the
 // phone calls it. Its place is CLOSE by, once it counts in tens of metres.
 const WAYS = { SLIGHT_RIGHT: [12, 75], RIGHT: [35, 145], HARD_RIGHT: [95, 178], SLIGHT_LEFT: [-75, -12], LEFT: [-145, -35], HARD_LEFT: [-178, -95] }, CLOSE = 30;
+// Of a roundabout the phone may give every road's angle (phoneroute030.js). They
+// are laid over the map's in the order one passes them: ARM_SKIP degrees for one
+// that only the phone has, as a road one can't take, ROAD_SKIP for one only the
+// map has. That names the exit where they lie ARM_FIT a road apart at most, and
+// any other exit would by ARM_CLEAR in all more. ENTRY: the road the car comes by.
+const ARM_SKIP = 40, ROAD_SKIP = 50, ARM_FIT = 25, ARM_CLEAR = 30, ENTRY = 25;
+// A road at a crossing is the one of the phone's angle within TURN_NEAR degrees,
+// where no other is within TURN_CLEAR of being as near.
+const TURN_NEAR = 35, TURN_CLEAR = 15;
+// A fork or an exit of a motorway (kind 'branch'): of the roads on from one place
+// the one furthest to the side the phone names, FORK_APART degrees at least from
+// the next one, over WAY_OUT metres, and none that turns by more than FORK_MOST.
+const FORK_APART = 3, FORK_MOST = 100;
 const FORKS = 60;                       // side roads asked for in a run, for the log
 
 const list = (x) => (Array.isArray(x) ? x : []);
@@ -313,6 +326,7 @@ class RoadAhead030 {
         this.ring = this.exit = null;   // the roundabout the path goes round, and { after, link, keys, s }: where the phone leads off the path
         this.phone = { id: null, metres: null, at: null };
         this.chose = this.toldOf = '';
+        this.fits = null;               // the fork where the path itself goes the phone's way
         this.tell = null;
         this.asks = [];                 // roads off the path whose points are wanted
         this.missed = null;             // the car did not leave there
@@ -347,15 +361,21 @@ class RoadAhead030 {
             // The same line; the ways on at its forks may have come or gone.
             links.forEach((l, n) => { was[n].next = l.next; });
             if (this.exit && this._named() === was) {
-                this.exit = null;
+                this._taken(links);
                 this._join();
             }
             return;
         }
         this.links = links;
         // The path goes the phone's way itself by now, or quite another.
-        if (this.exit && this._named() === links) this.exit = null;
+        if (this.exit && this._named() === links) this._taken(links);
         this._join();
+    }
+    // The path's own way again. At a fork the line hardly shows that it is the phone's.
+    _taken(links) {
+        const e = this.exit;
+        if (e.fork && links.some((l) => l.key === e.link.key)) this.fits = { id: e.id, s: e.s };
+        this.exit = null;
     }
     // The path's links; where the phone leads off them, those up to there and the
     // road it takes, until the path itself goes there or elsewhere. Just past the
@@ -371,6 +391,7 @@ class RoadAhead030 {
     }
     // The roundabout the path goes round, looked for as links or points come.
     _findRing() {
+        this._exits();
         const all = this.links.every((l) => this.shapes.has(l.key)), known = [];
         for (const l of this.links) { if (!this.shapes.has(l.key)) break; known.push(l); }
         const parts = oriented(known.map((l) => ({ points: this.shapes.get(l.key).map((p) => place(p, this.origin)), positive: l.positive })));
@@ -385,16 +406,40 @@ class RoadAhead030 {
         const points = [].concat(...parts.slice(r.from, r.to + 1)), start = points[0], mid = [0, 1].map((k) => points.reduce((n, p) => n + p[k], 0) / points.length);
         const way = (a, b) => Math.atan2(b[0] - a[0], b[1] - a[1]);
         const before = r.from ? new Line(join(parts.slice(0, r.from).map((p) => ({ points: p, positive: true })))) : null;
-        const ring = { keys, start, origin: this.origin, metres: r.metres, turn: r.turn, open: r.open, s: null, exits: [],
+        const ring = { keys, start, origin: this.origin, metres: r.metres, turn: r.turn, open: r.open, s: null, exits: [], names: null, mid,
             come: before && before.length > 10 ? way(before.point(Math.max(0, before.length - WAY_OUT)), start) : way(start, mid) };
-        links.forEach((l, i) => {
-            const p = parts[r.from + i], node = p[p.length - 1], over = i < links.length - 1 ? links[i + 1].key : null;
-            const out = l.next.filter((n) => n.key !== over && !keys.has(n.key));
-            // A place with no road out named may still be the one the phone means.
-            for (const link of out.length ? out : [null]) ring.exits.push({ after: l, link, node, way: way(mid, node) });
+        ring.nodes = links.map((l, i) => {
+            const p = parts[r.from + i], node = p[p.length - 1];
+            return { after: l, next: l.next, node, way: way(mid, node) };
         });
         this.ring = ring;
         this.exit = null;
+        this._exits();
+    }
+    // The roads out of the ring, as the map names them by now. It may say so
+    // after the ring itself; where it names none, what it said stays.
+    _exits() {
+        const r = this.ring;
+        if (!r) return;
+        for (const n of r.nodes) {
+            const l = this.links.find((x) => x.key === n.after.key);
+            if (l && l.next.length) n.next = l.next;
+        }
+        const exits = [];
+        for (const n of r.nodes) {
+            const out = n.next.filter((x) => !r.keys.has(x.key));
+            // A place with no road out named may still be the one the phone means.
+            for (const link of out.length ? out : [null]) exits.push({ after: n.after, link, node: n.node, way: n.way });
+        }
+        r.exits = exits;
+        r.names = exits.map((e) => e.link && e.link.key).sort().join();
+    }
+    // The roads named where the way out e was chosen, or none if not known any more.
+    _among(e) {
+        const r = this.ring;
+        if (r && r.keys.has(e.after.key)) return r.names;
+        const l = this.links.find((x) => x.key === e.after.key);
+        return l && l.next.length ? l.next.map((n) => n.key).sort().join() : e.among;
     }
     // Which way the phone leads: out of a roundabout, or off at a crossing.
     _ways(turn, metres) {
@@ -413,16 +458,20 @@ class RoadAhead030 {
             if (now - f.heard <= STEP_MS) return;
             this.exit = this.chose = null;
         }
-        const t = turn && turn.projected && (turn.kind === 'roundabout' ? Number.isFinite(turn.exitAngle) : turn.kind === 'turn' && WAYS[turn.dir]) ? turn : null;
-        const id = turn ? [turn.kind, turn.dir, turn.exit, turn.exitAngle, turn.side].join() : null;
+        const t = turn && turn.projected && (turn.kind === 'roundabout' ? Number.isFinite(turn.exitAngle) : turn.kind === 'turn' ? WAYS[turn.dir] : turn.kind === 'branch' && /LEFT|RIGHT/.test(turn.dir)) ? turn : null;
+        const id = turn ? [turn.kind, turn.dir, turn.exit, turn.exitAngle, turn.side, turn.step].join() : null;
         if (id !== f.id || metres !== f.metres) {
             f.id = id;
             f.metres = metres;
             f.at = id && Number.isFinite(metres) ? s + metres : null;
         }
+        if (this.fits && this.fits.id !== id) this.fits = null;
         // The phone goes on to its next step as the car gets there: the way stays.
         // One for the same place is another word on it.
-        const e = this.exit, near = !!e && e.s !== null && s > e.s - IN_RING, kept = near && (id === e.id || f.at === null || Math.abs(f.at - e.s) >= SAME_PLACE);
+        // So is another list of roads there.
+        this._exits();
+        const e = this.exit, near = !!e && e.s !== null && s > e.s - IN_RING;
+        const kept = near && (f.at === null || Math.abs(f.at - e.s) >= SAME_PLACE || (id === e.id && this._among(e) === e.among));
         const key = [this.rev, id, f.at, near, kept].join();
         if (key !== this.chose || before !== e) {
             this._findRing();
@@ -433,7 +482,7 @@ class RoadAhead030 {
             if (!kept || !this.exit) {
                 const by = r && r.s !== null && f.at !== null ? r.s - f.at : null;
                 if (r && t && t.kind === 'roundabout' && by !== null && by > -EARLY && by < LATE) this._go(this._pick(r, t), r.keys, r.s);
-                else if (!r && t && t.kind === 'turn') this._crossing(t, s);
+                else if (!r && t && t.kind !== 'roundabout') this._crossing(t, s);
                 else this.exit = null;
             }
             if (r) this._tell(r, t && t.kind === 'roundabout' ? t : null);
@@ -446,14 +495,16 @@ class RoadAhead030 {
     _go(e, keys, s) {
         const was = this.exit;
         if (!e || e.after.key === this.missed) this.exit = null;
-        else if (!was || was.after.key !== e.after.key || (was.link && was.link.key) !== (e.link && e.link.key)) this.exit = { after: e.after, link: e.link, keys, s, off: e.off, id: this.phone.id };
+        else if (!was || was.after.key !== e.after.key || (was.link && was.link.key) !== (e.link && e.link.key)) this.exit = { after: e.after, link: e.link, keys, s, off: e.off, said: e.said, fork: e.fork, id: this.phone.id };
         else was.id = this.phone.id;
+        if (this.exit) this.exit.among = this._among(this.exit);
     }
     // The crossing the phone turns off at, where the path goes on another way: the
     // nearest to its place with a road to that side. Far off the phone rounds to
-    // 100 m: only where a single one is meant.
+    // 100 m: only where a single one is meant. Nor is it told between two roads to
+    // that side at one crossing: none then, and none before all there are known.
     _crossing(t, s) {
-        const known = [], want = WAYS[t.dir], at = this.phone.at, close = this.phone.metres < 100, found = [];
+        const known = [], fork = t.kind === 'branch' ? /RIGHT/.test(t.dir) ? 1 : -1 : 0, want = WAYS[t.dir], at = this.phone.at, close = this.phone.metres < 100 || !!t.exact, found = [], wait = new Set();
         for (const l of this.links) { if (!this.shapes.has(l.key)) break; known.push(l); }
         const parts = at === null ? [] : oriented(known.map((l) => ({ points: this.shapes.get(l.key).map((p) => place(p, this.origin)), positive: l.positive })));
         let from = s - TRAIL;
@@ -466,15 +517,37 @@ class RoadAhead030 {
             const come = new Line(join(parts.slice(0, i + 1).map((q) => ({ points: q, positive: true }))));
             if (!(come.length > 5)) return;
             const b = come.point(Math.max(0, come.length - WAY)), way = Math.atan2(node[0] - b[0], node[1] - b[1]);
+            const ways = [];
             for (const link of l.next) {
                 if (link.key === l.key) continue;
-                if (!this.shapes.has(link.key)) { this.asks.push(link); continue; }
-                const q = this._leaves(node, link, this.origin, WAY), turn = q === null ? null : turnBy(way, q) / RAD;
-                if (turn !== null && turn > want[0] && turn < want[1]) found.push({ after: l, link, by: Math.abs(by), s: a, on: on && on.key === link.key, keys: new Set(on ? [on.key] : []), off: 0 });
+                if (!this.shapes.has(link.key)) {
+                    this.asks.push(link);
+                    if (!this.sides.has(link.key) || this.asking) wait.add(l.key);
+                    continue;
+                }
+                const q = this._leaves(node, link, this.origin, fork ? WAY_OUT : WAY), turn = q === null ? null : turnBy(way, q) / RAD;
+                if (fork) { ways.push({ link, turn }); continue; }
+                if (turn !== null && turn > want[0] && turn < want[1]) found.push({ after: l, link, turn, by: Math.abs(by), s: a, on: on && on.key === link.key, keys: new Set(on ? [on.key] : []), off: 0 });
             }
+            if (!fork || ways.length < 2 || wait.has(l.key) || ways.some((x) => x.turn === null)) return;
+            ways.sort((x, y) => (y.turn - x.turn) * fork);
+            const { link, turn } = ways[0];
+            if (Math.abs(turn) < FORK_MOST && (turn - ways[1].turn) * fork >= FORK_APART)
+                found.push({ after: l, link, turn, by: Math.abs(by), s: a, on: !!on && on.key === link.key, keys: new Set(on ? [on.key] : []), off: 0, fork: true });
         });
+        if (!fork && Number.isFinite(t.angle)) {
+            // The phone says how far it turns: of two roads to that side the nearer to it.
+            const off = (x) => Math.abs(turnBy(x.turn * RAD, t.angle * RAD)) / RAD;
+            const best = (l) => Math.min(...found.filter((x) => x.after === l).map(off));
+            const near = found.filter((x) => off(x) < TURN_NEAR && off(x) < best(x.after) + TURN_CLEAR);
+            if (near.length) found.splice(0, found.length, ...near);
+        }
         found.sort((a, b) => a.by - b.by);
-        const e = found[0], one = e && (close || !found.some((x) => x.after !== e.after));
+        const e = found[0], one = e && !found.some((x) => x !== e && (x.after === e.after || !close));
+        // Their points are on the way: what is drawn stays until then.
+        if (e && wait.has(e.after.key) && (!this.exit || this.exit.after.key === e.after.key)) return;
+        if (!e && this.exit && wait.has(this.exit.after.key)) return;
+        if (one || !this.fits || s < this.fits.s - IN_RING) this.fits = one && fork && e.on ? { id: this.phone.id, s: e.s } : null;
         this._go(one && !e.on ? e : null, one ? e.keys : null, one ? e.s : null);
     }
     // The way a link leaves its node, over so many metres, or null.
@@ -490,8 +563,9 @@ class RoadAhead030 {
         if (!t && this.exit) return;
         const real = r.exits.filter((e) => e.link), e = this.exit, gap = r.s === null || this.phone.at === null ? 999 : Math.round(r.s - this.phone.at);
         const row = [r.keys.size, Math.round(r.metres), Math.round(r.turn / RAD), Math.round(r.open * 100), real.length, real.filter((x) => this.shapes.has(x.link.key)).length,
-            t && t.exit || -1, t ? t.exitAngle : 999, e ? r.exits.findIndex((x) => x.after === e.after && x.link === e.link) : -1, e && e.link && this.shapes.has(e.link.key) ? 1 : 0, e ? Math.round(e.off / RAD) : -1, Math.max(-999, Math.min(999, gap))];
-        const key = row.slice(0, 11).join();
+            t && t.exit || -1, t ? t.exitAngle : 999, e ? r.exits.findIndex((x) => x.after.key === e.after.key && (x.link && x.link.key) === (e.link && e.link.key)) : -1, e && e.link && this.shapes.has(e.link.key) ? 1 : 0, e ? Math.round(e.off / RAD) : -1, Math.max(-999, Math.min(999, gap)),
+            t && t.arms ? t.arms.length : -1, r.fit === null || r.fit === undefined ? -1 : Math.round(r.fit), e ? e.said || 1 : 0, t && t.exact ? 1 : 0, t && t.steps || 0, t && Number.isFinite(t.next) ? Math.min(9999, t.next) : -1];
+        const key = row.slice(0, 11).concat(row.slice(12, 15)).join();
         if (key !== this.toldOf) { this.toldOf = key; this.tell = row; }
     }
     told() { const t = this.tell; this.tell = null; return t; }
@@ -502,14 +576,45 @@ class RoadAhead030 {
         };
         // The one the number says, unless another fits the angle clearly better;
         // without it the nearest to the angle, where no other is about as near.
-        const pick = (all) => {
+        // The phone's own angle is exact, where BMW's may be the nearest of eight.
+        const clear = t.step === undefined || t.angle === null ? EXIT_CLEAR : EXIT_SURE, pick = (all) => {
             const by = all.map((e) => ({ e, off: off(e) })).sort((a, b) => a.off - b.off), named = by.find((x) => x.e === all[t.exit - 1]);
-            if (named && named.off < EXIT_OFF && named.off < by[0].off + EXIT_CLEAR) return named.e;
+            if (named && named.off < EXIT_OFF && named.off < by[0].off + clear) return named.e;
             return by.length && by[0].off < EXIT_NEAR && !(by[1] && by[1].off < by[0].off + EXIT_CLEAR / 2) ? by[0].e : null;
         };
-        const real = r.exits.filter((e) => e.link), is = pick(real.length ? real : r.exits);
-        if (is) is.off = off(is);
+        const real = r.exits.filter((e) => e.link), all = real.length ? real : r.exits, by = this._byArms(r, t, all), is = by || pick(all);
+        if (is) { is.off = off(is); is.said = by ? 2 : 1; }
         return is;
+    }
+    // The exit by all the roads the phone gives an angle for, or null.
+    _byArms(r, t, exits) {
+        r.fit = null;
+        if (!t.arms || !t.arms.length || !exits.length) return null;
+        // Degrees round the ring from the road in, the way one drives.
+        const round = (a) => { const d = r.turn > 0 ? 180 + a : 180 - a; return ((d % 360) + 360) % 360; };
+        const last = (d) => d < ENTRY ? d + 360 : d;
+        const to = last(round(t.exitAngle)), arms = t.arms.map(round).filter((d) => d > ENTRY && d < 360 - ENTRY && Math.abs(d - to) > 5).sort((a, b) => a - b);
+        // Two at one place are no angles of roads.
+        if (!arms.length || arms.some((d, i) => i && d - arms[i - 1] < 5)) return null;
+        const roads = exits.map((e, i) => {
+            const out = e.link && this.shapes.has(e.link.key) ? this._leaves(e.node, e.link, r.origin, WAY_OUT) : null;
+            const d = round(turnBy(r.come, out === null ? e.way : out) / RAD);
+            return i > exits.length / 2 ? last(d) : d;
+        });
+        // What it costs to lay arms a over roads b, both in turn.
+        const cost = (a, b) => {
+            let row = b.map((x, j) => j * ROAD_SKIP).concat(b.length * ROAD_SKIP);
+            for (let i = 1; i <= a.length; i++) {
+                const now = [i * ARM_SKIP];
+                for (let j = 1; j <= b.length; j++) now.push(Math.min(now[j - 1] + ROAD_SKIP, row[j] + ARM_SKIP, row[j - 1] + Math.abs(a[i - 1] - b[j - 1])));
+                row = now;
+            }
+            return row[b.length];
+        };
+        const before = arms.filter((d) => d < to), after = arms.filter((d) => d > to);
+        const by = exits.map((e, j) => ({ e, all: Math.abs(roads[j] - to) + cost(before, roads.slice(0, j)) + cost(after, roads.slice(j + 1)), off: Math.abs(roads[j] - to) })).sort((a, b) => a.all - b.all);
+        r.fit = by[0].all / (arms.length + 1);
+        return r.fit <= ARM_FIT && by[0].off <= EXIT_OFF / RAD && !(by[1] && by[1].all < by[0].all + ARM_CLEAR) ? by[0].e : null;
     }
     // The line of the links whose points are there, from the first on, after
     // the road just driven.
@@ -622,6 +727,7 @@ class RoadAhead030 {
             this.wait = this._take(reply, want) || (exits && reply) ? ASK_MS : FAIL_MS;
             // No answer at all: they may be asked for again.
             if (exits && !reply) want.forEach((l) => this.sides.delete(l.key));
+            if (exits) this.rev++;
         };
         Promise.resolve().then(() => epoch !== this.epoch ? null : this._query(want)).then(done, () => done(null));
     }
@@ -695,8 +801,8 @@ class RoadAhead030 {
         return any;
     }
     // The line and the car's place on it ({ line, s, off, at }), or null: not
-    // known, or not sure to be the road the car is on. exit: it goes round a
-    // roundabout to the exit of the phone's turn; loop: it goes round one, from this s
+    // known, or not sure to be the road the car is on. exit: it goes the phone's way,
+    // as round a roundabout to its exit; loop: it goes round one, from this s
     // on, and the exit is not known; whole: it is all the path there is.
     profile(turn, metres) {
         const now = this.now();
@@ -711,7 +817,7 @@ class RoadAhead030 {
         this._say('');
         this.followed = true;
         const r = this.ring;
-        return { line: this.line, s: c.s, off: c.off, at: now, pace: this.paced && this.paced.v, exit: !!this.exit, loop: r && !this.exit ? (r.s === null ? c.s : r.s) : null,
+        return { line: this.line, s: c.s, off: c.off, at: now, pace: this.paced && this.paced.v, exit: !!(this.exit || this.fits), loop: r && !this.exit ? (r.s === null ? c.s : r.s) : null,
             whole: !this.short && this.links.every((l) => this.shapes.has(l.key)) };
     }
     _say(why) {

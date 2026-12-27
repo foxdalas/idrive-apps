@@ -60,7 +60,7 @@ enum {
 
 const uint16_t kHasType = 1, kHasRoad = 2, kHasDescription = 4, kHasDistance = 8, kHasDistanceText = 16, kHasUnits = 32, kHasSide = 64,
                kHasJunction = 128, kHasExitAngle = 256;
-const uint16_t kUpdateState = 1, kUpdateDistanceText = 8, kUpdateUnits = 16, kUpdateCount = 64, kUpdateList = 128;
+const uint16_t kUpdateState = 1, kUpdateDistance = 4, kUpdateDistanceText = 8, kUpdateUnits = 16, kUpdateCount = 64, kUpdateList = 128;
 
 /* Signed or clockwise from straight ahead. */
 int signed_angle(int degrees)
@@ -315,14 +315,16 @@ bool PhoneGuidance::on_datagram(const uint8_t *p, size_t n, int pid, int64_t now
             if (!ended && !emptied) {
                 // A sparse list can advance before the next countdown.
                 if ((u.fields & kUpdateList) && (u.list.empty() || (previous >= 0 && u.list.front() != previous))) {
-                    update_.fields &= ~(kUpdateDistanceText | kUpdateUnits);
+                    update_.fields &= ~(kUpdateDistance | kUpdateDistanceText | kUpdateUnits);
                     update_.distance_text.clear();
                 }
                 // The first reroute packet can echo the outgoing turn.
                 // Keep its list for new descriptions but require a new countdown.
                 if (entering && u.state == 5 && (u.fields & kUpdateList) &&
                     !u.list.empty() && u.list.front() == previous)
-                    u.fields &= ~(kUpdateDistanceText | kUpdateUnits);
+                    u.fields &= ~(kUpdateDistance | kUpdateDistanceText | kUpdateUnits);
+                if (u.fields & kUpdateDistance)
+                    update_.distance = u.distance;
                 if (u.fields & kUpdateDistanceText)
                     update_.distance_text = u.distance_text;
                 if (u.fields & kUpdateUnits)
@@ -464,6 +466,55 @@ void PhoneGuidance::rebuild_carplay()
         first.following_distance = second.distance;
         first.following_road = second.road;
     }
+}
+
+std::string PhoneGuidance::route(int provider) const
+{
+    const size_t kSteps = 4;
+    if (pick(provider) != CarPlay || update_.state != 1)
+        return std::string();
+    std::string steps;
+    for (size_t i = 0; i < update_.list.size() && i < kSteps; i++) {
+        const auto it = maneuvers_.find(update_.list[i]);
+        if (it == maneuvers_.end())
+            break;   /* not described yet */
+        const CarPlayManeuver &m = it->second;
+        steps += std::string(steps.empty() ? "" : ",") + "{\"id\":" + std::to_string(m.index);
+        if (m.fields & kHasType)
+            steps += ",\"type\":" + std::to_string(m.type);
+        if (m.fields & kHasSide)
+            steps += ",\"side\":" + std::to_string(m.side);
+        if (m.fields & kHasJunction)
+            steps += ",\"junction\":" + std::to_string(m.junction);
+        if (m.fields & kHasExitAngle)
+            steps += ",\"exit_angle\":" + std::to_string(m.exit_angle);
+        if (m.fields & kHasDistance)
+            steps += ",\"between\":" + std::to_string(m.distance);
+        steps += ",\"angles\":[";
+        for (size_t k = 0; k < m.angles.size(); k++)
+            steps += (k ? "," : "") + std::to_string(m.angles[k]);
+        steps += "]}";
+    }
+    if (steps.empty())
+        return steps;
+    return "\"source\":\"carplay\"," +
+           ((update_.fields & kUpdateDistance) ? "\"metres\":" + std::to_string(update_.distance) + "," : std::string()) +
+           "\"steps\":[" + steps + "]";
+}
+
+std::string PhoneGuidance::step_log() const
+{
+    const auto it = update_.list.empty() ? maneuvers_.end() : maneuvers_.find(update_.list.front());
+    if (it == maneuvers_.end())
+        return std::string();
+    const CarPlayManeuver &m = it->second;
+    size_t known = 0;
+    while (known < update_.list.size() && maneuvers_.count(update_.list[known]))
+        known++;
+    return "type " + std::to_string(m.type) + " junction " + ((m.fields & kHasJunction) ? std::to_string(m.junction) : "-") +
+           " exit angle " + ((m.fields & kHasExitAngle) ? "given" : "-") + " arms " + std::to_string(m.angles.size()) +
+           " between " + ((m.fields & kHasDistance) ? "given" : "-") + ", list " + std::to_string(update_.list.size()) +
+           " described " + std::to_string(known);
 }
 
 int PhoneGuidance::pick(int provider) const

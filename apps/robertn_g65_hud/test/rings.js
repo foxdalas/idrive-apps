@@ -49,7 +49,7 @@ async function run(o) {
     const way = [w.approach].concat(w.ring.slice(0, k + 1), w.exits[k], w.on[k]);
     const truth = new Line(rounded(join(way.map((i) => ({ points: w.links[i], positive: true }))))), starts = [0];
     for (const i of way) starts.push(starts[starts.length - 1] + long(w.links[i]));
-    let now = 1000, key = '', seed = 7, s = 20, wrong = 0, worst = 0, last = null, told = null;
+    let now = 1000, key = '', late = false, seed = 7, s = 20, wrong = 0, worst = 0, last = null, told = null;
     const noise = () => { seed = seed * 16807 % 2147483647; return (seed / 2147483647 - 0.5) * 2 * (o.noise || 0); };
     const road = new RoadAhead030({ now: () => now, log: null, speed: () => v, watch: (n, i, hs) => { Object.assign(h, hs); return () => {}; },
         call: (i, m, p) => Promise.resolve({ linksAttributes: p.linkFilter.map((f) => {
@@ -58,17 +58,27 @@ async function run(o) {
         }) }) });
     const link = (i) => {
         const r = w.ring.indexOf(i), next = r < 0 ? i === w.approach ? [w.ring[0]] : [] : [w.ring[(r + 1) % w.ring.length]].concat(r < w.exits.length ? w.exits[r] : []);
-        return { linkDescriptor: desc(i), length: long(w.links[i]) * 100, isPositiveDirection: true, nextLinks: o.next === false ? [] : next.map((n) => ({ linkDescriptor: desc(n), isPositiveDirection: true })) };
+        return { linkDescriptor: desc(i), length: long(w.links[i]) * 100, isPositiveDirection: true, nextLinks: o.next === false || (o.late && late) ? [] : next.map((n) => ({ linkDescriptor: desc(n), isPositiveDirection: true })) };
     };
     const route = new OnRoute(), map = new MapLine(), ringAt = starts[1], out = starts[k + 2];
     const turn = { kind: 'roundabout', dir: 'NONE', exit: o.number === undefined ? k + 1 + (o.dn || 0) : o.number, exitAngle: (Math.round(o.exit / 45) * 45 + 360) % 360, side: 'right', projected: true };
+    // o.feed: what the phone itself says (phoneroute030.js): its angles are off by up to o.jitter.
+    if (o.feed) {
+        const by = () => { seed = seed * 16807 % 2147483647; return Math.round((seed / 2147483647 - 0.5) * 2 * (o.jitter || 0)); }, all = (a) => ((a % 360) + 360) % 360;
+        const arms = o.feed(o.arms.filter((a) => a !== o.exit).map((a) => all(a + by())));
+        Object.assign(turn, { step: 1, exact: true, arms, angle: all(o.exit + by()), steps: 2, next: 150 });
+        turn.exitAngle = turn.angle;
+    }
     for (let i = 0; s < out + 25; i++, now += 50) {
         s += v * 0.05;
         let n = 0;
         while (n < way.length - 1 && s > starts[n + 1]) n++;
         let path = s > out + 5 ? way.slice(n) : (n ? [] : [w.approach]).concat(w.ring.slice(n ? w.ring.indexOf(way[Math.min(n, k + 1)]) : 0));
         if (o.short && s <= out + 5 && path.length > o.short) path = path.slice(0, -o.short);
-        if (path.join() !== key) { key = path.join(); h.mpp({ mainPathLinks: path.map(link) }); }
+        // o.late: the ways on at the links come after the path itself, with the same links.
+        const was = late;
+        late = s < o.late;
+        if (path.join() !== key || late !== was) { key = path.join(); h.mpp({ mainPathLinks: path.map(link) }); }
         if (i % 4 === 0) {
             const q = truth.point(s);
             h.currentLocation(Object.assign(geo([q[0] + noise(), q[1] + noise()]), { heading: (truth.heading(s) / RAD + 360) % 360, status: 1 }));
@@ -112,13 +122,27 @@ async function run(o) {
         // What is recorded of it: its links, all exits and all with points, the phone's angle, the exit chosen.
         const n = x.arms.length;
         assert.deepStrictEqual([r.told[4], r.told[5], r.told[6], r.told[9]], [n, n, x.arms.slice().sort((a, b) => (180 - a + 360) % 360 - (180 - b + 360) % 360).indexOf(x.exit) + 1, 1], what + r.told);
-        assert.ok(r.told.length === 12 && r.told.every(Number.isInteger) && Math.abs(r.told[2]) > 200, what + r.told);
+        assert.ok(r.told.length === 18 && r.told.every(Number.isInteger) && Math.abs(r.told[2]) > 200, what + r.told);
     });
     // Never a wrong road where the data is poor.
-    for (const o of [{ noise: 3 }, { number: null }, { dn: 1 }, { short: 1 }, { early: 12 }, { early: 30 }, { shapes: false }, { next: false }])
+    for (const o of [{ noise: 3 }, { number: null }, { dn: 1 }, { short: 1 }, { early: 12 }, { early: 30 }, { shapes: false }, { next: false }, { late: 90 }])
         await all(o, (r, what) => assert.strictEqual(r.wrong, 0, what + ' ' + JSON.stringify(r)));
     // A ring the phone says nothing of: the way out is not known, so the plain lane.
     await all({ silent: true }, (r, what) => assert.ok(/^plain/.test(r.states) && r.wrong < 8, what + ' ' + JSON.stringify(r)));
+
+    // With every road's angle from the phone: crowded rings, whatever the number says; a
+    // road one can't take, or the one the car comes by, among them.
+    const same = (a) => a, arms = (o) => Object.assign({ R: 20, jitter: 8 }, o);
+    for (const list of [[100, 60, 20, -20, -60, -100], [45, 10, -30, -150], [30, -5, -40]]) for (const exit of list) for (const [dn, feed] of [[0, same], [1, same], [-1, same], [0, (a) => a.concat(135)], [0, (a) => a.concat(180)]]) {
+        const r = await run(arms({ arms: list, exit, dn, feed })), what = JSON.stringify([list, exit, dn, r]);
+        assert.ok(r.wrong === 0 && /^map/.test(r.states), what);
+        assert.deepStrictEqual([r.told[12] >= list.length - 1, r.told[15], r.told[16], r.told[17]], [true, 1, 2, 150], what);
+    }
+    // Angles that mean something else name no exit: it is as without them.
+    for (const feed of [(a) => a.map((x) => (x + 137) % 360), (a) => a.map(() => 0), () => []]) for (const exit of [90, 0, -90]) {
+        const r = await run(arms({ arms: [90, 0, -90], exit, feed, jitter: 0 }));
+        assert.deepStrictEqual([r.states, r.wrong, r.told[14]], ['map', 0, 1], JSON.stringify([exit, r]));
+    }
 
     // A turn off the likely path: straight on by the map, right or left by the
     // phone. The streets: 1 to 200 m, 2 on from there, 3 right and 4 left at its end;
@@ -196,6 +220,67 @@ async function run(o) {
         NEXT[1] = had;
         assert.deepStrictEqual(end(await r.stay([0, 177], 0, 1000, step('RIGHT', 1), 23)), to, 'the road is ' + what);
     }
+    // Two roads to the right at one crossing, in either order: neither.
+    S[7] = [[0, 200], [60, 240]];
+    for (const next of [[2, 3, 7, 4], [2, 7, 3, 4]]) {
+        const r = street(0), had = NEXT[1];
+        NEXT[1] = next;
+        r.path([1, 2, 6]);
+        const ends = new Set();
+        for (let i = 0; i < 60; i++) { const p = await r.stay([0, 140], 0, 50, step('RIGHT', 1), 60); if (p) ends.add(end(p).join()); }
+        NEXT[1] = had;
+        assert.deepStrictEqual([...ends], ['0,500'], 'two to the right: ' + next);
+        assert.deepStrictEqual(end(await r.stay([0, 140], 0, 500, step('LEFT', 1), 60)), LEFT, 'one to the left');
+    }
+    // Unless the phone says how far it turns: 3 by 90 degrees, 7 by 56.
+    for (const [angle, to] of [[85, RIGHT], [60, [60, 240]], [72, ON], [140, ON]]) {
+        const r = street(0), had = NEXT[1];
+        NEXT[1] = [2, 3, 7, 4];
+        r.path([1, 2, 6]);
+        const p = await r.stay([0, 140], 0, 3000, step('RIGHT', 1, { step: 1, angle, exact: true, arms: [] }), 60);
+        NEXT[1] = had;
+        assert.deepStrictEqual(end(p), to, 'to the right by ' + angle);
+    }
+    // An exit of a motorway and a fork: 8 leaves 1's end by some 6 degrees, 9 goes on.
+    S[8] = [[0, 200], [3, 230], [10, 260], [40, 330], [90, 400]];
+    S[9] = [[0, 200], [0, 300], [0, 600]];
+    NEXT[8] = NEXT[9] = [];
+    const OUT = [90, 400], MAIN = [0, 600], fork = (dir) => ({ kind: 'branch', dir, projected: true, routeEpoch: 1 });
+    for (const [dir, path, next, to, on] of [['HIGHWAY_OUT_RIGHT', [1, 9], [9, 8], OUT, true], ['FORK_LEFT', [1, 8], [8, 9], MAIN, true], ['FORK_RIGHT', [1, 8], [9, 8], OUT, true], ['BRANCH_LEFT', [1, 9], [8, 9], MAIN, true],
+        // One road on, or three with two the same way: not told.
+        ['FORK_RIGHT', [1, 9], [9], MAIN, false], ['FORK_RIGHT', [1, 9], [9, 8, 10], MAIN, false]]) {
+        S[10] = S[8].map((q) => [q[0] + (q[1] > 200 ? 0.4 : 0), q[1]]);
+        NEXT[10] = [];
+        const r = street(0), had = NEXT[1], route = new OnRoute(), what = [dir, path, next].join(' '), seen = async (p, ms, turn, metres) => {
+            const x = await r.stay(p, 0, ms, turn, metres);
+            for (let i = 0; i < 15; i++) route.update(x, turn, metres, r.now + i * 50);
+            return x;
+        };
+        NEXT[1] = next;
+        r.path(path);
+        let p = await seen([0, 140], 3000, fork(dir), 60);
+        assert.deepStrictEqual([end(p), route.on], [to, on], what);
+        if (on) {
+            // Past it, the path itself on that way: no plain lane before the phone's next step.
+            r.path([to === OUT ? 8 : 9]);
+            p = await seen(to === OUT ? [3, 230] : [0, 230], 1500, fork(dir), 0);
+            assert.deepStrictEqual([end(p), route.on], [to, true], 'past it: ' + what);
+            p = await seen(to === OUT ? [3, 230] : [0, 230], 1500, step('LEFT', 1), 900);
+            assert.deepStrictEqual([end(p), route.on, r.road.fits], [to, true, null], 'the next step: ' + what);
+        }
+        NEXT[1] = had;
+    }
+    // The second one named once the first is chosen, 23 m before it.
+    {
+        const r = street(0), had = NEXT[1];
+        r.path([1, 2, 6]);
+        assert.deepStrictEqual(end(await r.stay([0, 177], 0, 3000, step('RIGHT', 1), 23)), RIGHT);
+        NEXT[1] = [2, 3, 7, 4];
+        r.path([1, 2, 6]);
+        NEXT[1] = had;
+        const p = await r.stay([0, 177], 0, 1500, step('RIGHT', 1), 23);
+        assert.deepStrictEqual([end(p), p.exit], [ON, false], 'a second one named later');
+    }
     {
         // Not taken: the path's own again, and not led off there once more.
         const r = street(0), t = off('RIGHT');
@@ -240,6 +325,42 @@ async function run(o) {
         go(3000, 5);
         assert.deepStrictEqual(Array.from(types), mapped ? ['DYNAMIC'] : ['TRANSIENT', 'STATIC', 'DYNAMIC'], 'the road while the car stands');
         if (mapped) assert.ok(Math.abs(place - 148) < 2 && Math.abs(d.map.s - s) < 2 && d.map.whole(at), 'it goes on along it: ' + place + ' ' + d.map.s + ' ' + s);
+    }
+    // The camera's last line runs out while BMW withholds its road: its paint goes, the road stays.
+    {
+        const line = new Line(rounded([[0, 0], [0, 200], [100, 200]]));
+        line.origin = [LON, LAT];
+        let at = 0, s = 120;
+        const d = new Drive3D(preview.recorder(() => at), { info() {}, warn() {} });
+        d.ready();
+        const base = { active: true, on: true, turn: { kind: 'turn', dir: 'RIGHT', projected: true, uid: 1 }, routing: true, projected: true, final: null, warning: null, bendRoad: true, icon: true };
+        const go = (ms, v, more) => { for (const to = at + ms; at < to;) { at += 50; s += v * 0.05; d.frame(Object.assign({}, base, { metres: 200 - s, speed: v, stamp: Math.floor(at / 100), lines: { at, left: { y: 1.75, type: 'SOLID', length: 10 } },
+            road: { width: 3.5, offset: 0, sign: 1, sides: [], cars: [], lane: 1 }, ahead: { line, s, off: 0, at, exit: false, loop: null, whole: true, pace: v } }, more), at); } };
+        go(3000, 5);
+        assert.ok(/^SOLID/.test(d.roadLines), 'seen: ' + d.roadLines);
+        go(20000, 1.5, { road: null, stamp: null, generic: true, speed: null, lines: null });
+        assert.deepStrictEqual([d.type, d.roadLines.split(',')[0]], ['DYNAMIC', 'UNKNOWN'], 'old paint on a road BMW withholds');
+    }
+    // The camera goes in on a manoeuvre of the phone's where the phone says its metres
+    // itself, evenly between two of its distances and never back; with BMW's rounded ones it stays.
+    for (const exact of [true, false]) {
+        const line = new Line(rounded([[0, 0], [0, 400], [100, 400]]));
+        line.origin = [LON, LAT];
+        let at = 0, s = 100;
+        const d = new Drive3D(preview.recorder(() => at), { info() {}, warn() {} }), left = [], states = new Set();
+        d.ready();
+        while (s < 398) {
+            at += 50; s += 0.5;
+            // Told once a second, up to 6 m off; for a while the two do not agree.
+            const n = Math.floor(at / 1000), told = Math.max(0, Math.round(400 - s + (at % 1000) / 100 + (n % 2 ? 6 : -6))), gone = exact && s > 300 && s < 320;
+            d.frame({ active: true, on: true, turn: Object.assign({ kind: 'turn', dir: 'RIGHT', projected: true, uid: 1, routeEpoch: 1 }, exact ? { step: 3, arms: [], angle: 90, exact: !gone } : null), routing: true, projected: true, final: null, warning: null, bendRoad: true, icon: true,
+                metres: gone ? 100 : told, speed: 10, stamp: Math.floor(at / 100), lines: null, road: { width: 3.5, offset: 0, sign: 1, sides: [], cars: [], lane: 1 }, ahead: { line, s, off: 0, at, exit: false, loop: null, whole: true, pace: 10 } }, at);
+            if (d.type !== 'DYNAMIC') continue;
+            states.add(d.scene.state.camState);
+            if (d.last) left.push(d.last.remaining);
+        }
+        assert.ok(left.every((x, i) => !i || (x <= left[i - 1] && left[i - 1] - x <= (left[i - 1] > 80 && left[i - 1] < 104 ? 26 : 8))), 'steps: ' + left);
+        assert.deepStrictEqual([states.has('MANEUVER'), left.length > 0], [exact, exact], [...states].join());
     }
     console.log('rings ok');
 })().catch((e) => { console.error(e); process.exit(1); });

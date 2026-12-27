@@ -815,6 +815,29 @@ outcome.
 layouts, registers a third at runtime and hosts the map in each in turn
 (its `demo.js`).
 
+### The phone's next manoeuvres
+
+A tool or app can read what CarPlay says of the route's next manoeuvres: more than BMW's
+navigation passes on, which rounds the distance and names one angle of a roundabout.
+Connect to `/run/waze-on-cluster/route.sock` (group `tm_oap_app`, as for the pictures
+below) and read lines of JSON; ignore an `ev` or a field you do not know. Nothing is sent
+to it. At most eight read at a time.
+
+- `{"ev":"hello","version":1}`: first.
+- `{"ev":"route","age_ms":...}`: the newest at once, then each change. `age_ms`: how long
+  ago it came. Without `steps` there is no route of CarPlay's to follow (none, another
+  source guides, or the phone works one out).
+  - `source`: `"carplay"`. Android Auto's manoeuvres are not here: what it says, BMW's
+    navigation passes on.
+  - `metres`: to the next manoeuvre; missing until the phone gives it.
+  - `steps`: up to four manoeuvres, the next first. Each has its `id` and, where the phone
+    gives them, `type` (iAP2 ManeuverType), `side` (0 traffic keeps right, 1 left),
+    `junction` (0 intersection, 1 roundabout), `exit_angle` in degrees from straight ahead,
+    to the right positive, and `between`, the metres from the manoeuvre before it;
+    `angles`: those of the junction's other roads, empty where it gives none.
+
+No street name, description or place is told.
+
 ### The map's pictures
 
 A tool or app can read each picture of the map as this tool decodes it,

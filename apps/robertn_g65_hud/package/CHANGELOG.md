@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.19
+
 Fixed: the G65's stop line went away just as the car came to stand at the
 red light. Below some 8 km/h the car's own road view is withheld, and the
 line went with it. On a route it now stays, on the generic road that stands

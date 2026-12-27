@@ -8,7 +8,7 @@ const { Art030 } = require('./art030');
 const { HudClaim } = require('./kit/hud_claim');
 const { navKey } = require('./hud_nav');
 const { Trace } = require('./trace030');
-const { Load030 } = require('./load030');
+const { Load030, group } = require('./load030');
 const { tally } = require('./kit/signals');
 const { stalls, TICK } = require('./stall030');
 const { RoadIcons } = require('./roadicons030');
@@ -28,6 +28,8 @@ const turnId = (m) => [m.routeEpoch,m.src,m.projected,m.uid,motion.step(m),m.dir
 // or unreliable reply). Keep the turn and lane layers, transparent, so
 // the same route's step returns without a new layer or an entrance.
 const HOLD_MS = 2000;
+// A tick this much late: the app stood still.
+const LATE_MS = 150;
 // A BMW pop-up that goes and comes back within this is the same one.
 const POPUP_GAP_MS = 3000;
 const SOFT = ['no-turn', 'context'];
@@ -321,6 +323,7 @@ class Projection {
             wanted: () => this.client.g65 && this.setting('projection') && this.setting('navDirections') !== 'off'
         });
         this.sources.start();
+        this.log.info('processor group: ' + group((f) => require('fs').readFileSync(f, 'utf8')));
         this._calls();
         this.ctx.settings.onChange(() => { this.nextClaim = 0; this._tick(); });
         this.client.overStock = this.setting('overStock');
@@ -333,7 +336,7 @@ class Projection {
     // The tick timer: every 50 ms; while idle, as before, a tick only
     // once the idle interval is over, and with Road view off (no traffic
     // sample can arrive to end it early) no wake-up before then either.
-    _arm(ms) {
+    _arm(ms, caught) {
         clearTimeout(this.tickTimer);
         this.timerMs = ms;
         const due = Nav.mono() + ms;
@@ -341,7 +344,14 @@ class Projection {
             this.tickTimer = null;
             if (!this.started) return;
             const start = Nav.mono();
-            if (this.load) this.load.late(start - due);
+            // The app stood still (the head unit is busy): what the car sent
+            // meanwhile waits to be read. Read it first: judged by what was
+            // there before, the road would be too old, and gone for a second.
+            if (this.load && !caught) this.load.late(start - due);
+            if (!caught && start - due >= LATE_MS) {
+                this.tickTimer = setTimeout(() => this._arm(0, true), 0);
+                return;
+            }
             if (!(this.idleUntil && start < this.idleUntil && !this.sources.traffic.road)) stalls.run(TICK, () => this._tick());
             if (this.started && !this.tickTimer) this._arm(this._nextMs(start));
         }, ms);
@@ -446,6 +456,7 @@ class Projection {
                 this.load = this.load ? null : new Load030(() => Nav.mono(), () => this.client.sentBytes, null, () => tally);
             // The lane clothoid the 3D road bends by: only while the scene can draw it.
             this.sources.roadShape(this._contextWanted('roadView') && !this.drive3d.off);
+            this.sources.mapRoad(this._contextWanted('roadView') && !!this.setting('roadBend') && !this.drive3d.off);
             // The red light ahead, for the scene's stop line.
             this.sources.trafficLights(this._contextWanted('roadView') && !this.drive3d.off);
             // The icon's tilt: the car's yaw rate and steering angle.
@@ -598,7 +609,7 @@ class Projection {
             icon: !!(this.setting('roadView') || this.setting('positionMarker')) &&
                 (p.state !== 'no-turn' || !!this.held && this.drive3d.built),
             cut: traffic.status === 'warning' || warned(this.sources), stamp: on ? traffic.stamp : null, turn: t, metres,
-            assist: on ? this.sources.view030.view(now) : null, geometry: on ? this.sources.shape() : null,
+            assist: on ? this.sources.view030.view(now) : null, geometry: on ? this.sources.shape() : null, ahead: on ? this.sources.aheadRoad() : null,
             lines: on ? this.sources.lines() : null, speed: on ? traffic.speed() : null, stop: on || generic ? this.sources.lights.stop() : null, bendRoad: !!this.setting('roadBend'),
             light: !!this.setting('lightDrawing'), turning: this.sources.turning.view(now), routing: !!t, projected: !!(t && t.projected),
             final: t && t.kind === 'destination' && t.flag !== false ? metres : null,

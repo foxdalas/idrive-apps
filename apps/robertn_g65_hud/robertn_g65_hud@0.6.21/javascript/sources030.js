@@ -6,6 +6,7 @@ const fields = require('./hud/fields030.json');
 const { mono } = require('./nav');
 const VehicleState = require('./vehicle_state');
 const { Geometry, RoadShape } = require('./geometry030');
+const { RoadAhead030 } = require('./roadahead030');
 const { Traffic030 } = require('./traffic030');
 const { Turning030 } = require('./turning030');
 const DV = require('./drivingview030');
@@ -165,6 +166,23 @@ class Sources030 {
             this.shapeWatch = null;
         }
     }
+    // The road ahead from the car's map (roadahead030.js), for the same bends.
+    mapRoad(enabled) {
+        if (enabled && !this.ahead && !this.stopped) this.ahead = new RoadAhead030({ now: this.now, log: this.ctx.log, speed: () => this.traffic.speed(),
+            watch: (name, instance, handlers, reset, periodic, up) => this.watch(name, instance, handlers, reset, periodic, up),
+            call: (iface, method, params, ms) => this._call(iface, method, params, ms) });
+        if (!enabled && this.ahead) {
+            this.ahead.close();
+            this.ahead = null;
+        }
+    }
+    // Its bends for the newest place of the car, or null.
+    aheadRoad() { return this.ahead ? this.ahead.profile() : null; }
+    // A query on a source that is watched, over that same connection.
+    _call(iface, method, params, ms) {
+        const sub = this.subs.filter((s) => s.iface === iface && s.proxy).pop();
+        return sub ? this.ctx.signals.call(sub.proxy, method, params, ms) : Promise.reject(new Error('not connected'));
+    }
     // The traffic lights the front camera sees (lights030.js), for the
     // scene's stop line: the recorder's subscription while it records, else
     // one of its own; never two.
@@ -205,11 +223,10 @@ class Sources030 {
         return { now: this.now, log: this.ctx && this.ctx.log, get subs() { return self.subs; },
             speed: () => (self.traffic ? self.traffic.speed() : null), turning: this.turning,
             shown: this.shown, load: this.load, route: this.route,
-            // A query on a source the recorder watches, over that same connection.
-            call: (iface, method, params, ms) => {
-                const sub = self.subs.filter((s) => s.iface === iface && s.proxy).pop();
-                return sub ? self.ctx.signals.call(sub.proxy, method, params, ms) : Promise.reject(new Error('not connected'));
-            }, watch: (name, instance, handlers, reset, periodic, up) => {
+            call: (iface, method, params, ms) => self._call(iface, method, params, ms),
+            // The scene asks for the road's shape itself: not asked twice.
+            asked: () => !!self.ahead,
+            watch: (name, instance, handlers, reset, periodic, up) => {
             if (name === REC.lights && handlers[REC_EVENT.lights]) {
                 const own = handlers[REC_EVENT.lights], lights = this.lights;
                 return this.watch(name, instance, Object.assign({}, handlers, { [REC_EVENT.lights]: (v) => { own(v); lights.take(v); } }),
@@ -398,6 +415,7 @@ class Sources030 {
         this.shapeWanted = this.lightsWanted = false;
         this.turning.enable(false);
         this.recordGeometry(false);
+        this.mapRoad(false);
         this.stopped = true;
         this.vehicle.stop();
         this.unwatchDirection = null;

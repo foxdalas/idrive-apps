@@ -6,11 +6,17 @@ Check the settings and display with the vehicle parked.
 
 | What to install | Components from this branch |
 | --- | --- |
-| Windshield directions | G65 HUD 0.6.20 and Cluster renderer 0.11.23 |
-| Cluster card and ETA | Maps on cluster (card preview) 0.11.12, waze-on-cluster 0.21.4 and Cluster renderer 0.11.23 |
+| Windshield directions | G65 HUD 0.6.21 and Cluster renderer 0.11.24 |
+| Cluster card and ETA | Maps on cluster (card preview) 0.11.13, waze-on-cluster 0.21.5 and Cluster renderer 0.11.24 |
 | Both | All four components with one shared renderer |
 
-## Cluster renderer 0.11.23
+## Cluster renderer 0.11.24
+
+When an animation arrives late, the renderer can start it partway through.
+This helps keep moving lane markings in sync. If the HUD app stalls,
+the road and the position icon can remain visible for up to 2.4 seconds
+after the last update. Other vehicles, following distance cues and 3D
+warnings disappear after 1.2 seconds. Tested offline only.
 
 The renderer skips a second colour selection pass when the fitted colours
 stay the same. The packed map bytes matched the previous version in
@@ -67,7 +73,12 @@ in front. The app does not replace BMW warning graphics.
 If KOMBI disables the HUD slot, the renderer hides the layer immediately.
 It waits for an enabled slot with its own scene mapped before resuming.
 
-## G65 HUD 0.6.20
+## G65 HUD 0.6.21
+
+When the car can match its position and direction to the map, Road view
+can show several bends ahead. Otherwise it uses the visible stretch of
+the camera's lane line. The map can predict a different road at a fork.
+The log records why map data was unavailable. Tested offline only.
 
 The HUD skips unused parts of road messages. After three seconds with
 only a stationary position icon, it checks the display every 100 ms.
@@ -77,7 +88,11 @@ On a route, the estimated stop line at a red light stays visible when
 BMW switches to a reduced view and G65 HUD shows a generic road.
 The line is an estimate based on the light's position.
 
-Optional recording version 16 combines the map points sent separately
+Optional recording version 17 no longer records LaneBoundariesLegacy,
+LaneBoundariesLegacy2 or GapVehicleAhead. The offline readers still
+decode those records from older drives.
+
+The recorder combines the map points sent separately
 for the first link and reports why the car's lane could not be drawn.
 Lane measurements and the rejection reason now refer to the same frame. Tested on computers only.
 
@@ -110,7 +125,7 @@ even with road recording off. Tested offline only.
 
 With **Record road data in logs** enabled, the HUD checks which map and
 camera data the car provides with and without route guidance. Recorder
-version 16 logs road type, path shape summaries and lane information
+version 17 logs road type, path shape summaries and lane information
 when available. These checks are read-only and do not change the display.
 Availability on this car still needs testing. Keep the logs private.
 
@@ -202,13 +217,18 @@ included. No separate graphics pack is required. Maps is optional.
    BMW owns the base HUD, speed, signs and alerts. Clear **Show G65 HUD**
    to stop the optional cues.
 
-## Maps on cluster 0.11.12
+## Maps on cluster 0.11.13
 
-Service 0.21.4 lets idle decoder threads sleep longer. It checks the
+The service clears old directions when Android Auto restarts. If saving
+a layout fails, the previous registration stays in place. The app follows
+quick changes of the map destination and reloads driver settings and
+restart status when you return to its page.
+
+The service lets idle decoder threads sleep longer. It checks the
 connection table every ten seconds while disconnected without incoming
-packets. The app stays at 0.11.12. CPU savings still need measuring in a car.
+packets. CPU savings still need measuring in a car.
 
-Update **waze-on-cluster to 0.21.4**. Install **Maps on cluster 0.11.12** if needed.
+Update **waze-on-cluster to 0.21.5** and **Maps on cluster to 0.11.13**.
 Restart the head unit once after updating. The service now follows the
 diagnostic log only during a manual recording. This reduces background
 work during wireless CarPlay and Android Auto sessions. The update also
@@ -242,7 +262,7 @@ With BMW camera alerts enabled, version 11 also records counts of nearby
 navigation events when BMW content appears. Use the journal for replay.
 The renderer no longer writes road samples to its rotating log file.
 
-Only G65 HUD 0.6.20 and Cluster renderer 0.11.23
+Only G65 HUD 0.6.21 and Cluster renderer 0.11.24
 are needed for recording. Switch recording off after the trip.
 The setting persists. The diagnostic journal can include relative
 positions, relative speed, selected ACC gap, anonymous track numbers,
@@ -269,4 +289,4 @@ See the [offline replay tool](https://github.com/foxdalas/idrive-apps/tree/card-
 
 ## Corresponding source
 
-[G65 HUD source](https://github.com/foxdalas/idrive-apps/tree/29284517999ef81d68c292ed938bac48b1dc3e28) and [Cluster renderer source](https://github.com/foxdalas/idrive-apps/tree/29284517999ef81d68c292ed938bac48b1dc3e28) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud` or `node release/release.js build cluster-render` at the respective commit with the project build dependencies. Build the [Maps app](https://github.com/foxdalas/idrive-apps/tree/9a8c1e5cbaeef05338dc68b18b2a4d044dbffe32) with `node release/release.js build robertn_waze_cluster`. Build the [Maps service](https://github.com/foxdalas/idrive-apps/tree/29284517999ef81d68c292ed938bac48b1dc3e28) with `node release/release.js build waze-on-cluster`. The Store tree unpacks the artifacts and points the native component manifest at the prebuilt files. See LICENSE and bundled third-party notices.
+[G65 HUD source](https://github.com/foxdalas/idrive-apps/tree/b7206b951b5c433fd234154793390048c5b422da) and [Cluster renderer source](https://github.com/foxdalas/idrive-apps/tree/b7206b951b5c433fd234154793390048c5b422da) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud` or `node release/release.js build cluster-render` at the respective commit with the project build dependencies. Build the [Maps app](https://github.com/foxdalas/idrive-apps/tree/b7206b951b5c433fd234154793390048c5b422da) with `node release/release.js build robertn_waze_cluster`. Build the [Maps service](https://github.com/foxdalas/idrive-apps/tree/b7206b951b5c433fd234154793390048c5b422da) with `node release/release.js build waze-on-cluster`. The Store tree unpacks the artifacts and points the native component manifest at the prebuilt files. See LICENSE and bundled third-party notices.

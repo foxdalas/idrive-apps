@@ -150,14 +150,14 @@ class Ribbon {
         const s = this.s, a = s.adapter, pack = s.pack;
         const route = pack.element('Guiding/TRANSFORM/Guiding_Route'), glow = pack.element('Guiding/TRANSFORM/Guiding_Glow');
         const p1 = pack.element('ManeuverPoints/TRANSFORM/Point1');
-        this.layer = a.mesh({ canvas: s.canvasD, class: 'content', z: 260 });
+        this.layer = a.mesh({ canvas: s.canvasD, class: 'content', z: 260, long: true });
         const use = { Position: 'xyz', TextureCoordinate: 'xy' };
         for (const no of GLOWS) a.part(this.layer, no, { vs: GLOW_VS, fs: GLOW_FS, state: glow.state, instances: SLICE, use });
         for (const no of ROUTES) a.part(this.layer, no, { vs: ROUTE_VS, fs: ROUTE_FS, state: route.state, instances: SLICE, use });
         const gu = glow.uniforms;
         for (const no of ALL) {
             a.link(this.layer, no, 'u_cam', s.camVal);
-            a.link(this.layer, no, 'u_pose', s.poseVal);
+            s.linkPose(this.layer, no);
             a.uniform(this.layer, no, 'u_Width', null, CFG.width);
             a.uniform(this.layer, no, 'u_Brightness', null, CFG.brightness);
         }
@@ -183,7 +183,7 @@ class Ribbon {
         for (const no of [1, 2]) {
             a.part(this.points, no, { vs: POINT_VS, fs: POINT_FS, state: p1.state, counted: true, use: { Position: 'xyz', TextureCoordinate: 'xy' } });
             a.link(this.points, no, 'u_cam', s.camVal);
-            a.link(this.points, no, 'u_pose', s.poseVal);
+            s.linkPose(this.points, no);
             a.uniform(this.points, no, 'u_Color', 'vec4', pointColours[no - 1]);
             a.uniform(this.points, no, 'u_pointLook', 'vec4', [1, CFG.brightness, p1.uniforms.u_AA.value, CFG.pointRadius]);
             a.geometry(this.points, no, pack.mesh(p1.mesh));

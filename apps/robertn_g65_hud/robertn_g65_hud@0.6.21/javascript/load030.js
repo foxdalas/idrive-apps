@@ -19,6 +19,17 @@ const FEEDS = [['scene', 'SichtAbsicht'], ['lines', 'LaneBoundaries'], ['model',
     ['chassis', 'SpeedAcceleration'], ['place', 'Positioning'], ['kombi', 'KombiIF'], ['fasus', 'FASuS']];
 const most = (x, cap) => Math.max(0, Math.min(cap, Math.round(x)));
 
+// The processor group this process is in and its weight, for the log: on a
+// busy head unit it decides how long the app waits for its turn.
+function group(read) {
+    try {
+        const line = read('/proc/self/cgroup').split('\n').find((l) => /^\d+:[^:]*\bcpu\b/.test(l));
+        const at = line.split(':').slice(2).join(':');
+        let shares = '?';
+        try { shares = read('/sys/fs/cgroup/cpu' + at + '/cpu.shares').trim(); } catch (e) { /* not readable */ }
+        return at + ', cpu.shares ' + shares;
+    } catch (e) { return 'not known'; }
+}
 class Load030 {
     // now: ms with fractions. sent: bytes written to the renderer so far.
     // tally: messages handed over so far, by interface (kit/signals.js).
@@ -90,4 +101,4 @@ class Load030 {
         return row.join(',');
     }
 }
-module.exports = { Load030, FEEDS, PARTS, MINUTE_MS, LATE_MS };
+module.exports = { Load030, group, FEEDS, PARTS, MINUTE_MS, LATE_MS };

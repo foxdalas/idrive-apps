@@ -11,6 +11,7 @@ const mix = require('./mix');
 const anim = require('./anim');
 const sweep = require('./lanesweep');
 const camera = require('./camera');
+const { EDGES } = require('./bend');
 
 // Lane boundary width scale per camera, inner / outer (AppSettingsModel
 // camera.laneBoundaryWidth).
@@ -48,13 +49,15 @@ function uniformDefaults(el, src) {
 }
 const TYPE = { 1: null, 2: 'vec2', 3: 'vec3', 4: 'vec4' };
 
+// The bend's sections (bend.js) of a straight road.
+const STRAIGHT = EDGES.slice(1).map(() => 0);
 class Scene3D {
     constructor(client, log, file) {
         this.client = client;
         this.log = log || { info() {}, warn() {} };
         this.pack = pack.open(file);
         this.adapter = new Adapter(client, this.log);
-        this.state = { wscale: WSCALE.DEFAULT.concat([0]), camState: 'DEFAULT', camera: camera.params(camera.STATES.DEFAULT), pose: [0, 0, 0], brightness: 0, scene: 'EMPTY',
+        this.state = { wscale: WSCALE.DEFAULT.concat([0]), camState: 'DEFAULT', camera: camera.params(camera.STATES.DEFAULT), pose: [0, 0, 0], bend: STRAIGHT, brightness: 0, scene: 'EMPTY',
             colorize: [0, 0, 0], mask: 'NO_MASK', road: null, roadFading: 'dynamic', vignette: 1, maskAll: 0, screenMask: SETTINGS.screenMask.visible };
         // Its canvases drawn the lighter way (a test): taken when made.
         this.light = false;
@@ -152,7 +155,8 @@ class Scene3D {
         const a = this.adapter;
         this.sent = new Map();
         this.camVal = a.value('vec4', this.state.camera);
-        this.poseVal = a.value('vec4', [this.state.pose[0], this.state.pose[1], this.state.pose[2], this.state.bend || 0]);
+        this.poseVal = a.value('vec4', [this.state.pose[0], this.state.pose[1], this.state.pose[2], this.state.bend[0]]);
+        this.bendVal = a.value('vec4', this.state.bend.slice(1));
         this.brightVal = a.value('float', [this.state.brightness]);
         this.dashVal = a.value('float', [0]);
         this.frontVal = a.value('vec3', sweep.REST);
@@ -176,6 +180,11 @@ class Scene3D {
         if (a.dry) for (const e of road.ELEMENTS) this._roadPart(e, this._roadLayer(e), 0);
         yield;
     }
+    // What places a part on the road (glsl.js POSE).
+    linkPose(l, no) {
+        this.adapter.link(l, no, 'u_pose', this.poseVal);
+        this.adapter.link(l, no, 'u_bend', this.bendVal);
+    }
     // Everything on the renderer dropped; build() makes it again.
     teardown() {
         if (this.built || this.partial) this.adapter.dropAll();
@@ -184,10 +193,10 @@ class Scene3D {
     _buildComposites() {
         const a = this.adapter, F = compose.FRAME;
         const el = this.pack.element('RoadMasking/pivot_Rotation/pivot_Position/MaskingPath');
-        this.maskLayer = a.mesh({ x: F.x, y: F.y, w: F.w, h: F.h, class: 'content', z: -20 });
+        this.maskLayer = a.mesh({ x: F.x, y: F.y, w: F.w, h: F.h, class: 'content', z: -20, long: true });
         a.part(this.maskLayer, 1, { vs: compose.MASK_VS, fs: compose.MASK_FS, state: el.state, instances: compose.MASK_CAP });
         a.link(this.maskLayer, 1, 'u_cam', this.camVal);
-        a.link(this.maskLayer, 1, 'u_pose', this.poseVal);
+        this.linkPose(this.maskLayer, 1);
         a.bind(this.maskLayer.ref, 1, 'u_road', this.canvasR);
         const s = SETTINGS.screenMask;
         this._uniforms(this.maskLayer, 1, { u_IsSceneMask: [this.state.screenMask], u_GradientLength: [s.gradientLength],
@@ -197,7 +206,7 @@ class Scene3D {
         this._applyMask(0);
         const off = this.pack.element('Offscreen_MSAA/OffscreenPlane');
         const st = require('./adapter').partState(off.state);
-        this.driveLayer = a.effect({ x: F.x, y: F.y, w: F.w, h: F.h, class: 'content', z: -19, vs: compose.DRIVE_VS,
+        this.driveLayer = a.effect({ x: F.x, y: F.y, w: F.w, h: F.h, class: 'content', z: -19, long: true, vs: compose.DRIVE_VS,
             fs: compose.DRIVE_FS, blend: st.blend, blend_src: st.blend_src, blend_dst: st.blend_dst,
             blend_src_alpha: st.blend_src_alpha, blend_dst_alpha: st.blend_dst_alpha, blend_op: st.blend_op,
             blend_op_alpha: st.blend_op_alpha });
@@ -209,7 +218,7 @@ class Scene3D {
     // follows the scene type (sceneType()).
     _buildVignette() {
         const a = this.adapter, el = this.pack.element('Vignette_sHUD/TRANSFORM_Vignette01/Vignette'), u = el.uniforms;
-        const l = this.vignetteLayer = a.mesh({ canvas: this.canvasD, class: 'content', z: 420 });
+        const l = this.vignetteLayer = a.mesh({ canvas: this.canvasD, class: 'content', z: 420, long: true });
         a.part(l, 1, { vs: compose.VIGNETTE_VS, fs: compose.VIGNETTE_FS, state: el.state, use: { Position: 'xyz' } });
         const inv = (v) => v.map((x) => (x ? 1 / x : 0));
         this._uniforms(l, 1, { u_Scale: inv(u.u_Scale.value), u_Offset: u.u_Offset.value, u_IsMirrored: [u.u_IsMirrored.value ? 1 : 0] });
@@ -300,14 +309,14 @@ class Scene3D {
         if (!p.keys) return this.adapter.animate(this.poseVal, 1, [[0].concat(p.pose, [0])]);
         this.adapter.animate(this.poseVal, 1, p.keys.map((k) => k.concat([0])));
     }
-    // The road's bend (bend.js; 1/m, left positive) moved to k over ms
-    // linearly from where it is: u_pose.w, which every road-frame shader
-    // bends by (glsl.js roadToScene).
-    bend(k, ms, now) {
-        const from = this._bendAt(now);
-        this.bendTrack = { keys: anim.linear([from], [k], ms), start: now };
-        this.state.bend = k;
+    // The road's bend (bend.js: its sections, 1/m, left positive) moved to ks
+    // over ms linearly from where it is: u_pose.w and u_bend, which every
+    // road-frame shader bends by (glsl.js roadToScene).
+    bend(ks, ms, now) {
+        this.bendTrack = { keys: anim.linear(this._bendAt(now), ks, ms), start: now };
+        this.state.bend = ks;
         this._poseSend(now);
+        if (this.built) this.adapter.animate(this.bendVal, 1, this.bendTrack.keys.map((k) => [k[0]].concat(k.slice(2))));
     }
     // The road moved sideways, z metres to the left, eased over ms: an
     // emergency corridor's (Part C §1), on top of the pose.
@@ -322,26 +331,28 @@ class Scene3D {
     }
     // Straight at once, where the pose is.
     straighten(now) {
-        if (!this.bendTrack && !this.state.bend) return;
-        this.bendTrack = { keys: [[0, 0]], start: now };
+        if (!this.bendTrack && this.state.bend === STRAIGHT) return;
+        this.bendTrack = { keys: [[0].concat(STRAIGHT)], start: now };
         this._poseSend(now);
         this.unbend();
     }
-    // Straight, with nothing sent: whoever sets the pose next sends it.
+    // Straight; its first section, in the pose's value, is sent by whoever
+    // sets the pose next.
     unbend() {
+        if (this.built && this.state.bend !== STRAIGHT) this.adapter.animate(this.bendVal, 1, [[0].concat(STRAIGHT.slice(1))]);
         this.bendTrack = this.poseTrack = null;
-        this.state.bend = 0;
+        this.state.bend = STRAIGHT;
     }
     _bendAt(now) {
         const b = this.bendTrack;
-        return b ? anim.sample(b.keys, now - b.start)[0] : this.state.bend || 0;
+        return b ? anim.sample(b.keys, now - b.start) : this.state.bend;
     }
     // One animation of the pose value from its tracks (pose, bend, shift):
     // a key wherever one of them has one left.
     _poseSend(now) {
         if (!this.built) return;
         const P = this.poseTrack || { keys: [[0].concat(this.state.pose)], start: now };
-        const B = this.bendTrack || { keys: [[0, this.state.bend || 0]], start: now };
+        const B = this.bendTrack || { keys: [[0].concat(this.state.bend)], start: now };
         const S = this.shiftTrack || { keys: [[0, 0]], start: now };
         const tp = now - P.start, tb = now - B.start, ts = now - S.start;
         const times = new Set([0]);
@@ -350,7 +361,7 @@ class Scene3D {
         for (const k of S.keys) if (k[0] > ts) times.add(Math.round(k[0] - ts));
         this.adapter.animate(this.poseVal, 1, Array.from(times).sort((a, b) => a - b).map((t) => {
             const p = anim.sample(P.keys, tp + t);
-            return [t, p[0], p[1] + anim.sample(S.keys, ts + t)[0], p[2]].concat(anim.sample(B.keys, tb + t));
+            return [t, p[0], p[1] + anim.sample(S.keys, ts + t)[0], p[2], anim.sample(B.keys, tb + t)[0]];
         }));
     }
     // Road brightness (Part C §5.1) towards `to` over ms, from where it is.
@@ -381,7 +392,7 @@ class Scene3D {
         d.speed = v;
         d.period = period;
         d.sent = now;
-        this.adapter.animate(this.dashVal, 1, v ? anim.linear([d.phase], [d.phase + d.rate * DASH_MS], DASH_MS) : [[0, d.phase]]);
+        this.adapter.animate(this.dashVal, 1, v ? anim.linear([d.phase], [d.phase + d.rate * DASH_MS], DASH_MS) : [[0, d.phase]], null, now);
     }
     _maskAllAt(now) {
         const m = this.maskAllAnim;
@@ -459,7 +470,7 @@ class Scene3D {
     _roadLayer(e) {
         let l = this.roadLayers.get(e.key);
         if (l) return l;
-        l = this.adapter.mesh({ canvas: this.canvasR, class: 'content', z: ROAD_LAYER_Z[e.key] });
+        l = this.adapter.mesh({ canvas: this.canvasR, class: 'content', z: ROAD_LAYER_Z[e.key], long: true });
         l.made = 0;
         l.el = this.pack.element(e.element);
         l.defaults = uniformDefaults(l.el, e.vs + e.fs);
@@ -473,7 +484,7 @@ class Scene3D {
             const no = ++l.made;
             a.part(l, no, { vs: e.vs, fs: e.fs, state: l.el.state, instances: e.per, use: e.use });
             a.link(l, no, 'u_cam', this.camVal);
-            a.link(l, no, 'u_pose', this.poseVal);
+            this.linkPose(l, no);
             if (/u_Brightness/.test(e.fs)) a.link(l, no, 'u_Brightness', this.brightVal);
             if (/u_DashShift/.test(e.vs)) a.link(l, no, 'u_DashShift', this.dashVal);
             if (/u_front/.test(e.vs)) a.link(l, no, 'u_front', this.frontVal);
@@ -491,7 +502,7 @@ class Scene3D {
             l = this._roadLayer(e);
             let parts = road.chunks(rows, e.arrays, e.per);
             // A layer takes 32 links: as many parts as their links allow.
-            const links = 2 + /u_Brightness/.test(e.fs) + /u_DashShift/.test(e.vs) + /u_front/.test(e.vs), most = Math.floor(32 / links);
+            const links = 3 + /u_Brightness/.test(e.fs) + /u_DashShift/.test(e.vs) + /u_front/.test(e.vs), most = Math.floor(32 / links);
             if (parts.length > most) {
                 a.note('roadparts:' + e.key, 'road ' + e.key + ': ' + rows.length + ' pieces, ' + most * e.per + ' drawn (32 links a layer)');
                 parts = parts.slice(0, most);

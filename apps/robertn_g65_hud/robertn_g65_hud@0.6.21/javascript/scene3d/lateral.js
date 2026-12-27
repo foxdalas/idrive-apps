@@ -486,7 +486,7 @@ class Lateral {
     build() {
         const s = this.s, a = s.adapter, pack = s.pack;
         const el = (p) => pack.element(p);
-        const link = (l, no) => { a.link(l, no, 'u_cam', s.camVal); a.link(l, no, 'u_pose', s.poseVal); };
+        const link = (l, no) => { a.link(l, no, 'u_cam', s.camVal); s.linkPose(l, no); };
         const set = (l, no, u) => { for (const n of Object.keys(u)) a.uniform(l, no, n, Array.isArray(u[n]) && u[n].length === 4 ? 'vec4' : Array.isArray(u[n]) && u[n].length === 2 ? 'vec2' : null, u[n]); };
         const use = { Position: 'xyz', TextureCoordinate: 'xy' };
         // RGA: shadow then band (225/230).

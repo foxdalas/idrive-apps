@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.11.13
+
+Includes the changes of 0.11.4 and 0.11.5: the map's destination follows
+quick selections, and driver settings and the restart status are read again
+when you come back to the page. Not yet tested on a car.
+
 ## 0.11.12
 
 Includes the iDrive 8 changes of 0.11.1 to 0.11.3: a bigger HUD map, the
@@ -68,6 +74,13 @@ turns on the 030 head-up display. Fix Cyrillic distance units.
 On iDrive 7 with CarPlay 030.016.002, show the projection state and add
 a G65 position marker between routes. Turn it on under Head-up display
 with the map set to Cluster only. BMW still draws speed and warnings.
+## 0.11.5
+
+Keep the map destination in sync with quick selections. Refresh driver settings and restart status when you return to the page.
+
+## 0.11.4
+
+Maintenance update for the map controls. Your driver profiles and map settings stay as you set them.
 
 ## 0.11.3
 

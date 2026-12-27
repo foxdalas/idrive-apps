@@ -134,7 +134,13 @@ const turned = (l, s, d) => { const t = l.heading(s) - l.heading(s + d); return 
             r.at(bad[0], bad[1], bad[2]);
             assert.strictEqual(r.road.profile(), null, 'refused ' + bad);
         }
-        // Near the end of what is known.
+        // Followed to the end of what is known, but not begun near it.
+        for (const x of [-120, -160, -190, -205, -225]) {
+            r.at([x, 140], 270);
+            assert.ok(r.road.profile(), 'held at ' + x);
+        }
+        r.now += 3500;
+        assert.strictEqual(r.road.profile(), null, 'lost');
         r.at([-200, 140], 270);
         assert.strictEqual(r.road.profile(), null, 'the end is near');
         assert.ok(!/8\.5|47\.4|8\.4|47\.3/.test(r.logs.join('\n')), 'no place in the log');

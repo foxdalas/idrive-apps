@@ -68,7 +68,8 @@ function labels(provider) {
     assert.strictEqual(step(far), step(near));
     assert.strictEqual(ask('2', 'MILE_US', 'Via Júlia', 1).road, far.road);
     assert.strictEqual(ask('1.8', 'MILE_UK', 'Via Júlia', 1).road, near.road);
-    assert.strictEqual(ask('100', 'METER', null, 2).road, far.road);
+    // No text near the turn: with CarPlay the G65's line stays empty.
+    assert.strictEqual(ask('100', 'METER', null, 2).road, provider === 'carplay' ? '' : far.road);
     const next = ask('80', 'METER', 'Park Avenue', 2);
     assert.strictEqual(far.shield, 'B-10');
     // SlopeHud's second panel: the next step at any distance.

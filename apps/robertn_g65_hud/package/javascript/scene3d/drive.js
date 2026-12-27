@@ -203,6 +203,7 @@ class Drive3D {
         this.routeLines = 0;
         this.lines = new LaneLines();
         this.lineKey = '';
+        this.roadSaid = '';
         this.roadLines = null;
         this.lineLines = 0;
         this.off = null;
@@ -546,6 +547,15 @@ class Drive3D {
         const at = (l) => (l ? l.y.toFixed(2) + ' m' : 'none');
         this.log.info('3D scene lines ' + key + (seen ? ', seen at ' + at(seen.left) + ' | ' + at(seen.right) : ''));
     }
+    // Which road is drawn, for the exported log: along the car's map, as the
+    // camera's bend, or the plain lane. Not while one goes over into another.
+    _roadLog(now) {
+        const m = this.map, is = this.type === 'STATIC' ? 'road-plain' : this.type !== 'DYNAMIC' ? null :
+            this.bendDrawn && m.whole(now) ? 'road-map' : !m.on || !this.bendDrawn ? 'road-camera' : null;
+        if (!is || is === this.roadSaid) return;
+        this.roadSaid = is;
+        this._event(is);
+    }
     // The bend the filter holds while it follows a shape, drawn or not:
     // a line every BEND_LOG_MS, BEND_LINES a run.
     _bendLog(shape, ahead, draw, now) {
@@ -731,6 +741,7 @@ class Drive3D {
             if (draw && along) sc.line(along, now);
         }
         this.wanted = this.type !== 'EMPTY' || !!i.icon;
+        this._roadLog(now);
         // A new 030 sample (its stamp): the road, lanes, objects, states.
         // Traffic030 also withdraws cars and ACC cues on the same sample
         // when their lease runs out (the lane-only hold): that change is
@@ -795,6 +806,8 @@ class Drive3D {
             sc.ribbon.update({ visible: ribbon, path: STRAIGHT, route: { short: false, final, secondaryStart: null },
                 laneChange: changing, points: final === null ? [] : [final], ms: out ? out.ms : 1000 }, now);
         }
+        const grown = this.map.grown();
+        if (grown !== null) sc.ribbon.grow(grown, now);
         // Camera: guidance samples (distance travelled = the drop of the
         // distance to the same manoeuvre).
         const g = this.type === 'DYNAMIC' && !i.projected ? guidance(i.turn, i.metres) : null;

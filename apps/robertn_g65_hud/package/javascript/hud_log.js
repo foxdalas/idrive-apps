@@ -22,7 +22,9 @@ const ALLOWED = {
     // 'allowed' and the reasons are the app's, the rest the renderer's.
     cover: 'on off allowed moving no-speed no-valid no-standstill no-turn unsupported waiting shown suspended stalled hidden error removed',
     route: 'calculating ready',
-    scene: 'built shown lapsed answered dropped refused error alg-proven alg-off lcw-proven lcw-off',
+    scene: 'built shown lapsed answered dropped refused error alg-proven alg-off lcw-proven lcw-off road-map road-camera road-plain',
+    // The turn's street line: how many words, and whether they fit.
+    street: 'none words-1 words-2 words-3 words-more fits cut',
     dockrow: 'on off built shown lapsed refused error no-speed no-cruise no-limit',
     roadicon: 'shown refused unavailable bad svg jpeg bmp',
     // The icon's tilt: proven, or no longer (turning030.js).

@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+## 0.6.26
+
+**Roundabouts.** On the drive of 27 Dec 2026 the road broke up in them:
+
+- The road now keeps the shape of the roundabout all the way through. Before, it
+  turned into a straight lane as soon as the car's map named less than 50 m
+  ahead, which it does in nearly every roundabout.
+- No more stray pieces of road: the road ends where the map's ends, as on the
+  G65, instead of running straight on across the picture, and the part behind the
+  car ends too.
+- When the map gives more of the road, it is there at once and the blue line grows
+  on along it, as on the G65.
+- An exit that bends right after the roundabout is no longer taken for leaving
+  the route, which showed the plain lane without the blue line.
+
+Where CarPlay gives no text for a turn, the line under the distance stays empty,
+as on the G65. Before, it named the road you were on.
+
+The exported log now says which road was drawn, and whether the street name of a
+turn fitted its panel, without the name itself.
+
+Not yet tried on a car.
+
 ## 0.6.25
 
 **BMW's messages no longer take the HUD, of whatever level.** Until now a

@@ -8,13 +8,14 @@
 // while the map's likely path is on the route, on a motorway its lanes, else the
 // plain lane (scene3d/onroute.js).
 const assert = require('assert');
-const { MapLine, POINTS, STEP, MORPH_MS, SNAP, LOOK } = require('../package/javascript/scene3d/mapline');
+const { MapLine, ON, POINTS, STEP, MORPH_MS, SNAP, LOOK } = require('../package/javascript/scene3d/mapline');
 const { OnRoute, takes } = require('../package/javascript/scene3d/onroute');
 const { Line, rounded } = require('../package/javascript/roadahead030');
 const { Drive3D } = require('../package/javascript/scene3d/drive');
 const { vectors } = require('../package/javascript/scene3d/adapter');
 const anim = require('../package/javascript/scene3d/anim');
 const glsl = require('../package/javascript/scene3d/glsl');
+const ribbon = require('../package/javascript/scene3d/ribbon');
 const preview = require('../tools/preview3d');
 
 const RAD = Math.PI / 180, near = (a, b, e, what) => assert.ok(Math.abs(a - b) <= e, (what || '') + ' ' + a + ' vs ' + b);
@@ -23,7 +24,7 @@ const line = (points, base) => new Line(rounded(points), base);
 const right = line([[0, 0], [0, 150], [250, 150]]), ahead = line([[0, 0], [0, 400]]);
 // A roundabout north at 150 m, taken straight over, round its right side.
 const ring = [];
-for (let a = 250; a <= 470; a += 20) ring.push([15 * Math.cos(a * RAD), 165 + 15 * Math.sin(a * RAD)]);
+for (let a = 290; a <= 430; a += 20) ring.push([15 * Math.cos(a * RAD), 165 + 15 * Math.sin(a * RAD)]);
 const over = line([[0, 0], [0, 148]].concat(ring, [[0, 182], [0, 400]]));
 
 // The shader's maths in JS (glsl.js g65Line, roadToScene): where the road's
@@ -138,13 +139,26 @@ for (const kmh of [20, 30, 50, 80, 130]) for (const left of [60, 30, 20, 10, 0, 
     assert.strictEqual(r.out[0][2], 1);
     r = run(1000, ahead, right, 60, 3000);
     near(shown(r.scr.at(3000), 150, 0)[1], -66, 3, 'turns right');
-    // It parts at the car, or there is none: over to the camera, never at once.
-    for (const other of [line([[0, 0], [100, 100], [300, 300]]), null]) {
-        r = run(1000, ahead, other, 60, 1900);
-        const w = r.out.map((v) => v[2]);
-        for (let i = 14; i < w.length; i++) assert.ok(Math.abs(w[i] - w[i - 1]) <= Math.PI / 2 * 50 / MORPH_MS + 1e-9, 'share ' + w[i - 1] + ' ' + w[i]);
-        assert.ok(Math.min(...w.slice(20)) < 0.01);
-    }
+    // It parts right at the car: in the old one's place at once, as the G65's.
+    const other = line([[0, 0], [100, 100], [300, 300]]);
+    r = run(1000, ahead, other, 60, 1900);
+    assert.ok(r.out.every((v) => v[2] === 1), 'never the camera\'s');
+    assert.strictEqual(r.m.line, other);
+    // There is none: over to the camera, never at once.
+    r = run(1000, ahead, null, 60, 1900);
+    const w = r.out.map((v) => v[2]);
+    for (let i = 14; i < w.length; i++) assert.ok(Math.abs(w[i] - w[i - 1]) <= Math.PI / 2 * 50 / MORPH_MS + 1e-9, 'share ' + w[i - 1] + ' ' + w[i]);
+    assert.ok(Math.min(...w.slice(20)) < 0.01);
+    // More of the same road: there within the G65's 100 ms, the ribbon told once
+    // where it ended before, and not of what is out of sight.
+    const short = line([[0, 0], [0, 110]]);
+    r = run(1000, short, ahead, 60, 1000);
+    near(r.m.grown(), 110 - 60 - LOOK, 1e-6, 'grown from');
+    assert.strictEqual(r.m.grown(), null, 'once');
+    r = run(1000, short, ahead, 60, 1150);
+    near(r.scr.at(1150).v[1], (POINTS - 1) * STEP, 1e-6, 'as far as the points go');
+    r = run(1000, line([[0, 0], [0, 300]]), ahead, 60, 1200);
+    assert.strictEqual(r.m.grown(), null, 'out of sight');
     // Somewhere else on the same line: the same way.
     const m = new MapLine();
     for (let now = 0; now <= 1000; now += 50) m.update({ line: right, s: 60 }, 0, now);
@@ -152,6 +166,31 @@ for (const kmh of [20, 30, 50, 80, 130]) for (const left of [60, 30, 20, 10, 0, 
     assert.strictEqual(m.share.to, 0);
     for (let now = 1100; now <= 3000; now += 50) m.update({ line: right, s: 60 + SNAP + 5 }, 0, now);
     assert.deepStrictEqual([m.share.to, m.s], [1, 60 + SNAP + 5]);
+}
+
+// 3a. The road's two ends (glsl.js roadToScene): none of it past the end of what
+// the map gives nor behind the first of its points; what stands on the road is
+// not moved by them. The ribbon ends with the road, and grows on with it.
+{
+    const body = glsl.POSE.slice(glsl.POSE.indexOf('float g65End()'));
+    assert.ok(body.includes('max(u_along.y - u_along.x, ' + ON.toFixed(1) + ')'), 'no nearer than ON metres');
+    assert.ok(/v\.x = max\(v\.x, -u_pose\.x - g65End\(\)\);/.test(body), 'ahead');
+    assert.ok(/v\.x = min\(v\.x, u_along\.x \/ .* - u_pose\.x\);/.test(body), 'behind');
+    for (const [file, n] of [['rabbits', 4], ['stopline', 2]]) {
+        const src = require('fs').readFileSync(require.resolve('../package/javascript/scene3d/' + file), 'utf8');
+        assert.deepStrictEqual([src.split('g65Place(').length - 1, src.includes('roadToScene(')], [n, false], file);
+    }
+    const sent = [], r = Object.create((ribbon.GuidingLine || ribbon.Ribbon).prototype);
+    Object.assign(r, { visible: true, layer: 1, s: { adapter: { animateUniform: (l, no, name, keys) => sent.push([name, keys[0][1], keys[keys.length - 1][1], keys[keys.length - 1][0]]) } } });
+    r.dist = { from: 150, to: 150, start: 0, ms: 0 };
+    r.grow(30, 1000);
+    assert.ok(sent.length && sent.every((x) => x[0] === 'u_Distance'));
+    near(sent[0][1], 30, 1e-6); near(sent[0][2], 150, 1e-6); near(sent[0][3], 800, 1, '150 m/s');
+    const n = sent.length;
+    r.grow(149.5, 5000);
+    r.visible = false;
+    r.grow(30, 5000);
+    assert.strictEqual(sent.length, n, 'nothing to grow');
 }
 
 // 4. A phone's manoeuvre against the map's likely path. ------------------------
@@ -178,7 +217,26 @@ const turn = (dir, kind, o) => Object.assign({ dir, kind: kind || 'turn', projec
     for (const a of [0, 350]) assert.strictEqual(is(over, round(a)), true, 'straight over');
     for (const a of [90, 180, 270, null]) assert.strictEqual(is(over, round(a)), false, 'the exit at ' + a);
     assert.strictEqual(is(right, round(90)), true, 'the first exit');
-    assert.strictEqual(is(ahead, round(0)), false, 'no roundabout on the map');
+    assert.strictEqual(is(ahead, round(90)), false, 'the map goes straight on');
+    // Rings of every size, the road out bending on at once, either side of the
+    // road: the exit the phone names is on the route, the next one is not. A
+    // path that ends inside is not known yet.
+    const way = (R, exit, bend, left) => {
+        const out = [[0, 0], [0, 150]], t = exit * RAD, c = [0, 150 + R + 4], from = 250, to = 270 + 180 - exit - 20;
+        for (let a = from + 30; a <= to; a += 10) out.push([c[0] + R * Math.cos(a * RAD), c[1] + R * Math.sin(a * RAD)]);
+        let p = [c[0] + (R + 4) * Math.sin(t), c[1] + (R + 4) * Math.cos(t)], h = t;
+        out.push(p);
+        for (let i = 0; i < 40; i++) { p = [p[0] + 5 * Math.sin(h), p[1] + 5 * Math.cos(h)]; out.push(p); if (i > 4) h += bend * RAD * 5; }
+        return line(left ? out.map((q) => [-q[0], q[1]]) : out);
+    };
+    for (const R of [12, 18, 25]) for (const exit of [0, 90, -90]) for (const bend of [0, 0.8, -0.8]) for (const left of [false, true]) {
+        const l = way(R, exit, bend, left), say = (a) => is(l, turn(undefined, 'roundabout', { exitAngle: ((left ? -a : a) + 360) % 360, side: left ? 'left' : 'right' })), what = [R, exit, bend, left].join();
+        assert.strictEqual(say(exit), true, what);
+        assert.strictEqual(say(exit + 90), false, what + ' the one before');
+        assert.strictEqual(say(exit - 90), false, what + ' the next');
+    }
+    const whole = way(18, 0, 0, false), inside = line(whole.points.filter((q) => q[1] < 170));
+    assert.strictEqual(is(inside, round(0)), null, 'it ends inside');
 }
 {
     // A phone's distance comes in steps while the car goes on: said once,
@@ -313,7 +371,7 @@ const turn = (dir, kind, o) => Object.assign({ dir, kind: kind || 'turn', projec
     const base = { active: true, on: true, road, turn: null, metres: null, routing: false, projected: false, final: null, warning: null, bendRoad: true, speed: 10, street: null };
     const kind = (n) => ({ current: n, next: null, distance: null });
     let now = 0;
-    const d = new Drive3D(preview.recorder(() => now), { info() {}, warn(m) { assert.fail(m); } });
+    const said = [], d = new Drive3D(preview.recorder(() => now), { info() {}, warn(m) { assert.fail(m); }, event(e) { if (/road-/.test(e)) said.push(e.slice(11)); } });
     d.ready();
     const go = (o, ms) => { const seen = []; for (const to = now + ms; now < to; now += 50) { d.frame(Object.assign({}, base, { stamp: now, ahead: { line: ahead, s: 60 } }, o), now); if (seen[seen.length - 1] !== d.type) seen.push(d.type); }
         return seen.join() + (d.ribKey.startsWith('true') ? ' ribbon' : '') + (d.laneLayer ? ' lanes' : ''); };
@@ -328,5 +386,6 @@ const turn = (dir, kind, o) => Object.assign({ dir, kind: kind || 'turn', projec
     assert.strictEqual(go({ street: kind(17), routing: true, turn: turn('RIGHT'), metres: 90 }, 2000), 'DYNAMIC lanes', 'off the route: no ribbon');
     assert.strictEqual(go({ street: kind(19) }, 1000), 'DYNAMIC lanes', 'its exit');
     assert.strictEqual(go({ street: kind(12) }, 2000), 'TRANSIENT,STATIC', 'and off it');
+    assert.deepStrictEqual(said, ['plain', 'map', 'plain', 'map', 'plain', 'map', 'plain'], 'what the exported log says of it');
 }
 console.log('mapline ok');

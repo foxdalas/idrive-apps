@@ -353,6 +353,9 @@ function maneuverPanel(cv, g, m, x, y, scale, line1, line2, ink, fallback, text)
     } : null, signs.length ? at + SIGN.gap + SIGN.pad : 0);
 }
 
+// Whether a street line ends before it begins to fade.
+const streetFits = (g, text) => !(g.faces.medium.measure(text) > TEXT.fade[0] - TEXT.x);
+
 // The own-lane arrow, 19 x 20 with a clear pixel all round, filled and then
 // stroked 1 px wide: how many of a pixel's 64 samples each covers, from
 // tools/bake-ccp.js. Drawing it here held up the first turn.
@@ -463,4 +466,4 @@ function laneRow(art, lanes) {
 }
 
 module.exports = { G65_FRAME, O, load, Face, icon, blur, overshoot, panelCanvas, maneuverPanel, bytes, lanePicture, laneRow, ccpArrow, ccpAt, maneuverName, laneIcons, roundabouts, get, colourAt,
-    TURN, PRIMARY, SECONDARY_AT, ROW, LANES, LANE, OFFSET, TEXT, BLUR, BLACK_STOPS, SECOND, C, FILE, DIGEST };
+    streetFits, TURN, PRIMARY, SECONDARY_AT, ROW, LANES, LANE, OFFSET, TEXT, BLUR, BLACK_STOPS, SECOND, C, FILE, DIGEST };

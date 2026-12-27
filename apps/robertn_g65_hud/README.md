@@ -605,7 +605,8 @@ One goes over into the other through the G65's 700 ms out and 700 ms in.
 
 BMW's own route is the map's. A phone tells no more than its next manoeuvre, so
 within 150 m of that it is compared with the map's likely path: the side it
-turns to, or at a roundabout the angle of the exit. Where they differ, or the
+turns to, or at a roundabout the way it leaves by, to within a radian of the
+angle the phone gives, whatever the exit road does after that. Where they differ, or the
 phone does not say which way, the plain lane is drawn until the map's path is
 the way the car took, or the car has gone on along it (`3D scene: the map's
 likely path leaves the route in … m`). A step or distance that is missing
@@ -628,8 +629,11 @@ sure of the road (`roadahead030.js`): `MapData.mpp` names the links ahead,
 and `Positioning.currentLocation` the car's place on them, moved on by its
 speed in between. The map comes with a phone's route, with BMW's or with
 none. It is used only while the car is matched to a road, within 15 m of
-the line and 35° of its direction, with 50 m of it known ahead; otherwise
-the road follows the camera, as below.
+the line and 35° of its direction, with 50 m of it known ahead to begin
+with; otherwise the road follows the camera, as below. Once followed it stays
+to the line's end: before and in the roundabouts of the drive of 27 Dec 2026 the
+map named no more than 17 to 60 m ahead, and the next links up to 8 s later. Up to
+0.6.25 the road went over to a straight lane there.
 
 The road then runs along the map's points (`scene3d/mapline.js`), so a 90°
 corner and the way round a roundabout have their shape, and the road just
@@ -645,8 +649,13 @@ gets 54 points, 4 m apart, from 40 m behind that place, again every 24 m, and on
 animated value: the place on them and the way the car looks.
 The car goes along the line at its own speed, and the place the map gives
 changes that by 30 % at most, so an uneven position does not shake the road.
-A line that goes on differently ahead turns into place over 600 ms; one that
-differs at the car, or none, goes over to the camera's bend in the same time.
+The road ends where the map's does, but no nearer than 20 m ahead of the place
+above, with a plain edge as the G65's, and begins at the first of the 54 points. When
+more of it becomes known, it is there within the G65's 100 ms, and the blue line grows on
+along it at 150 m a second. A line that goes on differently ahead is first taken
+back to where they part; another road right at the car takes the old one's place
+at once, as on the G65. With none, the road goes over to the camera's bend in
+600 ms.
 
 Of a long link only the points from 100 m behind the car to 600 m ahead are
 made into a line. A shape with points over 5 km apart, or half as long again
@@ -997,6 +1006,9 @@ on both the source and arrival clocks. The 300 ms expiry still applies.
 A bare cursor alone cannot open a standalone road popup with Position off.
 Turn instructions and camera notices do not wait for road recovery.
 
+It says which road was drawn (`scene.road-map`, `road-camera`, `road-plain`)
+and of each turn's street line how many words it has and whether it fits
+(`street.words-2`, `street.cut`), never the words.
 The snapshot can include up to 700 recent display events
 in `g65-hud.log` if the app log is present and readable. The snapshot is
 taken when the logging service starts. The archive also includes independent
@@ -1069,7 +1081,7 @@ perspective, vehicles, route carpet, ACC) is 3D, and so is ours: see
 
 | Element | G65 reference | High3 adaptation |
 | --- | --- | --- |
-| Primary panel | ManeuverPanelView at (487,115), 286 x 65: arrow at (7,7) 52 x 52, text from 65, 221 wide, line 2 at 28; soft blur background, no outline | Same place, size and tokens. The background is the G65's blur (core inset 20 px, a ramp of 28 px that reaches 8 px outside). The arrow is the G65 file for the manoeuvre (`maneuver/`, `_row` set, roundabouts by side and the nearest exit angle), baked at 52 px. Line 1 the distance (BMW Numerals UI 24/33) with its unit (BMW TN UI Medium 24/33, textcolors_unit); line 2 the street (BMW TN UI 22/30). Ours: the arrow dimmed to textcolors_secondary in the preannouncement, the line boxes laid out as Compose does with the fonts' hhea metrics, and a manoeuvre with no G65 file drawn with our own arrow. Road signs before the street: see `roadicons030.js` below |
+| Primary panel | ManeuverPanelView at (487,115), 286 x 65: arrow at (7,7) 52 x 52, text from 65, 221 wide, line 2 at 28; soft blur background, no outline | Same place, size and tokens. The background is the G65's blur (core inset 20 px, a ramp of 28 px that reaches 8 px outside). The arrow is the G65 file for the manoeuvre (`maneuver/`, `_row` set, roundabouts by side and the nearest exit angle), baked at 52 px. Line 1 the distance (BMW Numerals UI 24/33) with its unit (BMW TN UI Medium 24/33, textcolors_unit); line 2 the street (BMW TN UI Medium 24/33), clipped as on the G65: it fades to black from x 260 to 270, with no dots and no scrolling. The text is the same field as on the G65: CarPlay's `maneuverDescription`, the phone's own wording, so a long one loses its end there too. More than 3 km before the turn it is the road the car is on. Ours: the arrow dimmed to textcolors_secondary in the preannouncement, the line boxes laid out as Compose does with the fonts' hhea metrics, and a manoeuvre with no G65 file drawn with our own arrow. Road signs before the street: see `roadicons030.js` below |
 | Secondary panel | At (466,72), 0.75 scale, its own dimmer text colour | Same place and scale (about the panel's top left corner, which the entrance animation confirms), the arrow baked at 39 px. Its label is the gap to it when the distances to the destination measure one, otherwise its own distance as navigation formats it, in textcolors_secondary |
 | New turn | 500 ms, linear: fade in, 75 to 100 percent, from 21 px left and 43 px up; the secondary panel the same way at its scale | The same, for both panels at once |
 | Replacement | The first panel fades in place; the secondary one flies 21 px right and 43 px down to the first one's place, growing to its size, and fades; the new ones come in over them, 500 ms | The same, at any distance. One replaced half way leaves from where it is. The motion setting turns it off |

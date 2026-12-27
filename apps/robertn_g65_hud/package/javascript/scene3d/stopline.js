@@ -41,7 +41,7 @@ void main() {
     p.x -= u_Place;
     p.y += ${LIFT};
     v_uv = A_UV0;
-    gl_Position = g65Clip(roadToScene(p));
+    gl_Position = g65Clip(g65Place(p));
 }
 `;
 const LINE_FS = `
@@ -82,7 +82,7 @@ void main() {
     p.y = (p.y + u_HoverHeight + max(u_Thickness, 0.0) - 0.1) * (1.0 - v) + ${LIFT};
     vec3 up = vec3(-sin(u_cam.z), cos(u_cam.z), 0.0);
     v_uv = A_UV0;
-    gl_Position = g65Clip(roadToScene(p) + v * up * up.y * u_Emerge);
+    gl_Position = g65Clip(g65Place(p) + v * up * up.y * u_Emerge);
 }
 `;
 const GLOW_FS = `

@@ -53,7 +53,7 @@ const sent = (c) => c.ops.map((e) => JSON.stringify([e.o, e.bin, e.b]));
     assert(turns >= 12, 'steps: ' + turns);
     assert(!b.d.built && !b.events.length, 'the next frame takes it');
     b.d.frame(base, 0);
-    assert(b.d.built && b.events.join() === 'scene.built');
+    assert(b.d.built && b.events[0] === 'scene.built' && b.events.slice(1).every((e) => /^scene\.road-/.test(e)));
     assert.deepStrictEqual(sent(b.c), sent(a.c), 'the same scene');
 }
 // Made again with a road it holds: that road is in it.

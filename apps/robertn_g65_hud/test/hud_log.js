@@ -24,6 +24,7 @@ try {
     assert.strictEqual(current.text, ['G65 HUD 0.1.4  2026-01-03 UTC'].concat(current.rows).join('\n'));
     assert(!valid('layer.shown') && !valid('lanes.private') && valid('road.expired'));
     assert(['built', 'shown', 'lapsed', 'answered', 'dropped', 'refused', 'error'].every((n) => valid('scene.' + n)) && !valid('scene.private'));
+    assert(['none', 'words-1', 'words-more', 'fits', 'cut'].every((n) => valid('street.' + n)) && !valid('street.Bernstrasse'));
     const long = snapshot(Array(100).fill(Object.assign({}, events[2], { event: 'renderer.disconnected' })));
     assert.strictEqual(long.rows.length, 8);
     const png = graphic(long.text);

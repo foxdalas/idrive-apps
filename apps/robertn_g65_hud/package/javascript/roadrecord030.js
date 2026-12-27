@@ -41,6 +41,7 @@
 //     with source 11, what the map and the camera say of the road and its
 //     lanes with a route and without (maproad030.js); with source 12, that
 //     the app's log file is in trouble
+// 16: the lane beside source 9's what 2 is the refused frame's; before, the newest's.
 // 15: source 9's what 2 also when the own lane is no good (idForm 6 to 9), with that
 // lane beside it; which 2 and 8 of source 11 are of all the points of a link; before, of the first alone.
 // 14: which 8 of source 11. 13: source 12 of type 9, where 5 in its source 10. 12: three more of source 10. 11: source 11 of type 9. 10: the last of source 9, two more of source 10.
@@ -54,7 +55,7 @@
 const { typeCode } = require('./lines030');
 const { stalls } = require('./stall030');
 const { MapRoad, WHICH, HEAD } = require('./maproad030');
-const VERSION = 15;
+const VERSION = 16;
 const GEO_MS = 150, GEO_FIELDS = 24, GEO_BYTES = 128;
 // A left and a right sample this close together are one cycle's (the
 // source sends about every 59 ms); one pair is recorded every PAIR_MS,
@@ -150,7 +151,7 @@ const POPUP = { name: 'BMW pop-up', fields: ['source', 'popup', 'error', 'events
 // ahead). own: the own lane's centre from the car, and its width. what 2: a
 // frame refused, or an object of it left out; all: how many since the last
 // such record, idForm: why the last one (traffic030.js sceneFrame); available,
-// egoY, ownWidth and lanes are of the newest frame's own lane, as sent.
+// egoY, ownWidth and lanes are of that frame's own lane, as sent.
 const REST = { name: 'beside', fields: ['source', 'what', 'all', 'no', 'idForm', 'available', 'kind', 'centre', 'y', 'width', 'highlight',
     'egoY', 'own', 'ownWidth', 'lanes', 'speed', 'place'] };
 // Type 9 with source 10: the app stood still (stall030.js) for so many ms;
@@ -852,23 +853,24 @@ class SceneRest {
     constructor(now, speed) {
         this.now = now;
         this.speed = speed;
-        this.view = null;
+        this.view = this.bad = null;
         this.turn = 0;
         this.sentAt = -Infinity;
         this.refused = this.why = 0;
     }
     scene(v, why) {
         this.view = { at: this.now(), v };
-        if (why) { this.refused++; this.why = why; }
+        if (why) { this.refused++; this.why = why; this.bad = v; }
     }
     next(now) {
         if (this.refused && !(now - this.sentAt >= 0 && now - this.sentAt < REST_MS)) {
             const n = this.refused;
             this.refused = 0;
             this.sentAt = now;
-            // The own lane as the newest frame has it: why 6 to 9 are of it.
-            const v = this.view && this.view.v, s = v && v.scene !== undefined ? v.scene : v, ego = s && s.egoVehicle;
+            // The own lane as the last frame refused has it: why is of it.
+            const v = this.bad, s = v && v.scene !== undefined ? v.scene : v, ego = s && s.egoVehicle;
             const all = ego && Array.isArray(s.lanes) ? s.lanes : null, own = all && all.find((l) => l && l.laneId === ego.laneId);
+            this.bad = null;
             return [9, 9, 2, Math.min(9999, n), 0, this.why, !own ? -1 : own.available === true ? 1 : own.available === false ? 0 : 2, -1,
                 NO_VALUE, NO_VALUE, NO_VALUE, -1, scaled(ego && ego.positionY, 100), NO_VALUE, scaled(own && own.width, 100),
                 all ? Math.min(9999, all.length) : -1, cms(this.speed ? this.speed() : null), NO_VALUE].join(',');

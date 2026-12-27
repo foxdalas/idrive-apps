@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+Record road data in logs: when the car's own lane could not be drawn, the
+recording shows that lane and no longer a newer one. Nothing changes on the HUD.
+
 ## 0.6.19
 
 Fixed: the G65's stop line went away just as the car came to stand at the

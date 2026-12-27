@@ -68,6 +68,9 @@ const apart = (a, b) => Math.sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) 
 
 // A point in metres east and north of the origin [longitude, latitude].
 const place = (p, o) => [(p.longitude - o[0]) * METRES * Math.cos(o[1] * RAD), (p.latitude - o[1]) * METRES];
+// Metres from one origin as metres from another: the same place.
+const moved = (p, from, to) => !from || !to || from === to ? p :
+    place({ longitude: from[0] + p[0] / (METRES * Math.cos(from[1] * RAD)), latitude: from[1] + p[1] / METRES }, to);
 // The points of consecutive links ([{ points: [[x, y]...], positive }]) as one
 // line. Two neighbours share a point: that says which way round each runs,
 // and only a link alone goes by its flag. Ends where two do not meet.
@@ -312,6 +315,7 @@ class RoadAhead030 {
         // The car keeps its place, on the new line, and s its meaning.
         const at = old && car ? new Line(line).find(old.point(car.s), car.heading) : null;
         this.line = new Line(line, at ? car.s - at.s : this.next);
+        this.line.origin = this.origin;
         this.next = this.line.end + 1000;
         if (at) return;
         this.car = null;
@@ -456,4 +460,4 @@ class RoadAhead030 {
         return null;
     }
 }
-module.exports = { RoadAhead030, Line, join, rounded, trail, forkOf };
+module.exports = { RoadAhead030, Line, join, rounded, trail, forkOf, moved };

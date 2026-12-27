@@ -6,6 +6,7 @@
 // case in which the map is not sure to be the road: then no profile.
 const assert = require('assert');
 const { RoadAhead030, Line, join, rounded } = require('../package/javascript/roadahead030');
+const { OnRoute } = require('../package/javascript/scene3d/onroute');
 
 const LON = 8.5, LAT = 47.4, M = 111320, RAD = Math.PI / 180;
 const geo = (p) => ({ longitude: LON + p[0] / (M * Math.cos(LAT * RAD)), latitude: LAT + p[1] / M, coordinatesValid: true });
@@ -155,6 +156,22 @@ const turned = (l, s, d) => { const t = l.heading(s) - l.heading(s + d); return 
         is({ valid: true, adasStreetType: 18 });
         k.resets.CurrentLinkInfo();
         assert.strictEqual(k.road.street(), null, 'gone');
+    }
+    // A path seen to miss the route stays so when the map says it again from
+    // another link on, after an empty one, or before all its points are there;
+    // where it then goes another way, it does not.
+    for (const [ids, on] of [[[1, 2, 3], false], [[2, 3], false], [[31, 32], true]]) for (const empty of [false, true]) for (const slow of [false, true]) {
+        LINKS.push([31, cut(0, 5)], [32, [[0, 100], [80, 100], [300, 100]]]);
+        const k = rig({ speed: 0 }), q = new OnRoute(), t = (dir) => ({ kind: 'turn', dir, projected: true, routeEpoch: 1 });
+        const run = async (dir, metres, n) => { for (let i = 0; i < n; i++) { k.now += 50; k.at([0, 85], 0); q.update(k.road.profile(), t(dir), metres, k.now); await k.settle(); } return q.on; };
+        k.path([1, 2, 3]);
+        assert.strictEqual(await run('RIGHT', 20, 20), false);
+        assert.strictEqual(await run('LEFT', 400, 3), false);
+        if (empty) { k.path([]); assert.strictEqual(await run('LEFT', 400, 1), false); }
+        if (slow) k.road.shapes.delete([...k.road.shapes.keys()].pop());
+        k.path(ids);
+        assert.strictEqual(await run('LEFT', 400, 60), on, ids + (empty ? ', after none' : '') + (slow ? ', in parts' : ''));
+        LINKS.splice(-2);
     }
     // A provider that fails is asked seldom.
     const f = rig({ fail: true });

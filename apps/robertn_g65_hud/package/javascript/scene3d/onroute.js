@@ -7,6 +7,7 @@
 // likely path (roadahead030.js) once it is within LOOK metres, which is as far
 // as the road is drawn: the side it turns to, or at a roundabout the exit's
 // angle.
+const { moved } = require('../roadahead030');
 const RAD = Math.PI / 180;
 // The line's direction from BEFORE metres before the manoeuvre to PAST after it
 // (GENTLE for a fork, an exit or a slight turn) turns by TURN_OFF to the side the
@@ -70,7 +71,7 @@ class OnRoute {
         this.id = this.metres = this.at = null;     // the manoeuvre, its metres as last given and its place by them
         this.since = null;
         this.s = null;
-        this.wrong = null;                          // a place on the wrong way, `past` metres after the manoeuvre
+        this.wrong = null;                          // a place on the wrong way, from the line's origin, `past` metres after the manoeuvre
         this.seen = null;
         this.asked = { line: null, at: null, id: null, is: null };
     }
@@ -105,10 +106,11 @@ class OnRoute {
         if (next) this.since = null;
         const w = this.wrong;
         if (w) {
-            const f = p.line.find(w.place);
+            const f = p.line.find(moved(w.place, w.origin, p.line.origin));
             // The path no longer goes that way, or the car has gone along it:
-            // what is to be said of the next manoeuvre counts at once.
-            if (!f || f.off > SAME || f.s < p.s) this._set(null);
+            // what is to be said of the next manoeuvre counts at once. Not
+            // where the line ends short of it: more of it may come.
+            if (!f || (f.off > SAME && f.s < p.line.end - 1) || f.s < p.s) this._set(null);
             // Passed, or as good as: what comes after says nothing about it.
             else if (next && p.s > f.s - w.past - NEAR) w.passed = true;
         }
@@ -126,7 +128,7 @@ class OnRoute {
             if (this.since === null) this.since = now;
             if (this.first || now - this.since >= SETTLE_MS) {
                 const by = Math.min(past(turn), GENTLE);
-                this._set(is ? null : { place: p.line.point(this.at + by), past: by, passed: false });
+                this._set(is ? null : { place: p.line.point(this.at + by), origin: p.line.origin, past: by, passed: false });
             }
         }
         if (is !== null) this.first = false;

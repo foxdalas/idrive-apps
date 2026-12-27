@@ -840,9 +840,9 @@ class Drive3D {
     // phone's distances. It never goes back by a little: the camera would shake.
     _remaining(i, exact) {
         const l = this.last && this.last.uid === (i.turn.uid || 0) ? this.last.remaining : null;
-        if (!exact) return l;
+        if (!exact && !(l !== null && i.ahead && this.ledTo && this.ledTo.uid === (i.turn.uid || 0))) return l;
         // Each distance the phone gives moves the place by a part of the difference.
-        const raw = this.route.at, uid = i.turn.uid || 0, p = this.ledTo;
+        const raw = exact ? this.route.at : this.ledTo.raw, uid = i.turn.uid || 0, p = this.ledTo;
         if (!p || p.uid !== uid || Math.abs(raw - p.at) > BACKWARDS) this.ledTo = { uid, raw, at: raw };
         else if (raw !== p.raw) { p.at += (raw - p.at) * 0.3; p.raw = raw; }
         const by = Math.max(0, Math.round((this.ledTo.at - i.ahead.s) / 2) * 2);

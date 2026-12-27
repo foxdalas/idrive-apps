@@ -241,6 +241,14 @@ async function run(o) {
         NEXT[1] = had;
         assert.deepStrictEqual(end(p), to, 'to the right by ' + angle);
     }
+    {
+        // The phone corrects the angle, the step the same.
+        const r = street(0), had = NEXT[1], to = (angle) => r.stay([0, 140], 0, 1500, step('RIGHT', 1, { step: 1, angle, exact: true, arms: [] }), 60).then(end);
+        NEXT[1] = [2, 3, 7, 4];
+        r.path([1, 2, 6]);
+        assert.deepStrictEqual([await to(85), await to(60), await to(85)], [RIGHT, [60, 240], RIGHT], 'the angle corrected');
+        NEXT[1] = had;
+    }
     // An exit of a motorway and a fork: 8 leaves 1's end by some 6 degrees, 9 goes on.
     S[8] = [[0, 200], [3, 230], [10, 260], [40, 330], [90, 400]];
     S[9] = [[0, 200], [0, 300], [0, 600]];
@@ -269,6 +277,20 @@ async function run(o) {
             assert.deepStrictEqual([end(p), route.on, r.road.fits], [to, true, null], 'the next step: ' + what);
         }
         NEXT[1] = had;
+    }
+    // The path goes the phone's way at the fork, and before it another: no longer on the route.
+    for (const [what, turn, metres, named, to, on] of [['the road is named no more', fork('FORK_RIGHT'), 20, [9], MAIN, false], ['another route', Object.assign(fork('FORK_RIGHT'), { routeEpoch: 2 }), 20, [9], MAIN, false],
+        ['it is still named', fork('FORK_RIGHT'), 20, [8, 9], OUT, true]]) {
+        const r = street(0), had = NEXT[1];
+        NEXT[1] = [8, 9];
+        r.path([1, 8]);
+        let p = await r.stay([0, 180], 0, 3000, fork('FORK_RIGHT'), 20);
+        assert.deepStrictEqual([end(p), p.exit], [OUT, true], 'before: ' + what);
+        NEXT[1] = named;
+        r.path([1, 9]);
+        NEXT[1] = had;
+        p = await r.stay([0, 180], 0, 3000, turn, metres);
+        assert.deepStrictEqual([end(p), p.exit], [to, on], what);
     }
     // The second one named once the first is chosen, 23 m before it.
     {
@@ -359,7 +381,7 @@ async function run(o) {
             states.add(d.scene.state.camState);
             if (d.last) left.push(d.last.remaining);
         }
-        assert.ok(left.every((x, i) => !i || (x <= left[i - 1] && left[i - 1] - x <= (left[i - 1] > 80 && left[i - 1] < 104 ? 26 : 8))), 'steps: ' + left);
+        assert.ok(left.every((x, i) => !i || (x <= left[i - 1] && left[i - 1] - x <= 8)), 'steps: ' + left);
         assert.deepStrictEqual([states.has('MANEUVER'), left.length > 0], [exact, exact], [...states].join());
     }
     console.log('rings ok');

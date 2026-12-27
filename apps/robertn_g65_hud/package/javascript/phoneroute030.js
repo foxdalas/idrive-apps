@@ -9,8 +9,10 @@
 // Read-only, and no name comes with it.
 const PATH = '/run/waze-on-cluster/route.sock';
 const AGAIN_MS = 15000, MOST = 8192;
-// A distance older than this when it is first heard is no longer the car's.
-const STALE_MS = 2000;
+// A distance older than this is no longer the car's. The last turns kept.
+const STALE_MS = 2000, KEPT = 6;
+// A step put in another's place has its distance, to within this; the next one is further.
+const ANOTHER = 30;
 // The phone's metres and BMW's rounded ones may differ by this much and a tenth.
 const APART = 110;
 // iAP2 ManeuverType: the ones to a side, those at a fork, and round a roundabout.
@@ -57,7 +59,10 @@ class PhoneRoute {
     _forget() {
         this.steps = [];
         this.metres = null;
-        this.known = null;      // the turn last matched, by BMW's name for it, and what the phone says of it
+        this.heard = -Infinity; // when the metres came
+        this.era = this.count = this.since = 0;     // the phone's routes and lines so far, the lines as BMW named the turn
+        this.name = null;
+        this.bound = [];        // the last turns and which step each is, by BMW's name for them
     }
     enable(on) {
         if (!!on === this.on) return;
@@ -98,34 +103,64 @@ class PhoneRoute {
         });
     }
     take(v) {
-        this.steps = v.source === 'carplay' ? stepsOf(v) : [];
-        this.metres = this.steps.length && int(v.metres, 0, 1e7) && !(v.age_ms > STALE_MS) ? v.metres : null;
+        const now = this.o.now(), steps = v.source === 'carplay' ? stepsOf(v) : [], metres = steps.length && int(v.metres, 0, 1e7) ? v.metres : null;
+        // With no route its steps' numbers begin anew.
+        if (!steps.length) this.era++;
+        // The line says how old it is; one that changes something else brings no newer metres.
+        if (metres !== this.metres || !this.steps[0] || !steps[0] || steps[0].id !== this.steps[0].id) this.heard = now - (v.age_ms > 0 ? v.age_ms : 0);
+        this.steps = steps;
+        this.metres = metres;
+        this.count++;
+    }
+    // Which of the phone's steps the turn is, or null. The two tell of the next one up
+    // to a second apart, either first: a step is one turn's, and that turn's
+    // only, unless the phone puts another in its place that it had not named after it.
+    _bind(turn, name, near) {
+        const step = this.steps[0], key = this.era + ':' + step.id, fits = near && matches(turn, step);
+        let b = this.bound.find((x) => x.name === name);
+        if (!b) {
+            const other = this.bound.find((x) => x.key === key);
+            // BMW's service began its route anew, with this very turn: once the phone has spoken since.
+            if (!fits || (other && !(other.uid === turn.uid && other.epoch !== turn.routeEpoch && this.count > this.since))) return null;
+            if (other) this.bound.splice(this.bound.indexOf(other), 1);
+            b = { name, uid: turn.uid, epoch: turn.routeEpoch, era: this.era, key, after: [], last: this.metres, of: null, add: null, had: null };
+            this.bound.push(b);
+            if (this.bound.length > KEPT) this.bound.shift();
+        } else if (b.key !== key) {
+            if (b.era !== this.era || b.after.includes(step.id) || !fits || Math.abs(this.metres - b.last) > ANOTHER || this.bound.some((x) => x.key === key)) return b.era === this.era ? b : null;
+            b.key = key;
+        } else if (!matches(turn, step)) return null;
+        b.after = this.steps.slice(1).map((x) => x.id);
+        if (b.of !== step) {
+            b.of = step;
+            const next = this.steps[1] ? this.steps[1].between : null, add = { step: step.id, arms: step.arms, angle: step.angle, next, steps: this.steps.length };
+            if (JSON.stringify(add) !== JSON.stringify(b.add)) b.add = add;
+        }
+        return b;
     }
     // The turn and its metres as BMW gives them, with what the phone adds: its own
     // metres; step, which of its manoeuvres it is; arms, the degrees of the
     // junction's other roads, and of the exit, clockwise from straight on; exact:
     // the metres are the phone's own.
     view(turn, metres) {
-        const step = this.steps[0];
-        if (!turn || !turn.projected) return { turn, metres };
-        const name = [turn.routeEpoch, turn.uid, turn.kind, turn.dir, turn.exit, turn.exitAngle].join();
-        const near = this.metres !== null && Number.isFinite(metres) && Math.abs(this.metres - metres) <= APART + metres / 10;
-        const is = !!step && near && matches(turn, step);
-        // What it said of the turn holds while BMW's service still names it.
-        if (is && (!this.known || this.known.name !== name || this.known.id !== step.id || this.known.of !== step)) {
-            if (!this.known || this.known.name !== name || this.known.id !== step.id) this.known = { name, id: step.id };
-            this.known.of = step;
-            this.known.add = { step: step.id, arms: step.arms, angle: step.angle, next: this.steps[1] ? this.steps[1].between : null, steps: this.steps.length };
+        // Without BMW's number two turns alike are not to be told apart.
+        if (!turn || !turn.projected || !this.steps.length || !turn.uid) return { turn, metres };
+        const name = [turn.routeEpoch, turn.uid, turn.kind, turn.dir, turn.exit, turn.exitAngle].join(), age = this.o.now() - this.heard;
+        if (name !== this.name) { this.name = name; this.since = this.count; }
+        const near = this.metres !== null && Number.isFinite(metres) && Math.abs(this.metres - metres) <= APART + metres / 10, young = age >= 0 && age <= STALE_MS;
+        const b = this._bind(turn, name, near && young);
+        if (!b) return { turn, metres };
+        const own = b.key === this.era + ':' + this.steps[0].id;
+        // Its metres hold for as long as BMW's do not change: the car stands.
+        if (own && young) { b.bmw = metres; b.last = this.metres; }
+        const is = own && near && (young || b.bmw === metres);
+        if (b.from !== turn || b.exact !== is || b.had !== b.add) {
+            b.from = turn;
+            b.exact = is;
+            b.had = b.add;
+            b.turn = Object.assign({}, turn, b.add, { exact: is }, turn.kind === 'roundabout' && b.add.angle !== null ? { exitAngle: b.add.angle } : null);
         }
-        const k = this.known;
-        if (!k || k.name !== name) return { turn, metres };
-        if (k.from !== turn || k.exact !== is || k.had !== k.add) {
-            k.from = turn;
-            k.exact = is;
-            k.had = k.add;
-            k.turn = Object.assign({}, turn, k.add, { exact: is }, turn.kind === 'roundabout' && k.add.angle !== null ? { exitAngle: k.add.angle } : null);
-        }
-        return { turn: k.turn, metres: is ? this.metres : metres };
+        return { turn: b.turn, metres: is ? this.metres : metres };
     }
 }
 module.exports = { PhoneRoute, matches, stepsOf, PATH };

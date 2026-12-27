@@ -367,6 +367,7 @@ class RoadAhead030 {
             return;
         }
         this.links = links;
+        this._holds(links);
         // The path goes the phone's way itself by now, or quite another.
         if (this.exit && this._named() === links) this._taken(links);
         this._join();
@@ -374,8 +375,18 @@ class RoadAhead030 {
     // The path's own way again. At a fork the line hardly shows that it is the phone's.
     _taken(links) {
         const e = this.exit;
-        if (e.fork && links.some((l) => l.key === e.link.key)) this.fits = { id: e.id, s: e.s };
+        if (e.fork && links.some((l) => l.key === e.link.key)) this.fits = { id: e.id, s: e.s, after: e.after.key, link: e.link.key, on: false };
         this.exit = null;
+        this._holds(links);
+    }
+    // Whether the path still goes the phone's way at that fork: on from it by the same
+    // road, or, past it, the car having been on that road.
+    _holds(links) {
+        const f = this.fits;
+        if (!f) return;
+        const i = links.findIndex((l) => l.key === f.after), next = links[i + 1];
+        if (i < 0 && next && next.key === f.link) f.on = true;
+        if (i < 0 ? !f.on && !links.some((l) => l.key === f.link) : !next || next.key !== f.link) this.fits = null;
     }
     // The path's links; where the phone leads off them, those up to there and the
     // road it takes, until the path itself goes there or elsewhere. Just past the
@@ -449,7 +460,7 @@ class RoadAhead030 {
             // Another route, or BMW's own: what the last one said is void.
             const route = turn.projected ? turn.routeEpoch || 0 : 'BMW';
             if (f.route !== route) {
-                this.exit = this.missed = this.chose = null;
+                this.exit = this.missed = this.chose = this.fits = null;
                 f.route = route;
             }
             f.heard = now;
@@ -459,7 +470,7 @@ class RoadAhead030 {
             this.exit = this.chose = null;
         }
         const t = turn && turn.projected && (turn.kind === 'roundabout' ? Number.isFinite(turn.exitAngle) : turn.kind === 'turn' ? WAYS[turn.dir] : turn.kind === 'branch' && /LEFT|RIGHT/.test(turn.dir)) ? turn : null;
-        const id = turn ? [turn.kind, turn.dir, turn.exit, turn.exitAngle, turn.side, turn.step].join() : null;
+        const id = turn ? [turn.kind, turn.dir, turn.exit, turn.exitAngle, turn.side, turn.step, turn.angle, turn.arms && turn.arms.join('.')].join() : null;
         if (id !== f.id || metres !== f.metres) {
             f.id = id;
             f.metres = metres;
@@ -547,7 +558,7 @@ class RoadAhead030 {
         // Their points are on the way: what is drawn stays until then.
         if (e && wait.has(e.after.key) && (!this.exit || this.exit.after.key === e.after.key)) return;
         if (!e && this.exit && wait.has(this.exit.after.key)) return;
-        if (one || !this.fits || s < this.fits.s - IN_RING) this.fits = one && fork && e.on ? { id: this.phone.id, s: e.s } : null;
+        if (one || !this.fits || s < this.fits.s - IN_RING) this.fits = one && fork && e.on ? { id: this.phone.id, s: e.s, after: e.after.key, link: e.link.key, on: false } : null;
         this._go(one && !e.on ? e : null, one ? e.keys : null, one ? e.s : null);
     }
     // The way a link leaves its node, over so many metres, or null.

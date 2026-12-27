@@ -665,8 +665,9 @@ For that it also asks the phone's own data of Maps on cluster (0.21.7 or later;
 `phoneroute030.js`, its README "The phone's next manoeuvres"): BMW's service rounds
 CarPlay's distance, and names one angle. A step of the phone's is taken for the turn
 BMW's service names only where kind, side, exit and angle agree and the distances are
-within 110 m and a tenth. Then its metres replace the rounded ones for the road and the
-camera (the panel shows the phone's own text as before); the angles of a roundabout's other
+within 110 m and a tenth, and it stays that turn's: the two go on to the next one up to a
+second apart, either first. Then its metres replace the rounded ones for the road and the
+camera (the panel shows the phone's own text as before), for 2 s or until BMW's change; the angles of a roundabout's other
 roads are laid over the map's in the order one passes them, and the exit is the one that
 fits, if they lie 25 degrees a road off at most and no other exit is near as good; angles
 that do not fit are left aside, and number and angle decide as above. At a crossing the

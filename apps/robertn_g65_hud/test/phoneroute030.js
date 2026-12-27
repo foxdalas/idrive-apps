@@ -34,16 +34,41 @@ const turn = (more) => Object.assign({ kind: 'roundabout', dir: 'NONE', exit: 2,
     p.take(line(900, [{ id: 5, type: 2, angles: [] }]));
     const w = p.view(turn(), 0);
     assert.deepStrictEqual([w.metres, w.turn.exact, w.turn.step, w.turn.arms], [0, false, 4, [90, 5]]);
-    // The same kind of turn far away is another one.
-    p.take(line(900, [Object.assign({}, ring, { id: 6 })]));
-    assert.deepStrictEqual([p.view(turn(), 10).metres, p.view(turn(), 10).turn.step], [10, 4]);
-    assert.deepStrictEqual([p.view(turn({ uid: 10 }), 900).metres, p.view(turn({ uid: 10 }), 900).turn.step], [900, 6]);
-    p.take(line(undefined, [ring]));
-    assert.strictEqual(p.view(turn({ uid: 11 }), 300).metres, 300, 'no metres said');
-    p.take(line(310, [ring], { age_ms: 9000 }));
-    assert.strictEqual(p.view(turn({ uid: 12 }), 300).metres, 300, 'old metres');
-    p.take(line(310, [ring], { source: 'other' }));
-    assert.strictEqual(p.view(turn({ uid: 13 }), 300).turn.step, undefined, 'a source not known');
+}
+// One after the other: [BMW's turn, its metres, what the phone said before that] and the step and metres seen.
+{
+    const RIGHT = (uid, epoch) => ({ kind: 'turn', dir: 'RIGHT', projected: true, uid, routeEpoch: epoch || 1 }), step = (id, exit_angle) => ({ id, type: 2, exit_angle, angles: [] });
+    const play = (what, rows) => {
+        let now = 0;
+        const p = new PhoneRoute({ now: () => now });
+        rows.forEach(([t, m, ms, said, is, metres], i) => {
+            now += ms;
+            if (said) p.take(said);
+            const v = p.view(t, m);
+            assert.deepStrictEqual([v.turn.step, v.metres], [is, metres], what + ', row ' + i);
+        });
+        return p;
+    };
+    const one = line(60, [step(1, 85), step(2, 40)]), two = line(50, [step(2, 40)]), first = [RIGHT(1), 60, 0, one, 1, 60];
+    play('the phone goes on first', [first, [RIGHT(1), 50, 500, two, 1, 50], [RIGHT(2), 50, 500, null, 2, 50]]);
+    play("BMW's service goes on first", [first, [RIGHT(2), 60, 500, null, undefined, 60], [RIGHT(2), 60, 500, line(55, one.steps), undefined, 60], [RIGHT(2), 50, 500, two, 2, 50]]);
+    play('another route, the phone silent', [first, [RIGHT(1, 2), 60, 500, null, undefined, 60]]);
+    play('the route begun anew, this turn again', [first, [RIGHT(1, 2), 60, 500, null, undefined, 60], [RIGHT(1, 2), 60, 500, line(55, one.steps), 1, 55]]);
+    play('another route, the phone first', [first, [RIGHT(1), 60, 500, line(undefined, [], { source: undefined }), undefined, 60], [RIGHT(1), 60, 500, line(58, [step(1, 30)]), undefined, 60], [RIGHT(1, 2), 60, 500, null, 1, 58]]);
+    play('silent, and the car drives', [first, [RIGHT(1), 60, 1900, null, 1, 60], [RIGHT(1), 10, 1600, null, 1, 10], [RIGHT(1), 10, 100, line(9, one.steps), 1, 9]]);
+    play('silent, and the car stands', [first, [RIGHT(1), 60, 60000, null, 1, 60]]);
+    play('old when it is first heard', [[RIGHT(1), 60, 0, Object.assign({}, one, { age_ms: 5000 }), undefined, 60], [RIGHT(1), 60, 100, line(57, one.steps), 1, 57]]);
+    play('news of the steps, not of the metres', [first, [RIGHT(1), 60, 1500, line(60, [step(1, 80), step(2, 40)]), 1, 60], [RIGHT(1), 10, 1500, null, 1, 10]]);
+    play('the step put right by another', [first, [RIGHT(1), 60, 500, line(58, [step(7, 60)]), 7, 58]]);
+    play('the next step, not named before', [first, [RIGHT(1), 60, 500, line(95, [step(7, 60)]), 1, 60], [RIGHT(2), 90, 500, null, 7, 95]]);
+    play('the step is no right turn any more', [first, [RIGHT(1), 60, 500, line(58, [Object.assign(step(1, -85), { type: 1 })]), undefined, 60]]);
+    play("no number of BMW's", [[RIGHT(undefined), 60, 0, one, undefined, 60]]);
+    play('far from it', [[RIGHT(1), 10, 0, line(900, one.steps), undefined, 10]]);
+    play('a source not known', [[RIGHT(1), 60, 0, line(60, one.steps, { source: 'other' }), undefined, 60]]);
+    play('no metres said', [[RIGHT(1), 60, 0, line(undefined, one.steps), undefined, 60]]);
+    const p = play('corrected', [first]);
+    p.take(line(59, [step(1, 60)]));
+    assert.strictEqual(p.view(RIGHT(1), 60).turn.angle, 60);
 }
 (async () => {
     const at = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'route')), 's'), wait = (f) => new Promise((ok, no) => {

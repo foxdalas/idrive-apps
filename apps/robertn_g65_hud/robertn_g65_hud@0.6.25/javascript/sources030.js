@@ -85,7 +85,6 @@ class Sources030 {
         this.lights = new Lights030(() => this.now(), () => this.traffic.speed());
         this.mode = 'waiting-hud';
         this.fixed = null;
-        this.brake = this.emergency = null;
         this.near = null;
         this.nearAt = -Infinity;
         this.alive = null;
@@ -106,13 +105,6 @@ class Sources030 {
                 this._heading(this.fixed !== null && v ? v.heading : null);
             }
         }, () => { this.fixed = null; this._heading(null); });
-        this.watch('fasus.FASuS', '1', {
-            requestWarnBrakeCoordinatorDisplay: (v) => this.alert('brake', value(v, 'requestDisplaySymbol'), 18),
-            statusRequestEMS: (v) => this.alert('emergency', value(v, 'requestDisplayCentralEmergencyStop'), 2)
-        }, () => {
-            this.alert('brake', -1, 18);
-            this.alert('emergency', -1, 2);
-        });
     }
     // For the icon's tilt, and while recording: the heading's change,
     // never the heading.
@@ -120,21 +112,14 @@ class Sources030 {
         this.turning.heading(h);
         if (this.geometry) this.geometry.heading(h);
     }
-    alert(key, v, last) {
-        if (v >= 0 && v <= last) this[key] = v;
-        else if (!(this[key] > 0)) this[key] = null;
-    }
-    // Withdraw the whole optional composition on a BMW warning.
+    // What keeps the whole composition off: the HUD's mode, or the vehicle's.
     block() {
-        if (this.brake > 0 || this.emergency > 0) return 'warning';
         if (this.mode !== 'normal') return this.mode;
-        if (this.brake !== 0 || this.emergency !== 0) return 'waiting-alerts';
         return this.vehicle.hold() ? 'vehicle' : '';
     }
     // Everything block() and positionReady() depend on.
     signature() {
-        return this.mode + '|' + this.brake + '|' + this.emergency + '|' + this.vehicle.hold() + '|' + this.positionReady() +
-            '|' + this.direction + '|' + this.near;
+        return this.mode + '|' + this.vehicle.hold() + '|' + this.positionReady() + '|' + this.direction + '|' + this.near;
     }
     positionReady() {
         const age = this.now() - this.fixed;
@@ -355,10 +340,6 @@ class Sources030 {
         const other = now - this.traffic.unrestAt;
         return this.near === 'standing' && other >= 0 && other < NEAR_FRESH_MS ? null : this.near;
     }
-    // The car asks the driver to take over, or warns of leaving the lane.
-    assistWarning() { return this.view030.warning() || this.dock.warning(); }
-    // The car asks the driver to take over: nothing of ours is shown.
-    takeover() { return this.traffic.takeover() || this.dock.warning(); }
     // Any source said the car moves since the last unlatch().
     moved() { return this.rolled || this.traffic.moved; }
     unlatch() { this.rolled = this.traffic.moved = false; }
@@ -370,22 +351,19 @@ class Sources030 {
             if (closed || this.stopped) return;
             // Cyclic traffic is sampled by the regular HUD tick, except the
             // first sample of a road, the icon's tilt once proven (the ticks may
-            // be slow, projection.js _calm) and a withdrawal: a road or an ACC cue that goes, the standstill
-            // the speed-cover test rests on, or an assistant's takeover
-            // warning that begins, ticks at once.
+            // be slow, projection.js _calm) and a withdrawal: a road or an ACC cue that goes, or the standstill
+            // the speed-cover test rests on, ticks at once.
             if (periodic) {
-                const none = !this.traffic.holds(), level = !this.turning.known(), had = this.traffic.road, stood = this.traffic.standing(), warned = this.assistWarning(), asked = this.takeover();
+                const none = !this.traffic.holds(), level = !this.turning.known(), had = this.traffic.road, stood = this.traffic.standing();
                 const rested = !!this.unwatchDirection && this.rest() === 'standing', moved = this.moved();
                 fn(v);
                 if ((none && this.traffic.holds()) || (level && this.turning.known()) || withdrawn(had, this.traffic.road) || (stood && !this.traffic.standing()) ||
-                    (rested && this.rest() !== 'standing') || (this.unwatchDirection && !moved && this.moved()) ||
-                    (!warned && this.assistWarning()) || (!asked && this.takeover())) this.changed();
+                    (rested && this.rest() !== 'standing') || (this.unwatchDirection && !moved && this.moved())) this.changed();
                 return;
             }
             // A repeated notification that changes nothing the HUD decides
-            // on must not run a whole HUD tick (position and alert fields
-            // repeat several times a second). A real change still ticks at
-            // once, so a BMW warning withdraws the HUD synchronously.
+            // on must not run a whole HUD tick (the position repeats several
+            // times a second). A real change still ticks at once.
             const before = this.signature();
             fn(v);
             if (this.signature() !== before) this.changed();

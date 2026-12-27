@@ -326,7 +326,7 @@ class Overlay {
         this.log.warn('2D overlays drawn as images, without their animations: ' + reason);
         this.clear();
     }
-    // Everything of ours off the glass now: a warning, another mode. The
+    // Everything of ours off the glass now: another mode. The
     // layers go altogether, not only hidden: the renderer then holds
     // nothing of the HUD's that could come back by itself.
     clear() {

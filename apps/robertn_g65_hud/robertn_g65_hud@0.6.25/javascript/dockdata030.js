@@ -27,8 +27,7 @@
 // requested speed false means km/h, and whether displaySpeedLimit is the
 // number or an index of 5 km/h steps (see limitOf). The CRC is not
 // checked: its profile is not known.
-const { decoder, sequence, trusted, ahead, soon, after, COUNTER_MOD } = require('./drivingview030');
-const { Takeover } = require('./takeover030');
+const { decoder, sequence, COUNTER_MOD } = require('./drivingview030');
 
 const IFACE = { speed: 'de.bmw.dass.driverassistanceapplications.StatusDisplayXADAndSpeed',
     signs: 'de.bmw.dass.driverassistanceapplications.TrafficSignDisplayControl' };
@@ -79,8 +78,6 @@ function cruiseCodes(v) {
 function cruiseOf(v) {
     const c = cruiseCodes(v), r = v.dispRequestedSpeed;
     if (!c) return null;
-    // BMW asks the driver to take over: its own warning, nothing of ours.
-    if (v.dispXCC.driverTakeOverRequest !== false) return null;
     const { status, xcc, sld, func, hdc, sla } = c;
     if (status === 0) return { state: 'none' };
     if (xcc === 2 || hdc > 0 || func === 2) return null;
@@ -131,7 +128,6 @@ class DockData030 {
         // By field: 'no signal', 'not valid' or '' (a message that counts).
         this.state = { speed: 'no signal', cruise: 'no signal', limit: 'no signal' };
         this.alive = -Infinity;
-        this.takeover = new Takeover({ later: soon, next: ahead });
         this.viewed = null;
         this.settled = -Infinity;
     }
@@ -153,7 +149,7 @@ class DockData030 {
             this.values[k] = null;
             this.counters[k] = undefined;
             this.state[k] = 'no signal';
-            if (k === 'cruise') { this.alive = -Infinity; this.takeover.clear(); }
+            if (k === 'cruise') this.alive = -Infinity;
         }
     }
     // Codes only, for a drive to calibrate them: never a speed.
@@ -177,27 +173,14 @@ class DockData030 {
             this.state.limit = d ? '' : 'not valid';
             return;
         }
-        // The car asks the driver to take over. Any message can say so, an
-        // old one or one that is not whole too: it stands from the newest
-        // counter trusted. Only a whole, valid one later than that ends it.
-        const asks = kind === 'cruise' && object(v) && object(v.dispXCC) ? v.dispXCC.driverTakeOverRequest : null;
         if (!counted(v)) {
-            if (asks === true) this._ask(null, now);
-            else if (kind === 'cruise') this.takeover.broken();
             this.values[kind] = null;
             this.state[kind] = 'not valid';
             return;
         }
         const take = sequence(this.counters, kind, v.counter, now, true);
-        // The first one after a pause (or ever).
-        if (kind === 'cruise' && take === 'learn' && this.counters.cruise.altN === 1) this.takeover.paused();
-        if (asks === true) this._ask(v.counter, now);
-        const plain = kind === 'cruise' && asks === false && !!cruiseCodes(v);
-        // The same counter with the same word is a repeat, with another not.
-        if (kind === 'cruise' && !(plain && (take === 'new' || take === 'dup'))) this.takeover.broken();
         if (take !== 'new') return;
-        if (plain) this.takeover.release(v.counter, now);
-        if (plain) this.alive = now;
+        if (kind === 'cruise' && cruiseCodes(v)) this.alive = now;
         const d = kind === 'speed' ? speedOf(v) : cruiseOf(v);
         if (kind === 'speed') this._note(kind, [v.unitSpeed, typeof v.displayedValueSpeed, Number.isInteger(v.displayedValueSpeed), !!d]);
         else {
@@ -207,27 +190,6 @@ class DockData030 {
         }
         this.values[kind] = d && Object.assign(d, { at: now });
         this.state[kind] = d ? '' : 'not valid';
-    }
-    _ask(counter, now) {
-        const w = this.counters.cruise, known = trusted(w);
-        this.takeover.ask(known === null ? counter : known, now);
-        // Before the counter is trusted again after a pause it is as unsure
-        // as if the pause had come within the request. So is one too far on
-        // to be trusted: what comes next may be from before it.
-        if (known !== null && (!w.trusted || (counter !== null && after(counter, known)))) this.takeover.paused();
-    }
-    /** BMW asks the driver to take over: its warning, nothing of ours. */
-    warning() { return this.active && this.takeover.on; }
-    // After a warning: nothing from before or during it, and what comes is
-    // looked at for SETTLE_MS first. The sign may come only on a change, so
-    // it is kept, and counts again with the next whole, valid cruise message.
-    settle() {
-        for (const k of ['speed', 'cruise']) {
-            this.values[k] = null;
-            this.state[k] = 'no signal';
-        }
-        this.alive = -Infinity;
-        this.settled = this.now() + SETTLE_MS;
     }
     _fresh(kind, now) {
         const v = this.values[kind];

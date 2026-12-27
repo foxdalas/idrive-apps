@@ -169,13 +169,6 @@
         "VehicleCondition": "s"
       }
     },
-    "de.bmw.infotainment.fasus.FASuS": {
-      "instances": "1",
-      "attributes": {
-        "requestWarnBrakeCoordinatorDisplay": "rs",
-        "statusRequestEMS": "rs"
-      }
-    },
     "de.bmw.infotainment.navigation.positioning.Positioning": {
       "instances": "Main_Instance",
       "attributes": {

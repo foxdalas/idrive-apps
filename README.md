@@ -4,13 +4,25 @@ In mgu Store, refresh **foxdalas/idrive-apps** on **card-preview**. Use
 the built-in source for mgu-deploy. This ID7 preview was tested offline.
 Check the settings and display with the vehicle parked.
 
+**BMW safety warnings can disappear from the windshield.** This includes
+collision and pedestrian alerts, requests to take over and Check Control
+messages. The app does not reproduce all of them. With Road view off,
+there is no replacement 3D alert. Warning coverage on the instrument
+cluster and audible alerts have not been verified on a car.
+To keep the stock HUD, leave **Show G65 HUD** off.
+
 | What to install | Components from this branch |
 | --- | --- |
-| Windshield directions | G65 HUD 0.6.24 and Cluster renderer 0.11.25 |
-| Cluster card and ETA | Maps on cluster (card preview) 0.11.13, waze-on-cluster 0.21.5 and Cluster renderer 0.11.25 |
+| Windshield directions | G65 HUD 0.6.25 and Cluster renderer 0.11.26 |
+| Cluster card and ETA | Maps on cluster (card preview) 0.11.13, waze-on-cluster 0.21.5 and Cluster renderer 0.11.26 |
 | Both | All four components with one shared renderer |
 
-## Cluster renderer 0.11.25
+## Cluster renderer 0.11.26
+
+Install the renderer first. If the cluster drops a turn before mapping it,
+the renderer makes up to three quick retries. Each starts after at least
+250 ms and may wait for release confirmation. After a refusal, the retry
+interval grows from 8 to 128 seconds.
 
 Restart the head unit once after installing this update. A new helper
 can then put G65 HUD in its own CPU group with a scheduling weight
@@ -27,16 +39,15 @@ The renderer skips a second colour selection pass when the fitted colours
 stay the same. The packed map bytes matched the previous version in
 offline comparisons.
 
-With **Show over BMW HUD content** enabled, the renderer asks KOMBI
-to dismiss BMW's HUD pop-up (0x01000600) as soon as it appears
-over the app's picture. The pop-up may still flash. Its message will
-then be missing unless G65 HUD shows the information itself.
-KOMBI can leave the HUD blank for about 0.75 seconds while it locks
-the slot. Disable the setting to keep BMW pop-ups. Tested on computers only.
+**Show over BMW HUD content** is on by default. It lets the renderer
+request the HUD over any BMW pop-up or list, including warnings. After
+a refusal the renderer retries at intervals of 2, 4, 8, 16 and then
+32 seconds. Turning this setting off stops those attempts. It does
+not restore the previous behaviour for warnings on the cluster.
 
 If G65 HUD stops responding, the renderer hides its picture after
 2.5 seconds and keeps its layers and slot for up to 5 seconds in total.
-BMW warnings retain priority. Other apps can keep
+Other apps can keep
 displaying their own content while G65 HUD is silent.
 
 When the cluster briefly disables the HUD during a layout change,
@@ -52,7 +63,7 @@ need measuring.
 During a brief app stall the last 3D frame can
 stay visible for up to 1.2 seconds without a renewal. When the scene
 returns while the HUD slot is still held, the renderer can reuse the
-slot. Existing rules for BMW warnings and pop-ups still apply.
+slot.
 Tested on computers only.
 
 For other rendering failures the HUD retries after 5 and 10 seconds.
@@ -68,17 +79,19 @@ The renderer reuses a compiled
 shader program across parts and keeps up to 48 unused programs for the next
 scene build. This reduces repeated work when the HUD reconnects.
 
-**Show over BMW HUD content**
-is on by default. On High3, the app can request a turn while BMW navigation,
-a pop-up or the media list is visible. The turn appears only if KOMBI grants
-the slot and moves the previous content out of view. If it refuses, the
-renderer yields for that episode. Turn the setting off to keep BMW pop-ups
-in front. The app does not replace BMW warning graphics.
+The cluster decides whether to grant the HUD slot. A pending turn stays
+hidden until the renderer confirms the grant.
 
 If KOMBI disables the HUD slot, the renderer hides the layer immediately.
 It waits for an enabled slot with its own scene mapped before resuming.
 
-## G65 HUD 0.6.24
+## G65 HUD 0.6.25
+
+G65 HUD can keep the turn, road and speed row visible during a BMW
+warning. With fresh assistance data, Road view can show a marked car
+in red for a takeover request or change the colour of a lane line.
+These cues depend on the data available and the active view. This
+version has only been tested offline.
 
 Road view now turns earlier as the car approaches a bend. During guidance,
 the blue route line can appear even before the next turn card. Within
@@ -176,7 +189,6 @@ log archive private.
 Version 0.6.6 added animated turn panels, lane markings and colour themes.
 Road view can show a straight placeholder without cars when BMW withholds
 lane geometry. The placeholder does not describe the actual road.
-When the app receives a driver takeover request, it hides its graphics.
 The experimental speed row starts off. BMW's own speed stays visible.
 This build has been tested offline only.
 
@@ -236,11 +248,8 @@ included. No separate graphics pack is required. Maps is optional.
    changes and confirmed ACC following. Adjacent traffic can appear immediately. Lateral calibration is experimental.
    Do not initiate manoeuvres for this check.
    Missing graphics cannot rule out a vehicle or camera.
-4. After a normal BMW pop-up, the renderer can now resume navigation
-   when the cluster reports the compact card parked and the ordinary
-   one back in front. The BMW HUD mode and priority messages still apply.
-   BMW owns the base HUD, speed, signs and alerts. Clear **Show G65 HUD**
-   to stop the optional cues.
+4. BMW can still disable the HUD slot. To return to the stock HUD,
+   clear **Show G65 HUD**.
 
 ## Maps on cluster 0.11.13
 
@@ -287,7 +296,7 @@ With BMW camera alerts enabled, version 11 also records counts of nearby
 navigation events when BMW content appears. Use the journal for replay.
 The renderer no longer writes road samples to its rotating log file.
 
-Only G65 HUD 0.6.24 and Cluster renderer 0.11.25
+Only G65 HUD 0.6.25 and Cluster renderer 0.11.26
 are needed for recording. Switch recording off after the trip.
 The setting persists. The diagnostic journal can include relative
 positions, relative speed, selected ACC gap, anonymous track numbers,
@@ -314,4 +323,4 @@ See the [offline replay tool](https://github.com/foxdalas/idrive-apps/tree/card-
 
 ## Corresponding source
 
-[G65 HUD source](https://github.com/foxdalas/idrive-apps/tree/85962efac059ef7ded39337f43224be26e3e91cf) and [Cluster renderer source](https://github.com/foxdalas/idrive-apps/tree/73ba42c89733923435fdf2afa9079e31ad5fa1bf) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud` or `node release/release.js build cluster-render` at the respective commit with the project build dependencies. Build the [Maps app](https://github.com/foxdalas/idrive-apps/tree/b7206b951b5c433fd234154793390048c5b422da) with `node release/release.js build robertn_waze_cluster`. Build the [Maps service](https://github.com/foxdalas/idrive-apps/tree/b7206b951b5c433fd234154793390048c5b422da) with `node release/release.js build waze-on-cluster`. The Store tree unpacks the artifacts and points the native component manifest at the prebuilt files. See LICENSE and bundled third-party notices.
+[G65 HUD source](https://github.com/foxdalas/idrive-apps/tree/0af1d23dc9e80e5f5a242191bcbc4c369f4f2210) and [Cluster renderer source](https://github.com/foxdalas/idrive-apps/tree/0af1d23dc9e80e5f5a242191bcbc4c369f4f2210) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud` or `node release/release.js build cluster-render` at the respective commit with the project build dependencies. Build the [Maps app](https://github.com/foxdalas/idrive-apps/tree/b7206b951b5c433fd234154793390048c5b422da) with `node release/release.js build robertn_waze_cluster`. Build the [Maps service](https://github.com/foxdalas/idrive-apps/tree/b7206b951b5c433fd234154793390048c5b422da) with `node release/release.js build waze-on-cluster`. The Store tree unpacks the artifacts and points the native component manifest at the prebuilt files. See LICENSE and bundled third-party notices.

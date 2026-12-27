@@ -26,9 +26,10 @@ const EMPTY_LAT = { left: 'INACTIVE', right: 'INACTIVE', nextLeft: 'INACTIVE', n
 
 // The Traffic030 view (traffic030.js view()) carries the lane states as
 // left, right and change codes, and the ACC as assist: 'active',
-// 'override', 'standby' or null (only consistent pairs; a takeover never
-// reaches the road view).
-const ASSIST = { active: 'ACTIVE', override: 'OVERRIDE', standby: 'STANDBY' };
+// 'override', 'standby', 'takeover' or null (only consistent pairs).
+const ASSIST = { active: 'ACTIVE', override: 'OVERRIDE', standby: 'STANDBY', takeover: 'TAKE_OVER_REQUEST' };
+// The ACC regulates, holds, or gives the car back: its light shows.
+const regulates = (r) => !!r && (r.acc || r.go || r.assist === 'takeover');
 function keepDistance(r) { return !r ? 'OFF' : r.go ? 'GO_REQUEST' : ASSIST[r.assist] || 'OFF'; }
 // v: the fresh assistance state (drivingview030.js view()), or null; a
 // missing key is unknown and draws nothing.
@@ -150,7 +151,7 @@ function roles(r, v, ids) {
     const main = mainCar(r);
     const out = [null, null, null, null];
     if (main) out[0] = { x: main.x, y: 0, lane: 'EGO', classification: KIND[main.kind] || 'CAR_WITHOUT_TRAILER',
-        state: r.assist === 'override' ? 'OVERRIDE' : r.go ? 'GO_REQUEST' : 'ACTIVE' };
+        state: r.assist === 'takeover' ? 'TAKE_OVER_REQUEST' : r.assist === 'override' ? 'OVERRIDE' : r.go ? 'GO_REQUEST' : 'ACTIVE' };
     if (!ids) return out;
     const kd = keepDistance(r), found = idMatches(r, v, main).filter((m) => m.ok && ids(m));
     const alg = found.find((m) => m.role === 'alg'), lcw = found.find((m) => m.role === 'lcw');
@@ -405,7 +406,7 @@ class Drive3D {
         this.anchor = 0;
     }
     // Nothing of ours may hold the HUD while the projection does not draw
-    // (off, another app, a BMW warning): the whole scene is dropped.
+    // (off, another app): the whole scene is dropped.
     _teardown() {
         this._dropAnchor();
         this.awaitFresh = null;
@@ -445,7 +446,6 @@ class Drive3D {
     // generic (no road from BMW on a route: show the generic one),
     // turning (turning030.js view(): yaw rate and steering angle, or null),
     // stop (metres to the stop line of a red light, lights030.js, or null),
-    // cut (a BMW warning: the road goes at once, with no fade),
     // icon (the ego icon shows with no road too, as the G65's does; false:
     // the scene goes once its road has faded),
     // light (the canvases drawn the lighter way: the "Lighter drawing (test)"
@@ -674,7 +674,7 @@ class Drive3D {
         // A kept lapse with no road since: the scene still has the one drawn
         // before the app stood still, and answer() would show it fading. It
         // goes at once; a generic road comes in after the answer.
-        const lapsed = this.expired !== null && !r, cut = !!i.cut || lapsed;
+        const lapsed = this.expired !== null && !r;
         const old = lapsed && (this.type === 'DYNAMIC' || this.type === 'TRANSIENT');
         const out = this.types.update({ roadVisible: !old && !!i.on && (adas || !!i.routing), living: false,
             generic: !!i.generic, dynamicActive: adas && guided, adas, laneLayer: this.laneLayer, lateralWarning: false, guidance: !!i.routing,
@@ -687,8 +687,7 @@ class Drive3D {
                 this.map.reset();
                 sc.straighten(now);
             }
-            // A warning takes the road away, whatever it was fading to.
-            if (cut && out.type === 'EMPTY') out.ms = 0;
+            if (lapsed && out.type === 'EMPTY') out.ms = 0;
             this.lastOut = out;
             // The generic road fades out as it is, not as the next one.
             this.generic = this.type === 'STATIC' && out.type === 'TRANSIENT';
@@ -699,7 +698,7 @@ class Drive3D {
             // The generic road is straight (sceneType set the pose).
             if (out.type === 'STATIC' || out.type === 'BASIC') { this.bend.reset(); this.map.reset(); }
         }
-        if (cut && this.type === 'EMPTY' && sc.clearAt !== null && sc.clearAt !== undefined && sc.clearAt > now) sc.sceneType(Object.assign({}, this.lastOut, { ms: 0 }), now);
+        if (lapsed && this.type === 'EMPTY' && sc.clearAt !== null && sc.clearAt !== undefined && sc.clearAt > now) sc.sceneType(Object.assign({}, this.lastOut, { ms: 0 }), now);
         // The bend of the dynamic road, from a valid lane clothoid only:
         // filtered every tick. Without one (never valid, stale, rejected)
         // it holds briefly, then eases to straight. It is drawn with "Bend
@@ -759,7 +758,7 @@ class Drive3D {
             this.cueKey = cueKey;
             if (fresh && drawn) this._road(r, draw ? this.bend : null, lines, now);
             const main = who[0];
-            sc.carpet.update({ keepDistance: r && (r.acc || r.go) ? kd0 : 'OFF', lateral: lat, scene: this.type, mask,
+            sc.carpet.update({ keepDistance: regulates(r) ? kd0 : 'OFF', lateral: lat, scene: this.type, mask,
                 target: main ? { x: main.x, egoLane: true } : null, stopLine: stop, path: null, cut: !fresh || lapsed }, now);
             sc.rabbits.update(who, this.type, now);
             sc.lateral.update(Object.assign({ scene: this.type, mask, path: null }, latIn), now);
@@ -776,11 +775,13 @@ class Drive3D {
         const yaw = i.turning ? i.turning.yawRate : 0, steering = i.turning ? i.turning.steering : 0;
         if (!yaw && !steering) gaps.hit('icon.yaw');
         const kd = kd0;
-        const iconKey = [kd, JSON.stringify(lat), w, this.type, sc.icon.tilt(yaw, steering, !!(r && (r.acc || r.go)))].join('|');
+        // The assistant's own request hides the icon (the ACC's makes it red).
+        const takeover = !!(v && v.takeover);
+        const iconKey = [kd, JSON.stringify(lat), w, this.type, sc.icon.tilt(yaw, steering, regulates(r)), takeover].join('|');
         if (iconKey !== this.iconKey) {
             this.iconKey = iconKey;
-            sc.icon.update({ keepDistance: kd, lateral: lat, accActive: !!(r && (r.acc || r.go)), yawRate: yaw, steering,
-                warningLevel: w, takeover: false }, now);
+            sc.icon.update({ keepDistance: kd, lateral: lat, accActive: regulates(r), yawRate: yaw, steering,
+                warningLevel: w, takeover }, now);
         }
         // Route ribbon along the ego lane (no route spline on 030).
         const ribbon = guided && this.type === 'DYNAMIC';

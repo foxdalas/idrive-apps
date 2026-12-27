@@ -74,7 +74,7 @@ struct Model {
         pthread_mutex_unlock(&m.guard);
         return nullptr;
     }
-    void start(bool nap)
+    void start(bool nap, const void *code = (const void *)&run)
     {
         pthread_mutex_init(&guard, nullptr);
         pthread_condattr_t at;
@@ -91,7 +91,7 @@ struct Model {
             pthread_create(&threads[i], nullptr, run, &args[i]);
         }
         if (nap)
-            msdk_nap::session_opened();
+            msdk_nap::session_opened(code);
     }
     void stop()
     {
@@ -191,6 +191,17 @@ int main()
                 base.idle_wakes, base.idle_cpu_us, base.video_wakes, base.video_cpu_us, base.frame_us, base.frame_max_us);
     check(msdk_nap::naps() == 0, "no nap without a session");
     check(base.idle_wakes > 300, "the model polls every millisecond");
+    /* Threads that start with the session but wait from other code than the
+     * library's, and a session that was not made: nothing naps. */
+    for (const void *code : {msdk_nap::library_code("snprintf"), (const void *)nullptr}) {
+        Model m;
+        m.start(true, code);
+        check(msdk_nap::threads() == (code ? kThreads : 0), "threads are known only with a session");
+        const uint64_t w = m.wakes_now();
+        usleep(300000);
+        check(msdk_nap::naps() == 0 && m.wakes_now() - w > 90, "a wait from other code is left as it is");
+        m.stop();
+    }
     struct {
         const char *name;
         bool monotonic, signal;

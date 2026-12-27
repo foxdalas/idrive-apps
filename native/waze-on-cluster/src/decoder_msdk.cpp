@@ -431,7 +431,7 @@ bool Decoder::State::session_up(bool gpu, std::string *why)
         msdk_nap::session_opening();
         sts = MFXInit(kImpl, &ver, &session);
     }
-    msdk_nap::session_opened();
+    msdk_nap::session_opened(sts < MFX_ERR_NONE ? nullptr : msdk_nap::library_code("MFXInit"));
     if (sts < MFX_ERR_NONE) {
         session = nullptr;
         *why = mfx_error(gpu ? "MFXInitEx" : "MFXInit", sts);

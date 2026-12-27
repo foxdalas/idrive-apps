@@ -19,8 +19,10 @@
  * This file defines pthread_cond_timedwait for the program, so the
  * library's calls come here (the program is first in the symbol lookup).
  * A call is passed on as it is, except one that
- *   - comes from a thread the library started while its session was made
- *     (session_opening .. session_opened), and
+ *   - is called from the library's own code, and
+ *   - comes from a thread started while its session was made
+ *     (session_opening .. session_opened; another thread of the program
+ *     may start then too, but does not wait from the library's code), and
  *   - would time out within kPollMs (the poll, not the other scheduler
  *     threads' one-second wait), and
  *   - comes while the decoder has no access unit in work and makes or
@@ -55,9 +57,13 @@ const int kPollMs = 2;
 const int kNapMs = 100;
 
 /* Around MFXInit / MFXInitEx: the threads started in between are the
- * library's scheduler threads. */
+ * library's scheduler threads. code: an address in the library's code
+ * (library_code), null when no session was made: then nothing naps. */
 void session_opening();
-void session_opened();
+void session_opened(const void *code);
+/* Where a shared library the program loads has symbol, null for none. Not
+ * &symbol: that can be the program's own jump to it. */
+const void *library_code(const char *symbol);
 /* Before MFXClose: its threads are forgotten. */
 void session_closing();
 

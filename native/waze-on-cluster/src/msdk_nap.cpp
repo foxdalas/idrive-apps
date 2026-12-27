@@ -9,6 +9,7 @@
 #include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <link.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <sys/syscall.h>
@@ -29,6 +30,9 @@ std::atomic<int> g_tids[kMaxThreads];
 std::atomic<pthread_cond_t *> g_cond[kMaxThreads];
 std::atomic<pthread_mutex_t *> g_mutex[kMaxThreads];
 std::atomic<uint64_t> g_naps{0}, g_polls{0};
+
+/* The library's code, [from, to): only a wait called from there may nap. */
+std::atomic<uintptr_t> g_from{0}, g_to{0};
 
 int g_before[256];
 int g_before_n = -1;
@@ -77,6 +81,26 @@ int list_threads(int *out, int n)
     return got;
 }
 
+struct Code {
+    uintptr_t at, from, to;
+};
+
+/* The executable segment that holds c->at. */
+int find_code(struct dl_phdr_info *info, size_t, void *arg)
+{
+    Code *c = (Code *)arg;
+    for (int i = 0; i < info->dlpi_phnum; i++) {
+        const ElfW(Phdr) &p = info->dlpi_phdr[i];
+        const uintptr_t from = (uintptr_t)info->dlpi_addr + p.p_vaddr;
+        if (p.p_type == PT_LOAD && (p.p_flags & PF_X) && c->at >= from && c->at - from < p.p_memsz) {
+            c->from = from;
+            c->to = from + p.p_memsz;
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int64_t ns_until(const struct timespec *abs, clockid_t clock, struct timespec *now)
 {
     clock_gettime(clock, now);
@@ -93,6 +117,9 @@ extern "C" __attribute__((visibility("default"), used)) int pthread_cond_timedwa
     const TimedWait wait = real();
     const int n = g_count.load(std::memory_order_acquire);
     if (n == 0)
+        return wait(cond, mutex, abs);
+    const uintptr_t caller = (uintptr_t)__builtin_return_address(0);
+    if (caller < g_from.load(std::memory_order_relaxed) || caller >= g_to.load(std::memory_order_relaxed))
         return wait(cond, mutex, abs);
     const int me = tid();
     int slot = -1;
@@ -143,8 +170,13 @@ void session_opening()
     g_before_n = list_threads(g_before, (int)(sizeof g_before / sizeof g_before[0]));
 }
 
-void session_opened()
+const void *library_code(const char *symbol) { return dlsym(RTLD_NEXT, symbol); }
+
+void session_opened(const void *code)
 {
+    Code lib = {(uintptr_t)code, 0, 0};
+    if (!code || !dl_iterate_phdr(find_code, &lib))
+        return;
     const int cap = (int)(sizeof g_before / sizeof g_before[0]);
     if (g_before_n < 0 || g_before_n > cap)
         return;
@@ -163,6 +195,8 @@ void session_opened()
         }
     }
     g_before_n = -1;
+    g_from.store(lib.from, std::memory_order_relaxed);
+    g_to.store(lib.to, std::memory_order_relaxed);
     g_count.store(count, std::memory_order_release);
 }
 
@@ -204,7 +238,8 @@ namespace woc {
 namespace msdk_nap {
 
 void session_opening() {}
-void session_opened() {}
+const void *library_code(const char *) { return nullptr; }
+void session_opened(const void *) {}
 void session_closing() {}
 Busy::Busy() {}
 Busy::~Busy() {}

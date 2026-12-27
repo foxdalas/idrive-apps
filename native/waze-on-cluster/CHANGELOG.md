@@ -6,8 +6,8 @@ Maps on cluster takes less of the head unit's processor, with the same
 picture. The video decoder's library woke up a thousand times a second to
 look for work, also between frames and with no video; it now sleeps until
 there is some (about 40 ms of CPU a second in the drives of 27 Dec 2026).
-The check for a second phone screen reads the connection tables every 10 s,
-not every second, while nothing changes. Not yet tested on a car.
+With no phone's map there, the connection tables are read every 10 s, not
+every second. Not yet tested on a car.
 
 ## 0.21.2
 

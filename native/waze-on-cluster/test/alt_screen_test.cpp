@@ -73,21 +73,29 @@ int main()
         uint64_t packets = 3;
         for (int64_t t = 61050; t < 121050; t += 50)   /* a moving map: packets all the time */
             reads += p.due(AltScreen::Connected, packets += 20, t);
-        ok("pace: connected with packets, a read every 10 s", reads == 6);
+        ok("pace: connected with packets, a read every second", reads >= 59 && reads <= 60);
         reads = 0;
-        int64_t first = -1;
-        for (int64_t t = 121000; t < 131000; t += 50)   /* the packets stop */
-            if (p.due(AltScreen::Connected, packets, t)) {
-                reads++;
-                if (first < 0)
-                    first = t;
-            }
+        for (int64_t t = 121050; t < 131000; t += 50)   /* the packets stop */
+            reads += p.due(AltScreen::Connected, packets, t);
         ok("pace: connected and still, a read every second", reads >= 9 && reads <= 10);
-        ok("pace: the first of them within 1.5 s of the last packet", first >= 0 && first - 120950 <= 1500);
         reads = 0;
         for (int64_t t = 131000; t < 141000; t += 50)   /* Android Auto: packets, never connected */
             reads += p.due(AltScreen::Absent, packets += 20, t);
         ok("pace: packets while absent, a read every second", reads == 10);
+    }
+    {
+        /* one phone's connection ends, another's packets follow at once */
+        AltScreenPace p;
+        StreamLiveness l(1500);
+        AltScreen::State s = AltScreen::Unknown;
+        int64_t gone = -1;
+        for (int64_t t = 0; t <= 5000; t += 50) {
+            if (p.due(s, (uint64_t)t / 50 + 1, t))
+                s = t < 200 ? AltScreen::Connected : AltScreen::Absent;
+            if (!l.live(s, t, t) && gone < 0)
+                gone = t;
+        }
+        ok("pace: a handover without a gap is seen within a second", gone >= 0 && gone <= 1200);
     }
     StreamLiveness l(6000);
     ok("no connection yet: frames within stall_ms", l.live(AltScreen::Absent, 1000, 6000) &&

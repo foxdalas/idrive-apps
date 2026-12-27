@@ -6326,6 +6326,41 @@ static void hud_over_switch_off()
 // Whatever stands in 321 or 322, a warning included: ours goes over it.
 static void hud_over_any_content()
 {
+    // Another one comes while KOMBI parks the one we asked over (Codex, review
+    // of 25005254): alone or beside it, by its row, its callback or both.
+    // The first one's callback says nothing for it.
+    for (int k = 1; k <= 2; ++k)
+        for (int mode = 0; mode < 7; ++mode) {
+            const uint64_t slot = k == 1 ? 0x321 : 0x322, a = 0x01000601, b = kGuideWarning;
+            OverRig r;
+            r.m.want(0, true, false, false, true);
+            r.owner(47, true);
+            r.m.on_turn_visibility(a, 1);
+            r.window(k, a, 0);
+            r.run(1600);
+            r.m.on_shown(kPanelScene, r.now);
+            r.m.on_turn_visibility(a, 3);
+            if (mode && mode != 6)
+                r.m.on_turn_visibility(b, 1);
+            std::vector<SlotInfo> rows = {{0x323, 2, kPanelScene, 0, 1}};
+            if (mode != 2)
+                rows.push_back({slot, 0, a, 0, 3});
+            if (mode)
+                rows.push_back({slot, mode == 4 ? 2u : 0u, b, 1024, mode == 3 ? 3u : mode == 5 ? 0u : 1u});
+            r.m.on_slots(rows, r.now);
+            for (int n = 0; n < 10; ++n) {
+                r.run(10);
+                ok("hud over any: not by the other one's callback", r.m.hud_hidden(0) == (mode != 0));
+            }
+            if (mode)
+                continue;
+            // Over ours, once shown: its callback first, then its row.
+            r.m.on_slots({{slot, 0, a, 0, 3}, {slot, 0, b, 1024, 3}, {0x323, 2, kPanelScene, 0, 1}}, r.now);
+            r.run(20);
+            ok("hud over any: a parked one leaves ours", !r.m.hud_hidden(0));
+            r.m.on_turn_visibility(b, 1);
+            ok("hud over any: hidden by its callback at once", r.m.hud_hidden(0));
+        }
     // Refused, and the rows gone before it is asked for again.
     for (bool listed : {false, true}) {
         OverRig r;

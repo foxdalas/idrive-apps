@@ -646,10 +646,18 @@ bool SlotManager::hud_over_pending(int i) const
     return false;
 }
 
+// What content said of itself since the request: -1 nothing.
+int SlotManager::over_said(uint64_t content, uint64_t since) const
+{
+    const auto cb = over_cb_.find(content);
+    return cb != over_cb_.end() && cb->second.second > since ? (int)cb->second.first : -1;
+}
+
 // Explicit evidence only: our complete 323 row granted, each pending
 // occupant parked or unmapped in a complete row set, and its own latest
 // callback, if it has ever reported one, newer than the request and
-// saying the same. A missing row, a status other than 2, map 2 or an
+// saying the same. Whatever else has a row there (another pop-up that came
+// meanwhile) is held to its own rows and callbacks, not to the occupant's. A missing row, a status other than 2, map 2 or an
 // old callback is never taken for parked.
 bool SlotManager::hud_over_evidence(int i) const
 {
@@ -679,29 +687,37 @@ bool SlotManager::hud_over_evidence(int i) const
         const auto rows = slots_.find(kOverSlots[k]);
         if (rows == slots_.end() || rows->second.empty())
             return false;
-        const auto cb = over_cb_.find(ep.content);
-        // KOMBI disables the slot and unmaps its content at once, and the
-        // row follows up to 600 ms later (25 Dec 2026, 17:09:52): the
-        // content's own fresh callback stands for the row of a slot that
-        // is disabled.
-        const bool gone = cb != over_cb_.end() && cb->second.second > ep.cb_seq &&
-                          (cb->second.first == 0 || cb->second.first == 3);
-        for (const auto &r : rows->second)
-            if (!(over_row(k, r) && (r.map_status == 0 || r.map_status == 3 || (!r.status && r.map_status == 1 && gone))) &&
-                !empty_row(r) && !retained_roadbook(r.slot, r))
+        for (const auto &r : rows->second) {
+            if (empty_row(r) || retained_roadbook(r.slot, r))
+                continue;
+            // KOMBI disables the slot and unmaps its content at once, and the
+            // row follows up to 600 ms later (25 Dec 2026, 17:09:52): the
+            // content's own fresh callback stands for the row of a slot that
+            // is disabled.
+            const int said = over_said(r.content, ep.cb_seq);
+            const bool gone = said == 0 || said == 3;
+            if (!over_row(k, r) || (said >= 0 && !gone) ||
+                !(r.map_status == 0 || r.map_status == 3 || (!r.status && r.map_status == 1 && gone)))
                 return false;
-        if (cb != over_cb_.end() &&
-            (cb->second.second <= ep.cb_seq || (cb->second.first != 0 && cb->second.first != 3)))
-            return false;
+        }
+        if (over_cb_.count(ep.content)) {
+            const int said = over_said(ep.content, ep.cb_seq);
+            if (said != 0 && said != 3)
+                return false;
+        }
     }
     return true;
 }
 
-// A pending occupant is in the foreground again, by its row or its own
-// callback since the request.
+// A pending occupant is in the foreground again, or another in its slot, by
+// its row or its own callback since the request.
 bool SlotManager::hud_over_reasserted(int i) const
 {
     const auto &t = t_[i];
+    const auto front = [this](uint64_t content, uint64_t since) {
+        const int said = over_said(content, since);
+        return said == 1 || said == 2;
+    };
     for (int k = 0; k < 3; ++k) {
         const auto &ep = t.hud_ep[k];
         if (ep.state != Target::HudEpisode::State::Pending)
@@ -709,11 +725,9 @@ bool SlotManager::hud_over_reasserted(int i) const
         const auto rows = slots_.find(kOverSlots[k]);
         if (rows != slots_.end())
             for (const auto &r : rows->second)
-                if (over_row(k, r) && (r.map_status == 1 || r.map_status == 2))
+                if (over_row(k, r) && (r.map_status == 1 || r.map_status == 2 || front(r.content, ep.cb_seq)))
                     return true;
-        const auto cb = over_cb_.find(ep.content);
-        if (cb != over_cb_.end() && cb->second.second > ep.cb_seq &&
-            (cb->second.first == 1 || cb->second.first == 2))
+        if (front(ep.content, ep.cb_seq))
             return true;
     }
     return false;

@@ -1117,6 +1117,7 @@ private:
     bool over_bank_exact(int i, bool granted) const;
     int over_present(int k) const;
     uint64_t over_front(int k) const;
+    int over_said(uint64_t content, uint64_t since) const;
     bool over_new(int i, int k) const;
     bool over_held(int i, int k) const;
     bool hud_over_pending(int i) const;

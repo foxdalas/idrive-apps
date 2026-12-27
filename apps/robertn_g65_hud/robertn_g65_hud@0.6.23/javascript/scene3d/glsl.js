@@ -40,17 +40,44 @@ vec3 g65ViewDir(vec3 q, float b) {
 // straight on past the last. A point d metres ahead and n to the left goes to
 // the line's point at d, n along its normal. bend.js keeps the whole turn
 // within a radian, so the road never curls back. Behind the ego nothing bends.
+//
+// Where the car's map is sure of the road (mapline.js), u_along.z of 1 takes the
+// map's line instead: u_line its points, STEP metres apart, two a vector, with
+// a curve through them; u_along.x the car's metres along it, u_along.y where the
+// road is straight on from. Ahead of the ego and behind it.
 const { EDGES } = require('./bend');
+const { POINTS, STEP } = require('./mapline');
 const F = (x) => x.toFixed(1);
 // The four sections past the first, as code: step(i, from, length).
 const past = (step) => ['x', 'y', 'z', 'w'].map((c, i) => step(c, F(EDGES[i + 1]), F(EDGES[i + 2] - EDGES[i + 1]))).join('');
 const POSE = `
 uniform vec4 u_pose;
 uniform vec4 u_bend;
+uniform vec3 u_along;
+uniform vec4 u_line[${POINTS / 2}];
+vec2 g65Point(int i) {
+    vec4 v = u_line[i >> 1];
+    return (i & 1) == 0 ? v.xy : v.zw;
+}
+// The line s metres on: the point, and its direction.
+vec4 g65Line(float s) {
+    float e = clamp(s, 0.0, u_along.y);
+    int i = min(int(e / ${F(STEP)}), ${POINTS - 2});
+    float f = e / ${F(STEP)} - float(i);
+    vec2 a = g65Point(i), b = g65Point(i + 1);
+    vec2 m = i > 0 ? 0.5 * (b - g65Point(i - 1)) : b - a, n = i < ${POINTS - 2} ? 0.5 * (g65Point(i + 2) - a) : b - a;
+    vec2 c = 3.0 * (b - a) - 2.0 * m - n, d = 2.0 * (a - b) + m + n;
+    vec2 t = normalize(m + f * (2.0 * c + 3.0 * f * d));
+    return vec4(a + f * (m + f * (c + f * d)) + (s - e) * t, t);
+}
 // How far the bend turns the road at road-frame x (radians, as u_pose.z turns it).
 float g65BendTurn(float x) {
-    float d = max(0.0, -(x + u_pose.x));
-    return u_pose.w * min(d, ${F(EDGES[1])})${past((c, from, l) => ` + u_bend.${c} * clamp(d - ${from}, 0.0, ${l})`)};
+    float d = max(0.0, -(x + u_pose.x)), l = 0.0;
+    if (u_along.z > 0.0) {
+        vec2 a = g65Line(u_along.x).zw, b = g65Line(u_along.x - x - u_pose.x).zw;
+        l = atan(a.x * b.y - a.y * b.x, dot(a, b));
+    }
+    return u_along.z * l + (1.0 - u_along.z) * (u_pose.w * min(d, ${F(EDGES[1])})${past((c, from, l) => ` + u_bend.${c} * clamp(d - ${from}, 0.0, ${l})`)});
 }
 // One arc of s metres and curvature k on from f, turned by a: its chord.
 void g65Arc(inout vec2 f, inout float a, float k, float s) {
@@ -59,15 +86,20 @@ void g65Arc(inout vec2 f, inout float a, float k, float s) {
     a += t;
 }
 vec3 roadToScene(vec3 v) {
-    vec2 q = v.xz + u_pose.xy;
+    vec2 q = v.xz + u_pose.xy, w = q;
     float d = -q.x;
-    if (d > 0.0 && (u_pose.w != 0.0 || u_bend != vec4(0.0))) {
+    if (u_along.z < 1.0 && d > 0.0 && (u_pose.w != 0.0 || u_bend != vec4(0.0))) {
         vec2 f = vec2(0.0);
         float a = 0.0;
         g65Arc(f, a, u_pose.w, min(d, ${F(EDGES[1])}));${past((c, from, l) => `
         if (d > ${from}) g65Arc(f, a, u_bend.${c}, min(d - ${from}, ${l}));`)}
         f += max(0.0, d - ${F(EDGES[EDGES.length - 1])}) * vec2(cos(a), sin(a)) + q.y * vec2(-sin(a), cos(a));
         q = vec2(-f.x, f.y);
+    }
+    if (u_along.z > 0.0) {
+        vec4 a = g65Line(u_along.x), b = g65Line(u_along.x + d);
+        vec2 p = b.xy - a.xy + w.y * vec2(-b.w, b.z);
+        q = mix(q, vec2(-dot(p, a.zw), a.z * p.y - a.w * p.x), u_along.z);
     }
     float r = radians(u_pose.z), c = cos(r), s = sin(r);
     return vec3(q.x * c + q.y * s, v.y, -q.x * s + q.y * c);

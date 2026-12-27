@@ -463,7 +463,7 @@ function arrow(laneChange, alg) {
 // instance arrays in scene axes.
 function strip(path, o, L) {
     const pts = trim(path && path.length > 1 ? path : [[0, 0], [GEOMETRY, 0]], Math.max(L, 0.1));
-    let pieces = pts.length === 2 ? [spline.straight(pts[0], pts[1])] : spline.chain(pts);
+    let pieces = pts.length === 2 ? spline.along(pts[0], pts[1]) : spline.chain(pts);
     pieces = pieces.slice(0, CAP).map((p) => spline.offset(p, o));
     const i0 = [], i1 = [], i2 = [];
     let acc = 0;

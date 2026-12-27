@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
-// The bend of the dynamic road: from the car's map where it is sure of the
-// road (roadahead030.js), else from the camera's lane clothoid
+// The bend of the dynamic road from the camera's lane clothoid, where the
+// car's map is not sure of the road (mapline.js: else it runs along that)
 // (geometry030.js: only a message whose qualifiers say available and whose
 // masks mark every member read as valid gives a shape).
 //
@@ -12,7 +12,7 @@
 // lane lines and the route ribbon turn together, and a change is two
 // animated values for the renderer. This module makes them:
 //
-//  - the map's as they are; the clothoid k + c*s by its mean over each
+//  - the clothoid k + c*s by its mean over each
 //    section up to its valid length, straight on from there. What the
 //    camera does not see is not drawn as if it did: one arc drawn on to
 //    150 m from the 35 to 50 m it saw was the wrong road in the drive of
@@ -45,13 +45,8 @@ const EDGES = [0, 12, 28, 50, 85, 150];
 const SECTIONS = EDGES.length - 1;
 const K_MAX = 0.07, TURN_MAX = 1, LOOK = 60, MIN_LENGTH = 15, FULL_LENGTH = 30;
 const FRESH_MS = 400, HOLD_MS = 1000, SEND_MS = 200, K_STEP = 0.00005;
-// The map's sections move by as the car goes; the camera's jump about.
-const TAU_MS = 350, SLEW = 0.02, MAP_TAU_MS = 200, MAP_SLEW = 0.08;
+const TAU_MS = 350, SLEW = 0.02;
 const HEADING_MAX = 8, HEADING_STEP = 0.1, DT_MAX = 250;
-// Road pieces ahead of the ego once the road bends (dynamic.js): the road
-// meshes have four segments a piece, so 150 m bends in 3.4 m steps, and
-// three lanes' boundaries still fit one part (4 x 12 rows of 50).
-const PIECES = 11;
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const straight = () => EDGES.slice(1).map(() => 0);
@@ -64,10 +59,8 @@ function limit(ks) {
         return out || 0;
     });
 }
-// The sections of a shape: the map's (ks), or of the clothoid
-// (geometry030.js shapeOf); straight when unusable.
+// The sections of a clothoid (geometry030.js shapeOf); straight when unusable.
 function sectionsOf(s) {
-    if (s && s.ks) return limit(s.ks);
     if (!s || !Number.isFinite(s.k) || !(s.length >= MIN_LENGTH)) return straight();
     const c = Number.isFinite(s.c) ? s.c : 0, gain = CAL.curvatureSign * clamp((s.length - MIN_LENGTH) / (FULL_LENGTH - MIN_LENGTH), 0, 1);
     const turned = (x) => s.k * x + c * x * x / 2;
@@ -101,20 +94,6 @@ function beforeTurn(s, turn, metres) {
     const side = /LEFT/.test(turn.dir) ? 1 : /RIGHT/.test(turn.dir) ? -1 : 0;
     return side && (arc(s) * side < 0 || headingOf(s) * side < 0) ? none() : s;
 }
-// The map's sections with a phone's manoeuvre ahead: the map goes on along
-// the road it takes for likely, the phone's route may turn off. Unless the
-// map turns the same way there (over TURN_OFF from BEFORE metres before it to
-// PAST after), the road is drawn straight on from the manoeuvre.
-const BEFORE = 15, PAST = 35, TURN_OFF = 0.26;
-function toTurn(p, turn, metres) {
-    if (!p || !turn || !turn.projected || !Number.isFinite(metres) || metres >= EDGES[SECTIONS]) return p;
-    const side = /LEFT/.test(turn.dir) ? 1 : /RIGHT/.test(turn.dir) ? -1 : 0;
-    const over = (a, b) => Math.max(0, b - a);
-    const there = p.ks.reduce((n, k, i) => n + k * over(Math.max(EDGES[i], metres - BEFORE), Math.min(EDGES[i + 1], metres + PAST)), 0);
-    if (turn.kind !== 'roundabout' && side && there * side > TURN_OFF) return p;
-    const end = Math.max(0, metres - BEFORE);
-    return Object.assign({}, p, { ks: p.ks.map((k, i) => k * over(EDGES[i], Math.min(EDGES[i + 1], end)) / (EDGES[i + 1] - EDGES[i])) });
-}
 class RoadBend {
     constructor() { this.reset(); }
     // The road is straight again at once (a new scene, the generic road).
@@ -122,7 +101,6 @@ class RoadBend {
         this.ks = straight();
         this.h = 0;
         this.target = straight();
-        this.map = false;
         this.targetH = 0;
         this.goodAt = null;
         this.last = null;
@@ -142,7 +120,6 @@ class RoadBend {
         const fresh = !!(shape && Number.isFinite(shape.at) && now >= shape.at && now - shape.at < FRESH_MS);
         if (fresh) {
             this.target = sectionsOf(shape);
-            this.map = !!shape.ks;
             this.targetH = headingOf(shape);
             this.goodAt = now;
             this.state = 'following';
@@ -156,11 +133,10 @@ class RoadBend {
         const dt = this.last === null ? 0 : clamp(now - this.last, 0, DT_MAX);
         this.last = now;
         if (dt > 0) {
-            const f = 1 - Math.exp(-dt / TAU_MS), g = this.map ? 1 - Math.exp(-dt / MAP_TAU_MS) : f;
-            const most = (this.map ? MAP_SLEW : SLEW) * dt / 1000;
+            const f = 1 - Math.exp(-dt / TAU_MS), most = SLEW * dt / 1000;
             // Home: no endless tail towards straight.
             this.ks = this.ks.map((k, i) => {
-                const to = k + clamp((this.target[i] - k) * g, -most, most);
+                const to = k + clamp((this.target[i] - k) * f, -most, most);
                 return this.target[i] === 0 && Math.abs(to) < K_STEP / 2 ? 0 : to;
             });
             this.h += (this.targetH - this.h) * f;
@@ -174,5 +150,5 @@ class RoadBend {
         return { ks: this.ks, ms: SEND_MS };
     }
 }
-module.exports = { RoadBend, beforeTurn, toTurn, TURN_NEAR, ROUND_NEAR, arc, sectionsOf, limit, headingOf, CAL, EDGES, K_MAX, TURN_MAX, LOOK, MIN_LENGTH, FULL_LENGTH, FRESH_MS, HOLD_MS, TAU_MS, SLEW, SEND_MS,
-    K_STEP, HEADING_MAX, PIECES };
+module.exports = { RoadBend, beforeTurn, TURN_NEAR, ROUND_NEAR, arc, sectionsOf, limit, headingOf, CAL, EDGES, K_MAX, TURN_MAX, LOOK, MIN_LENGTH, FULL_LENGTH, FRESH_MS, HOLD_MS, TAU_MS, SLEW, SEND_MS,
+    K_STEP, HEADING_MAX };

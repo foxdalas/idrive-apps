@@ -157,6 +157,10 @@ class Scene3D {
         this.camVal = a.value('vec4', this.state.camera);
         this.poseVal = a.value('vec4', [this.state.pose[0], this.state.pose[1], this.state.pose[2], this.state.bend[0]]);
         this.bendVal = a.value('vec4', this.state.bend.slice(1));
+        this.roadVal = a.value('vec3', [0, 0, 0]);
+        this.onRoad = [];               // the parts that lie on the road
+        this.lineRows = null;
+        this.lined = false;
         this.brightVal = a.value('float', [this.state.brightness]);
         this.dashVal = a.value('float', [0]);
         this.frontVal = a.value('vec3', sweep.REST);
@@ -184,6 +188,20 @@ class Scene3D {
     linkPose(l, no) {
         this.adapter.link(l, no, 'u_pose', this.poseVal);
         this.adapter.link(l, no, 'u_bend', this.bendVal);
+        this.adapter.link(l, no, 'u_along', this.roadVal);
+        this.onRoad.push([l, no]);
+        if (this.lineRows) this.adapter.uniform(l, no, 'u_line', 'vec4', this.lineRows);
+    }
+    // The road along the car's map (mapline.js): its points for every part on
+    // the road, with the car's place on them, in one frame.
+    line(u, now) {
+        if (!this.built) return;
+        this.lined = true;
+        if (u.points) {
+            this.lineRows = [].concat(...u.points.map((p) => [Math.round(p[0] * 1000) / 1000, Math.round(p[1] * 1000) / 1000]));
+            for (const [l, no] of this.onRoad) this.adapter.uniform(l, no, 'u_line', 'vec4', this.lineRows);
+        }
+        this.adapter.animate(this.roadVal, 1, u.keys);
     }
     // Everything on the renderer dropped; build() makes it again.
     teardown() {
@@ -329,8 +347,14 @@ class Scene3D {
         const s = this.shiftTrack;
         return !!s && (now - s.start < s.ms || s.keys[s.keys.length - 1][1] !== 0);
     }
+    // Not along the map any more, at once.
+    unline() {
+        if (this.built && this.lined) this.adapter.animate(this.roadVal, 1, [[0, 0, 0, 0]]);
+        this.lined = false;
+    }
     // Straight at once, where the pose is.
     straighten(now) {
+        this.unline();
         if (!this.bendTrack && this.state.bend === STRAIGHT) return;
         this.bendTrack = { keys: [[0].concat(STRAIGHT)], start: now };
         this._poseSend(now);
@@ -341,6 +365,7 @@ class Scene3D {
     unbend() {
         if (this.built && this.state.bend !== STRAIGHT) this.adapter.animate(this.bendVal, 1, [[0].concat(STRAIGHT.slice(1))]);
         this.bendTrack = this.poseTrack = null;
+        this.unline();
         this.state.bend = STRAIGHT;
     }
     _bendAt(now) {
@@ -502,7 +527,7 @@ class Scene3D {
             l = this._roadLayer(e);
             let parts = road.chunks(rows, e.arrays, e.per);
             // A layer takes 32 links: as many parts as their links allow.
-            const links = 3 + /u_Brightness/.test(e.fs) + /u_DashShift/.test(e.vs) + /u_front/.test(e.vs), most = Math.floor(32 / links);
+            const links = 4 + /u_Brightness/.test(e.fs) + /u_DashShift/.test(e.vs) + /u_front/.test(e.vs), most = Math.floor(32 / links);
             if (parts.length > most) {
                 a.note('roadparts:' + e.key, 'road ' + e.key + ': ' + rows.length + ' pieces, ' + most * e.per + ' drawn (32 links a layer)');
                 parts = parts.slice(0, most);

@@ -9,9 +9,14 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
+#ifdef __linux__
+#include <sys/xattr.h>
+#endif
 #include <unistd.h>
 
 #include <algorithm>
+#include <cctype>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <sstream>
@@ -39,14 +44,14 @@ struct Fd {
 
 /* The file name in the directory at (or a path, at AT_FDCWD); "" if there is
  * none, it is a link or it is larger than any that is read here. */
-std::string slurp(int at, const std::string &name, struct stat *st = nullptr)
+std::string slurp(int at, const std::string &name, const std::function<bool(int)> &trusted = nullptr)
 {
     const Fd f(openat(at, name.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
     struct stat s;
     if (f.fd < 0 || fstat(f.fd, &s) != 0 || !S_ISREG(s.st_mode))
         return "";
-    if (st)
-        *st = s;
+    if (trusted && !trusted(f.fd))
+        return "";
     std::string out;
     char buf[4096];
     ssize_t n;
@@ -81,27 +86,48 @@ struct Reader {
             if ((unsigned char)s[i] < 0x20)
                 return false;
             if (s[i] == '\\') {
-                /* kept as written: a key spelled with an escape is no key of ours */
-                if (++i >= s.size() || !strchr("\"\\/bfnrtu", s[i]) || !s[i])
+                if (++i >= s.size() || !s[i] || !strchr("\"\\/bfnrtu", s[i]))
                     return false;
-                *out += '\\';
+                if (s[i] == 'u' && !(i + 4 < s.size() && isxdigit((unsigned char)s[i + 1]) && isxdigit((unsigned char)s[i + 2]) &&
+                                     isxdigit((unsigned char)s[i + 3]) && isxdigit((unsigned char)s[i + 4])))
+                    return false;
+                *out += '\\';     /* kept as written */
             }
             *out += s[i];
         }
         return i < s.size() && s[i++] == '"';
     }
+    /* true, false, null or a number as JSON writes one. */
     bool word(std::string *out)
     {
-        while (i < s.size() && s[i] && (isalnum((unsigned char)s[i]) || strchr("+-.", s[i])))
-            *out += s[i++];
-        if (*out == "true" || *out == "false" || *out == "null")
-            return true;
-        char *end = nullptr;
-        if (out->empty() || !(isdigit((unsigned char)(*out)[0]) || (*out)[0] == '-') ||
-            out->find_first_not_of("0123456789+-.eE") != std::string::npos)
-            return false;
-        strtod(out->c_str(), &end);
-        return !*end;
+        const size_t from = i;
+        for (const char *w : {"true", "false", "null"})
+            if (s.compare(i, strlen(w), w) == 0)
+                i += strlen(w);
+        if (i == from) {
+            const auto digits = [&] {
+                const size_t a = i;
+                while (i < s.size() && s[i] >= '0' && s[i] <= '9')
+                    i++;
+                return i - a;
+            };
+            if (s[i] == '-')
+                i++;
+            const size_t a = i, n = digits();
+            if (!n || (n > 1 && s[a] == '0'))
+                return false;
+            if (i < s.size() && s[i] == '.' && (i++, !digits()))
+                return false;
+            if (i < s.size() && (s[i] == 'e' || s[i] == 'E')) {
+                i++;
+                if (i < s.size() && (s[i] == '+' || s[i] == '-'))
+                    i++;
+                if (!digits())
+                    return false;
+            }
+        }
+        *out = s.substr(from, i - from);
+        return true;
     }
     bool value(int depth, std::string *text)
     {
@@ -126,6 +152,8 @@ struct Reader {
                 return false;
             if (!object || depth)
                 continue;
+            if (key.find('\\') != std::string::npos)
+                other = true;       /* could be one of the two, spelled another way */
             if (key == "appId")
                 other |= !quoted || v != kLevelApp;
             if (key == "userId") {
@@ -164,6 +192,38 @@ bool write_to(const std::string &path, const std::string &text)
     return f.fd >= 0 && write(f.fd, text.data(), text.size()) == (ssize_t)text.size();
 }
 
+/* Whether the open file or directory is the manager's and nobody else may
+ * write to it. Its ACL is read, not the mode's group bits, which are its mask
+ * where there is one. */
+bool managers_alone(int fd, const struct stat &st, uid_t manager)
+{
+    if (st.st_uid != manager || (st.st_mode & S_IWOTH))
+        return false;
+#ifdef __linux__
+    /* version 2, then tag, rights and id of each entry, little-endian */
+    unsigned char acl[4 + 8 * 64];
+    const ssize_t n = fgetxattr(fd, "system.posix_acl_access", acl, sizeof acl);
+    if (n >= 0) {
+        if (n < 4 || (n - 4) % 8 || acl[0] != 2 || acl[1] || acl[2] || acl[3])
+            return false;
+        for (ssize_t i = 4; i < n; i += 8) {
+            const unsigned tag = acl[i] | acl[i + 1] << 8, rights = acl[i + 2] | acl[i + 3] << 8;
+            const uint32_t id = acl[i + 4] | acl[i + 5] << 8 | acl[i + 6] << 16 | (uint32_t)acl[i + 7] << 24;
+            const bool other = tag == 0x20 || ((tag == 0x02 || tag == 0x08) && id != manager) ||
+                               (tag == 0x04 && st.st_gid != manager);
+            if (other && (rights & 2))
+                return false;
+        }
+        return true;
+    }
+    if (errno != ENODATA && errno != EOPNOTSUPP)
+        return false;
+#else
+    (void)fd;
+#endif
+    return !(st.st_mode & S_IWGRP) || st.st_gid == manager;
+}
+
 bool under(const std::string &group, const std::string &slice)
 {
     return group == slice || group.compare(0, slice.size() + 1, slice + "/") == 0;
@@ -176,8 +236,13 @@ long service_shares(const std::string &cpu, const std::string &own)
 {
     long w = kServiceShares;
     for (const std::string &g : {own, std::string(kSlice) + "/waze-on-cluster.service"}) {
-        if (g == kSlice || (g != own && access((cpu + g).c_str(), F_OK) != 0))
+        if (g == kSlice)
             continue;
+        if (g != own && access((cpu + g).c_str(), F_OK) != 0) {
+            if (errno == ENOENT)
+                continue;
+            return -1;
+        }
         const long v = shares(cpu + g);
         if (v < 0)
             return -1;
@@ -203,14 +268,21 @@ long long level_app_user(const LevelUnit &unit, std::string *why)
 {
     int at = open((unit.root + "/").c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     std::string path;
-    const auto bad = [&](const struct stat &st, bool managers) {
-        const bool app = st.st_uid >= unit.app_min && st.st_uid <= unit.app_max && st.st_uid != unit.manager;
-        if (!app && !(st.st_mode & S_IWOTH) && (!managers || st.st_uid == unit.manager))
+    /* Any app's number, the rear seats' too (12453 to 12700). */
+    const auto apps = [](uid_t u) { return u > 12201 && u < 13000; };
+    const auto trusted = [&](int fd, bool managers) {
+        struct stat st;
+        if (fstat(fd, &st) != 0) {
+            *why = path + ": " + strerror(errno);
             return false;
-        char mode[64];
-        std::snprintf(mode, sizeof mode, ": user %lld, mode %o", (long long)st.st_uid, (unsigned)st.st_mode & 07777);
-        *why = path + mode;
-        return true;
+        }
+        if (managers ? managers_alone(fd, st, unit.manager) : !apps(st.st_uid) && !(st.st_mode & S_IWOTH))
+            return true;
+        char text[96];
+        std::snprintf(text, sizeof text, ": user %lld, group %lld, mode %o", (long long)st.st_uid, (long long)st.st_gid,
+                      (unsigned)st.st_mode & 07777);
+        *why = path + text;
+        return false;
     };
     bool managers = false;
     for (const char *name : {"var", "opt", "public", "oap", "oap_12201", "data", "apps"}) {
@@ -218,28 +290,20 @@ long long level_app_user(const LevelUnit &unit, std::string *why)
         path += std::string("/") + name;
         managers |= !strcmp(name, "oap_12201");
         at = up.fd < 0 ? -1 : openat(up.fd, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-        struct stat st;
-        if (at < 0 || fstat(at, &st) != 0) {
+        if (at < 0) {
             *why = path + ": " + strerror(errno);
-            break;
+            return -1;
         }
-        if (bad(st, managers)) {
+        if (!trusted(at, managers)) {
             close(at);
-            at = -1;
-            break;
+            return -1;
         }
     }
     const Fd dir(at);
-    if (dir.fd < 0)
-        return -1;
     path += std::string("/") + kLevelApp + ".json";
-    struct stat st = {};
-    const std::string text = slurp(dir.fd, std::string(kLevelApp) + ".json", &st);
-    if (text.empty()) {
-        *why = path + ": not there";
-        return -1;
-    }
-    if (bad(st, true))
+    *why = path + ": not there or not a file";
+    const std::string text = slurp(dir.fd, std::string(kLevelApp) + ".json", [&](int fd) { return trusted(fd, true); });
+    if (text.empty())
         return -1;
     const long long uid = json_user_id(text);
     if (uid < (long long)unit.app_min || uid > (long long)unit.app_max) {

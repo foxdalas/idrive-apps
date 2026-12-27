@@ -168,6 +168,28 @@ const turned = (ks) => ks.reduce((n, k, i) => n + k * (EDGES[i + 1] - EDGES[i]),
     assert.strictEqual(flip.road.profile(), null, 'west is not this way any more');
     flip.at([-200, 140], 90);
     assert.ok(flip.road.profile(), 'east');
+    // A side road where the path turns left: asked for once all of the path is
+    // there, while road data is recorded, once; only the log hears of it.
+    const SIDE = 9, straight = cut(3, 5).slice(-1).concat([[0, 130], [1, 160]]);
+    LINKS.push([SIDE, straight]);
+    for (const recorded of [true, false]) {
+        const k = rig({ reversed: [SIDE] });
+        k.road.o.forks = () => recorded;
+        const main = [[1, cut(0, 5)], [2, cut(5, 14)], [3, cut(14, road.length - 1)]].map((l) => { LINKS.push([l[0] + 20, l[1]]); return l[0] + 20; });
+        const next = [[main[1], SIDE], [main[2]], []];
+        k.handlers.mpp({ mainPathLinks: main.map((id, i) => ({ linkDescriptor: desc(id), length: long(LINKS.find((l) => l[0] === id)[1]) * 100, isPositiveDirection: true,
+            nextLinks: next[i].map((n) => ({ linkDescriptor: desc(n), isPositiveDirection: true, drivingRanking: 1 })) })) });
+        k.at([0, 20], 0);
+        for (let i = 0; i < 40; i++) { k.road.profile(); await k.settle(); k.now += 100; k.at([0, 20], 0); }
+        const said = k.logs.filter((x) => /side road/.test(x));
+        if (!recorded) { assert.deepStrictEqual([k.asks.length, said.length], [1, 0]); continue; }
+        assert.deepStrictEqual(k.asks.map((x) => x.linkFilter.map((f) => f.linkDescriptor.linkId)), [main, [SIDE]], 'the path first, the side road once');
+        assert.strictEqual(said.length, 1);
+        const m = /2 ways on, 3 points, (\S+) m off the fork, turns (-?\d+) deg where the path turns (-?\d+), (\d+) m long/.exec(said[0]);
+        assert.ok(m, said[0]);
+        assert.ok(+m[1] < 0.5 && Math.abs(m[2]) <= 1 && +m[3] > 5 && +m[3] < 40 && Math.abs(m[4] - 60) <= 1, said[0]);
+        assert.ok(!k.road.shapes.has(JSON.stringify(desc(SIDE))) && k.road.shapes.size === 3, 'not part of the path');
+    }
     // The sources drop it as they stop, and make no other after that.
     const Sources = require('../package/javascript/sources030'), src = Object.create((Sources.Sources030 || Sources).prototype), nothing = { enable() {}, stop() {} };
     let shutdowns = 0;

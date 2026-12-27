@@ -25,21 +25,24 @@ extern const char *const kLevelApp;
 struct LevelUnit {
     std::string root;               // before /proc, /sys and /var
     uid_t manager = 12201;          // BMW's app manager: it alone writes the record of an app
-    uid_t app_min = 12202;          // the users it gives to apps
-    uid_t app_max = 12999;
+    uid_t app_min = 12203;          // the users it gives to apps on the head unit (its base.json)
+    uid_t app_max = 12450;
     uid_t admin = 0;                // the owner of the socket's directory
     /* Writes pid to a group's cgroup.procs; none: the real one. */
     std::function<bool(const std::string &procs, pid_t pid)> move;
 };
 
 /* The app's user in its record: the record must be one whole JSON object
- * with one "userId" at its top, a whole number, and no other app's "appId". -1: not so. */
+ * with one "userId" at its top, a whole number, no other app's "appId" and
+ * no key spelled with an escape there. -1: not so. */
 long long json_user_id(const std::string &text);
 
 /* The user the Store runs the app as, from the record at
  * /var/opt/public/oap/oap_12201/data/apps, or -1 and why. Each directory
- * down to it is opened from the one above and never through a link; none may
- * be an app's or open to everyone, and from oap_12201 on all is the manager's. */
+ * down to it is opened from the one above and never through a link, and none
+ * is an app's or open to everyone. /var/opt/public/oap itself apps may write
+ * to (group mgu_persist), so from oap_12201 on all must be the manager's and
+ * nobody else may write there: no other user or group, by mode or by ACL. */
 long long level_app_user(const LevelUnit &unit, std::string *why);
 
 struct LevelResult {

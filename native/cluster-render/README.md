@@ -675,8 +675,11 @@ Its socket (`/dev/shm/cluster-render/level.sock`, for Store apps) starts it
 when the app connects. It reads nothing from there: the kernel says which
 process connected. Served is only the user the Store runs `robertn_g65_hud`
 as, and only out of `oap.slice`. That user comes from the app manager's own
-record, which must be the manager's (12201), whole, and reached through no
-link and no directory of an app's or open to everyone. After the move it
+record, reached through no link. Apps can write to the directory above the
+manager's (`/var/opt/public/oap`), so from `oap_12201` on everything must be
+the manager's (12201) with no other user or group able to write, ACLs
+included; the record must be whole and name a user of the head unit's apps
+(12203 to 12450). After the move it
 looks that the process is there. The answer is one line, `ok` with the
 groups or `no` with the reason; after 10 s without a request the program
 ends. When anything is not as expected, nothing is moved.

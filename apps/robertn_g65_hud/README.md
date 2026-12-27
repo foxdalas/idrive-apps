@@ -600,7 +600,11 @@ road is drawn, past it straight on, unless the map turns the same way there.
 All of it is read-only, and no place is logged, only `road from the map: …`
 with the reason when it is not used. In the drive of 27 Dec 2026 the points
 measured as long as their link in 9 of 11 answers. Drawn from it on a car:
-not yet tried.
+not yet tried. While road data is recorded, it also asks for one road that
+leaves the path at a fork (`nextLinks`), once all of the path is there, and
+logs `side road from the map: …`: how many ways lead on, the points that came,
+their gap to the fork and the angles. Whether the map answers for such links is
+not known yet; nothing is drawn from them.
 
 While Road view is on, `geometry030.js` watches the ego lane's clothoid:
 `LaneBoundaries.LaneBoundaries`, the camera's lines, and

@@ -10,6 +10,9 @@
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/wait.h>
+#ifdef __linux__
+#include <sys/xattr.h>
+#endif
 #include <unistd.h>
 
 #include <cstdlib>
@@ -76,9 +79,11 @@ static void user_id()
     for (const char *bad : {"{\"userId\":\"7\"}", "{\"userId\":7.5}", "{\"userId\":-7}", "{\"userId\":7e1}", "{\"userId\":77", "", "7",
                             "{\"userId\":7,\"userId\":7}", "{\"userId\":7}{", "{\"userId\":7,}", "{\"userId\":7,\"a\":[1,}",
                             "{\"userId\":7,\"a\":\"x}", "{\"userId\":7 \"a\":1}", "{\"userId\":7,\"a\":nil}", "[{\"userId\":7}]",
-                            "{\"userId\":1234567890}", "{\"appId\":\"other\",\"userId\":7}"})
+                            "{\"userId\":1234567890}", "{\"userId\":07}", "{\"userId\":7,\"a\":01}", "{\"userId\":7,\"a\":1.}", "{\"userId\":7,\"a\":-}",
+                            "{\"userId\":7,\"a\":\"\\u12g4\"}", "{\"userId\":7,\"\\u0075serId\":8}", "{\"userId\":7,\"a\":truex}", "{\"appId\":\"other\",\"userId\":7}"})
         if (json_user_id(bad) != -1)
             ok((std::string("user: refused: ") + bad).c_str(), false);
+    ok("user: the rest may be any JSON", json_user_id("{\"a\":[-0.5e+3,true,null,\"\\u00fc\\n\",{}],\"userId\":7,\"b\":{\"\\u0061\":[]}}") == 7);
     ok("user: only a whole record, one number, no other app's", true);
 }
 
@@ -94,7 +99,30 @@ static void record()
     chmod((d.path() + "/var/opt/public/oap").c_str(), 0777);
     ok("record: nor under a directory everyone may write", level_app_user(u, &why) == -1);
     chmod((d.path() + "/var/opt/public/oap").c_str(), 0770);
-    ok("record: a group's right is BMW's", level_app_user(u, &why) == (long long)getuid());
+    ok("record: apps' group may write above the manager's", level_app_user(u, &why) == (long long)getuid());
+    const std::string apps = d.path() + "/var/opt/public/oap/oap_12201/data/apps";
+    chmod(apps.c_str(), 0770);
+    ok("record: not where another group may write", level_app_user(u, &why) == -1 && why.find("mode 770") != std::string::npos);
+    chmod(apps.c_str(), 0750);
+    chmod((d.path() + kRecord).c_str(), 0660);
+    ok("record: nor one it may write", level_app_user(u, &why) == -1);
+    chmod((d.path() + kRecord).c_str(), 0640);
+#ifdef __linux__
+    /* An ACL: owner rw, user 6 with the rights given, group r, mask rw, others none. */
+    for (const unsigned char rights : {4, 6}) {
+        const unsigned char acl[] = {2, 0, 0, 0, 1, 0, 6, 0, 255, 255, 255, 255, 2, 0, rights, 0, 6, 0, 0, 0,
+                                     4, 0, 4, 0, 255, 255, 255, 255, 16, 0, 6, 0, 255, 255, 255, 255,
+                                     32, 0, 0, 0, 255, 255, 255, 255};
+        if (setxattr((d.path() + kRecord).c_str(), "system.posix_acl_access", acl, sizeof acl, 0) != 0) {
+            std::printf("     no ACLs on this file system: not tested\n");
+            break;
+        }
+        ok(rights == 4 ? "record: an ACL that lets another read, with write in its mask" : "record: not one an ACL lets another write",
+           (level_app_user(u, &why) == (long long)getuid()) == (rights == 4));
+        removexattr((d.path() + kRecord).c_str(), "system.posix_acl_access");
+        chmod((d.path() + kRecord).c_str(), 0640);
+    }
+#endif
     u.manager++;
     ok("record: not the manager's", level_app_user(u, &why) == -1);
     u.manager--;
@@ -205,7 +233,7 @@ static void serves()
 int main()
 {
     /* A Store app never runs as root, and is refused if it does. */
-    if (getuid() == 0 && (setgid(65534) != 0 || setuid(65534) != 0)) {
+    if (getuid() == 0 && (setgid(65533) != 0 || setuid(65534) != 0)) {
         std::perror("setuid");
         return 1;
     }

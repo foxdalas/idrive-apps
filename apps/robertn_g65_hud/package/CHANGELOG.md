@@ -8,6 +8,11 @@ The app now gets as much of the processor as Maps on cluster, no more, while
 the G65 projection is on. Before, a busy head unit let it wait for up to 2.2 s
 and the road stood still. Needs Cluster renderer 0.11.25; restart the head unit
 once after the update. The log says whether it worked (`processor group: …`).
+
+Record road data in logs: at a junction the app asks the car's map for the shape
+of one road that leaves yours, and logs whether it came. The G65 shows the start of
+such roads. Nothing changes on the HUD yet.
+
 Not yet tested on a car.
 
 ## 0.6.21

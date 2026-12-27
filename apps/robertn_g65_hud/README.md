@@ -1008,7 +1008,8 @@ Turn instructions and camera notices do not wait for road recovery.
 
 It says which road was drawn (`scene.road-map`, `road-camera`, `road-plain`)
 and of each turn's street line how many words it has and whether it fits
-(`street.words-2`, `street.cut`), never the words.
+(`street.words-2`, `street.cut`), never the words. Maps on cluster before 0.21.6
+leaves these two out of the archive.
 The snapshot can include up to 700 recent display events
 in `g65-hud.log` if the app log is present and readable. The snapshot is
 taken when the logging service starts. The archive also includes independent

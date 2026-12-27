@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.21.6
+
+Saved logs now keep what G65 HUD 0.6.26 notes about its 3D road (from the car's
+map, from the camera, or the plain lane) and about a turn's street line: how
+many words it has and whether it fits, never the words. Not yet tested on a car.
+
 ## 0.21.5
 
 Takes in upstream's 0.21.2 and 0.21.3: directions left over from before are

@@ -59,9 +59,9 @@ const WHICH = [
     // type, for the five round the car: mask and type as 1000 times the mask
     // plus the type, the probability of the lane in thousandths.
     { name: 'lanes seen', fields: ['event', 'extended'].concat(pairs(FIVE, '', 'Odds')) },
-    // Beside a map shape with points that measure() could not use (on the
-    // drives of 26 Dec 2026 all but one in every answer): why, of the first
-    // link's points (refusals()). length: that link's, as the path sent it.
+    // Beside a map shape with points that measure() could not use: why, of
+    // the first link's points (refusals()). length: that link's, as the path
+    // sent it.
     // missing: points without a number to look at; odd: with something else
     // in its place, oddType: what (1 string, 2 bigint, 3 other); refused and
     // unsaid: coordinatesValid false, and neither true nor false; range:
@@ -345,8 +345,10 @@ class MapRoad {
         const values = got.reduce((all, a) => all.concat(a.values), []), points = (v) => list(v.coordinateListValue);
         // Measured is the first link asked for, known by its descriptor and
         // not by its place in the answer; the others' points are only counted.
+        // Each value of the attribute carries one point of the line (all 48
+        // answers of 26 and 27 Dec 2026), so the line is all of them in turn.
         const first = linkKey(asked[0].linkDescriptor), own = got.filter((a) => a.link === first).reduce((all, a) => all.concat(a.values), []);
-        const line = points(own.find((v) => points(v).length) || {}), any = own[0] || values[0];
+        const line = own.reduce((all, v) => all.concat(points(v)), []), any = own[0] || values[0];
         const kind = any ? KINDS.findIndex((k) => any[k] !== undefined) : -1, all = values.reduce((n, v) => n + points(v).length, 0);
         this.fails = error ? this.fails + 1 : 0;
         const some = line.slice(0, 500), shape = measure(some);

@@ -702,8 +702,11 @@ class Drive3D {
         const latIn = { lateral: lat, style: v && v.style || 'NORMAL', lcw: v && v.lcw ? v.lcw.side : 'NONE',
             emergency: v && v.emergency || 'NONE', laneChange: change, alg, arrow: arrowOf(change, alg, v) };
         const fresh = stamp !== this.sample || (this.type === 'DYNAMIC') !== this.sampleDyn;
-        // A red light's stop line, on a road that is drawn.
-        const stop = sc.stopLine.update(r && this.type === 'DYNAMIC' && i.stop !== undefined ? i.stop : null, i.speed, now);
+        // A red light's stop line, on a road that is drawn: BMW's, or the
+        // generic one it withholds its own for below some 8 km/h, which is
+        // where the car stands before the line. It stays put while one road
+        // goes over into the other (TRANSIENT): the G65's own road goes on.
+        const stop = sc.stopLine.update((r || i.generic) && this.type !== 'EMPTY' && i.stop !== undefined ? i.stop : null, i.speed, now);
         // The carpet ends at the line as soon as it shows, and no longer.
         const cueKey = JSON.stringify([who, !!(r && r.acc), kd0, r ? r.assist : null, latIn, mask, stop !== null]);
         if (fresh || cueKey !== this.cueKey) {

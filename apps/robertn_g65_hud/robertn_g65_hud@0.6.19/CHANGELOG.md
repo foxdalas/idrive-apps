@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 0.6.19
+
+Fixed: the G65's stop line went away just as the car came to stand at the
+red light. Below some 8 km/h the car's own road view is withheld, and the
+line went with it. On a route it now stays, on the generic road that stands
+in, until the light changes.
+
+Record road data in logs: the shape of the road ahead from the car's map is
+now read whole. The map gives one point in each value of its answer and the
+app read the first value alone. It is recorded in metres and degrees, as
+before; the HUD does not use it yet. The recording also says why a road was
+not drawn when the car reports no usable lane of its own.
+
 ## 0.6.18
 
 Record road data in logs: the car's map gives the shape of the road ahead

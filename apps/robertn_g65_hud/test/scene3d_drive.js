@@ -19,6 +19,11 @@ const { keepDistance, lateralOf } = require('../package/javascript/scene3d/drive
 assert.strictEqual(keepDistance(road), 'ACTIVE');
 assert.strictEqual(keepDistance(Object.assign({}, road, { assist: 'override' })), 'OVERRIDE');
 assert.strictEqual(keepDistance(Object.assign({}, road, { assist: null })), 'OFF');
+// The car asks the driver to take over: its target is red, as the G65's.
+const taken = Object.assign({}, road, { acc: false, assist: 'takeover', left: 4 });
+assert.strictEqual(keepDistance(taken), 'TAKE_OVER_REQUEST');
+assert.strictEqual(roles(taken)[0].state, 'TAKE_OVER_REQUEST');
+assert.strictEqual(lateralOf(taken).left, 'WARNING');
 assert.deepStrictEqual(lateralOf(Object.assign({}, road, { change: 1 })),
     { left: 'LANE_CHANGE_ACTIVE', right: 'ACTIVE', nextLeft: 'INACTIVE', nextRight: 'INACTIVE' });
 // A FOLLOWING car in a side lane is not the main target.
@@ -140,28 +145,21 @@ assert(c.ops.some((e) => e.o && e.o.name === 'u_Distance' && e.o.ref === d.scene
     run((t) => Object.assign({}, route, { stamp: t }), 500);
     assert.strictEqual(g.type, 'DYNAMIC');
     assert.strictEqual(models[models.length - 1][1], 'dynamic');
-    // A BMW warning: gone in the same frame, from the generic lane, from
-    // BMW's own road, and from a fade already under way.
+    // An ordinary withdrawal fades, from the generic lane and from BMW's own road.
     const road3 = () => g.scene.state.road ? g.scene.state.road.lanes.length : 0;
-    const warn = Object.assign({}, none, { on: false, generic: false, cut: true });
+    const gone = Object.assign({}, none, { on: false, generic: false });
     for (const from of [none, (t) => Object.assign({}, route, { stamp: t })]) {
         run(from, 2500);
         assert(road3() > 0 && g.type !== 'EMPTY');
-        run(warn, 50);
-        assert.strictEqual(g.type, 'EMPTY');
-        assert.strictEqual(road3(), 0, 'no fade over a warning');
+        run(gone, 100);
+        assert(g.type === 'EMPTY' && road3() > 0, 'an ordinary withdrawal fades');
     }
-    run(none, 2500);
-    run(Object.assign({}, warn, { cut: false }), 100);
-    assert(road3() > 0, 'an ordinary withdrawal fades');
-    run(warn, 50);
-    assert.strictEqual(road3(), 0, 'the fade is cut');
     run(none, 2500);
     // Without a route, or without the word for it: empty, as before.
     run(Object.assign({}, none, { generic: false }), 1500);
     assert.strictEqual(g.type, 'EMPTY');
 }
-// Not drawing (a BMW warning, another app): every object dropped once.
+// Not drawing (another mode, another app): every object dropped once.
 before = c.ops.length;
 d.frame(Object.assign({}, base, { active: false }), now);
 const drops = c.ops.slice(before).filter((e) => e.o && e.o.op === 'drop').length;
@@ -392,7 +390,7 @@ function scene(ms) {
             feed = setInterval(() => ctx.emit('cyclicSceneUpdate', scene(Date.now() - start)), 50);
         }
         // The assistance state is subscribed with the scene; a takeover from
-        // the lateral assistant withdraws the road, a fresh sample ends it.
+        // the lateral assistant takes the ego icon alone (G65 §3.6).
         await until(() => ctx.handlers.displaySteeringWheel && ctx.handlers.lateralFunctionInputAssistedDrivingView,
             'assistance subscriptions');
         const wheel = (counter, color) => ({ counter, eventDataQualifier: 0, displayLateralWarning: 0, steeringWheelDisplay: 1,
@@ -400,18 +398,19 @@ function scene(ms) {
         // The first sample only learns the counter, the second is trusted.
         ctx.emit('displaySteeringWheel', wheel(0, 'DISPLAY_ACTIVE_GUIDING'));
         ctx.emit('displaySteeringWheel', wheel(1, 'DISPLAY_WARNING'));
-        await until(() => !h.drive3d.shown, 'takeover withdraws the 3D road', 2000);
+        await until(() => h.drive3d.scene.icon.state.opacity === 0, 'a takeover hides the icon', 2000);
+        assert(h.drive3d.shown && h.programme.road, 'the road stays');
         ctx.emit('displaySteeringWheel', wheel(2, 'DISPLAY_ACTIVE_GUIDING'));
-        await until(() => h.drive3d.shown, '3D road back after the takeover', 6000);
+        await until(() => h.drive3d.scene.icon.state.opacity === 1, 'the icon back after the takeover', 6000);
         ctx.settings.set('roadView', false);
         await until(() => ctx.handlers.displaySteeringWheel.every((sub) => sub.closed), 'unsubscribed with the road view');
         ctx.settings.set('roadView', true);
         await until(() => h.drive3d.shown, '3D road again', 6000);
         await new Promise((r) => setTimeout(r, 300));
         assert.deepStrictEqual(refused, [], 'the renderer takes the scene');
-        ctx.emit('requestWarnBrakeCoordinatorDisplay', { requestDisplaySymbol: 2 });
-        assert.strictEqual(h.programme.state, 'warning');
-        assert(!h.drive3d.built, 'a BMW warning drops the scene');
+        ctx.emit('VehicleCondition', { statusConditionVehicle: 15 });
+        assert.strictEqual(h.programme.state, 'vehicle');
+        assert(!h.drive3d.built, 'another mode drops the scene');
         console.log('scene3d_drive ok');
     } finally {
         clearInterval(feed);

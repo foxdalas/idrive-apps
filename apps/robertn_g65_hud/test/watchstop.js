@@ -19,7 +19,7 @@ const fixture = require('./fixture');
     });
     const src = new Sources030(ctx, () => {}, () => Date.now());
     const stopA = src.watch('navigation.positioning.Positioning', 'Main_Instance', { rawPositionData() {} }, () => {});
-    const stopB = src.watch('fasus.FASuS', '1', { statusRequestEMS() {} }, () => {});
+    const stopB = src.watch('KombiIF', '1', { statusHUDSelection() {} }, () => {});
     await new Promise((r) => setTimeout(r, 20));
     stopA();
     stopA();

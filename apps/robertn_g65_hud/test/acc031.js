@@ -75,190 +75,45 @@ for (let i = 0; i < all.length; ++i) for (let j = i + 1; j < all.length; ++j) as
 assert.strictEqual(road.go, false);
 assert(go.equals(off), 'the 2D road shows the drive-off request as the plain road; the 3D scene has its waves');
 assert(draw(road).equals(off), 'the same plan draws the same pixels');
-// A takeover request, named or numeric, in either field, withdraws the
-// whole road view at once: a warning, never drawn here.
+// A takeover request, named or numeric, in either field: the road stays and
+// says so from its first frame, as the G65's scene shows it.
 for (const [a, f] of [['TAKE_OVER_REQUEST', 'NOT_FOLLOWING'], ['ACTIVE', 'TAKE_OVER_REQUEST'], [3, 1], [1, 4],
     ['TAKE_OVER_REQUEST', 'FOLLOWING'], [3, 'TAKE_OVER_REQUEST']]) {
     send('ACTIVE', 'NOT_FOLLOWING', 'THREE_STEPS');
     assert(send('ACTIVE', 'NOT_FOLLOWING', 'THREE_STEPS').assist === 'active');
     now += 50; t.push(frame(now, a, f, 'TWO_STEPS'));
-    assert.strictEqual(t.view(false), null, a + '/' + f);
-    assert.strictEqual(t.status, 'warning', a + '/' + f);
+    assert(t.view(false), a + '/' + f);
+    assert.strictEqual(t.road.assist, 'takeover', a + '/' + f);
+    assert.strictEqual(send(a, f, 'TWO_STEPS').assist, 'takeover', a + '/' + f);
+    assert.strictEqual(send('ACTIVE', 'NOT_FOLLOWING', 'THREE_STEPS').assist, null, 'taken back: at once');
 }
-// It stands until the car takes it back, whatever the frame shows.
+// A source whose clock starts again from below: a run of its frames is
+// believed, whatever was before; a queue read at once, or frames that go
+// slower or faster than time, are not.
 {
-    const T = require('../package/javascript/takeover030');
-    const make = () => { const x = new Traffic030(() => now); x.enable(true); return x; };
-    const say = (x, at, a, f, change) => { const o = frame(at, a, f, 'TWO_STEPS'); if (change) change(o); x.push(o); };
-    const HIDDEN = (o) => { o.displayState = 'DO_NOT_DISPLAY'; }, REDUCED = (o) => { o.displayState = 2; };
-    const SILENT = (o) => { delete o.egoVehicle.accState; }, STUCK = (o) => { o.sourceTimeStamp = null; };
-    for (const show of [null, HIDDEN, REDUCED]) for (const [a, f] of [[3, 0], ['ACTIVE', 'TAKE_OVER_REQUEST'], ['TAKE_OVER_REQUEST', 'FOLLOWING'], [1, 4]]) {
-        const x = make(), t0 = now;
-        say(x, t0, 1, 0); assert.strictEqual(x.takeover(), false);
-        say(x, t0 + 50, a, f, show);
-        assert.strictEqual(x.takeover(), true, a + '/' + f);
-        say(x, t0, 1, 0); say(x, t0 + 50, 1, 0); say(x, t0 + 100, 1, 0, STUCK); say(x, t0 + 150, 9, 0); say(x, t0 + 200, 1, 0, SILENT);
-        x.push(null); x.push({ displayState: 2 });
-        assert.strictEqual(x.takeover(), true, 'late, repeated, no time, unreadable, silent');
-        say(x, t0 + 250, 4, 0, show);
-        assert.strictEqual(x.takeover(), false, 'taken back');
-    }
-    // A clock set back: a long run of plain words ends it.
-    for (const [from, change] of [[-60000, null]]) {
-        const x = make(), t0 = now + 100000;
-        say(x, t0, 3, 0);
-        for (let i = 1; i < T.CLEAR_RUN; ++i) { now += 50; say(x, t0 + from + i * 50, 4, 0, change); }
-        assert.strictEqual(x.takeover(), true);
-        now += 50; say(x, t0 + from, 9, 0);
-        for (let i = 1; i < T.CLEAR_RUN; ++i) { now += 50; say(x, t0 + from + 10000 + i * 50, 4, 0, change); }
-        assert.strictEqual(x.takeover(), true, 'interrupted: from the start');
-        now += 50; say(x, t0 + from + 10000 + T.CLEAR_RUN * 50, 4, 0, change);
-        assert.strictEqual(x.takeover(), false);
-        say(x, t0 + 20000, 3, 0); x.clear('down');
-        assert.strictEqual(x.takeover(), false, 'the source went away');
-    }
-    // After such a restart the road goes by the new clock as well, and the
-    // next request is an ordinary one. A lane warning is not ended by it.
-    for (const lane of [false, true]) {
-        const x = make(), t0 = now + 100000;
-        const LANE = (o) => { o.egoVehicle.lsaState = { laneMarkingDisplayLeft: 4 }; };
-        say(x, t0, 3, 0);
-        let c = 0;
-        const next = (a, change) => { now += 50; c += 50; say(x, c, a, 0, change); };
-        for (let i = 0; i < T.CLEAR_RUN; ++i) { assert.strictEqual(x.takeover(), true); next(4, lane ? LANE : null); }
-        assert.strictEqual(x.takeover(), false);
-        assert.strictEqual(x.view(false), null, 'nothing from before');
-        assert.strictEqual(x.status, 'warning');
-        if (lane) {
-            say(x, c, 4, 0); say(x, c - 50, 4, 0);
-            assert.strictEqual(x.status, 'warning', 'the lane warning stands: a repeat or an older frame');
-        }
-        for (let i = 0; i < 40; ++i) next(4);
-        assert(x.view(false), 'the road is back');
-        next(3);
-        assert.strictEqual(x.takeover(), true);
-        assert.strictEqual(x.view(false), null);
-        next(4);
-        assert.strictEqual(x.takeover(), false, 'one newer word is enough again');
-        for (let i = 0; i < 40; ++i) next(4);
-        assert(x.view(false));
-    }
-    // After a restart a frame of the clock before says nothing but a
-    // warning: it ends none, draws nothing and is not the newest.
-    {
-        const x = make(), old = now + 100000;
-        say(x, old - 50, 4, 0); say(x, old, 3, 0);
-        let c = 0;
-        const next = (a) => { now += 50; c += 50; say(x, c, a, 0); };
-        for (let i = 0; i < 100; ++i) next(4);
-        assert.strictEqual(x.takeover(), false);
-        assert(x.view(false));
-        say(x, old - 50, 4, 0);
-        assert(x.view(false), 'the road stays the new one');
-        next(3);
-        for (let i = 0; i < 5; ++i) say(x, old - 50 + i * 60, 4, 0);
-        assert.strictEqual(x.takeover(), true, 'not ended by the clock before');
-        assert.strictEqual(x.status, 'warning');
-        next(4);
-        assert.strictEqual(x.takeover(), false);
-        say(x, old + 400, 3, 0);
-        assert.strictEqual(x.takeover(), true, 'a request always counts');
-        for (let i = 1; i < T.CLEAR_RUN; ++i) { next(4); assert.strictEqual(x.takeover(), true, 'of when, nobody knows: a run'); }
-        next(4);
-        assert.strictEqual(x.takeover(), false);
-        for (let i = 0; i < 20; ++i) next(4);
-        assert(x.view(false), 'and the clock is still the new one');
-        say(x, old + 9000, 4, 0, (o) => { o.egoVehicle.lsaState = { laneMarkingDisplayLeft: 4 }; });
-        next(4);
-        assert.strictEqual(x.status, 'warning', 'a lane warning too');
-        for (let i = 0; i < T.CLEAR_RUN + 20; ++i) next(4);
-        assert(x.view(false));
-        // The clock really went on: a run of it is believed again.
-        next(3);
-        for (let i = 1; i <= T.CLEAR_RUN; ++i) { assert.strictEqual(x.takeover(), true); now += 50; say(x, old + 5000 + i * 50, 4, 0); }
-        assert.strictEqual(x.takeover(), false);
-    }
-    // A lane warning alone, over a restart: a run without one ends it, and
-    // only valid frames that could have shown one count.
-    for (const spoil of [null, (o) => { o.egoVehicle.lsaState = { laneMarkingDisplayRight: 4 }; }, HIDDEN, STUCK, (o) => { o.lanes = null; }]) {
-        const x = make(), old = now + 100000;
-        say(x, old, 4, 0, (o) => { o.egoVehicle.lsaState = { laneMarkingDisplayLeft: 4 }; });
-        assert.strictEqual(x.takeover(), false);
-        let c = 0;
-        const next = (change) => { now += 50; c += 50; say(x, c, 4, 0, change); };
-        for (let i = 1; i < T.CLEAR_RUN; ++i) next();
-        assert.strictEqual(x.status, 'warning');
-        if (spoil) {
-            next(spoil);
-            for (let i = 1; i < T.CLEAR_RUN; ++i) next();
-            assert.strictEqual(x.status, 'warning', 'interrupted: from the start');
-        }
-        for (let i = 0; i < 20; ++i) next();
-        assert(x.view(false), 'the road is back');
-    }
-    // A hidden frame ends no lane warning, nor one without the car itself;
-    // and the clock before is not taken for the new one little by little,
-    // nor when it hardly moves.
-    {
-        const x = make(), old = now + 100000, LANE = (o) => { o.egoVehicle.lsaState = { laneMarkingDisplayLeft: 4 }; };
-        say(x, old, 4, 0, LANE);
-        say(x, old + 50, 4, 0, HIDDEN);
-        x.push({ displayState: 2, sourceTimeStamp: frame(old + 100, 4, 0).sourceTimeStamp, detectedObjects: [] });
-        for (let i = 1; i <= 40; ++i) { now += 50; say(x, i * 50, 4, 0); }
-        assert.strictEqual(x.status, 'warning');
-        assert.strictEqual(x.view(false), null);
-        say(x, old + 150, 4, 0);
-        assert.notStrictEqual(x.status, 'warning');
-    }
-    // A reduced frame without objects can still warn.
-    for (const objects of [undefined, null, 5]) {
-        const x = make();
-        say(x, now, 4, 0, (o) => { o.displayState = 2; o.detectedObjects = objects; o.egoVehicle.lsaState = { laneMarkingDisplayLeft: 4 }; });
-        assert.strictEqual(x.status, 'warning');
-        assert.strictEqual(x.warned.on, true);
-        say(x, now + 50, 4, 0);
-        assert.strictEqual(x.warned.on, false);
-    }
-    for (const steps of [[500], [1050], new Array(10).fill(950), new Array(T.CLEAR_RUN * 2).fill(2)]) {
-        const x = make(), old = now + 100000;
-        say(x, old, 3, 0);
-        let c = 0;
-        for (let i = 0; i < 100; ++i) { now += 50; c += 50; say(x, c, 4, 0); }
-        assert.strictEqual(x.takeover(), false);
-        now += 50; c += 50; say(x, c, 3, 0);
-        let s = steps.length > 20 ? old : c;
-        for (const d of steps) { now += 50; s += d; say(x, s, 4, 0); }
-        assert.strictEqual(x.takeover(), true, steps.length + ' steps of ' + steps[0]);
-    }
-    // The two clocks may drift apart, either way.
-    for (const ppm of [-600, 600]) {
-        const x = make(), old = now + 10000000, t0 = now;
-        say(x, old, 3, 0);
-        const next = (a) => { now += 50; say(x, Math.round((now - t0) * (1 + ppm / 1e6)), a, 0); };
-        for (let i = 0; i < 40000; ++i) next(4);
-        assert(x.view(false));
-        next(3); assert.strictEqual(x.takeover(), true);
-        next(4); assert.strictEqual(x.takeover(), false, ppm + ' ppm');
-    }
-    // And with no warning at all: the next one is an ordinary one.
-    {
-        const x = make(), old = now + 100000;
-        say(x, old, 4, 0);
-        for (let i = 1; i <= T.CLEAR_RUN; ++i) { now += 50; say(x, i * 50, 4, 0); }
-        now += 50; say(x, 3250, 3, 0); say(x, old, 4, 0);
-        assert.strictEqual(x.takeover(), true);
-        now += 50; say(x, 3300, 4, 0);
-        assert.strictEqual(x.takeover(), false);
-    }
-    // No word of ACC ends nothing, old or new, nor do old ones read at once.
-    for (const [from, change, step] of [[50, SILENT, 50], [-60000, SILENT, 50], [-60000, null, 0]]) {
-        const x = make(), t0 = now + 100000;
-        say(x, t0, 3, 0);
-        for (let i = 1; i < 300; ++i) { now += step; say(x, t0 + from + i * 50, 4, 0, change); }
-        assert.strictEqual(x.takeover(), true);
-        say(x, t0 + 60000, 4, 0);
-        assert.strictEqual(x.takeover(), false);
-    }
+    const { ClockRun, RUN, RUN_MS } = require('../package/javascript/clockrun030');
+    const make = () => new ClockRun((a, b) => a > b && a - b < 1000, (r, at) => Math.abs((r.last - r.first) - (at - r.from)) <= 500);
+    const go = (c, n, step, own, from) => { let r = null, at = 0; for (let i = 0; i < n && !r; ++i) r = c.step((from || 0) + i * own, at = i * step); return r && { r, at }; };
+    const run = go(make(), RUN + 5, 50, 50);
+    assert(run && run.at >= RUN_MS && run.r.n === RUN && run.r.least === 0);
+    assert.strictEqual(go(make(), 300, 0, 50), null, 'read at once');
+    assert.strictEqual(go(make(), 300, 50, 2), null, 'hardly moves');
+    assert.strictEqual(go(make(), 300, 50, 950), null, 'runs away');
+    assert.strictEqual(go(make(), 300, 50, 1050), null, 'leaps');
+    const c = make();
+    assert.strictEqual(go(c, RUN - 1, 50, 50), null);
+    c.clear();
+    assert.strictEqual(c.step(RUN * 50, RUN * 50), null, 'interrupted: from the start');
+    // The road and what withholds it go by the new clock.
+    const x = new Traffic030(() => now), old = now + 100000;
+    x.enable(true);
+    x.push(frame(old, 4, 0));
+    for (let i = 1; i <= RUN + 20; ++i) { now += 50; x.push(frame(i * 50, 4, 0)); }
+    assert(x.view(false), 'the road is back');
+    x.push(Object.assign(frame((RUN + 21) * 50, 4, 0), { displayState: 2 }));
+    assert(x.withholds(), 'a newer word of the new clock');
+    x.push(frame(old + 50, 4, 0));
+    assert.strictEqual(x.view(false), null, 'and none of the one before');
 }
 // A late frame (lease expired) keeps no ACC state.
 const u = new Traffic030(() => now, { playout: 100 });
@@ -305,16 +160,8 @@ Traffic030.SHOW_HELD = false;
     push('STANDBY', 'NOT_FOLLOWING');
     assert.strictEqual(ticks, before + 1, 'an ACC cue that goes ticks at once');
     push('STANDBY', 'NOT_FOLLOWING'); push('STANDBY', 'NOT_FOLLOWING');
-    const s2 = ticks;
     push('TAKE_OVER_REQUEST', 'NOT_FOLLOWING');
-    assert.strictEqual(src.traffic.road, null);
-    assert.strictEqual(ticks, s2 + 1, 'a takeover request withdraws the road at once');
-    // With a lane warning up already it still ticks at once.
-    push('ACTIVE', 'NOT_FOLLOWING');
-    src.view030.warning = () => true;
-    const s3 = ticks;
-    push('TAKE_OVER_REQUEST', 'NOT_FOLLOWING');
-    assert.strictEqual(ticks, s3 + 1, 'the request ticks beside another warning');
+    assert.strictEqual(src.traffic.road.assist, 'takeover', 'a takeover request leaves the road');
     src.stop();
     ctx.cleanup();
     console.log('PASS ACC active, standby and override: consistent, confirmed, leased, withdrawn at once and switchable');

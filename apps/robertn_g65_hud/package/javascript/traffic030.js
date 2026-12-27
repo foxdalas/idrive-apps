@@ -4,8 +4,8 @@
 // projection. No guessed adjoining lanes, road curvature, radar alerts or
 // tracks that persist after a detection is gone. Motion beyond the newest
 // sample is bounded to DRY_MS and fades from its first millisecond.
-const { states, assist, longitudinal, relativeSpeed } = require('./assistance030');
-const { Takeover } = require('./takeover030');
+const { states, assist, takeover, longitudinal, relativeSpeed } = require('./assistance030');
+const { ClockRun } = require('./clockrun030');
 const FRESH_MS = 300;
 // SichtAbsicht sends the lanes from left to right, and a lane's place in
 // that list is all there is of its place on the road: centerY is 0 for each
@@ -60,24 +60,6 @@ function typeOf(v) {
     if (n === 4 || n === 7) return 'trailer';
     return n === 8 ? 'bus' : n >= 6 ? 'large' : n === 5 ? 'van' : 'car';
 }
-const highlighted = (o) => !!o && (o.highlighting === 2 || o.highlighting === 'WARNING');
-function assistanceWarning(ego) {
-    // Do not paint ordinary lane edges during a departure or handover.
-    const lsa = ego.lsaState, acc = ego.accState;
-    const warns = (v) => v === 3 || v === 4 || v === 'VISIBLE_WARNING_LANE_CHANGE' ||
-        v === 'VISIBLE_WARNING_LANE_DEPARTURE';
-    return (lsa && (warns(lsa.laneMarkingDisplayLeft) || warns(lsa.laneMarkingDisplayRight))) ||
-        (acc && (acc.accState === 3 || acc.accState === 'TAKE_OVER_REQUEST' ||
-            acc.followingState === 4 || acc.followingState === 'TAKE_OVER_REQUEST'));
-}
-// Whether the car asks the driver to take over, in either field and whatever
-// the frame is for: true, false, or null when it does not say.
-function takeoverOf(s) {
-    const ego = s && s.egoVehicle;
-    if (!ego || typeof ego !== 'object') return null;
-    const { acc, follow } = states(ego);
-    return acc === 3 || follow === 4 ? true : acc < 0 || follow < 0 ? null : false;
-}
 // why, for the road recording: what made it invalid (1 no scene, 2 its state,
 // time or lists, 3 the own lane's or the cruise control's state, 4 an
 // object's marking), or 5: valid, with an object left out.
@@ -85,16 +67,11 @@ function sceneFrame(s) {
     if (!s || typeof s !== 'object') return { status: 'invalid', why: 1 };
     if (s.displayState === 'DO_NOT_DISPLAY' || s.displayState === 0) return { status: 'hidden' };
     const ego = s.egoVehicle, lanes = s.lanes, objects = s.detectedObjects, t = s.sourceTimeStamp;
-    // A warning counts in a reduced view too: the generic road, which may
-    // stand in for that view, gives way to it as this one does.
-    if (s.displayState === 'DISPLAY_REDUCED' || s.displayState === 2)
-        return { status: ego && assistanceWarning(ego) || Array.isArray(objects) && objects.some(highlighted) ? 'warning' : 'reduced' };
+    if (s.displayState === 'DISPLAY_REDUCED' || s.displayState === 2) return { status: 'reduced' };
     if (!(s.displayState === 'DISPLAY' || s.displayState === 1) || !t || !id(t.seconds) ||
         !id(t.nanoSeconds) || t.nanoSeconds >= 1e9 || !ego || !id(ego.laneId) ||
         !Array.isArray(lanes) || lanes.length > 32 || !Array.isArray(objects) || objects.length > 256)
         return { status: 'invalid', why: 2 };
-    if (assistanceWarning(ego) || objects.some(highlighted))
-        return { status: 'warning' };
     const matches = lanes.filter((l) => l && l.laneId === ego.laneId);
     const lane = matches[0];
     // No lane of the car's own to draw; why goes into the recording.
@@ -117,8 +94,8 @@ function sceneFrame(s) {
     for (const o of objects) if (o) known.set(o.objectId, (known.get(o.objectId) || 0) + 1);
     let why = 0;
     for (const o of objects) {
-        // A marking we do not know, or cannot read, may be a warning: no road then.
-        if (!o || [0, 1, 'NONE', 'FOLLOWING'].indexOf(o.highlighting) < 0) return { status: 'invalid', why: 4 };
+        // A marking we do not know, or cannot read: no road then.
+        if (!o || [0, 1, 2, 'NONE', 'FOLLOWING', 'WARNING'].indexOf(o.highlighting) < 0) return { status: 'invalid', why: 4 };
         // An object without a place, or two under one ID, is left out alone:
         // the G65 leaves its slot empty and keeps the road.
         if (!id(o.objectId) || known.get(o.objectId) > 1 || !id(o.laneId) ||
@@ -132,7 +109,9 @@ function sceneFrame(s) {
             !range(o.height, .8, 5)) continue;
         (side ? neighbors : cars).push({ id:o.objectId, kind, lane:o.laneId, x:o.positionX,
             lateral:offset+(side ? side.center : 0)+o.positionY*(side || lane).width, v:relativeSpeed(o, ego), width:o.width,
-            following:o.highlighting === 1 || o.highlighting === 'FOLLOWING' });
+            following:o.highlighting === 1 || o.highlighting === 'FOLLOWING' ||
+                // Warned of: the car the driver is asked to take over for.
+                (o.highlighting === 2 || o.highlighting === 'WARNING') && takeover(state) });
     }
     neighbors.sort((a,b) => a.x-b.x || a.id-b.id);
     if (cars.concat(neighbors).filter((o)=>o.following).length>1) {
@@ -203,6 +182,10 @@ function cues(a, b) {
 }
 
 
+// The car warns of leaving the lane, or asks the driver to take over. For
+// the status line's count alone: the G65's scene shows it, and stays.
+const warns = (s) => s.left > 2 || s.right > 2 || takeover(s);
+
 // A frame's source time in ms, or null.
 function stampOf(s) {
     const t = s && s.sourceTimeStamp;
@@ -234,16 +217,9 @@ class Traffic030 {
         // stray frame, while it is looked at.
         this.offset = this.stray = null;
         this.offsetAt = 0;
-        // What stands until the source takes it back: any warning, and by
-        // itself the request to take over. And, with neither of them, the
-        // clock: frames that never catch up with it are of a new one.
-        const rules = { later: (a, b) => a > b && a !== this.stray, next: (a, b) => a > b && a - b < STEP_MS,
-            paced: (r, now) => Math.abs((r.last - r.first) - (now - r.from)) <= PACE_MS };
-        this.warned = new Takeover(rules);
-        this.asked = new Takeover(rules);
-        this.epoch = new Takeover(rules);
-        // What the warning came from: a frame without it says nothing of it.
-        this.warnedBy = { ego: false, objects: false };
+        // Frames that never catch up with the clock are of a new one.
+        this.epoch = new ClockRun((a, b) => a > b && a - b < STEP_MS,
+            (r, now) => Math.abs((r.last - r.first) - (now - r.from)) <= PACE_MS);
         // For the speed-cover test: a sample said the car moves (kept until
         // unlatch(), whatever clears the picture meanwhile), and when one
         // last said anything but a standstill.
@@ -258,10 +234,10 @@ class Traffic030 {
         if (status === 'off' || status === 'down') this.recovering = false;
         else if (status === 'stale' || status === 'timing') this.recovering = true;
         if (status === 'off' || status === 'down') {
-            for (const k of [this.warned, this.asked, this.epoch]) k.clear();
+            this.epoch.clear();
             this.offset = this.stray = null;
         }
-        this.status = this.warned.on ? 'warning' : status;
+        this.status = status;
         this.ego = null;
         this.samples = [];
         this.road = this.arrived = this.since = null;
@@ -274,10 +250,8 @@ class Traffic030 {
         if (status === 'off' || status === 'down') this.stamp = this.mark = null;
         this.withheldAt = null;
     }
-    /** The car asks the driver to take over. */
-    takeover() { return this.active && this.asked.on; }
     /** BMW withholds the road (reduced, or no lane it is sure of), and
-     *  says so now: not a warning, an old frame or a feed that stopped. */
+     *  says so now: not an old frame or a feed that stopped. */
     withholds() {
         const age = this.withheldAt === null ? -1 : this.now() - this.withheldAt;
         return age >= 0 && age < WITHHELD_MS;
@@ -292,18 +266,12 @@ class Traffic030 {
         return now - this.origin - this.playout;
     }
     // The source's clock started again, and this frame is of the new one.
-    // A warning still standing goes by it too: the next newer valid frame
-    // without one ends it, as ever. The road finds its own way (a jump).
+    // The road finds its own way (a jump).
     _restarted(run, now) {
-        const said = this.mark = run.last;
+        this.mark = run.last;
         this.offset = run.least;
         this.offsetAt = now;
         this.stray = null;
-        this.epoch.clear();
-        if (this.warned.on) {
-            this.warned.mark = said;
-            this.warned.unsure = false;
-        }
     }
     push(v) {
         if (!this.active) return;
@@ -314,7 +282,7 @@ class Traffic030 {
         if (this.trace) this.trace.add(frame, now);
         // Never lowered by one frame: only a provider that went (down), or
         // a long run of frames, starts its clock again. After such a run a
-        // frame of the clock before is far ahead: it can warn, no more.
+        // frame of the clock before is far ahead: it counts for nothing.
         const said = stampOf(scene), stray = said !== null && this.offset !== null && now - said < this.offset - STRAY_MS;
         const newer = said !== null && !stray && (this.mark === null || said > this.mark);
         this.stray = stray ? said : null;
@@ -326,17 +294,6 @@ class Traffic030 {
                 this.offsetAt = now;
             }
         }
-        // A takeover request, before anything decides whether there is a
-        // road to draw: a hidden or reduced frame asks as well.
-        const request = takeoverOf(scene);
-        if (request === true) {
-            this.asked.ask(this.mark, now);
-            if (stray) this.asked.paused();     // of when, nobody knows
-        } else if (request === null || said === null || frame.status === 'invalid') this.asked.broken();
-        else {
-            const run = this.asked.release(said, now);
-            if (run) this._restarted(run, now);
-        }
         // Noted before any freshness rule, and whether or not the frame has
         // a road to draw: motion counts however it came. It only ever
         // speaks against a standstill; one is granted elsewhere.
@@ -345,37 +302,14 @@ class Traffic030 {
             this.unrestAt = now;
             if (Math.abs(v0) >= STAND_MS) this.moved = true;
         }
-        // Only a valid frame newer than the warning ends it: a late or
-        // repeated one says nothing about now, a hidden one, or one without
-        // what the warning came from, nothing about warnings.
-        const ego = scene && scene.egoVehicle, objects = scene && scene.detectedObjects;
-        if (frame.status === 'warning') {
-            const lane = !!ego && !!assistanceWarning(ego), before = this.warned.on ? this.warnedBy : { ego: false, objects: false };
-            this.warnedBy = { ego: before.ego || lane, objects: before.objects || !lane || (Array.isArray(objects) && objects.some(highlighted)) };
-            this.warned.ask(this.mark, now);
-            if (stray) this.warned.paused();
-        }
-        else if (this.warned.on) {
-            const speaks = frame.status !== 'invalid' && frame.status !== 'hidden' && said !== null &&
-                (!this.warnedBy.ego || !!ego) && (!this.warnedBy.objects || Array.isArray(objects));
-            if (speaks && newer && !this.warned.unsure && (this.warned.mark === null || said > this.warned.mark)) this.warned.clear();
-            // Or a long run of a new clock; a request has its own.
-            else if (!speaks || frame.status === 'reduced' || this.asked.on) this.warned.broken();
-            else {
-                const run = this.warned.release(said, now);
-                if (run) this._restarted(run, now);
-            }
-            if (this.warned.on) return;
-        } else if (newer || this.asked.on) this.epoch.clear();
+        if (newer) this.epoch.clear();
         else if (said !== null) {
-            if (!this.epoch.on) this.epoch.ask(this.mark, now);
-            const run = this.epoch.release(said, now);
+            const run = this.epoch.step(said, now);
             if (run) this._restarted(run, now);
         }
         if (!frame.road) {
             if (frame.status !== this.status) {
-                if (frame.status === 'warning') this.counts.cautions++;
-                else if (frame.status === 'hidden' || frame.status === 'reduced') this.counts.withdrawals++;
+                if (frame.status === 'hidden' || frame.status === 'reduced') this.counts.withdrawals++;
                 else this.counts.rejected++;
             }
             this.clear(frame.status);
@@ -435,8 +369,8 @@ class Traffic030 {
         // The ego speed (m/s, unverified), for the bend profile only: from
         // an accepted, fresh, new sample alone. Every clear drops it.
         // An invalid velocity in an accepted sample drops the last one.
-        this.ego = Number.isFinite(ego.absoluteVelocityX) && Math.abs(ego.absoluteVelocityX) <= 100 ?
-            { v: ego.absoluteVelocityX, at: now, stamp } : null;
+        this.ego = Number.isFinite(v0) && Math.abs(v0) <= 100 ?
+            { v: v0, at: now, stamp } : null;
         const continuous = !!previous;
         // Vehicles and lane edges continue only across contiguous samples.
         const near = continuous && stamp - previous.stamp < FRESH_MS ? previous : null;
@@ -459,6 +393,7 @@ class Traffic030 {
             if (this.status !== 'timing') this.status = 'wait';
         }
         const r = frame.road, state = r.state;
+        if (warns(state) && !(near && warns(near.state))) this.counts.cautions++;
         if (car) car.since = tracked ? was.since : stamp;
         const adjacent = [];
         for (const l of r.sides) {

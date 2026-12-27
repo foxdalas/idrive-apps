@@ -194,7 +194,7 @@ function changeCue(cv, r, cx) {
 // carries its own bars. No drive-off prompt (AccGoRequest) is drawn.
 const ACC_ON = token('surface_scene_adas_main').slice(0, 3), ACC_IDLE = token('surface_scene_adasinactive_main').slice(0, 3);
 function accState(cv, r, cx) {
-    if (!r.assist || r.change) return;
+    if (!r.assist || r.assist === 'takeover' || r.change) return;
     const a = Math.round(235 * (r.alpha == null ? 1 : r.alpha));
     const y = r.bottom - (r.wide ? 18 : 31);
     if (r.cars.some((c) => c.target)) return;

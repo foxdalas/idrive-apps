@@ -82,8 +82,8 @@ function test(){
         now+=50;
         const warn=sample(now,7,0);
         warn.egoVehicle.accState.accState='TAKE_OVER_REQUEST';
-        t.push(warn);assert(!t.view(true));
-        send(7,0);assert.strictEqual(send(7,0).cars.length,3);
+        t.push(warn);assert(t.view(true));assert.strictEqual(t.road.assist,'takeover');
+        send(7,0);send(7,0);send(7,0);assert.strictEqual(send(7,0).cars.length,3);
         now+=300;{const held=t.view(true);assert(held && !held.cars.length && !held.acc && !held.change);}
         const bad=sample(now+=50,7,0);
         bad.egoVehicle.lsaState.laneMarkingDisplayRight=255;

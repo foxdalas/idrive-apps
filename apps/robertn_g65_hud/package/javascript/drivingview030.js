@@ -52,9 +52,6 @@ const TIMED_MS = 600, LATE_MS = 400, FIELD_MS = 1000, STREET_MS = 2000;
 // The two monotonic clocks drift: the best offset may rise this much per
 // ms (as traffic030.js).
 const RISE = 0.001;
-// A takeover or lane departure warning keeps the road withdrawn this long
-// after its last sample, unless a fresh sample ends it first.
-const WARN_HOLD_MS = 2000;
 // CommonCRCCounter is a UInt16 that counts up and wraps; notifications are
 // unreliable (UDP), so they may come late or out of order. Each field keeps
 // a watermark: the newest counter seen and when any sample last arrived,
@@ -396,8 +393,6 @@ class DrivingView030 {
         this.values = Object.create(null);
         this.clocks = Object.create(null);
         this.counters = Object.create(null);
-        this.warnUntil = Object.create(null);
-        this.warnCounter = Object.create(null);
         for (const k of KINDS) this.clocks[k] = new Clock();
     }
     // On while the 3D scene wants the data. Each switch is a new
@@ -500,11 +495,6 @@ class DrivingView030 {
         this.counts.accepted++;
         decoded.at = now;
         this.values[kind] = decoded;
-        if (decoded.warning === true) {
-            this.warnUntil[kind] = now + WARN_HOLD_MS;
-            this.warnCounter[kind] = decoded.counter;
-        } else if (decoded.warning === false && this.warnUntil[kind] &&
-            ahead(decoded.counter, this.warnCounter[kind])) this.warnUntil[kind] = 0;
     }
     _sequence(kind, c, now) { return sequence(this.counters, kind, c, now); }
     _lateral(v) {
@@ -565,7 +555,7 @@ class DrivingView030 {
         const right = keepLane(DISPLAY(a.laneMarkingDisplayRight), MARKING_COLOR(a.laneMarkingColorRight));
         if (!left || !right || MARKING_CHARACTER(a.laneMarkingCharakterLeft) < 0 ||
             MARKING_CHARACTER(a.laneMarkingCharakterRight) < 0) return null;
-        return { counter: a.counter, left, right, warning: left === 'WARNING' || right === 'WARNING' };
+        return { counter: a.counter, left, right };
     }
     _wheel(v) {
         const a = v || {};
@@ -577,7 +567,7 @@ class DrivingView030 {
             DISPLAY(a.handsOnSymbol) < 0) return null;
         // takeoverRequestState VISIBLE: the wheel in its warning colour or
         // a lateral warning. The hands-on symbol alone is no takeover.
-        return { counter: a.counter, warning: warn === 1 || color === 3 };
+        return { counter: a.counter, takeover: warn === 1 || color === 3 };
     }
     // Only a confirmed normal road, as geometry030.js requires: data
     // available (not reduced) and the normal operation mode.
@@ -598,16 +588,6 @@ class DrivingView030 {
         this.values[kind] = null;
         this.counts.expired++;
         return null;
-    }
-    // A takeover or lane departure warning from the assistant (the
-    // steering wheel in warning, a lateral warning, an emphasized lane
-    // marking): the road view yields to BMW's own warning, as it does for
-    // SichtAbsicht's. Held WARN_HOLD_MS past its last sample unless a fresh
-    // sample ended it.
-    warning(now) {
-        if (!this.active) return false;
-        now = now === undefined ? this.now() : now;
-        return Object.keys(this.warnUntil).some((k) => this.warnUntil[k] > now && now >= this.warnUntil[k] - WARN_HOLD_MS);
     }
     // Fresh values only; a missing key is unknown:
     // { emergency, laneChange, alg: { state, ahead, behind }, lcw: { side,
@@ -633,7 +613,8 @@ class DrivingView030 {
         if (m) out.markings = { left: m.left, right: m.right };
         const s = this._fresh('street', now);
         if (s) out.street = { current: s.current, next: s.next, distance: s.distance };
-        this._fresh('wheel', now);
+        const w = this._fresh('wheel', now);
+        if (w) out.takeover = w.takeover;
         return out;
     }
     // A source that never sent anything within SILENT_MS of being wanted:
@@ -649,4 +630,4 @@ class DrivingView030 {
 }
 module.exports = { DrivingView030, IFACE, EVENT, FIELD, Clock, stampOf, objectId, street, laneLayerVisible, arrowDisplay,
     algState, laneChange, swaChange, emergency, lcwSide, hooStyle, keepLane, decoder, sequence, trusted, ahead, soon, after, COUNTER_MOD, MOTORWAY, RAMP,
-    TIMED_MS, LATE_MS, FIELD_MS, COUNTER_STEP, SEQ_GAP_MS, COUNTER_RELEARN, STREET_MS, STREET_MIN_MS, WARN_HOLD_MS, LOG_LIMIT, RATE_SAMPLES, SILENT_MS };
+    TIMED_MS, LATE_MS, FIELD_MS, COUNTER_STEP, SEQ_GAP_MS, COUNTER_RELEARN, STREET_MS, STREET_MIN_MS, LOG_LIMIT, RATE_SAMPLES, SILENT_MS };

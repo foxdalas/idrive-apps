@@ -59,40 +59,35 @@ assert.strictEqual(t.counts.losses, 2);
 assert.strictEqual(t.counts.switches, 3);
 assert.strictEqual(sendNow(900, 900, obj(5, 23)).cars.length, 0);
 assert.strictEqual(sendNow(950, 950).cars.length, 0);
-assert(!sendNow(1000, 1000, obj(18, 30, 'WARNING')));
-assert.strictEqual(t.status, 'warning');
-for (const state of [
-    { lsaState: { laneMarkingDisplayLeft: 3 } },
-    { lsaState: { laneMarkingDisplayRight: 'VISIBLE_WARNING_LANE_DEPARTURE' } },
-    { accState: { accState: 3 } }, { accState: { followingState: 'TAKE_OVER_REQUEST' } }
+// The car warns: the road stays, as the G65's, and says which. The car a
+// takeover is asked for is the marked one; without the ACC it is any other.
+assert.strictEqual(sendNow(1000, 1000, obj(18, 30, 'WARNING')).cars.length, 0);
+assert.strictEqual(sendNow(1050, 1050, obj(18, 29, 'WARNING')).cars[0].following, false);
+for (const [state, want] of [
+    [{ lsaState: { laneMarkingDisplayLeft: 3, laneMarkingDisplayRight: 1, lsaManeuver: 0 } }, ['left', 3]],
+    [{ lsaState: { laneMarkingDisplayLeft: 1, laneMarkingDisplayRight: 'VISIBLE_WARNING_LANE_DEPARTURE', lsaManeuver: 0 } }, ['right', 4]],
+    [{ accState: { accState: 3, followingState: 0 } }, ['assist', 'takeover']], [{ accState: { accState: 1, followingState: 'TAKE_OVER_REQUEST' } }, ['assist', 'takeover']]
 ]) {
-    const warning = scene(1010);
+    now += 50;
+    const warning = scene(now);
+    warning.detectedObjects = [obj(18, 28, 'WARNING')];
     Object.assign(warning.egoVehicle, state);
     t.push(warning);
-    assert.strictEqual(t.status, 'warning');
-    assert(!t.view(true));
+    assert(t.view(true));
+    assert.strictEqual(t.road[want[0]], want[1]);
+    assert.strictEqual(t.road.cars[0].following, want[0] === 'assist');
 }
 assert.strictEqual(t.counts.cautions, 1, 'count warning episodes, not repeated broadcasts');
-assert(!sendNow(1050, 1050, obj(5, 23)));
-assert(sendNow(1100, 1100, obj(5, 22)));
-function seenWarning() {
-    let at = 0;
-    const w = new Traffic030(() => at), say = (...cars) => { at += 50; w.push(Object.assign(scene(at), { detectedObjects: cars })); return w.warned.on; };
-    w.enable(true);
-    assert(say(obj(5, 20), obj(6, 25, 'WARNING')));
-    for (const cars of [[null], [obj(5, 20), null], [obj(5, 20, 3)]]) if (!say(...cars)) return false;
-    assert(!say(obj(5, 20)), 'a list read whole does');
-    return true;
-}
+now += 1000;
+t.enable(false); t.enable(true);
+sendNow(1050, 1050, obj(5, 23)); assert(sendNow(1100, 1100, obj(5, 22)));
 // Two objects under one ID, or one without a place: that object goes, the
-// road stays. A marking we do not know may be a warning.
+// road stays. A marking we do not know leaves none.
 for (const bad of [[obj(5, 20), obj(5, 30)], [Object.assign(obj(5, 20), { positionY: NaN })]]) {
     const seen = (...cars) => sceneFrame(Object.assign(scene(1150), { detectedObjects: cars })), f = seen(...bad);
     assert.deepStrictEqual([f.why, f.status, f.road.cars.length], [5, 'objects', 0]);
     assert.strictEqual(seen(...bad, obj(6, 25)).road.cars[0].id, 6);
 }
-assert.strictEqual(sceneFrame(Object.assign(scene(1150), { detectedObjects: [null, obj(18, 30, 'WARNING')] })).status, 'warning');
-assert.strictEqual(seenWarning(), true, 'an object we cannot read ends no warning');
 assert(!sendNow(1150, 1150, obj(5, 20, 3)));
 assert.strictEqual(t.status, 'invalid');
 assert.strictEqual(t.why, 4);
@@ -126,11 +121,11 @@ for (const state of [0, 2, 'DO_NOT_DISPLAY', 'DISPLAY_REDUCED']) {
     t.push({ displayState: state });
     assert(!t.view(true));
 }
-// A reduced view still says a warning: nothing of ours stands in for it.
+// A reduced view is one, a warning in it or not.
 for (const [s, want] of [[{ displayState: 2 }, 'reduced'], [{ displayState: 2, egoVehicle: {} }, 'reduced'],
-    [{ displayState: 2, egoVehicle: { lsaState: { laneMarkingDisplayLeft: 4 } } }, 'warning'],
-    [{ displayState: 'DISPLAY_REDUCED', egoVehicle: { accState: { accState: 'TAKE_OVER_REQUEST' } } }, 'warning'],
-    [{ displayState: 2, detectedObjects: [null, { highlighting: 2 }] }, 'warning']])
+    [{ displayState: 2, egoVehicle: { lsaState: { laneMarkingDisplayLeft: 4 } } }, 'reduced'],
+    [{ displayState: 'DISPLAY_REDUCED', egoVehicle: { accState: { accState: 'TAKE_OVER_REQUEST' } } }, 'reduced'],
+    [{ displayState: 2, detectedObjects: [null, { highlighting: 2 }] }, 'reduced']])
     assert.strictEqual(sceneFrame(s).status, want);
 t.enable(false);
 assert(!send(3000, 4000, obj(25, 20)));

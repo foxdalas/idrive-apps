@@ -567,12 +567,19 @@ public:
      * first wait after a grant that was not confirmed, doubled up to 16
      * times. */
     static const int64_t kHudBankMs = 5000;
+    /* A turn KOMBI did not take in the roadbook's place is offered again
+     * after this, twice as long each further time, 16 times at most; one
+     * that stood kHudStoodMs starts from the beginning. */
+    static const int64_t kHudAgainMs = 8000, kHudStoodMs = 60000;
     static const int64_t kFreshSceneMs = 2000;
     static const int64_t kFreshRetryMs = 250;
     static const int kFreshRetries = 3;
     /* hud_over: a stock occupant away this long has ended its episode.
      * KOMBI brought 302's navigation back 284 ms after clearing it. */
     static const int64_t kOverGoneMs = 1000;
+    /* One KOMBI kept over ours is asked for again after this, twice as long
+     * each further time, 16 times at most. */
+    static const int64_t kOverAgainMs = 2000;
     /* The quiet interval after a pop-up taken off the HUD, instead of
      * yield_ms: KOMBI has kept 323 disabled for 0.75 s by then, and the
      * roadbook pair was back 0.2 s before it was enabled. */
@@ -907,6 +914,10 @@ private:
         // The High3 graph is republished after a release. Count early
         // transport failures across those publications, per roadbook.
         int hud_fetch_retries = 0;
+        /* A declined offer is made again then (-1: not declined); the times
+         * it was, and since when the present one is confirmed. */
+        int64_t hud_again_ms = -1, hud_stands_ms = -1;
+        int hud_agains = 0;
         bool hud_confirmed = false, hud_declined = false, hud_refreshed = false, hud_unconfirmed = false;
         /* hud_unconfirmed ends then; the grants missed in a row. */
         int64_t hud_retry_ms = -1;
@@ -917,20 +928,19 @@ private:
         bool hud_bank_try = false;
         /* That request saw our own 323 row mapped. */
         bool hud_bank_own = false, hud_bank_asked = false;
-        /* A cluster warning callback without a row that names its class. */
-        int64_t hud_unnamed_ms = -1;
-        bool hud_unnamed = false;
         /* Standing over stock HUD content (hud_over): one episode a slot of
          * kOverSlots. An episode is the period one stock occupant stays in
-         * its slot; it allows one attempt, latched before the request and
-         * kept through lapses, reconnects, bounces and failed fetches until
-         * the occupant has been away kOverGoneMs. */
+         * its slot; an attempt is latched before the request and kept through
+         * lapses, reconnects, bounces and failed fetches until the occupant
+         * has been away kOverGoneMs, or until a refusal is kOverAgainMs old. */
         struct HudEpisode {
             enum class State { Free, Pending, Refused };
             uint64_t content = 0;   /* the occupant; 0: none */
             int64_t gone_ms = -1;   /* away since then; -1: present, or pending */
             State state = State::Free;
             uint64_t cb_seq = 0;    /* the callback count at the request */
+            int64_t again_ms = -1;  /* refused: asked for again then */
+            int tries = 0;          /* the times it was refused */
         };
         HudEpisode hud_ep[3];
         uint64_t hud_over_by = 0;        /* the client that asks for it (hud_instruction); 0: none */
@@ -1093,10 +1103,8 @@ private:
      * route guidance never counts (is_guidance). */
     bool hud_owns_navigation(int i, int64_t now_ms, bool handoff = false, bool recheck = false) const;
     bool hud_normal(int i) const;
-    bool hud_warning(int i) const;
-    bool hud_unknown_warning(int i) const;
-    bool hud_unnamed_warning() const;
     void hud_missed(int i, int64_t now_ms);
+    void hud_offer_again(int i, int64_t now_ms);
     bool hud_route_ended(int i) const;
     bool hud_bank_idle(int i) const;
     bool hud_parked_card(int i, const SlotInfo &row) const;
@@ -1108,6 +1116,7 @@ private:
     bool over_bank_clear() const;
     bool over_bank_exact(int i, bool granted) const;
     int over_present(int k) const;
+    uint64_t over_front(int k) const;
     bool over_new(int i, int k) const;
     bool over_held(int i, int k) const;
     bool hud_over_pending(int i) const;
@@ -1126,7 +1135,7 @@ private:
     void hud_over_latch(int i, int64_t now_ms);
     bool hud_over_fail(int i, int64_t now_ms);
     bool hud_over_past(int i, int64_t now_ms) const;
-    void hud_over_end(int i, const char *why, bool refused);
+    void hud_over_end(int i, const char *why, bool refused, int64_t now_ms);
     bool popup_blocks(int i, int64_t now_ms);
     bool hud_lock_waits(int i) const;
     int64_t hud_lock_end_ms(int i) const;

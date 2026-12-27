@@ -35,8 +35,8 @@ const LATE_MS = 150;
 const POPUP_GAP_MS = 3000;
 const SOFT = ['no-turn', 'context'];
 // States with nothing on the glass. The 500 ms heartbeat renewal still fits.
-const QUIET = new Set(['off', 'connecting', 'unsupported', 'waiting-hud', 'hud-off', 'hud-mode', 'waiting-alerts',
-    'warning', 'vehicle', 'busy', 'no-marker', 'no-fix', 'error']);
+const QUIET = new Set(['off', 'connecting', 'unsupported', 'waiting-hud', 'hud-off', 'hud-mode',
+    'vehicle', 'busy', 'no-marker', 'no-fix', 'error']);
 // Below this (m/s) the car stands.
 const STANDING = .3;
 const QUIET_MS = 250;
@@ -53,7 +53,7 @@ const COVER_GATES = { shown: 'allowed', moving: 'moving', 'no fresh standstill s
 const STATES = {
     off: 'Off', connecting: 'Waiting for Cluster renderer', unsupported: 'Needs 030 High3 and Cluster renderer 0.11.2',
     'waiting-hud': 'Waiting for HUD selection', 'hud-off': 'BMW HUD is off', 'hud-mode': 'BMW HUD mode in use',
-    'waiting-alerts': 'Waiting for warning status', warning: 'BMW warning active', 'no-fix': 'Waiting for a position fix',
+    'no-fix': 'Waiting for a position fix',
     'no-turn': 'Waiting for guidance', 'no-marker': 'Ready for guidance',
     vehicle: 'Vehicle is switching modes', busy: 'Another display is in use', error: 'Drawing stopped',
     context: 'Road information', turn: 'Turn guidance', marker: 'Position'
@@ -63,9 +63,6 @@ const STATES = {
 const ROAD_AGE_MS = 20;   // a tick's road view is made again after this long
 const ROW_NAMES = [['speed', 'speed'], ['cruise', 'set speed'], ['limit', 'limit']], ROW_NOTE_MS = 60000;
 
-// The assistants warn of leaving the lane, or ask the driver to take over.
-const warned = (s) => !!(s.view030 && s.view030.warning() || s.dock && s.dock.warning());
-
 function decision(hud) {
     if (!hud.setting('projection')) return { state: 'off' };
     if (!hud.client.ready) return { state: 'connecting' };
@@ -73,20 +70,14 @@ function decision(hud) {
     const block = hud.sources.block();
     if (block) return { state: block };
     if (hud.claimBy) return { state: 'busy' };
-    // The car asks the driver to take over: nothing of ours at all. Not in
-    // block(), which would end the subscriptions that say when it is over.
-    if (hud.sources.takeover && hud.sources.takeover()) return { state: 'warning' };
     const nav = hud.directions;
     const mode = hud.setting('navDirections');
     // The newest sample under its leases, as the 3D scene draws it (nothing
     // reads a road between two samples), worked out once a tick for both.
     let road = hud.setting('roadView') && (hud._roadNow ? hud._roadNow() : hud.sources.traffic.view(false, true)) || null;
-    // A takeover or lane departure warning from the lateral assistant
-    // withdraws the road view, as SichtAbsicht's does: BMW's warning stays.
-    if (road && warned(hud.sources)) road = null;
     // SlopeHud drops JoyRoadbook while ACC regulates (keepDistanceState
     // not OFF or STANDBY), whether or not the ACC cues are drawn.
-    const acc = !!(road && (road.acc || road.go || road.assist === 'active' || road.assist === 'override'));
+    const acc = !!(road && (road.acc || road.go || ['active', 'override', 'takeover'].includes(road.assist)));
     if (road && !hud.setting('accStatus') && (road.acc || road.assist || road.go))
         road = Object.assign({}, road, { acc: false, gap: 0, assist: null, assistGap: 0, go: false });
     const camera = nav.camera();
@@ -208,7 +199,6 @@ class Projection {
             this._event('renderer.disconnected');
             this.lastTarget = null;
             this.over = this.popupUp = false;
-            this.resumeRoute = null;
             this.sources.roadView(false);
             this.sources.drivingView(false);
             this.drive3d.disconnected();
@@ -511,11 +501,11 @@ class Projection {
                 this._event(passive ? 'junction.shown' : 'junction.cleared');
             const bend = !!(p.panel && p.panel.kind === 'curve');
             if (bend !== !!(old.panel && old.panel.kind === 'curve')) this._event(bend ? 'bend.shown' : 'bend.cleared');
-            // A disappearing context may also be a mode change, a map
-            // takeover or a warning. Attribute only an observed feed loss.
+            // A disappearing context may also be a mode change or a map
+            // takeover. Attribute only an observed feed loss.
             if (old.road && !p.road && this.sources.traffic.active) {
                 const reason = this.sources.traffic.status;
-                if (['stale', 'timing', 'geometry', 'down', 'hidden', 'reduced', 'warning', 'invalid'].includes(reason))
+                if (['stale', 'timing', 'geometry', 'down', 'hidden', 'reduced', 'invalid'].includes(reason))
                     this._event('road.' + reason);
             }
             // Only the very same instruction and lane row may come back.
@@ -531,11 +521,7 @@ class Projection {
                 if (p.state === old.state) this._release();
             }
             if (p.state !== old.state) {
-                if (old.state === 'turn' && ['warning','waiting-alerts'].includes(p.state) &&
-                    this.pictures.has('turn') && this.pictures.get('turn').shown)
-                    this.resumeRoute = { epoch:old.turn.routeEpoch, source:old.turn.src, phone:old.turn.projected };
                 this._event('mode.' + p.state);
-                if (old.state === 'warning' && this.sources.dock) this.sources.dock.settle();
                 if (!this.held && old.state === 'turn' && SOFT.includes(p.state) && this.setting('projection') &&
                     this.pictures.has('turn') && this.pictures.get('turn').shown) {
                     this.held = { at:now, epoch:old.turn.routeEpoch, source:old.turn.src, phone:old.turn.projected,
@@ -556,13 +542,10 @@ class Projection {
             if (this.client.flush) this.client.flush();
             if (this.load) this.load.mark();
             if (p.state === 'turn') {
-                const r = this.resumeRoute;
                 const back = same(this.held);
                 this.held = null;
-                this._turn(p.turn, now, back || (!!r && r.epoch === p.turn.routeEpoch &&
-                    r.source === p.turn.src && r.phone === p.turn.projected));
+                this._turn(p.turn, now, back);
             }
-            if (!['warning','waiting-alerts'].includes(p.state)) this.resumeRoute = null;
             this.dockRow.settle();
             if (this.client.renew) this.client.renew();
             if (this.load) this.load.mark();
@@ -615,7 +598,7 @@ class Projection {
             // keeps the scene it had.
             icon: !!(this.setting('roadView') || this.setting('positionMarker')) &&
                 (p.state !== 'no-turn' || !!this.held && this.drive3d.built),
-            cut: traffic.status === 'warning' || warned(this.sources), stamp: on ? traffic.stamp : null, turn: t, metres,
+            stamp: on ? traffic.stamp : null, turn: t, metres,
             assist: on ? this.sources.view030.view(now) : null, geometry: on ? this.sources.shape() : null, ahead: on ? this.sources.aheadRoad() : null, street: on ? this.sources.streetType() : null,
             lines: on ? this.sources.lines() : null, speed: on ? traffic.speed() : null, stop: on || generic ? this.sources.lights.stop() : null, bendRoad: !!this.setting('roadBend'),
             light: !!this.setting('lightDrawing'), turning: this.sources.turning.view(now), routing: !!t || guided, projected: !!(t && t.projected),
@@ -624,13 +607,13 @@ class Projection {
     }
     // BMW withholds its road view (reduced, or no lane it is sure of) while
     // a turn is shown: the G65 draws its generic lane where it has no
-    // geometry (DEGRADED_GEOMETRY). Only for those two: a warning, a
+    // geometry (DEGRADED_GEOMETRY). Only for those two: a
     // withdrawn view or a feed that stopped still leaves the road empty,
     // and only a frame newer than all before counts (traffic withholds()).
     // It stays while BMW's road is taken up again, GENERIC_HOLD_MS at most.
     _generic(p, now) {
         const s = this.sources, t = s.traffic, may = !p.road && p.state === 'turn' && !p.calculating &&
-            !!this.setting('roadView') && !!t.active && !warned(s);
+            !!this.setting('roadView') && !!t.active;
         if (t.unstamped && !this.unstamped) this._event('road.unstamped');
         this.unstamped = t.unstamped;
         if (may && t.withholds()) this.genericAt = now;
@@ -683,8 +666,8 @@ class Projection {
     }
     // Only the ego icon on the HUD and nothing that could move it (no tilt
     // proven, no speed cover up): a tick renews the heartbeat, no more. What
-    // ends it ticks at once (a turn, a panel, a warning, the first sample of
-    // a road, a setting).
+    // ends it ticks at once (a turn, a panel, the first sample of a road, a
+    // setting).
     _calm(p) {
         return p.state === 'marker' && !p.road && !p.panel && !this.pictures.size && !this.overlay.active && !this.cameraPose && !this.held &&
             !this.sources.traffic.holds() && !this.directions.routing() && !this.setting('dockRow') && !this.client.hudTest &&
@@ -700,10 +683,6 @@ class Projection {
         let state = p.state;
         if (state === 'turn' && (moving || p.panel)) state = 'turn-context';
         else if (state === 'turn' && (this.overlay.rowOn || this.pictures.has('row'))) state = 'turn-lanes';
-        if (state === 'waiting-alerts') {
-            if (this.sources.brake === 0) state = 'waiting-ems';
-            else if (this.sources.emergency === 0) state = 'waiting-brake';
-        }
         if (this.moving === moving && this.sentState === state && this.sentOver === this.client.overStock &&
             this.sentTest === this.client.hudTest && this.pulsed !== undefined &&
             now - this.pulsed < (moving || this.drive3d.wanted || this.sources.traffic.trace || this.client.hudTest ? 100 : 500)) return;
@@ -836,7 +815,7 @@ class Projection {
         if (pic.alpha !== a) this._opacity(pic, a);
     }
     // The dock row stands only beside what the HUD draws anyway: it never
-    // asks for the HUD itself. A BMW warning takes it away with the rest.
+    // asks for the HUD itself. The car's own warnings leave it.
     // Something else of ours is on the renderer for this state. The row
     // goes with that and never asks for the HUD by itself: not without a
     // turn, not for a scene that could not be made.
@@ -849,8 +828,7 @@ class Projection {
         const on = !!this.setting('dockRow'), s = this.sources;
         if (on !== !!this.rowOn) this._event(on ? 'dockrow.on' : 'dockrow.off');
         this.rowOn = on;
-        const warning = s.traffic.status === 'warning' || warned(s);
-        const active = on && !QUIET.has(p.state) && !warning && this._companion(p);
+        const active = on && !QUIET.has(p.state) && this._companion(p);
         const view = active && s.dock.active ? s.dock.view(now) : null;
         this.dockRow.frame({ active: !!view, view, motion: !!this.setting('motion') }, now);
         const unable = active ? this.dockRow.unable() : '';
@@ -1038,7 +1016,7 @@ class Projection {
         if (traffic.road && traffic.recovering) return 'Checking timing';
         const status = traffic.status;
         return ({ down: 'Unavailable', hidden: 'Hidden by BMW', reduced: 'Reduced by BMW', stale: 'Signal expired',
-            geometry: 'No matching lane', timing: 'Checking timing', warning: 'BMW warning', invalid: 'Invalid data',
+            geometry: 'No matching lane', timing: 'Checking timing', invalid: 'Invalid data',
             vehicles: 'Vehicles', objects: 'Lane only', lanes: 'Lane only' })[status] || 'Waiting';
     }
     cameraStatus() {
@@ -1054,7 +1032,7 @@ class Projection {
             'wait.popup': 'BMW pop-up active', 'wait.list': 'BMW list active',
             'wait.roadbook': 'Waiting for BMW guidance', 'wait.unknown': 'Checking HUD availability',
             'wait.occupied': 'HUD in use', 'wait.quiet': 'Resuming guidance',
-            'wait.refused': 'BMW refused, yielding'
+            'wait.refused': 'BMW refused, asking again'
         })[this.lastTarget] || 'Waiting for the HUD slot';
         if (this.over && this.drawn()) return 'Over BMW content';
         const row = this.pictures.get('row');

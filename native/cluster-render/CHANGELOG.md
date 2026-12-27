@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.11.26
+
+- **A turn on the HUD is offered again.** When the display did not take the
+  G65 HUD's turn in the place of BMW's card, the card had the HUD to the end
+  of the route. On the drive of 27 Dec 2026 the display dropped the turn's
+  scene 9 ms after it had fetched it, and fetched it again by itself: seven
+  minutes of BMW's card. Such a drop is now tried again after 0.25 s, up to
+  three times; a refusal after 8, 16, 32, 64 and then every 128 s.
+- **The G65 HUD gives way to no BMW message** (its `over_stock`): any pop-up in
+  0x321 and any list in 0x322 is stood over, not only the two known ones, and
+  asked over again after 2, 4, 8, 16 and then every 32 s while it stays. What
+  the instrument cluster shows, a warning included, no longer hides the HUD.
+  Where the cluster disables the HUD slot itself, ours waits for it as before.
+
+Not yet tried on a car.
+
 ## 0.11.25
 
 - **The G65 HUD app gets the processor share of Maps on cluster.** BMW runs

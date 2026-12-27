@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+## 0.6.25
+
+**BMW's messages no longer take the HUD, of whatever level.** Until now a
+collision or pedestrian warning, a request to take over, a lane departure or
+a Check Control message made the app clear the HUD for BMW's own picture. Now
+the turn, the road and the speed row stay. **BMW's warnings then stay off the
+windshield where the app has the HUD: watch the instrument cluster and listen
+for the sounds.** The instrument cluster can still take the HUD by itself.
+
+- When the car asks you to take over, the 3D scene shows it as the G65's does:
+  the car ahead blinks red, and so do its bracket and the light on the lane.
+  When it warns of leaving the lane, that lane line changes its colour.
+- The turn no longer stays away for a whole route after one failed attempt.
+  On the drive of 27 Dec 2026 BMW's own card stood on the HUD for seven
+  minutes because of that. Needs Cluster renderer 0.11.26.
+- With **Show over BMW HUD content** on, the app asks again over a pop-up that
+  stays, instead of once.
+
+Not yet tried on a car.
+
 ## 0.6.24
 
 The 3D road now goes by the G65's own rules for which road it shows and how it

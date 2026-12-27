@@ -90,7 +90,7 @@ async function run(mode, delay) {
         if (mode === 'stale') clearInterval(feed);
         const t = Date.now();
         while (Date.now() - t < 1600) { /* stall */ }
-        if (mode === 'inactive') ctx.emit('requestWarnBrakeCoordinatorDisplay', { requestDisplaySymbol: 2 });
+        if (mode === 'inactive') ctx.emit('statusHUDSelection', Object.assign({}, F.NORMAL, { statusSportDisplayHUD: 2 }));
         await until(() => answered, 'lapse answered', 2000);
         assert(answered.discard && !answered.built, 'answered with discard after the old scene went');
         await until(() => /3D lease renewed at epoch 1: client \d+'s composites left hidden \(discard\)/.test(service.log()),
@@ -98,7 +98,7 @@ async function run(mode, delay) {
         if (mode === 'inactive') {
             await wait(1000);
             assert(!h.drive3d.built, 'nothing made while the projection does not draw');
-            ctx.emit('requestWarnBrakeCoordinatorDisplay', { requestDisplaySymbol: 0 });
+            ctx.emit('statusHUDSelection', F.NORMAL);
         } else if (mode === 'stale') {
             await wait(300);
             assert(!h.drive3d.built || h.drive3d.sample !== stale, 'not made from the old sample');

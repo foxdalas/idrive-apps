@@ -7,7 +7,6 @@ const { context, wait, FIX, NORMAL, turn } = require('./fixture');
 const { Sources030, hudMode, validFix } = require('../package/javascript/sources030');
 const { Art030 } = require('../package/javascript/art030');
 const nav = require('../package/javascript/nav');
-const fields = require('../package/javascript/hud/fields030.json');
 
 async function sensors(ctx) {
     let now = 0, events = 0;
@@ -15,33 +14,10 @@ async function sensors(ctx) {
     source.start();
     await wait(10);
     assert.strictEqual(source.block(), 'waiting-hud');
-    const brake = (x) => ctx.emit('requestWarnBrakeCoordinatorDisplay', { requestDisplaySymbol: x });
-    const ems = (x) => ctx.emit('statusRequestEMS', { requestDisplayCentralEmergencyStop: x });
-    const clear = () => brake('KEIN_WARNSYMBOL_ANZEIGEN');
-    const end = () => ems('KEINE_ANZEIGE');
     ctx.emit('statusHUDSelection', Object.assign({}, NORMAL, { statusAdditionalDisplayHUD: 3 }));
-    assert.strictEqual(source.block(), 'waiting-alerts');
-    clear(); assert.strictEqual(source.block(), 'waiting-alerts');
-    end(); assert.strictEqual(source.block(), '');
-    for (const k of Object.keys(fields.requestDisplaySymbol)) {
-        const n = fields.requestDisplaySymbol[k];
-        if (!n || n > 18) continue;
-        brake(k);
-        assert.strictEqual(source.brake, n, k);
-        assert.strictEqual(source.block(), 'warning');
-        brake(255); brake(-1); brake(undefined);
-        assert.strictEqual(source.block(), 'warning');
-        clear();
-        assert.strictEqual(source.block(), '');
-    }
-    ems('NOTHALT_ANZEIGE_INITIAL'); brake(18);
-    ems('NOTHALT_ANZEIGE_TIMER_NOTRUF'); clear();
-    assert.strictEqual(source.block(), 'warning');
-    ctx.handlers.statusRequestEMS[0].opts.availability(false);
-    assert.strictEqual(source.block(), 'warning');
-    end(); assert.strictEqual(source.block(), 'waiting-alerts');
-    brake('RESERVIERT'); assert.strictEqual(source.block(), 'waiting-alerts');
-    clear(); assert.strictEqual(source.block(), '');
+    assert.strictEqual(source.block(), '');
+    // The car's own warnings are not even asked for.
+    assert(!ctx.handlers.requestWarnBrakeCoordinatorDisplay && !ctx.handlers.statusRequestEMS);
     for (const k of Object.keys(NORMAL)) {
         assert.notStrictEqual(hudMode(Object.assign({}, NORMAL, { [k]: 255 })), 'normal', k);
     }

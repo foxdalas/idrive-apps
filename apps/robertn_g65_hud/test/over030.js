@@ -57,7 +57,7 @@ const frames = (writes) => writes.map((m) => JSON.parse(m.toString('utf8', 5)));
     const page = (lastTarget, over, shown) => Projection.prototype.statusText.call({
         lastTarget, over, overlay: { able: false, lanesShown: false }, programme: { state: 'turn' }, pictures: new Map([['turn', { shown }]]),
         client: { ready: true }, drawn: Projection.prototype.drawn });
-    assert.strictEqual(page('wait.refused', false, false), 'BMW refused, yielding');
+    assert.strictEqual(page('wait.refused', false, false), 'BMW refused, asking again');
     assert.strictEqual(page('slot.shown', true, true), 'Over BMW content');
     assert.strictEqual(page('slot.shown', false, true), 'Turn guidance');
 }

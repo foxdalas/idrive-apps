@@ -6,7 +6,7 @@
 // traffic or a route appears.
 const assert = require('assert');
 const Projection = require('../package/javascript/projection');
-const { context, host, wait, until, FIX } = require('./fixture');
+const F = require('./fixture'), { context, host, wait, until, FIX } = F;
 
 function scene(ms) {
     return { scene: { sourceTimeStamp: { seconds: 17 + Math.floor(ms / 1000), nanoSeconds: (ms % 1000) * 1e6 }, displayState: 1,
@@ -32,17 +32,16 @@ function scene(ms) {
         let before = ticks;
         for (let i = 0; i < 50; i++) {
             ctx.emit('rawPositionData', FIX);
-            ctx.emit('requestWarnBrakeCoordinatorDisplay', { requestDisplaySymbol: 0 });
-            ctx.emit('statusRequestEMS', { requestDisplayCentralEmergencyStop: 0 });
+            ctx.emit('statusHUDSelection', F.NORMAL);
         }
         assert(ticks - before <= 1, 'repeated notifications ticked ' + (ticks - before) + ' times');
 
-        // A change still ticks at once: a BMW warning withdraws synchronously.
+        // A change still ticks at once: another HUD mode withdraws synchronously.
         before = ticks;
-        ctx.emit('requestWarnBrakeCoordinatorDisplay', { requestDisplaySymbol: 2 });
+        ctx.emit('statusHUDSelection', Object.assign({}, F.NORMAL, { statusSportDisplayHUD: 2 }));
         assert.strictEqual(ticks, before + 1);
-        assert.strictEqual(h.programme.state, 'warning');
-        ctx.emit('requestWarnBrakeCoordinatorDisplay', { requestDisplaySymbol: 0 });
+        assert.strictEqual(h.programme.state, 'hud-mode');
+        ctx.emit('statusHUDSelection', F.NORMAL);
         assert.strictEqual(h.programme.state, 'no-marker');
 
         // Nothing on the glass: the timer runs at most every 250 ms and the

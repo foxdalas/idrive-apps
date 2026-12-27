@@ -212,23 +212,6 @@ assert(ROW.x >= 0 && ROW.x + ROW.w <= 520);
     const notes = () => seen.filter((e) => e === 'dockrow.no-limit').length, before = notes();
     drive(2500);
     assert.strictEqual(notes(), before);
-    src.brake = 1;
-    h.tick();
-    assert.strictEqual(hud.dockRow.layer, null, 'a BMW warning');
-    assert.strictEqual(dock().length, 0);
-    src.brake = 0;
-    h.tick();
-    drive(4);
-    assert(!hud.dockRow.layer, 'its numbers are looked at first');
-    drive(6);
-    assert(hud.dockRow.layer);
-    // The road's own warnings too.
-    src.traffic.status = 'warning';
-    h.tick();
-    assert.strictEqual(hud.dockRow.layer, null);
-    src.traffic.status = 'down';
-    drive(2);
-    assert(hud.dockRow.layer);
     // The car asks the driver to take over.
     const xcc = (over) => dock()[1].handlers.displayDriverAssistanceLongitudinal({ counter: ++n, invalidFlag: 0, activeFuncLongitudinal: 0, valueRequestedSpeed: 0,
         dispXCC: { dispXCCStatus: 0, driverTakeOverRequest: over }, dispSLD: { dispSLDStatus: 0 }, dispRequestedSpeed: { dispRequestedSpeedStatus: 0 }, StatusSLA: 0, DispHDC: 0 });
@@ -238,29 +221,14 @@ assert(ROW.x >= 0 && ROW.x + ROW.w <= 520);
         drive(4);
         assert.strictEqual(hud.programme.state, turn ? 'turn' : 'marker');
         assert(hud.dockRow.layer && hud.drive3d.built);
-        xcc(true); xcc(true);
-        h.tick(1);
-        assert.strictEqual(hud.programme.state, 'warning', 'a takeover request');
-        assert(!hud.dockRow.layer && !hud.drive3d.built && !hud.pictures.size && !hud.overlay.active && !hud.held, 'nothing of ours');
-        drive(30);
-        assert.strictEqual(hud.programme.state, 'warning');
-        assert.strictEqual(dock().length, 2, 'still read');
-        // After so long without a word a run of them ends it.
-        xcc(false); xcc(false); h.tick(1);
-        assert.strictEqual(hud.programme.state, 'warning');
-        for (let i = 0; i < 70; ++i) { xcc(false); drive(1); }
-        drive(10);   // its numbers are checked again first
-        assert(hud.dockRow.layer && hud.drive3d.built, 'and back');
-    }
-    // A short one: nothing from before it, and nothing for 300 ms.
-    for (const ms of [50, 100, 150]) {
-        xcc(true); h.tick(1);
-        assert(!hud.dockRow.layer);
-        drive(ms / 50);
+        for (let i = 0; i < 40; ++i) {
+            xcc(true); src.traffic.counts.cautions++;
+            drive(1);
+            assert(hud.programme.state === (turn ? 'turn' : 'marker') && hud.dockRow.layer && hud.drive3d.built, 'all of it stays');
+        }
         xcc(false);
-        const from = h.clock.now;
-        for (let i = 0; !hud.dockRow.layer && i < 40; ++i) drive(1);
-        assert(hud.dockRow.layer && h.clock.now - from >= 300 && h.clock.now - from <= 450, ms + ': back after ' + (h.clock.now - from));
+        drive(4);
+        assert(hud.dockRow.layer);
     }
     h.nav.show = null;
     for (let i = 0; i < 60; ++i) drive(1);

@@ -205,10 +205,10 @@ with its `ref`. The client must use a new layer with fresh data to resume.
 After 2500 ms without a renewal the service drops all layers and releases
 the claim. A client whose hello has `scene_keep: 1` is hidden then, its layers
 suspended, but kept with its slot until 5000 ms: the next `hud_alive` shows it
-again. Meanwhile it stands over no stock content, stock warnings and pop-ups
+again. Meanwhile it stands over no stock content, stock pop-ups
 take the HUD as ever, and a closed connection still releases it at once. Legacy clients with moving traffic lose the whole claim at
 500 ms. `quiet: 1` keeps the optional Maps position and turn images out
-during a change of scene or a warning. `quiet: 0` yields them on switch-off.
+during a change of scene. `quiet: 0` yields them on switch-off.
 The optional `state` field reports the programme selected by the app. A log
 entry for this field does not imply the slot was granted.
 
@@ -286,11 +286,8 @@ Calls, lists and unknown occupants still interrupt guidance. The cluster's
 reduced layouts (0x01000312, 0x01000314), which KOMBI shows beside a Check
 Control message such as the seat-belt reminder, do not: KOMBI keeps 0x323
 granted meanwhile, and disables it itself when it wants the HUD, which
-hides the turn at once. This holds for exactly 0x01000312 in 0x101 and
-0x01000314 in 0x105, both class 1024. Either content in another slot or
-with another class hides and releases the HUD. A callback that 0x01000314
-is in front hides the turn until such a row in front follows, and releases
-the HUD when none does within 1 s.
+hides the turn at once. Neither the slot nor the class of such content
+matters.
 
 When the client's turn ends and the stock roadbook is gone from the HUD
 and the cluster alike, 0x323 is kept and the client's scene stays shown,
@@ -428,14 +425,14 @@ those rules are the same with an owner and without one, so nothing is
 handed over and nothing has to be waited for. The turn appears in the
 scene that is shown, and when it ends the scene stays, under the ordinary
 wait-for-clear policy again. Stock content that shows after that takes the
-HUD at once as ever, and a KOMBI warning always does. A change from one
+HUD at once as ever, unless the client stands over it (below). A change from one
 client's turn to another's, and a change of the same owner between the
 standalone and the plain layout, settle as before.
 
 The composites are on the same target, so they follow its state. They
 are shown with the turn while it hands off, over stock content too when
 the owner stands over it. They are hidden whenever the target is hidden,
-for example during a KOMBI warning or a refused attempt. With no turn,
+for example while KOMBI has disabled 0x323 or after a refused attempt. With no turn,
 the HUD is not a hand-off and keeps the ordinary wait-for-clear policy,
 giving way to pop-ups. A mesh or effect layer of any other client on the
 guarded HUD still disqualifies the hand-off. So does the standalone
@@ -448,16 +445,20 @@ The standalone app sends `over_stock: 1` in its hello and in every
 `hud_alive` when it wants to stand over stock HUD content rather than give
 way to it, and leaves the field out otherwise. Without it (switched off,
 or older apps) the behaviour is unchanged. Switching off hides the turn at
-once and releases 0x323. The service only stands over these exact occupants, one
-row per slot: BMW's HUD navigation 0x01000200 (class 0) in 0x302 during
-the 030 roadbook offer, the pop-up 0x01000600 (class 0) in 0x321 and the
-list 0x01000251 (class 512) in 0x322. 0x01000600 is a shared pop-up
-container: the renderer never takes it for a camera. With a pop-up or
+once and releases 0x323. The service stands over whatever is in front in
+0x321 (pop-ups; so far always 0x01000600, a shared container) and in 0x322
+(lists; so far 0x01000251, class 512), with others parked behind it or not,
+and over BMW's HUD navigation 0x01000200 (class 0) in 0x302 during the 030
+roadbook offer. It makes no difference what the content says: warnings are
+stood over as well. With a pop-up or
 list latched, the 030 offer also accepts 0x301 and 0x302 rows that are
 disabled and empty (status 0, content 0, map 0), as KOMBI leaves them
 when a pop-up interrupts guidance; any content or map status there
-still blocks, and without such an occupant the offer stays strict. Any other content in 0x301, 0x302,
-0x321 or 0x322 still blocks, and KOMBI warnings always win.
+still blocks, and without such an occupant the offer stays strict. Content in 0x301, or other content in 0x302, still blocks. What the
+instrument cluster shows in its own slots, the seat-belt warning 0x01000314
+and the reduced lane strip 0x01000312 included, never does, with
+`over_stock` or without. KOMBI alone can keep 0x323, or disable it: the
+picture is hidden then, and back when the slot is.
 
 The pop-up and the list are also stood over without a turn, for the
 standalone client's visible picture (its 3D scene, speed row or a card),
@@ -470,7 +471,7 @@ over the standalone client's shown picture, the service unmaps it as the
 HMI at the first map callback, as the cluster's take-overs do
 (`target hud: pop-up 0x1000600 over our scene: unmapping it as the HMI`).
 It does so once until the pop-up has been away for more than 1 s, and never
-without `over_stock: 1`, during a KOMBI warning, with nothing of the client
+without `over_stock: 1`, with nothing of the client
 shown on the HUD, or with anything else in the way of its coming back: other
 content in 0x321, a list in 0x322, or stock navigation without a turn. If the HMI maps the pop-up
 again, the attempt below decides. KOMBI disables 0x323 for about 0.75 s when
@@ -479,8 +480,8 @@ through that and is mapped again as soon as 0x323 is back, over a pop-up
 or list still there too. A turn that stands in the roadbook's place is
 released and offered again, 250 ms after 0x323 is back and not `yield_ms`.
 
-Each occupant episode, the time one of them stays in its slot, allows one
-attempt. The service latches it before it asks for 0x323. It keeps the
+Each occupant episode, the time one of them stays in its slot, has one
+attempt at a time. The service latches it before it asks for 0x323. It keeps the
 latch through a gap of up to 1 s in the occupant, a lapse, an owner
 reconnect, a grant followed by a bounce and a failed fetch. The picture
 stays transparent until the slot table shows our own 0x323 row at status
@@ -488,13 +489,12 @@ stays transparent until the slot table shows our own 0x323 row at status
 occupant has reported a map status callback before, a newer one must say
 the same; that newer callback also stands for the row of a slot KOMBI has
 disabled but still reports as mapped. The limits of the roadbook offer
-apply: 2000 ms from the request and 1000 ms from shown. Of the
-reduced cluster layouts above, 0x01000314 counts as a warning here at any
-time, and 0x01000312 only until the attempt is granted. A timeout, a refusal, a lost owner, a
-warning, contradictory rows or the occupant returning to the foreground
+apply: 2000 ms from the request and 1000 ms from shown. A timeout, a
+refusal, a lost owner, contradictory rows or the occupant returning to the foreground
 hides the picture, releases 0x323 and refuses the episode. A refused
-episode gives way exactly as with `over_stock: 0` until its occupant has
-been away for more than 1 s. When the occupant of a granted attempt has
+episode is asked for again after 2 s, then after 4, 8, 16 and every 32 s
+while its occupant stays; other content in front, or an occupant away for
+more than 1 s, starts anew. When the occupant of a granted attempt has
 been away that long, and the ordinary rules hold, the attempt is over: the
 target stays shown as ordinary content, and the next pop-up or list gets an
 attempt of its own. While shown over such content the `target`
@@ -1823,8 +1823,7 @@ Every JSON message has `ev`.
 On a guarded `hud:800x480` target, `hud_wait` distinguishes a `roadbook`,
 `list`, `popup`, other `occupied` slot, `unknown` slot status and the
 `quiet` interval before retry. `refused` means KOMBI kept stock content
-over an attempt with `over_stock: 1`, and the HUD gives way until that
-content goes. A change sends another target event even
+over an attempt with `over_stock: 1`, until the next one. A change sends another target event even
 when the state remains `waiting`. Empty or missing means there is no
 additional detail. Use the layer state for visibility.
 
@@ -1832,7 +1831,10 @@ On High3 a compatible instruction can wait in a transparent scene while
 the normal BMW roadbook is active. The renderer asks only for its own HUD
 map slot. It shows the instruction after the display confirms that slot
 and clears the competing navigation. During the offer `hud_wait` reports
-`roadbook`. A declined offer waits until the roadbook clears. An unknown
+`roadbook`. A declined offer is made again after 8 s, then after 16, 32, 64
+and every 128 s, at once when the roadbook clears, and from 8 s again after
+one that stood for a minute. A scene the display drops before it has mapped
+it is no refusal: it is asked for again after 250 ms, three times. An unknown
 slot after an unconfirmed promotion can require closing and reopening the
 overlay. Markers, HUD maps and mixed layers cannot initiate this handoff.
 

@@ -5373,7 +5373,7 @@ static void hud_auto()
 /* The G65 HUD standing over stock HUD content (hud_over): stock HUD
  * navigation 0x01000200 in 302, the 0x01000600 pop-up in 321, the
  * 0x01000251 list in 322. One attempt per occupant episode, shown only
- * on explicit evidence, KOMBI warnings always first. */
+ * on explicit evidence, whatever the stock content is. */
 struct OverRig {
     static constexpr uint64_t road = 0x01000210, phone = 0x01000211, nav = 0x01000200;
     static constexpr uint64_t popup = 0x01000600, list = 0x01000251;
@@ -5446,6 +5446,28 @@ struct OverRig {
         m.on_slots({k == 1 ? SlotInfo{0x321, 2, c, cl, map} : SlotInfo{0x321, 1},
                     k == 2 ? SlotInfo{0x322, 2, c, cl, map} : SlotInfo{0x322, 1},
                     {0x323, 2, kPanelScene, 0, 1}}, now);
+    }
+    // KOMBI refuses and the occupant stays: asked for again, further and
+    // further apart, and never a pixel of ours meanwhile.
+    bool asks_again(int ms)
+    {
+        int asked = 0;
+        bool seen = false, was = m.requested(0);
+        std::vector<int64_t> at;
+        for (int d = 0; d < ms; d += 10) {
+            run(10);
+            seen |= m.requested(0) && !m.hud_hidden(0);
+            if (m.requested(0) && !was) {
+                ++asked;
+                at.push_back(now);
+            }
+            was = m.requested(0);
+        }
+        bool wider = true;
+        for (size_t n = 2; n < at.size(); ++n)
+            wider &= at[n] - at[n - 1] > at[n - 1] - at[n - 2];
+        calls.clear();
+        return !seen && wider && asked >= 1 && asked <= ms / 3000;
     }
     bool hidden_before_callback = false;
 };
@@ -5551,9 +5573,10 @@ static void hud_over_route_302()
         r.run(10);
         ok("hud over 302: released at once", !r.m.requested(0) && has(joined(), "release hud"));
         r.route(true);
-        r.run(5000);
-        ok("hud over 302: the reasserted episode is refused: no second request",
+        r.run(1000);
+        ok("hud over 302: the reasserted episode is refused for now",
            !r.m.requested(0) && !has(joined(), "request hud") && std::string(r.m.hud_wait(0)) == "refused");
+        ok("hud over 302: and asked for again", r.asks_again(12000));
     }
 }
 
@@ -5596,13 +5619,14 @@ static void hud_over_route_refused()
         ok(names[how], released >= 0 && released - asked <= 2000 && has(joined(), "release hud"));
         // Stock HMI back in front; one 284 ms gap in 302 (14:49:21).
         r.route(true);
-        r.run(3000);
+        r.run(500);
         r.m.on_slots({{0x302, 1}}, r.now);
         r.run(280);
         r.route(true);
-        r.run(5000);
-        ok("hud over refused: no second request while the same 302 episode stays, gap included",
+        r.run(500);
+        ok("hud over refused: no second request at once, a gap of 302 included",
            !r.m.requested(0) && !has(joined(), "request hud") && std::string(r.m.hud_wait(0)) == "refused");
+        ok("hud over refused: asked for again while 302 stays", r.asks_again(20000));
         // 302 away longer than the debounce: a new episode, one attempt.
         r.m.on_turn_visibility(OverRig::nav, 0);
         r.m.on_slots({{0x302, 1, OverRig::nav, 0, 0}}, r.now);
@@ -5648,9 +5672,10 @@ static void hud_over_windows()
                 ok("hud over window: released within 1 s of shown", !r.m.requested(0) && has(joined(), "release hud"));
             }
             r.window(k);
-            r.run(15000);
-            ok("hud over window: refused episode yields until it goes",
+            r.run(1000);
+            ok("hud over window: refused for now",
                !r.m.requested(0) && !has(joined(), "request hud") && std::string(r.m.hud_wait(0)) == "refused");
+            ok("hud over window: asked for again while it stays", r.asks_again(20000));
             r.m.on_turn_visibility(c, 0);
             r.window_gone();
             r.run(1200);
@@ -5718,10 +5743,8 @@ static void hud_over_scene()
         ok("hud over scene: and gets one attempt of its own",
            r.m.requested(0) && r.m.hud_hidden(0) && has(joined(), "request hud"));
         r.run(3000);
-        ok("hud over scene: not granted: withdrawn", !r.m.requested(0));
-        joined();
-        r.run(15000);
-        ok("hud over scene: and not repeated while it stays", !r.m.requested(0) && !has(joined(), "request hud"));
+        ok("hud over scene: not granted: withdrawn", has(joined(), "release hud") && r.m.hud_hidden(0));
+        ok("hud over scene: and asked for again while it stays", r.asks_again(15000));
     }
     // A window back within a second of leaving is the same episode.
     {
@@ -5736,20 +5759,19 @@ static void hud_over_scene()
         ok("hud over scene: back within a second: withdrawn", !r.m.requested(0));
         joined();
         r.window(1);
-        r.run(15000);
-        ok("hud over scene: the same episode is not asked again", !has(joined(), "request hud"));
+        r.run(1000);
+        ok("hud over scene: the same episode is not asked for at once", !has(joined(), "request hud"));
+        ok("hud over scene: but in a while", r.asks_again(15000));
     }
-    // 0: setting off; 1: no scene; 2: stock navigation in 302; 3: a warning;
-    // 4: a roadbook in 300: only a turn is offered in its place.
-    for (int n = 0; n < 5; ++n) {
+    // 0: setting off; 1: no scene; 2: stock navigation in 302; 3: a roadbook
+    // in 300: only a turn is offered in its place.
+    for (int n = 0; n < 4; ++n) {
         OverRig r;
         if (n == 2)
             r.m.on_slots({{0x300, 1}, {0x301, 1}, {0x302, 2, OverRig::nav, 0, 1}}, r.now);
-        if (n == 3)
-            r.m.on_turn_visibility(kGuideWarning, 1);
         r.m.want(0, true, false, false, true);
         scene(r, 0, n == 1 ? 0 : 47, n != 0);
-        if (n == 4) {
+        if (n == 3) {
             r.route(false);
             r.m.on_slots({{0x321, 2, OverRig::popup, 0, 1}}, r.now);
         } else {
@@ -5761,23 +5783,19 @@ static void hud_over_scene()
         static const char *const names[] = {"hud over scene: setting off: the pop-up keeps the HUD",
                                             "hud over scene: nothing shown: no request",
                                             "hud over scene: stock navigation is not taken over without a turn",
-                                            "hud over scene: no attempt during a KOMBI warning",
                                             "hud over scene: a stock roadbook is not taken over without a turn"};
         ok(names[n], !r.m.requested(0) && !has(joined(), "request hud"));
     }
     // While shown: the scene goes, another client's takes its place, the
-    // setting is switched off, a warning comes.
-    for (int n = 0; n < 4; ++n) {
+    // setting is switched off.
+    for (int n = 0; n < 3; ++n) {
         OverRig r;
         start(r, 1, 47);
         r.grant_window(1, 3);
         r.run(50);
         ok("hud over scene: shown before it ends", !r.m.hud_hidden(0));
         joined();
-        if (n == 3)
-            r.m.on_turn_visibility(kGuideWarning, 1);
-        else
-            scene(r, 0, n == 0 ? 0 : n == 1 ? 48 : 47, n != 2);
+        scene(r, 0, n == 0 ? 0 : n == 1 ? 48 : 47, n != 2);
         ok("hud over scene: hidden at once when it ends", r.m.hud_hidden(0));
         r.run(10);
         ok("hud over scene: released", !r.m.requested(0) && has(joined(), "release hud"));
@@ -5946,8 +5964,8 @@ static void hud_over_popup_unmapped()
         r.run(100);
         ok("pop-up unmapped: not while ours is only kept", !has(joined(), "take over"));
     }
-    // A list or the stock roadbook, which a scene without a turn gives way to,
-    // stands in the way as well: both stay.
+    // A list or the stock roadbook stands in the way as well: the pop-up is
+    // left to the attempt over both, which a roadbook has with a turn only.
     for (bool road : {true, false}) {
         OverRig r;
         shown(r, true);
@@ -5960,7 +5978,8 @@ static void hud_over_popup_unmapped()
         own(r, 0, 1);
         r.run(20);
         const std::string s = joined();
-        ok("pop-up unmapped: not with something else in our way", !has(s, "take over") && has(s, "release hud"));
+        ok("pop-up unmapped: not with something else in our way", !has(s, "take over"));
+        ok("pop-up unmapped: a roadbook releases the scene without a turn", !road || has(s, "release hud"));
     }
     // A turn offered over the roadbook and not visible yet: the pop-up is
     // left alone, by its callback as by its row. Without a callback, over a
@@ -6006,11 +6025,11 @@ static void hud_over_popup_unmapped()
         const std::string s = joined();
         ok("pop-up unmapped: mapped again by the HMI: one request to unmap, then the attempt",
            s.find("take over") == s.rfind("take over") && has(s, "remap hud") && r.m.hud_hidden(0));
-        r.run(3000);
-        ok("pop-up unmapped: the attempt not granted: ours gives way", !r.m.requested(0) && has(joined(), "release hud"));
+        r.run(2500);
+        ok("pop-up unmapped: the attempt not granted: released", !r.m.requested(0) && has(joined(), "release hud"));
         r.run(15000);
         const std::string rest = joined();
-        ok("pop-up unmapped: and stays away", !has(rest, "request hud") && !has(rest, "take over"));
+        ok("pop-up unmapped: asked for again, the pop-up not unmapped again", has(rest, "request hud") && !has(rest, "take over"));
     }
     /* 25 Dec 2026, 16:23:23, with a route: our turn stands where the roadbook
      * was. The pop-up brings the compact roadbook forward in 300; ours is
@@ -6051,63 +6070,57 @@ static void hud_over_popup_unmapped()
         ok("pop-up unmapped, route: then ours is offered again, transparent",
            has(joined(), "request hud") && r.m.hud_hidden(0));
     }
-    // Never: the setting off, a KOMBI warning, other content in its slot,
-    // ours not on the HUD.
-    for (int n = 0; n < 4; ++n) {
+    // Never: the setting off, other content in its slot, ours not on the HUD.
+    for (int n = 0; n < 3; ++n) {
         OverRig r;
-        if (n < 3)
+        if (n < 2)
             shown(r, n != 0);
         if (n == 1)
-            r.m.on_turn_visibility(kGuideWarning, 1);
-        if (n == 2)
             r.m.on_slots({{0x321, 2, 0x01000601, 0, 1}, {0x321, 2, OverRig::popup, 0, 3}}, r.now);
-        if (n == 3) {
+        if (n == 2) {
             r.m.want(0, true, false, false, true);
             r.m.hud_instruction(0, 0, false, true, 47);
         }
         r.m.on_turn_visibility(OverRig::popup, 1);
-        if (n != 2)
+        if (n != 1)
             r.window(1);
         r.run(500);
         static const char *const names[] = {"pop-up unmapped: not with the setting off",
-                                            "pop-up unmapped: not during a KOMBI warning",
                                             "pop-up unmapped: not with other content in its slot",
                                             "pop-up unmapped: not with nothing of ours shown"};
         ok(names[n], !has(joined(), "take over"));
     }
 }
 
+// A warning on the cluster, at any moment, changes nothing on the HUD.
 static void hud_over_warning()
 {
-    // 0: warning before the attempt; 1: during the attempt; 2: while shown.
     for (int when = 0; when < 3; ++when) {
         OverRig r;
         r.m.want(0, true, false, false, true);
         r.owner(47, true);
+        const auto warning = [&](uint32_t map) {
+            r.m.on_turn_visibility(kGuideWarning, map);
+            r.m.on_slots({{0x105, 2, kGuideWarning, 0, map}}, r.now);
+        };
+        if (when == 0)
+            warning(1);
         r.m.on_turn_visibility(OverRig::popup, 1);
         r.window(1);
-        if (when == 0) {
-            r.m.on_turn_visibility(kGuideWarning, 1);
-            r.run(4000);
-            ok("hud over warning: no attempt during a KOMBI warning", !r.m.requested(0) && !has(joined(), "request hud"));
-            r.m.on_turn_visibility(kGuideWarning, 0);
-            r.run(1700);
-            ok("hud over warning: the attempt is still available after it", r.m.requested(0) && has(joined(), "request hud"));
-            continue;
-        }
         r.run(1600);
-        if (when == 2) {
-            r.grant_window(1, 3);
-            r.run(50);
-            ok("hud over warning: shown before the warning", !r.m.hud_hidden(0));
-        }
-        r.m.on_turn_visibility(kGuideWarning, 1);
-        ok("hud over warning: hidden at once", r.m.hud_hidden(0));
-        r.run(10);
-        ok("hud over warning: released at once", !r.m.requested(0) && has(joined(), "release hud"));
-        r.m.on_turn_visibility(kGuideWarning, 0);
+        ok("hud over warning: ours is asked for over the pop-up", r.m.requested(0) && has(joined(), "request hud"));
+        if (when == 1)
+            warning(1);
+        r.grant_window(1, 3);
+        r.run(50);
+        if (when == 2)
+            warning(1);
+        ok("hud over warning: shown", !r.m.hud_hidden(0));
         r.run(5000);
-        ok("hud over warning: the warning refused the episode", !r.m.requested(0) && !has(joined(), "request hud"));
+        ok("hud over warning: kept while the warning stands", r.m.requested(0) && !r.m.hud_hidden(0));
+        warning(0);
+        r.run(3000);
+        ok("hud over warning: and after it", r.m.requested(0) && !r.m.hud_hidden(0) && !has(joined(), "release hud"));
     }
 }
 
@@ -6273,10 +6286,11 @@ static void hud_over_offline()
         r.window(1);
         r.m.on_turn_visibility(OverRig::popup, 1);
         joined();
-        r.run(1700);
-        ok(n ? "hud over offline: 2 s without the display is not absence: still refused"
+        r.run(n ? 100 : 1700);
+        ok(n ? "hud over offline: 2 s without the display: not asked for at once"
              : "hud over offline: 100 ms without the display: still refused",
            !r.m.requested(0) && !has(joined(), "request hud"));
+        ok("hud over offline: asked for again", r.asks_again(12000));
     }
 }
 
@@ -6298,20 +6312,43 @@ static void hud_over_switch_off()
     ok("hud over off: then released", !r.m.requested(0) && has(joined(), "release hud"));
 }
 
-// Warning-class content is never taken over, in any of the slots.
-static void hud_over_warning_content()
+// Whatever stands in 321 or 322, a warning included: ours goes over it.
+static void hud_over_any_content()
 {
-    const uint64_t ids[] = {kGuideWarning, 0x01000312, 0x01000311, 0x01000310};
+    const uint64_t ids[] = {kGuideWarning, 0x01000312, 0x01000311, 0x01000310, 0x01000601, 0x01000021, 0x12000321};
     for (int k = 1; k <= 2; ++k)
-        for (uint64_t id : ids) {
-            OverRig r;
-            r.m.want(0, true, false, false, true);
-            r.owner(47, true);
-            r.window(k, id, k == 1 ? 0 : 512);
-            r.run(4000);
-            ok("hud over: warning-class content in 321/322 is never taken over",
-               !r.m.requested(0) && !has(joined(), "request hud"));
-        }
+        for (uint64_t id : ids)
+            for (uint32_t klass : {0u, 512u, 1024u})
+                for (bool behind : {false, true}) {
+                    OverRig r;
+                    r.m.want(0, true, false, false, true);
+                    r.owner(47, true);
+                    r.m.on_turn_visibility(id, 1);
+                    r.window(k, id, klass);
+                    const uint64_t slot = k == 1 ? 0x321 : 0x322;
+                    // Another one parked behind it.
+                    if (behind)
+                        r.m.on_slots({{slot, 2, id, klass, 1}, {slot, 2, 0x01000602, 0, 3}}, r.now);
+                    r.run(1600);
+                    ok("hud over any: one transparent request over it",
+                       r.m.requested(0) && r.m.hud_hidden(0) && has(joined(), "request hud"));
+                    r.m.on_shown(kPanelScene, r.now);
+                    r.m.on_turn_visibility(id, 3);
+                    if (behind)
+                        r.m.on_slots({{slot, 2, id, klass, 3}, {slot, 2, 0x01000602, 0, 3}, {0x323, 2, kPanelScene, 0, 1}}, r.now);
+                    else
+                        r.m.on_slots({{slot, 2, id, klass, 3}, {0x323, 2, kPanelScene, 0, 1}}, r.now);
+                    r.run(50);
+                    ok("hud over any: shown once KOMBI parked it", !r.m.hud_hidden(0) && r.m.hud_over_shown(0));
+                    // A different one comes up in its place.
+                    joined();
+                    r.m.on_slots({{slot, 2, 0x01000603, 0, 1}, {slot, 2, id, klass, 3}}, r.now);
+                    ok("hud over any: hidden under the next one", r.m.hud_hidden(0));
+                    r.run(2300);
+                    r.m.on_slots({{0x323, 1}}, r.now);
+                    r.run(2000);
+                    ok("hud over any: which is asked over as well", has(joined(), "request hud"));
+                }
 }
 
 /* 23 Dec, 16:33:30 drive (Codex review 6c2e43c, camera.cpp): our turn
@@ -6418,25 +6455,25 @@ static void hud_over_drive_popup()
         ok("hud over drive: shown on the ordinary offer before the pop-up", before);
         if (mode == 0) {
             ok("hud over drive: one request once 323 is back, with 301/302 disabled and empty",
-               !early && first_request >= 1341 && reqs == 1);
-            ok("hud over drive: KOMBI refusing: never a visible pixel, released, no repeat",
-               visible == 0 && !m.requested(0) && std::string(m.hud_wait(0)) == "refused");
-            // The pop-up goes (16:33:31 + 40 s), the roadbook stays.
+               !early && first_request >= 1341 && first_request < 3500);
+            ok("hud over drive: KOMBI refusing for 39 s: never a visible pixel, a few further requests",
+               visible == 0 && reqs >= 2 && reqs <= 5);
+            // The pop-up goes (16:33:31 + 40 s), the roadbook stays and its
+            // bank is enabled again.
             m.on_turn_visibility(p, 0);
-            m.on_slots({{0x321, 1, p, 0, 0}}, n);
-            until(40900);
-            ok("hud over drive: no request within 1000 ms of the pop-up going",
-               (long)std::count(calls.begin(), calls.end(), "request hud") == 1);
+            m.on_slots({{0x321, 1, p, 0, 0}, {0x301, 1}, {0x302, 1}}, n);
+            until(43900);
+            ok("hud over drive: the pop-up gone: asked for again soon",
+               m.requested(0) || (long)std::count(calls.begin(), calls.end(), "request hud") > reqs);
         } else if (mode == 1) {
             ok("hud over drive: one request, then visible on KOMBI's grant and parking",
                reqs == 1 && visible > 0 && m.requested(0) && m.hud_over_shown(0));
         } else if (mode == 6) {
-            ok("hud over drive: 301 class 512 at the confirmation: never shown, released, refused",
-               reqs == 1 && visible == 0 && !m.requested(0) && std::string(m.hud_wait(0)) == "refused");
+            ok("hud over drive: 301 class 512 at the confirmation: never shown, released",
+               reqs == 1 && visible == 0 && !m.requested(0));
         } else if (mode == 7) {
-            ok("hud over drive: 301 class 512 while shown: hidden at once, released, refused",
-               shown_before_change && hidden_at_change && reqs == 1 && visible == 0 && !m.requested(0) &&
-               std::string(m.hud_wait(0)) == "refused");
+            ok("hud over drive: 301 class 512 while shown: hidden at once, released",
+               shown_before_change && hidden_at_change && reqs == 1 && visible == 0 && !m.requested(0));
         } else {
             static const char *const names[] = {"", "",
                                                 "hud over drive: a disabled 301 with content still blocks",
@@ -6454,7 +6491,7 @@ static void hud_over_drive_popup()
 
 static void hud_over_unknown()
 {
-    for (int n = 0; n < 5; ++n) {
+    for (int n = 0; n < 3; ++n) {
         OverRig r;
         r.m.want(0, true, false, false, true);
         r.owner(47, true);
@@ -6464,10 +6501,6 @@ static void hud_over_unknown()
         } else if (n == 1) {
             r.route(false);
             r.m.on_slots({{0x302, 2, 0x01000201, 0, 1}}, r.now);
-        } else if (n == 2) {
-            r.window(1, 0x01000021, 0);
-        } else if (n == 3) {
-            r.window(1, OverRig::popup, 1);
         } else {
             r.route(true);
             r.m.on_slots({{0x302, 2, OverRig::nav, 0, 1}, {0x302, 2, 0x01000201, 0, 3}}, r.now);
@@ -6475,8 +6508,6 @@ static void hud_over_unknown()
         r.run(4000);
         static const char *const names[] = {"hud over: unknown content in 301 still blocks",
                                             "hud over: other content in 302 still blocks",
-                                            "hud over: unknown content in 321 still blocks",
-                                            "hud over: 0x600 of another class still blocks",
                                             "hud over: 302 navigation with another row still blocks"};
         ok(names[n], !r.m.requested(0) && !has(joined(), "request hud"));
     }
@@ -6687,6 +6718,109 @@ static void hud_roadbook_030()
         run(10);
         ok("HUD: release on conflict, warning, owner change, timeout or active roadbook",
            !m.requested(0) && joined().find("release hud") != std::string::npos);
+    }
+}
+
+// 27 Dec 2026, 16:52:36: KOMBI fetched the scene of an offered turn, dropped
+// it 9 ms later before any mapping and fetched it again by itself. Taken for
+// a refusal, BMW's card stayed for the seven minutes to the route's end.
+static void hud_offer_dropped_030()
+{
+    const uint64_t road = 0x01000210, phone = 0x01000211;
+    // 0: dropped once; 1: every time; 2: refused (parked) again and again;
+    // 3: a pop-up came meanwhile; 4: its client withdraws it, then offers again.
+    for (int scenario = 0; scenario < 5; ++scenario) {
+        const std::string name = "HUD offer dropped " + std::to_string(scenario) + ": ";
+        FakePort port;
+        FakeScenes scenes;
+        SlotManager m{&port, &scenes};
+        TargetSpec hud;
+        hud.name = "hud"; hud.slot = 0x323; hud.scene_id = kPanelScene;
+        hud.width = 800; hud.height = 480;
+        hud.yield_slots = {0x300, 0x321, 0x322};
+        m.add(hud);
+        int64_t now = 100000;
+        const auto run = [&](int ms) { for (int d = 0; d < ms; d += 10) m.tick(now += 10); };
+        // Until it is asked for, at most ms: how long that took, or -1.
+        const auto asked = [&](int ms) {
+            for (int d = 0; d <= ms; d += 10, m.tick(now += 10))
+                if (m.requested(0)) return d;
+            return -1;
+        };
+        const auto granted = [&]() {
+            m.on_shown(kPanelScene, now);
+            m.on_turn_visibility(road, 3);
+            m.on_slots({{0x300, 0, phone, 1024, 3}, {0x300, 0, road, 0, 3}, {0x301, 0}, {0x302, 0},
+                        {0x323, 2, kPanelScene, 0, 1}}, now);
+            run(50);
+            return m.requested(0) && !m.hud_hidden(0);
+        };
+        calls.clear();
+        m.on_other_foreground(road, now);
+        m.on_slots({{0x300, 2, phone, 1024, 3}, {0x300, 2, road, 0, 1},
+                    {0x301, 1}, {0x302, 1}, {0x321, 1}, {0x322, 1}, {0x323, 1}}, now);
+        m.want(0, true, false, false, true);
+        m.hud_instruction(0, 47);
+        ok((name + "offered").c_str(), asked(2000) >= 0);
+        run(340);
+        if (scenario == 4) {
+            m.want(0, false, false);
+            run(200);
+            ok((name + "withdrawn").c_str(), !m.requested(0));
+            m.want(0, true, false, false, true);
+            ok((name + "its client's own withdrawal is no refusal").c_str(), asked(2000) >= 0 && granted());
+            continue;
+        }
+        if (scenario <= 1 || scenario == 3) {
+            m.on_lost(kPanelScene, "removed by the display", now);
+            if (scenario == 3)
+                m.on_slots({{0x321, 2, 0x01000600, 0, 1}}, now);
+            run(100);
+            ok((name + "released, no pixel of ours").c_str(), !m.requested(0) && m.hud_hidden(0));
+        }
+        if (scenario == 0) {
+            const int wait = asked(2000);
+            ok((name + "asked for again at once").c_str(), wait >= 0 && wait <= 500 && m.hud_hidden(0));
+            ok((name + "and granted").c_str(), granted());
+            continue;
+        }
+        if (scenario == 3) {
+            ok((name + "not over a pop-up").c_str(), asked(30000) < 0);
+            m.on_slots({{0x321, 1}}, now);
+            ok((name + "once it has gone").c_str(), asked(3000) >= 0 && granted());
+            continue;
+        }
+        if (scenario == 1) {
+            for (int n = 1; n < SlotManager::kFreshRetries; ++n) {
+                ok((name + "again").c_str(), asked(2000) >= 0);
+                m.on_lost(kPanelScene, "removed by the display", now);
+            }
+            ok((name + "the last quick one").c_str(), asked(2000) >= 0);
+            m.on_lost(kPanelScene, "removed by the display", now);
+        } else
+            m.on_parked(kPanelScene, now);
+        run(100);
+        // Refused: BMW's card has its place for longer each time, never for
+        // the whole route.
+        int64_t wait = SlotManager::kHudAgainMs;
+        for (int n = 0; n < 6; ++n, wait = std::min(wait * 2, SlotManager::kHudAgainMs * 16)) {
+            ok((name + "not before its time").c_str(), !m.requested(0) && asked((int)wait - 300) < 0);
+            ok((name + "then offered again, still hidden").c_str(), asked(2500) >= 0 && m.hud_hidden(0));
+            if (n == 5) break;
+            m.on_parked(kPanelScene, now);
+            run(100);
+        }
+        ok((name + "and granted in the end").c_str(), granted());
+        // One that stood a minute counts from the beginning.
+        run((int)SlotManager::kHudStoodMs + 100);
+        m.on_other_foreground(road, now);
+        m.on_slots({{0x300, 2, phone, 1024, 3}, {0x300, 2, road, 0, 1}, {0x301, 1}, {0x302, 1},
+                    {0x323, 1, kPanelScene, 0, 0}}, now);
+        run(400);
+        ok((name + "lost to BMW's card").c_str(), !m.requested(0));
+        const int back = asked(20000);
+        ok((name + "back soon after a long showing").c_str(),
+           back >= 0 && back <= SlotManager::kHudAgainMs + 2500);
     }
 }
 
@@ -7124,45 +7258,35 @@ static void hud_bank_never_mapped()
     }
 }
 
-// Only the two reduced layouts the drives showed leave the HUD alone.
-static void hud_unknown_cluster_warning()
+// Whatever warning or layout the cluster shows, by its row, its callback or
+// both, says nothing about the HUD: our turn stays.
+static void hud_cluster_warning()
 {
-    struct Case { uint64_t slot, content; unsigned klass; int kind; };
-    for (const Case &c : {Case{0x105, 0x01000314, 0, 0}, Case{0x103, 0x01000314, 1024, 0}, Case{0x101, 0x01000312, 0, 0},
-                          Case{0x105, 0x01000314, 1024, 1}, Case{0x101, 0x01000312, 1024, 1}, Case{0, 0x01000314, 0, 2},
-                          Case{0x105, 0x01000314, 1024, 3},
-                          Case{0x105, 0x01000314, 1024, 4}, Case{0x105, 0x01000314, 1024, 5}}) {
-        DriveRig r;
-        r.m.want(0, true, false, false, true);
-        r.free();
-        r.run(1600);
-        r.m.hud_instruction(0, 47);
-        r.run(2200);
-        r.m.on_shown(kPanelScene, r.now);
-        r.own(2, 1);
-        r.run(1500);
-        ok("cluster warning: our turn is up", r.m.requested(0) && !r.m.hud_hidden(0));
-        if (c.kind >= 2) {
-            // 4, 5: its row from before, parked or unmapped, proves nothing.
-            if (c.kind >= 4)
-                r.m.on_slots({{c.slot, 2, c.content, c.klass, c.kind == 4 ? 3u : 0u}}, r.now);
-            r.m.on_turn_visibility(c.content, 1);
-            r.run(600);
-            ok("cluster warning: a callback hides our turn and waits for its row", r.m.requested(0) && r.m.hud_hidden(0));
-            if (c.kind == 3)
+    struct Case { uint64_t slot, content; unsigned klass; };
+    for (const Case &c : {Case{0x105, 0x01000314, 0}, Case{0x103, 0x01000314, 1024}, Case{0x101, 0x01000312, 0},
+                          Case{0x105, 0x01000314, 1024}, Case{0x101, 0x01000312, 1024}})
+        for (int by = 1; by <= 3; ++by) {
+            DriveRig r;
+            r.m.want(0, true, false, false, true);
+            r.free();
+            r.run(1600);
+            r.m.hud_instruction(0, 47);
+            r.run(2200);
+            r.m.on_shown(kPanelScene, r.now);
+            r.own(2, 1);
+            r.run(1500);
+            ok("cluster warning: our turn is up", r.m.requested(0) && !r.m.hud_hidden(0));
+            if (by & 1)
+                r.m.on_turn_visibility(c.content, 1);
+            if (by & 2)
                 r.m.on_slots({{c.slot, 2, c.content, c.klass, 1}}, r.now);
-            r.run(600);
-            if (c.kind != 3)
-                ok("cluster warning: no row to name it: hidden and released", r.m.hud_hidden(0) && !r.m.requested(0));
-            else
-                ok("cluster warning: the known layout, its row late: kept", r.m.requested(0) && !r.m.hud_hidden(0));
-            continue;
+            bool kept = true;
+            for (int n = 0; n < 500; ++n) {
+                r.run(10);
+                kept &= r.m.requested(0) && !r.m.hud_hidden(0);
+            }
+            ok("cluster warning: and stays", kept);
         }
-        r.m.on_slots({{c.slot, 2, c.content, c.klass, 1}}, r.now);
-        ok("cluster warning: only an unknown one hides our turn at once", r.m.hud_hidden(0) == (c.kind == 0));
-        r.run(1500);
-        ok("cluster warning: and releases the HUD", r.m.requested(0) == (c.kind == 1));
-    }
 }
 
 static void hud_drive_bank_left_disabled()
@@ -7530,11 +7654,12 @@ int main()
     hud_high3_interlock();
     hud_drive_bank_left_disabled();
     hud_bank_never_mapped();
-    hud_unknown_cluster_warning();
+    hud_cluster_warning();
     hud_drive_popup_row_late();
     hud_drive_cluster_layout();
     hud_drive_route_over();
     hud_roadbook_030();
+    hud_offer_dropped_030();
     hud_slot_disabled();
     hud_roadbook_unmapped_neighbour();
     hud_hidden_moment();
@@ -7553,7 +7678,7 @@ int main()
     hud_over_deadlines();
     hud_over_offline();
     hud_over_switch_off();
-    hud_over_warning_content();
+    hud_over_any_content();
     hud_after_popup_030();
     hud_layout_lock_030();
     hud_compact_030();

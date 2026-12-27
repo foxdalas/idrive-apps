@@ -101,10 +101,9 @@ alert) or the media list is on it, instead of waiting for them to go.
 The car decides. The turn stays invisible until the car reports that it
 has moved BMW's content out of the way, and appears only then. The page
 shows **Over BMW content**. If the car keeps BMW's content in front, the
-turn is withdrawn at once and the page shows **BMW refused, yielding**.
-The app then waits, as with the setting off, until that BMW content has
-gone for more than a second. It asks once for each BMW pop-up, list or
-navigation display and never repeats the request while it stays.
+turn is withdrawn at once, the page shows **BMW refused, asking again**,
+and the app does so after 2 s, then after 4, 8, 16 and 32 s, for as long as
+that content stays (Cluster renderer 0.11.26; before, not until it had gone).
 
 Without a turn the road picture and the speed row ask in the same way over
 a BMW pop-up or the media list (Cluster renderer 0.11.21 or newer), not over
@@ -115,13 +114,21 @@ pop-up shows for a second or two first. What it said
 is then not on the HUD unless the app shows it itself, as it does a call or
 a camera alert it has data for. Clear the setting to keep BMW's pop-ups.
 
-BMW safety warnings always stay on the HUD. Other BMW content and
-anything the app does not recognise are never covered. BMW's call pop-up
-uses the same pop-up container as a camera alert, so it can be
-covered too; the app's own call card then shows the call
-(see Calls on the HUD). Clear the
-setting to give way to all BMW HUD content as before. The setting needs
-Cluster renderer with `over_stock` support; an older renderer ignores it.
+**This holds for BMW's messages of every level, safety warnings included**
+(from 0.6.25): a collision or pedestrian warning, a request to take over, a
+lane departure or a Check Control message takes nothing of the app's off the
+HUD. The app no longer asks the car for these warnings and does not show them
+itself, except what the G65's scene has: the car ahead, its light and the
+lane lines turn yellow or red. They stay on the instrument cluster and as
+sounds. The instrument cluster can still switch the HUD slot off by itself
+for a message of its own; the app cannot prevent that, and is back as soon as
+the slot is.
+
+BMW's call pop-up uses the same pop-up container as a camera alert, so it
+is covered too; the app's own call card then shows the call (see Calls on
+the HUD). Clear the setting to give way to BMW's pop-ups, lists and
+navigation as before. The setting needs Cluster renderer with `over_stock`
+support; an older renderer ignores it.
 
 ## Speed row (experimental)
 
@@ -134,13 +141,12 @@ row covers nothing and has nothing to do with the test below.
 
 The row is in x 180-520, y 236-286 of the 800 x 480 slot and KOMBI's speed
 starts at y 286. It shows only beside what the HUD draws anyway (a turn, a
-road, the position), never asks for the HUD itself, and goes with a BMW
-warning like everything else.
+road, the position) and never asks for the HUD itself.
 
 | What | From | Shows only if |
 | --- | --- | --- |
 | Speed, unit | StatusDisplayXADAndSpeed `statusDisplaySpeed` | the unit is km/h or mph, the value is one, and the message counter moved within 0.6 s |
-| Set speed, icon | TrafficSignDisplayControl `displayDriverAssistanceLongitudinal` | the same within 1 s; the car says it shows one; it is certainly ACC or the speed limiter; no takeover is asked for; its unit flag agrees with the speed's unit |
+| Set speed, icon | TrafficSignDisplayControl `displayDriverAssistanceLongitudinal` | the same within 1 s; the car says it shows one; it is certainly ACC or the speed limiter; its unit flag agrees with the speed's unit |
 | Limit | TrafficSignDisplayControl `displaySpeedLimitAndNoPassingRestriction` | a plain European sign, no condition (rain, time, exit, trailer), sure, in the speed's unit; the same service's counter moved within 1 s |
 
 Anything else is an empty place, at once: missing, old, invalid, unknown or
@@ -421,7 +427,7 @@ offsets or names are read into a record.
 | 9, source 7 | A traffic light as the front camera reports it (`de.bmw.environmentalmodel.TrafficLightRecognitionFrontCameraLegacy`), raw: each change of one, and the newest once a second | `source` (7), `offer`, `arrivals`, `changes`, `light` (numbered as they were first seen; -1 the camera reports none), `x`, `y`, `z`, `status`, `arrow`, `direction`, `colour`, `quality`, `held` (0.1 s in this state), `known` lights, `speed` as in type 1 |
 | 9, source 9 | What the road view leaves out of SichtAbsicht, raw, twice a second at most: the lanes beside the car's own and the objects not in it, in turn; and frames refused | `source` (9), `what` (0 a lane, 1 an object, 2 frames refused), `all` (how many the message has; refused since the last such record), `no`, `idForm` (0 a valid ID, 1 larger, 2 none, 3 the own lane's, 4 another lane sent; for 2 why: 1 no scene, 2 its state, time or lists, 3 the lane or cruise state, 4 an object's marking, 5 only an object left out; from version 15, with `available`, `egoY`, `ownWidth` and `lanes` of the frame refused (in version 15 the newest one's), that the car has no lane to draw: 6 its lane is not in the list, or twice, 7 it is not available, 8 its width is not 2 to 6 m, 9 the car's place is outside the road), `available`, `kind`, `centre` and `y` from the car in cm (an object: `centre` is how far ahead), `width`, `highlight`, `egoY`, the own lane's `own` and `ownWidth`, `lanes`, `speed`, `place` in the list from the own lane (-1 the one before it, on the left; 1 the one after it; 999999 not in it). `y`, `egoY` and `own`, sent as shares of a lane's width, are in hundredths of it |
 | 9, source 10 | The app stood still for a second or more (`stall030.js`) | `source` (10), `ms`, `where` (0 in no step it times, 1 a HUD tick, 2 a native SOME/IP call, 3 a step of making the 3D scene, 4 a signal's handler, 5 a step of opening the drawn settings page; 5 from version 13), `longest` step in ms, `cpu` time the app used meanwhile in ms, `call` (which native call since the start), `age` of the app in s, `steps` it timed meanwhile and their `total` ms (many short ones have no `where`; -1 before version 10); `ran` and `waited`, ms the app's main thread was on a processor and ms it was ready to run but had none, and `faults`, major page faults: pages the app had to have read from swap or from a file, its program's own among them (-1 before version 12, or unknown). `age` to `faults` come again after a reconnection: the same `age` is the same stop |
-| 9, source 13 | How many messages of the car the app was handed in the minute of source 5, and where from (`load030.js`): each one costs a wake-up and its decoding, whatever becomes of it. Right after source 5's (from version 17) | `source` (13), `seconds`, `all`, `tickCpu`, what the app's ticks took of the processor in thousandths of a core (source 5's `cpu` is the whole process); then the messages of each interface: `scene` SichtAbsicht, `lines` LaneBoundaries, `model` DAADataServer, `lights` TrafficLightRecognitionFrontCameraLegacy, `seen` Lanes, `lateral`, `avoidance`, `coordinated` the assistants' displays, `yaw`, `steering`, `chassis` SpeedAcceleration, `place` Positioning, `kombi` KombiIF, `fasus` FASuS; what is of others is in `all` alone |
+| 9, source 13 | How many messages of the car the app was handed in the minute of source 5, and where from (`load030.js`): each one costs a wake-up and its decoding, whatever becomes of it. Right after source 5's (from version 17) | `source` (13), `seconds`, `all`, `tickCpu`, what the app's ticks took of the processor in thousandths of a core (source 5's `cpu` is the whole process); then the messages of each interface: `scene` SichtAbsicht, `lines` LaneBoundaries, `model` DAADataServer, `lights` TrafficLightRecognitionFrontCameraLegacy, `seen` Lanes, `lateral`, `avoidance`, `coordinated` the assistants' displays, `yaw`, `steering`, `chassis` SpeedAcceleration, `place` Positioning, `kombi` KombiIF, `fasus` FASuS (0 from 0.6.25, which does not read it); what is of others is in `all` alone |
 | 9, source 12 | The app's own log file is in trouble (`kit/file_log.js`), once a minute while it is (from version 13) | `source` (12), `writing` s its write has been under way (0: none is), `given` up as hung, `lost` lines |
 | 9, source 11 | What the car's map and camera say of the road and its lanes, with a route and without (`maproad030.js`): each source at once when it says something new (a second apart at least), every 10 s while it arrives, else every 30 s. Nothing for a source never heard of | `source` (11), `which`, `offer` as source 3's, `got` (its getter: 0 not asked or no answer yet, 1 answered, 2 failed), `arrivals` since its last record, `route` when they arrived (0 none, 1 BMW's, 2 a phone's, 3 BMW works one out, -1 nothing heard yet; never two in one record, and what arrived under one is not repeated under another), `match` then (Positioning's MapMatchingStatus: 1 on a road, 2 off, 4 off the map), `speed`; then by `which`: |
 | | 0: CurrentLinkInfo, the road the car is on | `valid`, `roadClass`, `streetType` (NDSTypes' numbers: 18 to 21 a motorway), `changes` of these, `links` passed |
@@ -555,7 +561,7 @@ during the change the light runs along the route ribbon every 2500 ms.
 
 The
 whole scene is dropped while the HUD shows nothing of ours (off, another
-app, a BMW warning) and built again when the road returns.
+app) and built again when the road returns.
 
 What 030 does not carry is not drawn, and each missing input is logged
 once per run as `3D scene 030 gap: …`:
@@ -777,15 +783,14 @@ the G65's own 700 ms transitions. It stays up to 3 s while the road is
 taken up again. No cars, no assistance state, no route ribbon and no
 moving dashes are drawn on it, since none of them is known.
 
-A BMW warning, also one inside a reduced view, a withdrawn view and a
-feed that stopped still empty the road at once. Without a turn it stays
+A withdrawn view and a feed that stopped still empty the road. A warning
+of the car's does not (from 0.6.25). Without a turn it stays
 empty. On the G65 the road on a route comes from the map, bends included;
 030 gives the app no such map.
 
 Only a frame with a source time newer than any before counts as BMW's
 word, for 1 s; a stopped feed, a replayed frame or one without a time
-(`road unstamped` in the log) shows no generic lane. A BMW warning takes
-the road away at once, with no fade.
+(`road unstamped` in the log) shows no generic lane.
 
 ### The painted lines
 
@@ -833,7 +838,8 @@ SAND DriverAssistanceLateral (`g65scene/data-map.md` §2, §4.2):
 | DisplayDriverAssistanceLateralCoordinated `displayArrows` | which side the arrow shows (none or both: hidden) | ALC arrow |
 | same, `displayHooSymbol` | keepLaneStyle: ACTIVE → HOO, READY → HOO_AVAILABLE | hands-off walls |
 | same, `displayLaneMarkings` | KeepLaneState: STANDARD → ACTIVE, REDUCED → STANDBY, EMPHASIZED → WARNING | LSA lines |
-| same, `displaySteeringWheel` | takeoverRequestState (wheel in warning colour, or a lateral warning) | the road view withdraws (BMW's warning stays) |
+| same, `displaySteeringWheel` | takeoverRequestState (wheel in warning colour, or a lateral warning) | the ego icon hides, as on the G65 |
+| SichtAbsicht `accState`, `followingState` TAKE_OVER_REQUEST | keepDistanceState TAKE_OVER_REQUEST | the car ahead and its bracket red and blinking, the carpet and the ego icon red |
 | RoadOutputAssistedDrivingView `roadSegmentUpdate` `roadType` | street type along the MPP | lane layer: motorway, entry ≤ 100 m, exit within 150 m hides (G65 rule); CurrentLinkInfo stands in ("Which road is drawn") |
 
 Every value fails closed: an unknown enum, an invalid qualifier or
@@ -845,9 +851,7 @@ seen; a frozen counter never renews a value, and after an outage or a
 second without samples the counter is trusted only from its second
 forward sample. Hard cutoffs:
 600 ms for the two source-timed events, 1 s for the Coordinated fields
-(which have no source time), 2 s for the street type. A takeover or an
-emphasized lane marking keeps the road withdrawn 2 s after its last
-sample unless a fresh one ends it.
+(which have no source time), 2 s for the street type.
 
 The lane-guiding and lane change warning rabbits are cars found by ID
 among the SichtAbsicht objects. 030 does not say that the two sources
@@ -883,7 +887,7 @@ Each source logs its raw values when they change, up to 8 lines a run.
 `DisplayDataServer2.ldmIconState` is not read: under this app's rules
 every state it adds draws the same as now (GO_REQUEST comes from
 SichtAbsicht, a
-takeover withdraws the view, BRAKE_ONLY tints the icon as OFF does), and
+takeover too, BRAKE_ONLY tints the icon as OFF does), and
 it is a large, frequent notifier.
 
 The renderer draws the scene through one adapter
@@ -1012,22 +1016,23 @@ cumulative for this run and capped at 65535. `gaps` counts breaks in
 fresh data, `jumps` counts clock resets, `late` counts delayed packets,
 `switches` counts target replacements and `losses` counts target drops
 between usable frames. A switch may include a class or lane change.
-`withdrawals`, `cautions` and `rejected` count changes to hidden or
-reduced display, warning, and invalid or mismatched geometry respectively.
-A reduced display that carries a warning counts as a warning.
+`withdrawals` and `rejected` count changes to hidden or reduced display and
+to invalid or mismatched geometry. `cautions` counts the times the car
+began to warn (a lane departure, a request to take over); from 0.6.25 the
+road stays meanwhile.
 These counts do not measure optically visible changes or distinct cars.
 
 | Event | Interpretation |
 | --- | --- |
 | `mode turn` | The app has an active turn to draw |
 | `wait roadbook` | The renderer is negotiating with normal BMW guidance |
-| `wait popup` | The BMW popup has priority |
+| `wait popup` | A BMW pop-up is up and the renderer has not got the HUD over it yet |
 | `turn shown`, `lanes shown` | The renderer reported this specific layer shown |
 | `road expired` | Moving road data stopped refreshing, so only the context expired |
 | `road stale`, `road timing` | The observation expired or the source clock changed |
 | `road reduced`, `road hidden` | BMW requested reduced display or withdrawal; on a route the generic lane follows a reduced one |
 | `route calculating`, `route ready` | The route card stands in for the first turn, and has gone |
-| `road warning` | A highlighted warning, lane warning or takeover request stopped the schematic |
+| `road warning`, `mode warning` | Up to 0.6.24: a warning of the car's stopped the road, or everything |
 | `dockrow on`, `off`, `built`, `shown` | The Speed row was switched, made, and confirmed by the renderer |
 | `dockrow no-speed`, `no-cruise`, `no-limit` | That number is missing, old, invalid or unclear; never which number |
 | `dockrow lapsed`, `refused`, `error` | The row was taken down: the 3D lease ran out, the renderer refused a part, or it failed |
@@ -1092,8 +1097,7 @@ no G65 camera request: our request is the next turn and its distance.
 
 The motion of the panels, the lane row and the chevrons runs in the
 renderer (`overlay030.js`): the app sends each animation once, with its
-whole curve, and nothing per frame. At rest nothing plays. A BMW warning
-removes all of these layers at once.
+whole curve, and nothing per frame. At rest nothing plays.
 
 ![The 2D overlays in motion](docs/media/hud/overlay.gif)
 
@@ -1101,7 +1105,7 @@ A burst of navigation updates schedules one immediate refresh. The
 50 ms timer continues to handle animation and expiry; with the ego icon
 alone and still for 3 s it runs every 100 ms, with nothing to show at most
 every 250 ms, and any change ticks at once. A previously
-displayed turn interrupted by a pop-up or BMW warning resumes with
+displayed turn interrupted by a pop-up resumes with
 current pixels at full opacity on the same route. Long street labels
 can abbreviate common Spanish, Catalan, English and Russian street
 types. A trailing route number or compass direction is kept if it fits.
@@ -1114,10 +1118,8 @@ app and renderer on a bench. Optical timing on the glass is unverified.
 
 ## Runtime behaviour
 
-- `sources030.js` checks the HUD selection and typed FASuS fields.
-  A warning or missing status withdraws all optional pictures. A reserved
-  value never clears an observed warning. On provider loss the app waits
-  for both fresh clear states. GNSS expires at 2500 ms.
+- `sources030.js` checks the HUD selection and the vehicle's state.
+  GNSS expires at 2500 ms.
 - As in the G65, BMW navigation's `guidingStep` sets the phase: GS0 and
   GS1 PREANNOUNCEMENT, GS2 ANNOUNCEMENT, GS31 HIGH_GUIDING and GS32
   HIGH_GUIDING_DETAIL. This mapping is unverified, so a step can move the
@@ -1298,7 +1300,7 @@ app and renderer on a bench. Optical timing on the glass is unverified.
 - `traffic030.js` uses two advancing `SichtAbsicht` frames, a confirmed
   ego lane and plausible vehicle dimensions. It uses positive longitudinal
   positions up to 160 m for perspective. The sign and scale still need
-  confirmation on the vehicle. Reduced or warning frames clear the view.
+  confirmation on the vehicle. Reduced frames clear the view.
   Observations expire after 300 ms.
   Each vehicle needs two samples with the same ID and class. A unique
   FOLLOWING vehicle takes precedence. Animation uses a 100 ms delay and
@@ -1314,11 +1316,9 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   heartbeats stop for 1200 ms, the renderer removes only the moving context.
   After 2500 ms without any heartbeat it hides all app layers and keeps
   them, with the HUD's slot, until 5000 ms: the next heartbeat shows them
-  again. After that it removes them. An
-  observed BMW warning withdraws the whole optional composition.
+  again. After that it removes them.
 - A failed first load can be retried up to three times while the original
-  conditions still hold. A genuine withdrawal or priority message still
-  gives way to BMW. Other active HUD apps and an explicit map take priority.
+  conditions still hold. Other active HUD apps and an explicit map take priority.
 
 ### The app's share of the processor
 

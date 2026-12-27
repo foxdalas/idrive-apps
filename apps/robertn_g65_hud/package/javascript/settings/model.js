@@ -7,9 +7,9 @@
 const GROUPS = [
     { id: 'display', name: 'Display', hint: 'On, over BMW, start', icon: 'display', rows: [
         { key: 'projection', label: 'Show G65 HUD', desc: 'Our picture on the windshield',
-            help: 'Off gives the windshield back to BMW\'s own head-up display. Safety warnings always stay BMW\'s.' },
+            help: 'Off gives the windshield back to BMW\'s own head-up display. Its warnings are on it then, too.' },
         { key: 'overStock', label: 'Show over BMW content', desc: 'BMW pop-ups give way to ours',
-            help: 'While BMW shows its own navigation, a pop-up or a list, the app asks the car for the HUD instead of waiting. Its own navigation gives way only to a turn. The car decides; BMW safety warnings are never covered.' },
+            help: 'The app asks the car for the HUD while BMW\'s navigation, a pop-up or a list is on it; the navigation gives way only to a turn. BMW warnings of every level then stay off the windshield: watch the cluster.' },
         { key: 'motion', label: 'Animate', desc: 'Guidance and traffic move smoothly',
             help: 'Off draws each change at once. Saves a little work on the head unit.' },
         { key: 'autoStart', label: 'Start with the car', desc: 'No need to open the app first',

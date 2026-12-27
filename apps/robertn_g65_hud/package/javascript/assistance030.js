@@ -15,13 +15,16 @@ function states(ego) {
         change: code(maneuver, l.lsaManeuver), acc: code(acc, a.accState),
         follow: code(following, a.followingState), gap: code(gaps, a.desiredDistanceSteps) };
 }
-// The G65's non-safety ACC states, from two consecutive frames. A
-// takeover request never gets here: the whole road view is withdrawn.
+// The car asks the driver to take over, in either field.
+const takeover = (s) => s.acc === 3 || s.follow === 4;
+// The G65's ACC states, from two consecutive frames; a takeover request
+// counts from its first one.
 // Only consistent pairs count. Following states need an engaged ACC
 // (ACTIVE or OVERRULED); STANDBY never follows; OFF shows nothing.
 // REQUEST_START_DRIVING is the car's prompt to the driver: nothing here
 // can tell that driving off is clear, so it draws nothing.
 function assist(state, previous) {
+    if (takeover(state)) return 'takeover';
     if (!previous || previous.acc !== state.acc || previous.follow !== state.follow) return null;
     const { acc, follow } = state;
     if (acc === 1) return follow === 0 || follow === 1 ? 'active' : follow === 3 ? 'override' : null;
@@ -42,4 +45,4 @@ function longitudinal(a, b, t, ms) {
     if (p < 0 || q < 0 || p+q < 1 || p+q > 3) return linear;
     return a.x + dx*(t*t*(3-2*t) + t*(1-t)*((1-t)*p-t*q));
 }
-module.exports = { states, assist, longitudinal, relativeSpeed };
+module.exports = { states, assist, takeover, longitudinal, relativeSpeed };

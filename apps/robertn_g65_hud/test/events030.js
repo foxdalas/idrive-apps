@@ -86,7 +86,7 @@ function roads() {
     for (const positionY of [.6, -.6, NaN, undefined]) {
         const s = scene(100); s.egoVehicle.positionY = positionY; assert(!sceneFrame(s).road);
     }
-    for (const changed of [{ highlighting: 2 }, { highlighting: 'WARNING' }, { highlighting: 3 }]) {
+    for (const changed of [{ highlighting: 3 }, { highlighting: 'ELSE' }]) {
         const s = scene(100); Object.assign(s.detectedObjects[0], changed); assert(!sceneFrame(s).road);
     }
     for (const changed of [{ laneId: 4 }, { positionX: -4 }, { positionX: 200 }, { positionY: 3 }, { length: 0 }, { positionY: NaN }, { positionX: Infinity },
@@ -112,7 +112,7 @@ function roads() {
     now = 550; t.push(scene(10049)); assert(t.view());
     t.push({ displayState: 2 }); assert(!t.view());
     t.enable(false); assert.strictEqual(t.status, 'off');
-    console.log('PASS traffic: display state, matching lane, confirmed classes, warnings, duplicate/stale/restarted stream');
+    console.log('PASS traffic: display state, matching lane, confirmed classes, duplicate/stale/restarted stream');
 }
 function ink() {
     const art = new Art030();

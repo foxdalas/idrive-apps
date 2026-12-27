@@ -4,7 +4,6 @@
 // it names; anything missing, old, repeated, invalid or contradicting is
 // nothing. And no number of them in a log.
 const assert = require('assert');
-const { CLEAR_RUN } = require('../package/javascript/takeover030');
 const { DockData030, LEASE, STALL_MS, SETTLE_MS } = require('../package/javascript/dockdata030');
 
 const speed = (counter, value, unit) => ({ length: 1, counter, dataID: 1, cRC: 0, displayedValueSpeed: value, unitSpeed: unit === undefined ? 0 : unit });
@@ -84,8 +83,7 @@ for (const bad of [null, undefined, 7, {}, { counter: -1, displayedValueSpeed: 5
     const sld = of({ activeFuncLongitudinal: 3, dispSLD: { dispSLDStatus: 2 } }, { dispXCCStatus: 0 });
     assert.strictEqual(sld.icon, 'sld');
     assert.strictEqual(of({ StatusSLA: 2 }).auto, true);
-    for (const [name, args] of [['invalid', [{ invalidFlag: 1 }]], ['takeover', [{}, { driverTakeOverRequest: true }]],
-        ['takeover unknown', [{}, { driverTakeOverRequest: undefined }]], ['an unknown function', [{}, { dispXCCStatus: 2 }]],
+    for (const [name, args] of [['invalid', [{ invalidFlag: 1 }]], ['an unknown function', [{}, { dispXCCStatus: 2 }]],
         ['hill descent', [{ activeFuncLongitudinal: 2 }]], ['active without a function', [{ activeFuncLongitudinal: 0 }]],
         ['ACC active but not shown', [{}, { dispXCCStatus: 0 }]], ['no number', [{ valueRequestedSpeed: 0 }]], ['too much', [{ valueRequestedSpeed: 1200 }]],
         ['mph beside km/h', [{}, {}, { unitOfRequestedSpeedValue: true }]], ['no unit', [{}, {}, { unitOfRequestedSpeedValue: 0 }]],
@@ -159,154 +157,24 @@ for (const k of [2, 3, 4, 7]) {
     r.now += 1100; r.h.speed(speed(30, 60)); r.now += 50; r.h.speed(speed(31, 61));
     assert.strictEqual(r.d.values.speed.value, 61);
 }
-// The car asks the driver to take over: a warning until a newer message
-// takes it back, whatever comes late, unreadable or not at all.
+// The car asks the driver to take over: the numbers stay as it says them.
 {
-    const r = rig(), ask = { driverTakeOverRequest: true };
-    r.run(200, [50], []);
-    assert.strictEqual(r.d.warning(), false);
-    r.h.cruise(cruise(++r.n, {}, ask));
-    assert.strictEqual(r.d.warning(), true, 'at once');
-    const mark = r.n, at = (c, over, x) => r.h.cruise(cruise(c, over, x)), still = (why) => assert.strictEqual(r.d.warning(), true, why);
-    at(mark - 2); at(mark); r.h.cruise(null); at(mark + 1, { invalidFlag: 1 });
-    r.h.cruise({ counter: mark + 2, invalidFlag: 0, dispXCC: { driverTakeOverRequest: false } });
-    still('late, repeated, unreadable, invalid, not whole');
-    for (let i = 0; i < 60; ++i) { r.now += 50; at(mark - 3 + i % 3); }
-    still('three old ones in turn');
-    for (let i = 0; i < 5; ++i) { r.now += 1100; at(mark - 4); r.now += 50; at(mark - 3); still('old ones after a silence'); }
-    r.now += 5000;
-    still('silence');
-    at(mark + 10); still('the first after a silence may be an old one');
-    r.now += 50; at(mark + 11); still('so may the second');
-    let m = mark + 12;
-    while (r.d.warning() && m < mark + 500) { r.now += 50; at(m++); }
-    assert(m >= mark + CLEAR_RUN && m < mark + CLEAR_RUN + 20, 'a run of them ends it: ' + (m - mark));
-    // Past 65535 to 0.
-    r.d.clear(['cruise']);
-    at(65533); at(65534); at(65535, {}, ask); at(0);
-    assert.strictEqual(r.d.warning(), false);
-    // The provider starts again from below, and says so for a while.
-    r.d.clear(['cruise']);
-    at(5000); at(5001); at(5002, {}, ask);
-    let n = 0;
-    while (r.d.warning() && n < 500) { r.now += 50; at(n++); }
-    assert(n >= CLEAR_RUN && n < CLEAR_RUN + 25, 'after ' + n);
-    // Any interruption starts that count over; the request keeps its mark.
-    for (const spoil of [(c) => at(c, { invalidFlag: 1 }), (c) => at(c, { StatusSLA: 255 }), () => r.h.cruise(null), () => { r.now += 1100; },
-        (c) => { at(c - 1, { StatusSLA: 255 }); }, (c) => { at(c - 1, {}, ask); }, (c) => at(c - 3)]) {
-        r.d.clear(['cruise']);
-        at(5000); at(5001); at(5002, {}, ask);
-        let c = 0;
-        for (let round = 0; round < 6; ++round) {
-            for (let i = 0; i < CLEAR_RUN - 5; ++i) { r.now += 30; at(c++); }
-            spoil(c++);
-            assert.strictEqual(r.d.warning(), true, 'interrupted, round ' + round);
-        }
-        for (let i = 0; i < CLEAR_RUN + 5; ++i) { r.now += 30; at(c); at(c++); }
-        assert.strictEqual(r.d.warning(), false, 'a plain repeat is no interruption');
-    }
-    // Not a queue of old ones read at once either.
-    r.d.clear(['cruise']);
-    at(5000); at(5001); at(5002, {}, ask);
-    for (let i = 0; i < 300; ++i) at(i);
-    assert.strictEqual(r.d.warning(), true);
-    // A request after a restart: what was said before the restart, read
-    // late, in a burst or after a pause, is not later than it.
-    for (const pause of [0, 1100]) {
-        r.d.clear(['cruise']);
-        for (let c = 4990; c < 5002; ++c) { r.now += 30; at(c); }
-        at(5002, {}, ask);
-        for (let c = 0; c < 100; ++c) { r.now += 30; at(c); }
-        assert.strictEqual(r.d.warning(), false);
-        r.now += 30; at(100, {}, ask);
-        assert.strictEqual(r.d.warning(), true);
-        r.now += pause;
-        for (let c = 4942; c < 5002; ++c) { r.now += 1; at(c); }
-        assert.strictEqual(r.d.warning(), true, 'from before the restart');
-        let c = 101;
-        while (r.d.warning() && c < 400) { r.now += 30; at(c++); }
-        assert(c < 101 + 4 * CLEAR_RUN, 'and the real ones end it: ' + c);
-    }
-    // Old ones read before a request do not hide it, however short it is,
-    // nor do those that were only a little ahead end it.
-    for (const from of [4990, 190]) for (const pause of [0, 1100]) {
-        r.d.clear(['cruise']);
-        for (let c = from; c < from + 12; ++c) { r.now += 30; at(c); }
-        at(from + 12, {}, ask);
-        for (let c = 0; c < 100; ++c) { r.now += 30; at(c); }
-        assert.strictEqual(r.d.warning(), false);
-        const old = () => { r.now += pause; for (let c = from; c < from + 12; ++c) { r.now += 1; at(c); } };
-        old();
-        r.now += 30; at(100 + pause / 30 | 0, {}, ask);
-        assert.strictEqual(r.d.warning(), true, 'one message is enough');
-        old();
-        assert.strictEqual(r.d.warning(), true, from + ' ' + pause);
-    }
-    // Once in doubt, always until a run: a request said again after a pause,
-    // or first said there, one without a counter in between.
-    for (const how of ['again', 'first', 'learning', 'learning, uncounted', 'uncounted', 'the very first']) {
-        r.d.clear(['cruise']);
-        let c = 90;
-        if (how !== 'the very first') for (; c < 98; ++c) { r.now += 50; at(c); }
-        const later = how === 'first' || how.startsWith('learning');
-        if (!later) for (let i = 0; i < (how === 'the very first' ? 1 : 3); ++i) { r.now += 50; at(c++, {}, ask); }
-        r.now += 1100;
-        if (how.startsWith('learning')) { at(c); if (how === 'learning') at(c, {}, ask); c++; }
-        else if (how !== 'the very first') at(c++, {}, ask);
-        if (how.endsWith('uncounted')) r.h.cruise({ dispXCC: ask });
-        const from = c;
-        for (let i = 0; i < CLEAR_RUN - 2; ++i) { r.now += 50; at(c++); assert.strictEqual(r.d.warning(), true, how + ' ' + (c - from)); }
-        for (let i = 0; i < 6; ++i) { r.now += 50; at(c++); }
-        assert.strictEqual(r.d.warning(), false, how);
-        r.now += 50; at(c++, {}, ask); r.now += 50; at(c++);
-        assert.strictEqual(r.d.warning(), false, 'the next is an ordinary one');
-    }
-    // A request too far on to be trusted: the next one is before it.
-    for (const c of [100, 65530]) {
-        r.d.clear(['cruise']);
-        const go = (n, over) => { r.now += 50; at((c + n) & 65535, {}, over); };
-        go(-1); go(0); go(20, ask);
-        for (let i = 1; i < CLEAR_RUN; ++i) { go(i); assert.strictEqual(r.d.warning(), true, 'only a run ends it: ' + i); }
-        for (let i = CLEAR_RUN; i < CLEAR_RUN * 2 + 40; ++i) go(i);
-        assert.strictEqual(r.d.warning(), false);
-        go(CLEAR_RUN * 2 + 40, ask); go(CLEAR_RUN * 2 + 38, ask); go(CLEAR_RUN * 2 + 41);
-        assert.strictEqual(r.d.warning(), false, 'a late one does not put it in doubt');
-    }
-    // Its own request, after two restarts, does not wait for its numbers.
-    r.d.clear(['cruise']);
-    for (const from of [9000, 6000, 3000]) for (let i = 0; i < 20; ++i) { r.now += 50; at(from + i); }
-    at(100, {}, ask);
-    assert.strictEqual(r.d.warning(), true, 'at once');
-    r.d.clear(['cruise']);
-    at(n); at(n + 1);
-    r.h.cruise({ dispXCC: ask });
-    assert.strictEqual(r.d.warning(), true, 'even without a counter');
-    at(n + 2); at(n + 3);
-    assert.strictEqual(r.d.warning(), false, 'marked by the last one known');
-    r.h.cruise({ dispXCC: ask });
-    r.d.clear(['cruise', 'limit']);
-    assert.strictEqual(r.d.warning(), false, 'the provider went away');
-    r.h.cruise(cruise(7, {}, ask));
-    assert.strictEqual(r.d.warning(), true, 'the very first message');
-    r.d.enable(false);
-    assert.strictEqual(r.d.warning(), false);
+    const r = rig(), v = r.run(200, [50], [{}, { driverTakeOverRequest: true }]);
+    assert.deepStrictEqual([v.speed.value, v.cruise.value, v.cruise.state], [50, 120, 'active']);
 }
-// After a warning: the sign is not lost, but it waits for its service.
+// After a silence the sign is not lost, but it waits for its service.
 {
     const r = rig();
     assert.strictEqual(r.run(300, [50], [], limit(80)).limit.value, 80);
-    r.d.settle();
-    let v = r.run(700, [60]);
+    let v = r.run(LEASE.cruise, [60]);
     assert.deepStrictEqual([v.speed.value, v.cruise, v.limit], [60, null, null], 'no word of the service yet');
     let c = r.d.counters.cruise.c;
-    for (const bad of [(n) => ({ counter: n }), (n) => cruise(n, { invalidFlag: 1 }), (n) => cruise(n, { StatusSLA: 255 }),
-        (n) => cruise(n, {}, { driverTakeOverRequest: undefined }), () => null]) {
+    for (const bad of [(n) => ({ counter: n }), (n) => cruise(n, { invalidFlag: 1 }), (n) => cruise(n, { StatusSLA: 255 }), () => null]) {
         r.h.cruise(bad(++c));
         assert.strictEqual(r.d.view().limit, null, 'not by a message that is not whole and valid');
     }
-    r.h.cruise(cruise(++c));
+    for (let i = 0; i < 2; ++i) r.h.cruise(cruise(++c));
     assert.strictEqual(r.d.view().limit.value, 80);
-    r.d.settle();
     v = r.run(700, [60], []);
     assert.deepStrictEqual([v.cruise.value, v.limit.value], [120, 80]);
 }

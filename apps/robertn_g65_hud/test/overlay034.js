@@ -79,10 +79,10 @@ assert.deepStrictEqual([O.ease(0), O.ease(1)], [0, 1]);
     h.tick();
     near(h.glass.look('second1', h.clock.now + 250).x, 10.5);
     near(h.glass.look('first1', h.clock.now + 250).alpha, 1);
-    // A BMW warning: everything at once.
-    h.hud.sources.emergency = 1;
+    // Another mode: everything at once.
+    h.hud.sources.block = () => 'vehicle';
     h.tick();
-    assert(!h.hud.overlay.active, 'a warning clears the panels');
+    assert(!h.hud.overlay.active, 'another mode clears the panels');
     h.ctx.cleanup();
 }
 // A manoeuvre replaced half way in leaves from where it is.

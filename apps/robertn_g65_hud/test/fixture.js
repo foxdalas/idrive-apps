@@ -52,8 +52,6 @@ function context() {
     };
     const clear = () => {
         emit('statusHUDSelection', NORMAL);
-        emit('requestWarnBrakeCoordinatorDisplay', { requestDisplaySymbol: 0 });
-        emit('statusRequestEMS', { requestDisplayCentralEmergencyStop: 0 });
         emit('rawPositionData', FIX);
     };
     return { settings, signals, log, dataDir, spec, calls, handlers, emit, clear, notes, errors,

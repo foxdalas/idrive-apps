@@ -2611,29 +2611,21 @@ static void hud_arbitration_030()
             r.port.table.push_back({0x105, 2, crs::kGuideWarning, klass, 1});
             r.port.refresh_slots();
         };
+        // BMW's messages take the HUD's place at no level (renderer 0.11.26):
+        // with a row of its own, a reduced layout's or none.
         if (notice == Warning)
             row(0);
         slots.on_turn_visibility(crs::kGuideWarning, 1);
+        const auto kept = [&] {
+            return slots.requested(hi) && !slots.hud_hidden(hi) && displayed() == (provider == 1 ? 2u : 1u) &&
+                   guide.status() == "turn";
+        };
         tick(80);
-        ok("HUD 030: no image displayed at once during Check Control", displayed() == 0);
-        if (notice == Warning) {
-            ok("HUD 030: Check Control's own row removes the slot at once", !slots.requested(hi) && guide.status() == "popup");
-            continue;
-        }
-        // Without a row it may still follow on a loaded unit: the picture is
-        // gone, the slot kept for kHudConfirmMs.
-        ok("HUD 030: an unnamed warning keeps the slot, hidden", slots.requested(hi) && slots.hud_hidden(hi));
-        if (notice == Reduced) {
-            tick(500);
+        ok("HUD 030: the instruction stays as Check Control comes", kept());
+        if (notice == Reduced)
             row(1024);
-            tick(1200);
-            ok("HUD 030: the reduced layout's row brings the instruction back",
-               slots.requested(hi) && !slots.hud_hidden(hi) && displayed() == (provider == 1 ? 2u : 1u) && guide.status() == "turn");
-            continue;
-        }
-        tick(1100);
-        ok("HUD 030: a warning still unnamed after a second removes the slot", !slots.requested(hi) && displayed() == 0);
-        ok("HUD 030: client reports Check Control", guide.status() == "popup");
+        tick(1600);
+        ok("HUD 030: and as long as it is there", kept());
     }
 }
 

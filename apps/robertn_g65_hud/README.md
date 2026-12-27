@@ -613,6 +613,10 @@ manoeuvre the two are compared: the side it turns to, or at a roundabout the
 angle of the exit. Where they differ, or the phone gives no angle, the road is
 drawn straight on from 15 m before the manoeuvre.
 
+Of a long link only the points from 100 m behind the car to 600 m ahead are
+made into a line. A shape with points over 5 km apart, or half as long again
+as the path says the link is, is not taken.
+
 All of it is read-only, and no place is logged, only `road from the map: …`
 with the reason when it is not used. In the drive of 27 Dec 2026 the points
 measured as long as their link in 9 of 11 answers. Drawn along them on a car:

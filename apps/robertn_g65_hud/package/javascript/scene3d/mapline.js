@@ -94,7 +94,9 @@ class MapLine {
         this.cut = new Track(0);
         this.first = null;              // the s of the window's first point
         this.sentAt = -Infinity;
-        this.turn = { cut: null, since: null };
+        // The manoeuvre: which, the metres last given and the s it is at by
+        // them; the cut in use, and since when it should be another.
+        this.turn = { id: null, metres: null, at: 0, cut: null, next: null, since: null };
     }
     // Whether any of the road is drawn from it, and whether all is.
     get on() { return this.line !== null; }
@@ -157,12 +159,18 @@ class MapLine {
         return points ? { points, keys } : { keys };
     }
     // The metre the road is straight on from: the line's end, or where a
-    // phone's route may leave it. That one has to say the same for HOLD_MS / 2.
+    // phone's route may leave it. Whether one manoeuvre's does has to stay the
+    // same for HOLD_MS / 2; where, goes with the distance. A phone gives that
+    // in steps, so the place is worked out when a new one comes and kept.
     _end(p, turn, metres, now) {
-        const to = leaves(p.line, p.s, turn, metres), t = this.turn;
-        const same = (a, b) => (a === null || b === null ? a === b : Math.abs(a - b) < 8);
-        if (same(to, t.cut)) t.since = null;
-        else if (t.since === null || !same(to, t.next)) { t.since = now; t.next = to; }
+        const t = this.turn, id = turn && turn.projected ? [turn.kind, turn.dir, turn.exitAngle].join() : null;
+        if (id !== t.id || metres !== t.metres) { t.id = id; t.metres = metres; t.at = p.s + metres; }
+        const to = leaves(p.line, p.s, turn, Number.isFinite(metres) ? t.at - p.s : metres), next = to === null ? null : id;
+        if ((to === null) === (t.cut === null) && (to === null || next === t.next)) {
+            t.since = null;
+            t.next = next;
+            if (to !== null && Math.abs(to - t.cut) > 1) t.cut = to;
+        } else if (t.since === null || next !== t.next) { t.since = now; t.next = next; }
         if (t.since !== null && (now - t.since >= HOLD_MS / 2 || this.share.at(now) === 0)) { t.cut = to; t.since = null; }
         return t.cut === null ? p.line.end : Math.min(p.line.end, t.cut);
     }

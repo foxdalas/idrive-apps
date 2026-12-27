@@ -32,6 +32,12 @@ const ROUND = 10, GRID = 2;
 const AHEAD = 260, NEED = 50, OFF_LINE = 15, OFF_HEADING = 35, JOIN = 6;
 // Of the road behind, this much is kept. Another origin past FAR metres.
 const TRAIL = 80, FAR = 10000;
+// A link can be many kilometres long. Drawn is BEHIND metres of the links'
+// points behind the car and REACH ahead, again once less than MORE is left.
+const BEHIND = 100, REACH = 600, MORE = 300;
+// Points further apart than this are no road's, nor is a link's shape this
+// much longer than the path says the link is.
+const GAP = 5000, LONGER = 1.5, SPARE = 50;
 // The car is in a turn sooner or later than its place on the line says: its
 // heading is compared with the line's this far either way.
 const SLACK = 8;
@@ -87,6 +93,21 @@ function trail(old, points) {
     const out = [];
     for (let i = 0; i < old.length && l.at[i] < at.s - 0.5; i++) if (l.at[i] > at.s - TRAIL) out.push(old[i]);
     return out.concat(points);
+}
+// Of a line of points, the stretch from metre a to metre b.
+function stretch(l, a, b) {
+    return [l.point(a)].concat(l.points.filter((p, i) => l.at[i] > a + 0.5 && l.at[i] < b - 0.5), [l.point(b)]);
+}
+// Whether points can be a road's; metres: as long as it is said to be, or null.
+function plausible(points, metres) {
+    const o = [points[0].longitude, points[0].latitude];
+    let sum = 0;
+    for (let i = 1; i < points.length; i++) {
+        const d = apart(place(points[i - 1], o), place(points[i], o));
+        if (!(d <= GAP)) return false;
+        sum += d;
+    }
+    return metres === null || sum <= metres * LONGER + SPARE;
 }
 class Line {
     // base: the s of its first point.
@@ -194,6 +215,7 @@ class RoadAhead030 {
         this.asking = false;
         this.links = [];
         this.line = this.raw = this.origin = this.car = null;
+        this.more = this.part = false;  // the points go on past the line; it is not all of them
         this.fix = null;                // the newest position, before there is a line
         this.why = 'no path';
     }
@@ -203,7 +225,9 @@ class RoadAhead030 {
         let metres = 0;
         for (const l of main) {
             if (metres > AHEAD) break;
-            next.push({ key: linkKey(l.linkDescriptor), desc: l.linkDescriptor, positive: l.isPositiveDirection === true,
+            // The first link's length may be what is left of it.
+            const length = next.length && Number.isFinite(l.length) && l.length > 0 ? l.length / 100 : null;
+            next.push({ key: linkKey(l.linkDescriptor), desc: l.linkDescriptor, positive: l.isPositiveDirection === true, metres: length,
                 next: list(l.nextLinks).filter((n) => n && n.linkDescriptor).map((n) => ({ key: linkKey(n.linkDescriptor), desc: n.linkDescriptor, positive: n.isPositiveDirection === true })) });
             metres += Number.isFinite(l.length) && l.length > 0 ? l.length / 100 : 0;
         }
@@ -242,15 +266,33 @@ class RoadAhead030 {
         if (kept) points = trail(raw, points);
         this.origin = o;
         this.raw = points;
+        this._draw(kept ? old : null);
+    }
+    // The line of the points round the car, after the old one or none.
+    _draw(old) {
+        const whole = new Line(this.raw), car = this.car;
+        const fix = this.fix && this.now() - this.fix.at < 1000 ? this.fix : null;
+        let points = this.raw;
+        this.line = null;
+        this.more = false;
+        this.part = whole.length > BEHIND + REACH;
+        if (this.part) {
+            const by = old && car ? whole.find(old.point(car.s), car.heading) : null;
+            const at = by || (fix ? whole.find(place(fix, this.origin), fix.heading) : null);
+            if (!at) { this.car = null; this.why = fix ? 'beside the path' : 'no position'; return; }
+            const end = Math.min(whole.length, at.s + REACH);
+            points = stretch(whole, Math.max(0, at.s - BEHIND), end);
+            this.more = end < whole.length;
+        }
         const line = rounded(points);
         // The car keeps its place, on the new line, and s its meaning.
-        const at = kept ? new Line(line).find(old.point(this.car.s), this.car.heading) : null;
-        this.line = new Line(line, at ? this.car.s - at.s : this.next);
+        const at = old && car ? new Line(line).find(old.point(car.s), car.heading) : null;
+        this.line = new Line(line, at ? car.s - at.s : this.next);
         this.next = this.line.end + 1000;
         if (at) return;
         this.car = null;
         this.why = 'beside the path';
-        if (this.fix && this.now() - this.fix.at < 1000) this._place(this.fix);
+        if (fix) this._place(fix);
     }
     position(v) {
         const now = this.now(), h = obj(v).heading;
@@ -258,6 +300,9 @@ class RoadAhead030 {
         this.fix = { longitude: v.longitude, latitude: v.latitude, heading: h * RAD, at: now };
         if (this.line) this._place(this.fix);
         else this.car = null;
+        // Of a long road: near the end of what is drawn of it, or elsewhere.
+        if (this.car && this.more && this.line.end - this.car.s < MORE) this._draw(this.line);
+        else if (!this.car && this.raw && (this.part || !this.line)) this._draw(null);
     }
     // The place is as old as the position is, however late the line came.
     _place(fix) {
@@ -339,7 +384,8 @@ class RoadAhead030 {
         }, CALL_MS);
     }
     // The points of the links that are keys of into, where there are two or more.
-    _points(reply, into) {
+    // metres: their lengths by key, where known.
+    _points(reply, into, metres) {
         let any = false;
         for (const a of list(obj(reply).linksAttributes)) {
             const key = linkKey(obj(a).linkDescriptor), points = [];
@@ -347,7 +393,7 @@ class RoadAhead030 {
             for (const x of attribute(obj(a).attributeMap, SHAPE_ID))
                 for (const p of list(obj(obj(x).value).coordinateListValue))
                     if (usable(p) && points.length < MOST) points.push({ longitude: p.longitude, latitude: p.latitude });
-            if (points.length < 2) continue;
+            if (points.length < 2 || !plausible(points, metres && metres.get(key) || null)) continue;
             into.set(key, points);
             any = true;
         }
@@ -356,7 +402,7 @@ class RoadAhead030 {
     // Each value of the attribute carries one point of the line, in turn.
     _take(reply, want) {
         const got = new Map(want.filter((l) => !this.shapes.has(l.key)).map((l) => [l.key, null]));
-        const any = this._points(reply, got);
+        const any = this._points(reply, got, new Map(want.map((l) => [l.key, l.metres])));
         got.forEach((points, key) => { if (points) this.shapes.set(key, points); });
         while (this.shapes.size > KEEP) this.shapes.delete(this.shapes.keys().next().value);
         if (any) this._join();

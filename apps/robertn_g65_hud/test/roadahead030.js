@@ -253,5 +253,45 @@ const turned = (l, s, d) => { const t = l.heading(s) - l.heading(s + d); return 
     src.mapRoad(true);
     assert.strictEqual(src.ahead, null, 'stopped');
 
+    // A link of 20 km: only the road round the car is made, wherever it is, and
+    // s goes on meaning the same place along it.
+    {
+        const far = [];
+        for (let i = 0; i <= 200; i++) far.push([60 * Math.sin(i / 3), i * 100]);
+        LINKS.push([90, far], [91, [[0, 0], [0, 100], [0, 9000], [0, 200]]], [92, [[0, 0], [700, 100], [0, 200]]]);
+        const r = rig({ speed: 30 }), all = new Line(far), h = (s) => all.heading(s) / RAD;
+        r.path([90]);
+        r.road.profile();
+        await r.settle();
+        assert.strictEqual(r.road.line, null, 'no position: not known which part');
+        let was = null, lines = 0;
+        for (let s = 9000; s < 11000; s += 30) {
+            r.now += 1000;
+            r.at(all.point(s), h(s));
+            const p = r.road.profile();
+            assert.ok(p, 'followed at ' + s + ': ' + r.logs);
+            assert.ok(p.line.points.length <= 351, p.line.points.length + ' points');
+            assert.ok(p.line.end - p.s > 250 && p.s - p.line.start > 90);
+            if (was && was.line !== p.line) {
+                lines++;
+                for (const d of [-40, 0, 100, 200]) near(Math.hypot(...p.line.point(p.s + d).map((v, i) => v - was.line.point(p.s + d)[i])), 0, 1, 'the same place');
+            }
+            was = p;
+        }
+        assert.ok(lines >= 5 && lines <= 9, lines + ' lines in 2 km');
+        // Found again elsewhere on it, after a while without a position.
+        r.at([0, 0], 0, 2);
+        r.now += 60000;
+        r.at(all.point(15000), h(15000));
+        assert.ok(r.road.profile(), 'elsewhere on the link');
+        // Points no road has, or far more road than the path says: not taken.
+        for (const [id, metres] of [[91, 200], [92, 200]]) {
+            const b = rig();
+            b.handlers.mpp({ mainPathLinks: [1, id].map((n) => ({ linkDescriptor: desc(n), length: (n === 1 ? 60 : metres) * 100, isPositiveDirection: true })) });
+            b.road.profile();
+            await b.settle();
+            assert.deepStrictEqual(b.road.shapes.size, 1, 'link ' + id);
+        }
+    }
     console.log('roadahead030 ok');
 })().catch((e) => { console.error(e); process.exit(1); });

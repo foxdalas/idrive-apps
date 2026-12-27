@@ -160,6 +160,23 @@ for (const [name, l] of [['corner', right], ['roundabout', over]]) for (const s 
     assert.strictEqual(cut(over, round(null)), 135, 'no angle: not known');
     assert.strictEqual(cut(right, round(90)), null, 'the first exit');
     assert.strictEqual(cut(ahead, round(0)), 135, 'no roundabout on the map');
+    // A phone's distance comes in steps while the car goes on: the cut comes
+    // within a second all the same, in its place, and stays there.
+    for (const [every, by] of [[1000, 1], [1000, 10], [2000, 1], [3000, 50]]) for (const v of [5, 10, 16, 20, 25, 30]) {
+        const m = new MapLine(), far = 150, moves = [];
+        let given = null, first = null;
+        for (let now = 0, s = 0; s < far - 5; now += 50, s = v * now / 1000) {
+            const metres = Math.round((far - s) / by) * by;
+            if (now % every === 0 && metres < far) given = metres;
+            m.update({ line: right, s }, v, given === null ? null : turn('LEFT'), given, now);
+            if (first === null && given !== null) first = now;
+            if (first !== null && now >= first + 600 && s > 10) {
+                assert.ok(m.cut.to < far + 15, 'the wrong road still drawn at ' + s + ' m, ' + v + ' m/s, every ' + every);
+                if (moves[moves.length - 1] !== m.cut.to) moves.push(m.cut.to);
+            }
+        }
+        for (const c of moves) near(c, 135, 1 + by / 2, v + ' m/s, every ' + every);
+    }
     // A manoeuvre that says otherwise for a moment changes nothing.
     const m = new MapLine(), p = { line: right, s: 60 };
     for (let now = 0; now < 3000; now += 50) {

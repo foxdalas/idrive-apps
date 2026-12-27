@@ -647,7 +647,10 @@ one of that number within a radian of the angle, unless another fits it better b
 half a radian; without it the one nearest to the angle. The same goes for a crossing the
 phone turns off at, where the likely path goes on another way: the road to that side
 nearest to the phone's distance, within 30 m, or where it rounds to 100 m the only one.
-Past it the path itself takes over, along the same points. Where the map has no points
+Past it the path itself takes over, along the same points.
+The phone goes on to its next step as the car gets there, and the road stays for that;
+a step for the same place (within 20 m), another route or BMW's own is taken at once,
+and with no step for 5 s the road is the map's path again. Where the map has no points
 for the road out, the road ends in the ring at the exit; where the exit is not to be told, or
 the phone says nothing of the ring, the plain lane is drawn. Whether the map gives
 the points of such side roads was not seen on a drive before 0.6.27; the recording says

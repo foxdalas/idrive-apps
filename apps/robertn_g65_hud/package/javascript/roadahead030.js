@@ -69,9 +69,11 @@ const ASK_MS = 700, FAIL_MS = 8000, CALL_MS = 500, BATCH = 4, KEEP = 90, MOST = 
 // sooner or LATE later (it rounds to 100 m), and the exit: its number, which has to
 // be within EXIT_OFF of its angle and no other nearer by EXIT_CLEAR, else the one
 // nearest to the angle, within EXIT_NEAR.
-// Directions are taken over WAY_OUT metres.
+// Directions are taken over WAY_OUT metres. From IN_RING metres before it the way
+// stays when the phone goes on to its next step, unless that is for the SAME_PLACE;
+// a step may be missing for STEP_MS.
 const RING_LEAST = 15, RING_MOST = 400, RING_TURN = 200 * RAD, CLOSED = 3, RING_OPEN = 0.5;
-const EARLY = 45, LATE = 75, EXIT_OFF = 1, EXIT_NEAR = 0.6, EXIT_CLEAR = 0.5, WAY_OUT = 30, IN_RING = 30;
+const EARLY = 45, LATE = 75, EXIT_OFF = 1, EXIT_NEAR = 0.6, EXIT_CLEAR = 0.5, WAY_OUT = 30, IN_RING = 30, SAME_PLACE = 20, STEP_MS = 5000;
 // A turn: the degrees to the right a road may leave a crossing by, for what the
 // phone calls it. Its place is CLOSE by, once it counts in tens of metres.
 const WAYS = { SLIGHT_RIGHT: [12, 75], RIGHT: [35, 145], HARD_RIGHT: [95, 178], SLIGHT_LEFT: [-75, -12], LEFT: [-145, -35], HARD_LEFT: [-178, -95] }, CLOSE = 30;
@@ -344,6 +346,10 @@ class RoadAhead030 {
         if (links.length === was.length && links.every((l, n) => same(l, was[n]))) {
             // The same line; the ways on at its forks may have come or gone.
             links.forEach((l, n) => { was[n].next = l.next; });
+            if (this.exit && this._named() === was) {
+                this.exit = null;
+                this._join();
+            }
             return;
         }
         this.links = links;
@@ -358,6 +364,8 @@ class RoadAhead030 {
         const e = this.exit, all = this.links;
         if (!e || (e.link && all.some((l) => l.key === e.link.key))) return all;
         const i = all.findIndex((l) => same(l, e.after)), on = all[i + 1];
+        // The map names the roads there, and that one no more.
+        if (i >= 0 && e.link && all[i].next.length && !all[i].next.some((l) => l.key === e.link.key)) return all;
         if (i < 0) return on && e.keys.has(on.key) ? [e.after].concat(e.link || []) : all;
         return on && !e.keys.has(on.key) ? all : all.slice(0, i + 1).concat(e.link || []);
     }
@@ -391,34 +399,55 @@ class RoadAhead030 {
     // Which way the phone leads: out of a roundabout, or off at a crossing.
     _ways(turn, metres) {
         if (!this.line || !this.car) return;
-        const t = turn && turn.projected && (turn.kind === 'roundabout' ? Number.isFinite(turn.exitAngle) : turn.kind === 'turn' && WAYS[turn.dir]) ? turn : null, f = this.phone;
-        const id = t ? [t.kind, t.dir, t.exit, t.exitAngle, t.side].join() : null, s = this._along(this.now());
-        if (id !== f.id || metres !== f.metres) this.phone = { id, metres, at: id && Number.isFinite(metres) ? s + metres : null };
-        // The phone goes on to its next turn as the car gets there.
-        const near = (at) => at !== null && at !== undefined && s > at - IN_RING;
-        const key = () => [this.rev, id, this.phone.at, !!this.ring && near(this.ring.s), !!this.exit && near(this.exit.s)].join();
-        if (key() === this.chose) return;
-        const before = this.exit, had = before && before.link && this.shapes.has(before.link.key);
-        this._findRing();
-        const r = this.ring;
-        this.asks = r ? r.exits.map((e) => e.link).filter(Boolean) : [];
-        if (r) {
-            if (r.s === null) r.s = firstNear(this.line, moved(r.start, r.origin, this.origin), s - TRAIL);
-            const by = r.s === null || this.phone.at === null ? null : r.s - this.phone.at;
-            if (t && t.kind === 'roundabout' && by !== null && by > -EARLY && by < LATE) this._go(this._pick(r, t), r.keys, r.s);
-            else if (this.exit && !near(this.exit.s)) this.exit = null;
-            this._tell(r, t && t.kind === 'roundabout' ? t : null);
-        } else if (t && t.kind === 'turn' && !(this.exit && near(this.exit.s))) this._crossing(t, s);
-        else if (this.exit && !near(this.exit.s)) this.exit = null;
-        this.chose = key();
-        const e = this.exit;
-        if (before !== e || (!had && e && e.link && this.shapes.has(e.link.key))) this._join();
+        const now = this.now(), s = this._along(now), f = this.phone, before = this.exit, had = before && before.link && this.shapes.has(before.link.key);
+        if (turn) {
+            // Another route, or BMW's own: what the last one said is void.
+            const route = turn.projected ? turn.routeEpoch || 0 : 'BMW';
+            if (f.route !== route) {
+                this.exit = this.missed = this.chose = null;
+                f.route = route;
+            }
+            f.heard = now;
+        } else if (this.exit) {
+            // A step may be missing for a while.
+            if (now - f.heard <= STEP_MS) return;
+            this.exit = this.chose = null;
+        }
+        const t = turn && turn.projected && (turn.kind === 'roundabout' ? Number.isFinite(turn.exitAngle) : turn.kind === 'turn' && WAYS[turn.dir]) ? turn : null;
+        const id = turn ? [turn.kind, turn.dir, turn.exit, turn.exitAngle, turn.side].join() : null;
+        if (id !== f.id || metres !== f.metres) {
+            f.id = id;
+            f.metres = metres;
+            f.at = id && Number.isFinite(metres) ? s + metres : null;
+        }
+        // The phone goes on to its next step as the car gets there: the way stays.
+        // One for the same place is another word on it.
+        const e = this.exit, near = !!e && e.s !== null && s > e.s - IN_RING, kept = near && (id === e.id || f.at === null || Math.abs(f.at - e.s) >= SAME_PLACE);
+        const key = [this.rev, id, f.at, near, kept].join();
+        if (key !== this.chose || before !== e) {
+            this._findRing();
+            const r = this.ring;
+            this.asks = r ? r.exits.map((x) => x.link).filter(Boolean) : [];
+            if (r && r.s === null) r.s = firstNear(this.line, moved(r.start, r.origin, this.origin), s - TRAIL);
+            // The ring may only now be known to be one.
+            if (!kept || !this.exit) {
+                const by = r && r.s !== null && f.at !== null ? r.s - f.at : null;
+                if (r && t && t.kind === 'roundabout' && by !== null && by > -EARLY && by < LATE) this._go(this._pick(r, t), r.keys, r.s);
+                else if (!r && t && t.kind === 'turn') this._crossing(t, s);
+                else this.exit = null;
+            }
+            if (r) this._tell(r, t && t.kind === 'roundabout' ? t : null);
+            this.chose = key;
+        }
+        const x = this.exit;
+        if (before !== x || (!had && x && x.link && this.shapes.has(x.link.key))) this._join();
     }
     // Off the path's links after `after` onto link; keys: the path's own ways on from there.
     _go(e, keys, s) {
         const was = this.exit;
         if (!e || e.after.key === this.missed) this.exit = null;
-        else if (!was || was.after.key !== e.after.key || (was.link && was.link.key) !== (e.link && e.link.key)) this.exit = { after: e.after, link: e.link, keys, s, off: e.off };
+        else if (!was || was.after.key !== e.after.key || (was.link && was.link.key) !== (e.link && e.link.key)) this.exit = { after: e.after, link: e.link, keys, s, off: e.off, id: this.phone.id };
+        else was.id = this.phone.id;
     }
     // The crossing the phone turns off at, where the path goes on another way: the
     // nearest to its place with a road to that side. Far off the phone rounds to

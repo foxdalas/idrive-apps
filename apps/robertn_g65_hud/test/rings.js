@@ -169,6 +169,33 @@ async function run(o) {
         assert.deepStrictEqual([end(p), p.exit, r.road.exit], [[60, 200], false, null], 'the path goes there itself');
         assert.ok(p.line.origin === line.origin && [150, 180, 195, 205, 230].every((s) => apart(p.line.point(s), line.point(s)) < 1), 'the same road, drawn on');
     }
+    // 23 m before it, led right: what may change there, and what the road does.
+    const step = (dir, epoch, more) => Object.assign(off(dir), { routeEpoch: epoch }, more), RIGHT = [60, 200], LEFT = [-60, 215], ON = [0, 500];
+    for (const [what, turn, metres, ms, to] of [
+        ['another route', step('LEFT', 2), 23, 200, LEFT], ['another route, straight on', step('STRAIGHT_ON', 2), 23, 200, ON],
+        ['another route, its turn far away', step('LEFT', 2), 700, 200, ON], ["BMW's own route", step('LEFT', 1, { projected: false }), 23, 200, ON],
+        ['the step corrected', step('LEFT', 1), 23, 200, LEFT], ['corrected, straight on', step('STRAIGHT_ON', 1), 23, 200, ON],
+        ['the next step', step('LEFT', 1), 700, 5000, RIGHT], ['the next step is close', step('LEFT', 1), 60, 5000, RIGHT],
+        ['the next step without a distance', step('LEFT', 1), null, 5000, RIGHT], ['the arrival', { kind: 'destination', projected: true, routeEpoch: 1 }, 90, 5000, RIGHT],
+        ['no step for a while', null, null, 4000, RIGHT], ['no step any more', null, null, 6000, ON]]) {
+        const r = street(0);
+        r.path([1, 2, 6]);
+        await r.stay([0, 140], 0, 3000, step('RIGHT', 1), 60);
+        let p = await r.stay([0, 177], 0, 1000, step('RIGHT', 1), 23);
+        assert.deepStrictEqual([end(p), p.exit], [RIGHT, true], 'before: ' + what);
+        p = await r.stay([0, 177], 0, ms, turn, metres);
+        assert.deepStrictEqual([end(p), p.exit], [to, to !== ON], what);
+    }
+    for (const [what, next, to] of // Then the next one on the right.
+    [['named no more', [2, 4], [60, 225]], ['nothing named', [], RIGHT]]) {
+        const r = street(0), had = NEXT[1];
+        r.path([1, 2, 6]);
+        await r.stay([0, 177], 0, 3000, step('RIGHT', 1), 23);
+        NEXT[1] = next;
+        r.path([1, 2, 6]);
+        NEXT[1] = had;
+        assert.deepStrictEqual(end(await r.stay([0, 177], 0, 1000, step('RIGHT', 1), 23)), to, 'the road is ' + what);
+    }
     {
         // Not taken: the path's own again, and not led off there once more.
         const r = street(0), t = off('RIGHT');

@@ -5390,7 +5390,18 @@ struct OverRig {
         m.add(hud);
         calls.clear();
     }
-    void run(int ms) { for (int d = 0; d < ms; d += 10) m.tick(now += 10); }
+    // A timer that has passed asks for no more ticks: 1 ms ahead at ten
+    // ticks running would be a busy loop.
+    int soon = 0;
+    void run(int ms)
+    {
+        for (int d = 0; d < ms; d += 10) {
+            m.tick(now += 10);
+            soon = m.wake_in_ms(now) == 1 ? soon + 1 : 0;
+            if (soon == 10)
+                ok("hud over: no busy loop", false);
+        }
+    }
     TargetState state() const { return m.status(0).state; }
     void owner(uint64_t id, bool over) { m.hud_instruction(0, id, true, over); }
     // 23 Dec, 14:48:36: BMW guidance in 300 and its HUD navigation in 302.
@@ -6315,6 +6326,20 @@ static void hud_over_switch_off()
 // Whatever stands in 321 or 322, a warning included: ours goes over it.
 static void hud_over_any_content()
 {
+    // Refused, and the rows gone before it is asked for again.
+    for (bool listed : {false, true}) {
+        OverRig r;
+        r.m.want(0, true, false, false, true);
+        r.owner(47, true);
+        r.window(1);
+        r.run(1600);
+        ok("hud over refused, then gone: asked", r.m.requested(0));
+        r.run(2500);
+        ok("hud over refused, then gone: refused", !r.m.requested(0));
+        r.run(1200);
+        r.m.on_slots({listed ? SlotInfo{0x321, 1} : SlotInfo{0x321, 0}, {0x322, 1}, {0x323, 1}}, r.now);
+        r.run(5000);
+    }
     const uint64_t ids[] = {kGuideWarning, 0x01000312, 0x01000311, 0x01000310, 0x01000601, 0x01000021, 0x12000321};
     for (int k = 1; k <= 2; ++k)
         for (uint64_t id : ids)

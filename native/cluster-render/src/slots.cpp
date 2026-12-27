@@ -3818,7 +3818,7 @@ int64_t SlotManager::wake_in_ms(int64_t now_ms) const
                 at(t.hud_again_ms);
             for (const auto &ep : t.hud_ep)
                 if (ep.state == Target::HudEpisode::State::Refused)
-                    at(std::max(ep.again_ms, now_ms + 1));
+                    at(ep.again_ms);
             if (t.status.retry_ms >= 0)
                 at(std::max(t.status.retry_ms, t.last_request_ms + gap((int)i)));
             else

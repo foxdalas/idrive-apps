@@ -231,8 +231,32 @@ const turn = (dir, kind, o) => Object.assign({ dir, kind: kind || 'turn', projec
     drive((step) => {
         assert.strictEqual(step((i) => ({ line: west, s: 5080 + i / 10 }), turn('RIGHT'), 60, 40), false);
     });
-    // No line for long: not known, so as without a map.
-    drive((step) => { assert.strictEqual(step(() => null, turn('LEFT'), 5, 110), true); });
+    // No line for long: not known, so as without a map, but not for the one
+    // the path misses as long as no other is named.
+    drive((step) => {
+        assert.strictEqual(step(() => null, turn('LEFT'), 5, 200), false);
+        assert.strictEqual(step(() => null, null, null, 200), false);
+        assert.strictEqual(step(() => null, turn('RIGHT'), 400, 90), false);
+        assert.strictEqual(step(() => null, turn('RIGHT'), 400, 20), true);
+    });
+    // Its distance or the step itself missing changes nothing, however long,
+    // standing or not; nor does what comes back.
+    for (const left of [100, 25]) for (const [t, m] of [[turn('LEFT'), null], [turn('LEFT'), NaN], [null, null]]) for (const v of [0, 0.1]) {
+        const q = new OnRoute();
+        for (let now = 0, s = 150 - left; now < 9000; now += 50, s += v)
+            assert.strictEqual(q.update({ line: ahead, s }, now >= 1000 && now < 6000 ? t : turn('LEFT'), now >= 1000 && now < 6000 ? m : 150 - s, now), false, left + ' m, ' + m + ' at ' + now);
+    }
+    // The first evidence after none, and a route that is another's: BMW's own at
+    // once, a phone's by its own manoeuvre.
+    {
+        const q = new OnRoute(), at = { line: ahead, s: 125 }, own = (o) => turn('LEFT', 'turn', o);
+        for (let now = 0; now < 2000; now += 50) assert.strictEqual(q.update(at, null, null, now), true, 'nothing known');
+        for (let now = 2000; now < 3000; now += 50) q.update(at, own({ routeEpoch: 1 }), 25, now);
+        assert.strictEqual(q.on, false);
+        assert.strictEqual(q.update(at, own({ projected: false, routeEpoch: 2 }), 25, 3000), true, 'BMW\'s');
+        assert.strictEqual(q.update(at, own({ routeEpoch: 3 }), 25, 3050), false, 'the phone\'s again');
+        assert.strictEqual(q.update(at, turn('STRAIGHT_ON', 'turn', { routeEpoch: 4 }), 25, 3100), true, 'another route of the phone\'s');
+    }
 }
 
 // 5. In the scene: one frame's points for every part on the road, the ones
@@ -297,6 +321,7 @@ const turn = (dir, kind, o) => Object.assign({ dir, kind: kind || 'turn', projec
     assert.strictEqual(go({ routing: true }, 2000), 'STATIC,TRANSIENT,DYNAMIC ribbon'.slice(7), 'guided');
     assert.strictEqual(go({ routing: true, turn: turn('RIGHT'), metres: 300 }, 1000), 'DYNAMIC ribbon', 'a turn far off');
     assert.strictEqual(go({ routing: true, turn: turn('RIGHT'), metres: 90 }, 2500), 'DYNAMIC,TRANSIENT,STATIC', 'the route turns off, the map goes on');
+    for (const o of [{ turn: turn('RIGHT') }, {}]) assert.strictEqual(go(Object.assign({ routing: true }, o), 3000), 'STATIC', 'a step or distance missing');
     assert.strictEqual(go({ routing: true, turn: turn('STRAIGHT_ON'), metres: 90 }, 2500), 'STATIC,TRANSIENT,DYNAMIC ribbon');
     assert.strictEqual(go({}, 2000), 'TRANSIENT,STATIC', 'the route is over');
     assert.strictEqual(go({ street: kind(17) }, 2000), 'TRANSIENT,DYNAMIC lanes', 'a motorway without a route');

@@ -602,7 +602,8 @@ within 150 m of that it is compared with the map's likely path: the side it
 turns to, or at a roundabout the angle of the exit. Where they differ, or the
 phone does not say which way, the plain lane is drawn until the map's path is
 the way the car took, or the car has gone on along it (`3D scene: the map's
-likely path leaves the route in … m`). Without a route from BMW the map mostly
+likely path leaves the route in … m`). A step or distance that is missing
+meanwhile changes nothing; another route starts anew. Without a route from BMW the map mostly
 expects the car to go straight on, so this can happen at many turns. With no
 place on the map there is nothing to compare, and the road stays.
 

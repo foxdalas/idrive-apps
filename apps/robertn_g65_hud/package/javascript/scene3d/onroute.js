@@ -21,7 +21,9 @@ const LOOK = 150, BEFORE = 15, PAST = 35, GENTLE = 70, TURN_OFF = 0.26, OUT = 15
 // Another answer has to stay the same for SETTLE_MS. Once off the route, the
 // path is on it again when it goes another way than the wrong one, or the car
 // has gone that way; NEAR metres before the manoeuvre the next one no longer
-// says anything about it. With no line for LOST_MS nothing is known.
+// says anything about it. A step or a distance that is missing says nothing either
+// way. With no line for LOST_MS nothing is known, but for a manoeuvre the path was
+// seen to miss as long as no other one is named. Another route starts anew.
 const SETTLE_MS = 500, NEAR = 40, LOST_MS = 5000, SAME = 5, AGAIN = 30;
 
 const turnBy = (a, b) => { const d = b - a; return d - 2 * Math.PI * Math.round(d / (2 * Math.PI)); };
@@ -62,6 +64,7 @@ class OnRoute {
     constructor() { this.reset(); }
     // On the route until something says otherwise, which counts at once.
     reset() {
+        this.route = null;                          // whose the manoeuvres are
         this.on = true;
         this.first = true;
         this.id = this.metres = this.at = null;     // the manoeuvre, its metres as last given and its place by them
@@ -78,23 +81,28 @@ class OnRoute {
         return this.asked.is;
     }
     // p: roadahead030.js profile(), or null; metres: to the manoeuvre, as the
-    // phone gives it, in steps.
+    // phone gives it, in steps. Either and the turn may be missing for a while.
     update(p, turn, metres, now) {
+        if (turn) {
+            const route = turn.projected ? turn.routeEpoch || 0 : 'BMW';
+            if (this.route !== null && route !== this.route) this.reset();
+            this.route = route;
+            if (!turn.projected) return this.on;
+        }
+        const given = !!turn && Number.isFinite(metres), id = turn ? [turn.kind, turn.dir, turn.exitAngle].join() : null;
+        const next = given && (id !== this.id || metres > this.metres + AGAIN);
         if (!p) {
-            if (this.seen === null || now - this.seen > LOST_MS) this.reset();
+            if (this.wrong && !next) this.seen = now;
+            else if (this.seen === null || now - this.seen > LOST_MS) this.reset();
             return this.on;
         }
         this.seen = now;
-        const id = turn && turn.projected ? [turn.kind, turn.dir, turn.exitAngle].join() : null;
-        const next = id !== this.id || metres > this.metres + AGAIN;
         // Its place is worked out when a new distance comes, and kept: also
         // where the line starts anew and its metres mean another place.
-        if (next || metres !== this.metres) this.at = p.s + metres;
-        else if (this.s !== null && Math.abs(p.s - this.s) > AGAIN) this.at += p.s - this.s;
-        if (next) this.since = null;
-        this.id = id;
-        this.metres = metres;
+        if (this.s !== null && Math.abs(p.s - this.s) > AGAIN) this.at += p.s - this.s;
         this.s = p.s;
+        if (next || (given && metres !== this.metres)) this.at = p.s + metres;
+        if (next) this.since = null;
         const w = this.wrong;
         if (w) {
             const f = p.line.find(w.place);
@@ -102,14 +110,22 @@ class OnRoute {
             // what is to be said of the next manoeuvre counts at once.
             if (!f || f.off > SAME || f.s < p.s) this._set(null);
             // Passed, or as good as: what comes after says nothing about it.
-            else if (w.passed || (next && p.s > f.s - w.past - NEAR)) { w.passed = true; return false; }
+            else if (next && p.s > f.s - w.past - NEAR) w.passed = true;
         }
-        const known = id !== null && Number.isFinite(metres) && this.at - p.s < LOOK, is = known ? this._takes(p.line, turn) : true;
+        if (!given) {
+            this.since = null;
+            this.first = false;
+            return this.on;
+        }
+        this.id = id;
+        this.metres = metres;
+        if (this.wrong && this.wrong.passed) return this.on;
+        const is = this.at - p.s < LOOK ? this._takes(p.line, turn) : true;
         if (is === null || is === this.on) this.since = null;
         else {
             if (this.since === null) this.since = now;
             if (this.first || now - this.since >= SETTLE_MS) {
-                const by = Math.min(past(turn || {}), GENTLE);
+                const by = Math.min(past(turn), GENTLE);
                 this._set(is ? null : { place: p.line.point(this.at + by), past: by, passed: false });
             }
         }

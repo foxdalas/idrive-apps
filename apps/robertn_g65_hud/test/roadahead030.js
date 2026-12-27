@@ -253,6 +253,29 @@ const turned = (l, s, d) => { const t = l.heading(s) - l.heading(s + d); return 
     src.mapRoad(true);
     assert.strictEqual(src.ahead, null, 'stopped');
 
+    // The path names the link the car is on the other way round: no U-turn is
+    // made of the two, and nothing drawn until the car goes that way.
+    for (const x of [-60, -100, -150, -170, -190, -210]) {
+        const r = rig({ speed: 0 }), way = (ids, positive) => r.handlers.mpp({ mainPathLinks: ids.map((id) => ({ linkDescriptor: desc(id), length: long(LINKS.find((l) => l[0] === id)[1]) * 100, isPositiveDirection: positive })) });
+        const east = road[road.length - 1][1], p = [x, east];
+        way([1, 2, 3], true);
+        r.road.profile();
+        await r.settle();
+        r.at(p, 270);
+        assert.strictEqual(!!r.road.profile(), x > -190, 'going west at ' + x);
+        for (const back of [[3], [3, 2, 1]]) {
+            way(back, false);
+            r.at(p, 270);
+            assert.strictEqual(r.road.profile(), null, 'still going west at ' + x);
+            r.now += 1300;
+            r.at(p, 270);
+            assert.strictEqual(r.road.profile(), null, 'and later');
+        }
+        r.at(p, 90);
+        const q = r.road.profile();
+        if (q) near(turned(q.line, q.s, x < -90 ? 30 : 5), 0, 1, 'straight back east from ' + x);
+        else assert.ok(x > -100, 'turned round at ' + x + ': ' + r.logs);
+    }
     // A link of 20 km: only the road round the car is made, wherever it is, and
     // s goes on meaning the same place along it.
     {

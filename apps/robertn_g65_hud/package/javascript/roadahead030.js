@@ -43,6 +43,8 @@ const GAP = 5000, LONGER = 1.5, SPARE = 50;
 const SLACK = 8;
 // Which way a road leaves a fork is taken over this much of it.
 const WAY = 14;
+// Turned by more than this from one link to the next, a road goes back.
+const BACK = 150 * RAD;
 // Beside its line for this long, the car is on another road.
 const BESIDE_MS = 1200;
 // A position older than this is no longer moved on by the speed. A new one
@@ -85,11 +87,15 @@ function join(links) {
     return out;
 }
 // The points of a new line after what the old one had before it: the road just
-// driven, TRAIL metres of it. The path only names what is ahead.
+// driven, TRAIL metres of it. The path only names what is ahead. Not where the
+// new line goes back the way the old one came: that is the road the other way
+// round, and the two together would be a U-turn nobody has driven.
 function trail(old, points) {
     if (!old || old.length < 2) return points;
     const l = new Line(old), at = l.find(points[0]);
     if (!at || at.off > JOIN || at.s < 1) return points;
+    const n = new Line(points), way = (x, a, b) => { const p = x.point(a), q = x.point(b); return Math.atan2(q[0] - p[0], q[1] - p[1]); };
+    if (Math.abs(turnBy(way(l, Math.max(0, at.s - WAY), at.s), way(n, 0, Math.min(WAY, n.length)))) > BACK) return points;
     const out = [];
     for (let i = 0; i < old.length && l.at[i] < at.s - 0.5; i++) if (l.at[i] > at.s - TRAIL) out.push(old[i]);
     return out.concat(points);

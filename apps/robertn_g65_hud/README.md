@@ -579,6 +579,33 @@ once per run as `3D scene 030 gap: …`:
   estimated bend speed: 200 x (speed - estimate) / estimate, 0 to 100, in
   steps of 5. The G65 gets it from its navigation.
 
+### Which road is drawn
+
+As on the G65 (`scene3d/scenetype.js`, `scene3d/onroute.js`):
+
+- **On a route**, while the way the car's map expects is the route's: the road
+  with its bends, its lanes and the route's ribbon.
+- **On a motorway or city motorway**, with a route or without: the road and its
+  lanes. The ribbon only while the first line holds. On an entry or exit it
+  stays as it was before. The type of the road comes from
+  RoadOutputAssistedDrivingView or, that being silent on the car so far, from
+  `CurrentLinkInfo` (`road from the map: street type 18`). That names only the
+  road the car is on, so the G65's look ahead (from 300 m before the motorway to
+  150 m before its end) is missing with it.
+- **Else** one plain straight lane, 3.5 m wide, with solid lines and no ribbon;
+  the car ahead and the assistants' cues stay.
+
+One goes over into the other through the G65's 700 ms out and 700 ms in.
+
+BMW's own route is the map's. A phone tells no more than its next manoeuvre, so
+within 150 m of that it is compared with the map's likely path: the side it
+turns to, or at a roundabout the angle of the exit. Where they differ, or the
+phone does not say which way, the plain lane is drawn until the map's path is
+the way the car took, or the car has gone on along it (`3D scene: the map's
+likely path leaves the route in … m`). Without a route from BMW the map mostly
+expects the car to go straight on, so this can happen at many turns. With no
+place on the map there is nothing to compare, and the road stays.
+
 ### The bend of the road
 
 The road bends as on the G65. **Bend the road** (on by default, on the
@@ -599,19 +626,20 @@ the road follows the camera, as below.
 
 The road then runs along the map's points (`scene3d/mapline.js`), so a 90°
 corner and the way round a roundabout have their shape, and the road just
-driven turns away behind the car. As on the G65, nothing is drawn for the
+driven turns away behind the car. It is seen from where and which way the G65
+looks at its own: 3 m and 0.7 s of the car's way ahead of its place, along the
+chord from as many metres behind that to as many ahead as the car goes in a
+second (10 to 30). So the road turns well before the car is in the corner, by
+49° at 10 m and 30 km/h. As on the G65, nothing is drawn for the
 junction itself, and the other roads at it are missing. Corners are rounded
-over 10 m each way. The renderer gets 54 points, 4 m apart, from 40 m behind
-the car, again every 24 m, and one animated value: the car's metre on them.
+over 10 m each way: the G65 runs a curve through its map's points, but through
+a corner that is one point, as here, that swings out by 1.5 m first. The renderer
+gets 54 points, 4 m apart, from 40 m behind that place, again every 24 m, and one
+animated value: the place on them and the way the car looks.
 The car goes along the line at its own speed, and the place the map gives
 changes that by 30 % at most, so an uneven position does not shake the road.
 A line that goes on differently ahead turns into place over 600 ms; one that
 differs at the car, or none, goes over to the camera's bend in the same time.
-
-The map's likely path need not be a phone's route. Within 150 m of a phone's
-manoeuvre the two are compared: the side it turns to, or at a roundabout the
-angle of the exit. Where they differ, or the phone gives no angle, the road is
-drawn straight on from 15 m before the manoeuvre.
 
 Of a long link only the points from 100 m behind the car to 600 m ahead are
 made into a line. A shape with points over 5 km apart, or half as long again
@@ -705,8 +733,8 @@ In the drive of 27 Dec 2026 the camera saw 35 to 50 m in town, where the
 road's bends had radii down to 20 m.) A clothoid is weighed down below 30 m
 of valid length (nothing below 15 m). A section turns by at most 0.07 1/m,
 all of them together by one radian. They are low-passed (350 ms) and
-slew-limited (0.02 1/m a second). The lane's heading (±8°, with the map too)
-turns the road about the ego. A shape
+slew-limited (0.02 1/m a second). The lane's heading (±8°)
+turns the road about the ego, but not along the map. A shape
 older than 400 ms is not followed: the bend holds for 1 s, then eases back
 to straight; a road that comes back after a withdrawal starts straight. The
 renderer does the bending: the vertex shaders take the road frame as arc
@@ -805,7 +833,7 @@ SAND DriverAssistanceLateral (`g65scene/data-map.md` §2, §4.2):
 | same, `displayHooSymbol` | keepLaneStyle: ACTIVE → HOO, READY → HOO_AVAILABLE | hands-off walls |
 | same, `displayLaneMarkings` | KeepLaneState: STANDARD → ACTIVE, REDUCED → STANDBY, EMPHASIZED → WARNING | LSA lines |
 | same, `displaySteeringWheel` | takeoverRequestState (wheel in warning colour, or a lateral warning) | the road view withdraws (BMW's warning stays) |
-| RoadOutputAssistedDrivingView `roadSegmentUpdate` `roadType` | street type along the MPP | lane layer: motorway, entry ≤ 100 m, exit within 150 m hides (G65 rule) |
+| RoadOutputAssistedDrivingView `roadSegmentUpdate` `roadType` | street type along the MPP | lane layer: motorway, entry ≤ 100 m, exit within 150 m hides (G65 rule); CurrentLinkInfo stands in ("Which road is drawn") |
 
 Every value fails closed: an unknown enum, an invalid qualifier or
 timestamp, a provider that goes away, a duplicate (same source time, or

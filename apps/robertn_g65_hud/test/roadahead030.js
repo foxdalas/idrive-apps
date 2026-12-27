@@ -71,6 +71,11 @@ const turned = (l, s, d) => { const t = l.heading(s) - l.heading(s + d); return 
     let most = 0;
     for (let s = 60; s < 140; s++) most = Math.max(most, Math.abs(turned(corner, s, 1)));
     assert.ok(most * RAD < 1 / 5.5 && most * RAD > 1 / 12, 'a corner is a bend of ' + (1 / (most * RAD)).toFixed(1) + ' m');
+    // However long the straight before it, the road does not swing out first.
+    for (const long of [20, 31, 100, 600]) {
+        const l = new Line(rounded([[0, -long], [0, 0], [long, 0]]));
+        assert.ok(l.points.every((p) => p[0] > -1e-9 && p[1] < 1e-9), 'swings out on ' + long + ' m');
+    }
     // s means a place: from any base, found again, straight on past the ends.
     const moved = new Line(corner.points, 500), f0 = moved.find([1, 40], 0);
     near(f0.s, 540, 0.01); near(f0.off, 1, 0.01);
@@ -135,7 +140,21 @@ const turned = (l, s, d) => { const t = l.heading(s) - l.heading(s + d); return 
         r.resets.MapData();
         assert.strictEqual(r.road.profile(), null);
         r.road.close();
-        assert.strictEqual(r.closed, 2);
+        assert.strictEqual(r.closed, 3);
+    }
+    // The kind of road the car is on, by name or number, as drivingview030.js
+    // counts them; not said, not valid or gone: not known.
+    {
+        const k = rig(), is = (v) => { k.handlers.currentLinkInfo(v); const s = k.road.street(); return s && s.current; };
+        assert.strictEqual(k.road.street(), null);
+        assert.deepStrictEqual(['MOTORWAY', 18, 'CITY_MOTORWAY', 'MOTORWAY_ENTRY', 'MOTORWAY_EXIT'].map((t) => is({ valid: true, adasStreetType: t })), [17, 17, 8, 18, 19]);
+        for (const v of [null, {}, { valid: false, adasStreetType: 18 }, { valid: true, adasStreetType: 'UNKNOWN' }, { valid: true, adasStreetType: 'NEW_KIND' }]) {
+            is({ valid: true, adasStreetType: 18 });
+            assert.strictEqual(is(v), null, JSON.stringify(v));
+        }
+        is({ valid: true, adasStreetType: 18 });
+        k.resets.CurrentLinkInfo();
+        assert.strictEqual(k.road.street(), null, 'gone');
     }
     // A provider that fails is asked seldom.
     const f = rig({ fail: true });
@@ -249,7 +268,8 @@ const turned = (l, s, d) => { const t = l.heading(s) - l.heading(s + d); return 
     src.mapRoad(true);
     assert.ok(src.ahead);
     src.stop();
-    assert.deepStrictEqual([src.ahead, shutdowns], [null, 2]);
+    assert.deepStrictEqual([src.ahead, shutdowns], [null, 3]);
+    assert.strictEqual(src.streetType(), null);
     src.mapRoad(true);
     assert.strictEqual(src.ahead, null, 'stopped');
 

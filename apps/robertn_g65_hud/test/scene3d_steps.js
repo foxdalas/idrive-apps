@@ -10,7 +10,7 @@ const preview = require('../tools/preview3d');
 const road = { width: 3.6, offset: 0.1, sign: 1, sides: [{ id: 8, center: 3.6, width: 3.6 }], acc: true, gap: 2,
     assist: 'active', assistGap: 2, left: 1, right: 1, change: 0, phase: 1, alpha: 1,
     cars: [{ id: 3, kind: 'large', lane: 7, x: 30, lateral: 0, width: 2.4, following: true, alpha: 1 }] };
-const base = { active: true, on: true, road, stamp: 1, assist: null, turn: null, metres: null, routing: false, final: null,
+const base = { active: true, on: true, road, stamp: 1, assist: null, turn: null, metres: null, routing: true, final: null,
     projected: false, warning: null, speed: 47, geometry: null, bendRoad: false };
 const off = Object.assign({}, base, { active: false, on: false, road: null, stamp: null });
 function rig(steps) {

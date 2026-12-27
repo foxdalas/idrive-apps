@@ -208,7 +208,7 @@ for (const [slope, zero, steer] of [[0.005, 32768, 1], [-0.005, 32768, -1], [0.0
     const c = preview.recorder(() => now), d = new Drive3D(c, { info() {}, warn() {} });
     d.ready();
     const frame = (turning) => { now += 50; const n = c.ops.length; d.frame({ active: true, on: false, icon: true, road: null, stamp: null, turn: null,
-        metres: null, routing: false, projected: false, final: null, warning: null, turning }, now);
+        metres: null, routing: true, projected: false, final: null, warning: null, turning }, now);
     return c.ops.slice(n).filter((e) => e.o && e.o.name === 'u_icon0'); };
     frame(null); frame(null);
     const sent = frame({ yawRate: 10, steering: 0 });

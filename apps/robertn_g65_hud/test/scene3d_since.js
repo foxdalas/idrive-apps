@@ -17,7 +17,7 @@ function drive(caps) {
     const d = new Drive3D(c, { info() {}, warn(m) { throw new Error(m); } });
     d.ready();
     for (let i = 0; i < 60; ++i, now += 50)
-        d.frame({ active: true, on: true, road, stamp: i, turn: null, metres: null, routing: false, projected: false, final: null, warning: null, speed: 10 + i / 20,
+        d.frame({ active: true, on: true, road, stamp: i, turn: null, metres: null, routing: true, projected: false, final: null, warning: null, speed: 10 + i / 20,
             lines: { at: now, left: { type: 'DASHED', y: 1.75, length: 50 }, right: { type: 'SOLID', y: -1.75, length: 50 }, nextLeft: null, nextRight: null } }, now);
     return { c, d };
 }

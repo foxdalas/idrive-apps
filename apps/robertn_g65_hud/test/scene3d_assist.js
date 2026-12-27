@@ -66,7 +66,7 @@ const c = preview.recorder(() => now);
 const notes = [];
 const d = new Drive3D(c, { info: (m) => notes.push(m), warn: (m) => notes.push(m) });
 d.ready();
-const base = { active: true, on: true, road, turn: null, metres: null, routing: false, projected: false, final: null, warning: null };
+const base = { active: true, on: true, road, turn: null, metres: null, routing: true, projected: false, final: null, warning: null };
 const frame = (assist) => { now += 50; d.frame(Object.assign({}, base, { stamp: ++stamp, assist }), now); };
 const sc = () => d.scene;
 const ops = (from) => c.ops.slice(from).filter((e) => e.o).map((e) => e.o);
@@ -144,7 +144,7 @@ frame({ markings: { left: 'INACTIVE', right: 'INACTIVE' } });
 assert(/:0$/.test(last(at, L().lsa.ref, 'u_Opacity', 2).keys), 'right line fades out');
 frame({});
 
-// The lane layer on a motorway, only with lanes beside the ego lane.
+// The lane layer on a motorway, whatever lanes there are beside the ego lane.
 frame({ street: { current: 17, next: null, distance: null } });
 assert(d.laneLayer, 'motorway: lane layer');
 for (let k = 0; k < 20; ++k) frame({ street: { current: 17, next: null, distance: null } });
@@ -156,7 +156,7 @@ frame({ street: { current: 17, next: null, distance: null } });
 now += 50;
 d.frame(Object.assign({}, base, { road: Object.assign({}, road, { sign: 0, sides: [] }), stamp: ++stamp,
     assist: { street: { current: 17, next: null, distance: null } } }), now);
-assert(!d.laneLayer, 'no side lanes: none');
+assert(d.laneLayer, 'one lane: the layer all the same');
 for (let k = 0; k < 20; ++k) frame({});
 assert(!d.laneLayer && d.lastOut.colorize[2] === 0, 'unknown street: none');
 

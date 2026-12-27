@@ -461,7 +461,7 @@ class Projection {
                 this.load = this.load ? null : new Load030(() => Nav.mono(), () => this.client.sentBytes, null, () => tally);
             // The lane clothoid the 3D road bends by: only while the scene can draw it.
             this.sources.roadShape(this._contextWanted('roadView') && !this.drive3d.off);
-            this.sources.mapRoad(this._contextWanted('roadView') && !!this.setting('roadBend') && !this.drive3d.off);
+            this.sources.mapRoad(this._contextWanted('roadView') && !this.drive3d.off);
             // The red light ahead, for the scene's stop line.
             this.sources.trafficLights(this._contextWanted('roadView') && !this.drive3d.off);
             // The icon's tilt: the car's yaw rate and steering angle.
@@ -606,6 +606,8 @@ class Projection {
         const road = on ? this._roadNow() : null;
         const t = p.state === 'turn' && !p.calculating ? p.turn : null;
         const metres = t ? Nav.metres(t) : null;
+        // A route whose turn is not shown yet is guided all the same.
+        const guided = !p.calculating && this.setting('navDirections') !== 'off' && !!(this.directions && this.directions.routing());
         this.drive3d.frame({ active: !QUIET.has(p.state), on: on || generic, generic, road,
             // The G65's ego icon is there with or without a road. Alone it
             // never takes the HUD while there is no turn to show (BMW's or
@@ -614,9 +616,9 @@ class Projection {
             icon: !!(this.setting('roadView') || this.setting('positionMarker')) &&
                 (p.state !== 'no-turn' || !!this.held && this.drive3d.built),
             cut: traffic.status === 'warning' || warned(this.sources), stamp: on ? traffic.stamp : null, turn: t, metres,
-            assist: on ? this.sources.view030.view(now) : null, geometry: on ? this.sources.shape() : null, ahead: on ? this.sources.aheadRoad() : null,
+            assist: on ? this.sources.view030.view(now) : null, geometry: on ? this.sources.shape() : null, ahead: on ? this.sources.aheadRoad() : null, street: on ? this.sources.streetType() : null,
             lines: on ? this.sources.lines() : null, speed: on ? traffic.speed() : null, stop: on || generic ? this.sources.lights.stop() : null, bendRoad: !!this.setting('roadBend'),
-            light: !!this.setting('lightDrawing'), turning: this.sources.turning.view(now), routing: !!t, projected: !!(t && t.projected),
+            light: !!this.setting('lightDrawing'), turning: this.sources.turning.view(now), routing: !!t || guided, projected: !!(t && t.projected),
             final: t && t.kind === 'destination' && t.flag !== false ? metres : null,
             warning: this.bendWarning === undefined ? null : this.bendWarning }, now);
     }

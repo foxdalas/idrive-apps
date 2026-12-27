@@ -16,7 +16,7 @@ const { context, host, until, wait } = F;
 
 const road = (offset) => ({ width: 3.6, offset, sign: 1, sides: [], cars: [], acc: false, gap: 0, alpha: 1 });
 const base = { active: true, on: true, icon: true, road: road(0), stamp: 1, turn: null, metres: null, assist: null,
-    routing: false, projected: false, final: null, warning: null };
+    routing: true, projected: false, final: null, warning: null };
 function rig() {
     const c = preview.recorder(() => 0), events = [], answers = [];
     Object.assign(c, { keep: true, lease: 500, sceneRefresh: (epoch, discard) => { answers.push([epoch, discard]); return true; } });

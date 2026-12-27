@@ -114,7 +114,7 @@ function scene(ms) {
         const end = Date.now() + 600;
         while (Date.now() < end) {
             await wait(20);
-            assert(h.drive3d.shown && h.drive3d.type === 'DYNAMIC', '3D road kept');
+            assert(h.drive3d.shown && h.drive3d.type === 'STATIC', '3D road kept');
             assert(h.programme.road && h.programme.road.alpha > .5, 'no fade-out on a short gap');
         }
         play();

@@ -7,73 +7,55 @@
 // the lane lines and the route ribbon turn a corner or go round a roundabout
 // together, and the road just driven turns away behind.
 //
-// Sent: POINTS points, STEP metres apart, from BACK metres behind the car; a
+// Where the car stands on it and which way it looks is the G65's (scene-spec
+// Part C 2 B): LOOK metres and LOOK_S seconds of its way ahead of its place, and
+// along the chord from as many metres behind that to as many ahead as it goes in
+// a second, TURN_MIN to TURN_MAX. So the road turns before the car is in the
+// bend, and evenly.
+//
+// Sent: POINTS points, STEP metres apart, from BACK metres behind that place; a
 // new window every MOVE metres or with a new line. And one value, played by the
-// renderer (u_along): the car's metres from the window's first point, the metre
-// from which the road is drawn straight on, and the line's share, 0 to 1,
-// against the camera's bend (bend.js).
+// renderer (u_along): the place's metres from the window's first point, the metre
+// from which the road is drawn straight on, the line's share, 0 to 1, against the
+// camera's bend (bend.js), and the way the car looks, radians from the points' x
+// to their y.
 //
 // No step is a jump:
 //  - the car goes at its speed; the place the map gives pulls it over by up to
-//    PULL of that speed, never back;
+//    PULL of that speed;
 //  - a longer line is the same up to the old one's end; the road past it turns
 //    into place over MORPH_MS. A line that parts from the old one ahead: first
 //    straight on from there, then the new one;
 //  - none, or another one right at the car: over to the camera's bend.
+// A scene that begins with a line has it at once.
+const { ease } = require('./anim');
 const POINTS = 54, STEP = 4, BACK = 40, MOVE = 24;
 const MORPH_MS = 600, SEND_MS = 200, HOLD_MS = 1000, PULL = 0.3, SNAP = 12;
+const LOOK = 3, LOOK_S = 0.7, TURN_MIN = 10, TURN_MAX = 30;
+// A key every KEY_MS, left out where the ones beside it say as much to within
+// these: metres, metres, share, radians.
+const KEY_MS = 100, FINE = [0.02, 0.5, 0.002, 0.001];
 // Two lines are the same where they are no further apart than this.
 const SAME = 2, NEAR = 12;
 const MOST = POINTS * STEP;
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const apart = (a, b) => Math.sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]));
-const turnBy = (a, b) => { const d = b - a; return d - 2 * Math.PI * Math.round(d / (2 * Math.PI)); };
-
-// Where a phone's route may leave the map's likely path: the metre of the line
-// from which the road is drawn straight on, or null where they agree. BEFORE
-// metres before the manoeuvre to PAST after it (GENTLE for a fork, an exit or a
-// slight turn) the line turns over TURN_OFF to the side the phone names, or no
-// more than that where it says straight on; through a roundabout it comes out,
-// straight for OUT metres, at the angle the phone gives for the exit.
-const BEFORE = 15, PAST = 35, GENTLE = 70, TURN_OFF = 0.26, OUT = 15, EXIT = 0.45, LOOK = 150;
-function leaves(line, s, turn, metres) {
-    if (!turn || !turn.projected || !Number.isFinite(metres) || metres >= LOOK) return null;
-    const from = s + metres - BEFORE, h = (x) => -turnBy(line.heading(from), line.heading(x));
-    if (turn.kind === 'roundabout') {
-        if (Number.isFinite(turn.exitAngle)) {
-            const want = turnBy(turn.exitAngle * Math.PI / 180, 0);
-            for (let x = s + metres + 15; x + OUT <= Math.min(line.end, s + metres + 130); x += 5)
-                if (Math.abs(turnBy(want, h(x))) < EXIT && Math.abs(turnBy(h(x), h(x + OUT))) < 0.1 && (Math.abs(want) > 0.5 || round(line, from, x))) return null;
-        }
-        return from;
-    }
-    const past = h(s + metres + (turn.kind === 'branch' || /SLIGHT/.test(turn.dir) ? GENTLE : PAST));
-    if (/STRAIGHT/.test(turn.dir)) return Math.abs(past) < TURN_OFF ? null : from;
-    const side = /LEFT/.test(turn.dir) ? 1 : /RIGHT/.test(turn.dir) ? -1 : 0;
-    return side && past * side > TURN_OFF ? null : from;
-}
-// Whether the line bends both ways there, as the way straight over does round
-// an island: a line that only goes straight on is not known to.
-function round(line, a, b) {
-    let left = 0, right = 0;
-    for (let x = a; x < b; x += 4) {
-        const t = -turnBy(line.heading(x), line.heading(x + 4));
-        if (t > 0) left += t;
-        else right -= t;
-    }
-    return left > 0.3 && right > 0.3;
-}
 // The metre two lines part at, or null: not known to.
 function part(a, b, s) {
     for (let x = Math.max(a.start, b.start, s - BACK); x <= Math.min(a.end, b.end); x += STEP) if (apart(a.point(x), b.point(x)) > SAME) return x - STEP;
     return null;
 }
-// A number that moves to its target at an even pace.
+// A number that moves to its target: eased as all the G65's animations are, or
+// at an even pace.
 class Track {
-    constructor(v) { this.set(v); }
+    constructor(v, even) { this.even = !!even; this.set(v); }
     set(v) { this.from = this.to = v; this.start = this.ms = 0; }
-    at(now) { return this.ms > 0 ? this.from + (this.to - this.from) * clamp((now - this.start) / this.ms, 0, 1) : this.to; }
+    at(now) {
+        const t = this.ms > 0 ? clamp((now - this.start) / this.ms, 0, 1) : 1;
+        return t < 1 ? this.from + (this.to - this.from) * (this.even ? t : ease(t)) : this.to;
+    }
+    moving(now) { return this.ms > 0 && now < this.start + this.ms; }
     go(to, ms, now) {
         if (to === this.to) return false;
         this.from = this.at(now);
@@ -92,30 +74,49 @@ class MapLine {
         this.last = null;
         this.share = new Track(0);
         this.cut = new Track(0);
+        // Metres ahead of the car the road is seen from, and half the chord.
+        this.look = new Track(LOOK, true);
+        this.half = new Track(TURN_MIN, true);
+        this.begun = false;
         this.first = null;              // the s of the window's first point
         this.sentAt = -Infinity;
-        // The manoeuvre: which, the metres last given and the s it is at by
-        // them; the cut in use, and since when it should be another.
-        this.turn = { id: null, metres: null, at: 0, cut: null, next: null, since: null };
     }
     // Whether any of the road is drawn from it, and whether all is.
     get on() { return this.line !== null; }
     whole(now) { return this.on && this.share.to === 1 && this.share.at(now) === 1; }
+    // The way the car looks with these metres and cut, as an angle near `was`.
+    _heading(at, half, cut, was) {
+        const l = this.line, end = Math.min(cut, l.end);
+        const on = (s) => {
+            const p = l.point(Math.min(s, end)), over = s - end;
+            if (over <= 0) return p;
+            const h = l.heading(end);
+            return [p[0] + over * Math.sin(h), p[1] + over * Math.cos(h)];
+        };
+        const a = on(at - half), b = on(at + half), h = Math.atan2(b[1] - a[1], b[0] - a[0]);
+        return was === null ? h : h - 2 * Math.PI * Math.round((h - was) / (2 * Math.PI));
+    }
     // p: roadahead030.js profile(), or null. speed: m/s, or null. Returns what
-    // to send: { points (POINTS pairs)?, keys [[ms, along, straight from, share]] }, or null.
-    update(p, speed, turn, metres, now) {
-        const dt = this.last === null ? 0 : clamp(now - this.last, 0, HOLD_MS) / 1000;
+    // to send: { points (POINTS pairs)?, keys [[ms, along, straight from, share, heading]] }, or null.
+    update(p, speed, now) {
+        const dt = this.last === null ? 0 : clamp(now - this.last, 0, HOLD_MS) / 1000, begun = this.begun;
         this.last = now;
+        this.begun = true;
         this.s += this.v * dt;
+        const v = Number.isFinite(speed) && speed > 0 ? speed : 0, look = LOOK + LOOK_S * v, half = clamp(v, TURN_MIN, TURN_MAX);
         let send = false, points = null;
         if (this.line && this.share.to === 0 && this.share.at(now) === 0) this.line = null;
         if (p && !this.line) {
             this.reset();
+            this.begun = true;
             this.last = now;
             this.line = p.line;
             this.s = p.s;
-            this.cut.set(this._end(p, turn, metres, now));
-            this.share.go(1, MORPH_MS, now);
+            this.cut.set(p.line.end);
+            this.look.set(look);
+            this.half.set(half);
+            if (begun) this.share.go(1, MORPH_MS, now);
+            else this.share.set(1);
             send = true;
         } else if (p && this.line) {
             if (p.line !== this.line) {
@@ -130,12 +131,13 @@ class MapLine {
             } else if (Math.abs(p.s - this.s) > SNAP) send = this.share.go(0, MORPH_MS, now) || send;
             if (p.line === this.line && Math.abs(p.s - this.s) <= SNAP) {
                 send = this.share.go(1, MORPH_MS, now) || send;
-                send = this.cut.go(this._end(p, turn, metres, now), MORPH_MS, now) || send;
+                send = this.cut.go(p.line.end, MORPH_MS, now) || send;
             }
         } else if (this.line) send = this.share.go(0, MORPH_MS, now) || send;
         if (!this.line) return null;
-        if (this.first === null || this.s - this.first > BACK + MOVE || this.s - this.first < BACK - STEP) {
-            this.first = Math.floor((this.s - BACK) / STEP) * STEP;
+        const place = this.s + this.look.at(now);
+        if (this.first === null || place - this.first > BACK + MOVE || place - this.first < BACK - STEP) {
+            this.first = Math.floor((place - BACK) / STEP) * STEP;
             points = [];
             const o = this.line.point(this.s);
             for (let i = 0; i < POINTS; i++) {
@@ -147,32 +149,31 @@ class MapLine {
         if (!send && now - this.sentAt < SEND_MS) return null;
         // The pace changes only with what is sent: until then the renderer
         // plays the one before, and so does this.s.
-        const v = Number.isFinite(speed) && speed > 0 ? speed : 0, was = this.v;
+        const was = this.v;
         this.v = v + (p && p.line === this.line ? clamp(p.s - this.s, -PULL * v, PULL * v) : 0);
-        if (!send && was === 0 && this.v === 0) return null;
+        const seen = this.look.go(look, SEND_MS, now);
+        this.half.go(half, SEND_MS, now);
+        if (!send && !seen && was === 0 && this.v === 0) return null;
         this.sentAt = now;
-        // A key wherever something stops moving, and one as far as it may go on.
-        const times = new Set([0, HOLD_MS]);
-        for (const t of [this.share, this.cut]) if (t.ms > 0 && t.start + t.ms > now) times.add(Math.min(HOLD_MS, Math.round(t.start + t.ms - now)));
-        const keys = Array.from(times).sort((a, b) => a - b).map((ms) => [ms, this.s - this.first + this.v * ms / 1000,
-            clamp(this.cut.at(now + ms) - this.first, 0, MOST - STEP), this.share.at(now + ms)]);
-        return points ? { points, keys } : { keys };
+        return points ? { points, keys: this._keys(now) } : { keys: this._keys(now) };
     }
-    // The metre the road is straight on from: the line's end, or where a
-    // phone's route may leave it. Whether one manoeuvre's does has to stay the
-    // same for HOLD_MS / 2; where, goes with the distance. A phone gives that
-    // in steps, so the place is worked out when a new one comes and kept.
-    _end(p, turn, metres, now) {
-        const t = this.turn, id = turn && turn.projected ? [turn.kind, turn.dir, turn.exitAngle].join() : null;
-        if (id !== t.id || metres !== t.metres) { t.id = id; t.metres = metres; t.at = p.s + metres; }
-        const to = leaves(p.line, p.s, turn, Number.isFinite(metres) ? t.at - p.s : metres), next = to === null ? null : id;
-        if ((to === null) === (t.cut === null) && (to === null || next === t.next)) {
-            t.since = null;
-            t.next = next;
-            if (to !== null && Math.abs(to - t.cut) > 1) t.cut = to;
-        } else if (t.since === null || next !== t.next) { t.since = now; t.next = next; }
-        if (t.since !== null && (now - t.since >= HOLD_MS / 2 || this.share.at(now) === 0)) { t.cut = to; t.since = null; }
-        return t.cut === null ? p.line.end : Math.min(p.line.end, t.cut);
+    // As far as the car may go on before the next.
+    _keys(now) {
+        const tracks = [this.share, this.cut, this.look, this.half], still = this.v === 0 && !tracks.some((t) => t.moving(now)), times = new Set([0, HOLD_MS]);
+        if (!still) for (let t = KEY_MS; t < HOLD_MS; t += KEY_MS) times.add(t);
+        for (const t of tracks) if (t.moving(now)) times.add(Math.min(HOLD_MS, Math.round(t.start + t.ms - now)));
+        let h = null;
+        const all = Array.from(times).sort((a, b) => a - b).map((ms) => {
+            const place = this.s + this.look.at(now + ms) + this.v * ms / 1000, cut = this.cut.at(now + ms);
+            h = this._heading(place, this.half.at(now + ms), cut, h);
+            return [ms, place - this.first, clamp(cut - this.first, 0, MOST - STEP), this.share.at(now + ms), h];
+        });
+        const out = [all[0]];
+        for (let i = 1; i + 1 < all.length; i++) {
+            const a = out[out.length - 1], b = all[i], c = all[i + 1], f = (b[0] - a[0]) / (c[0] - a[0]);
+            if (FINE.some((e, k) => Math.abs(a[k + 1] + (c[k + 1] - a[k + 1]) * f - b[k + 1]) > e)) out.push(b);
+        }
+        return out.concat([all[all.length - 1]]);
     }
 }
-module.exports = { MapLine, Track, leaves, part, POINTS, STEP, BACK, MOVE, MORPH_MS, SEND_MS, HOLD_MS, PULL, SNAP };
+module.exports = { MapLine, Track, part, POINTS, STEP, BACK, MOVE, MORPH_MS, SEND_MS, HOLD_MS, PULL, SNAP, LOOK, LOOK_S, TURN_MIN, TURN_MAX };

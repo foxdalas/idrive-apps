@@ -618,7 +618,7 @@ assert.strictEqual(B.headingOf({ heading: null, length: 80 }), 0);
 const road = { width: 3.6, offset: 0.1, sign: 1, sides: [{ id: 8, center: 3.6, width: 3.6 }, { id: 6, center: -3.6, width: 3.6 }], acc: true, gap: 2,
     assist: 'active', assistGap: 2, left: 1, right: 1, change: 0, phase: 1, alpha: 1,
     cars: [{ id: 3, kind: 'car', lane: 7, x: 40, lateral: 0, width: 2, following: true, alpha: 1 }] };
-const base = { active: true, on: true, road, turn: null, metres: null, routing: false, projected: false, final: null, warning: null };
+const base = { active: true, on: true, road, turn: null, metres: null, routing: true, projected: false, final: null, warning: null };
 // A drive of `ms` with a shape per tick from `geometry(t)`
 // and the map's line from `ahead(t)`, "Bend the
 // road" on unless `off`; the client's ops and the log.
@@ -808,9 +808,9 @@ if (preview.chrome()) {
     };
     const straight = shot('straight', null), left = shot('left', 0.006), right = shot('right', -0.006), tight = shot('left-clamped', 0.5);
     shot('left-heading', 0.004, 0.05);
-    // Along the map: straight for 28 m, then left at a corner.
+    // Along the map: straight for 38 m, then left at a corner.
     const corner = new Line(rounded([[0, 0], [0, 88], [-200, 88]]));
-    const town = shot('town', null, 0, { line: corner, s: 60 });
+    const town = shot('town', null, 0, { line: corner, s: 50 });
     assert.ok(Math.abs(centre(town, 46 + 225) - centre(straight, 46 + 225)) < 3, 'straight at the car');
     assert.ok(centre(town, 46 + 70) < centre(straight, 46 + 70) - 15, 'left further on');
     const far = 46 + 70, nearRow = 46 + 225;

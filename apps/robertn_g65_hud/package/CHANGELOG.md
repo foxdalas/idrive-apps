@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+## 0.6.24
+
+The 3D road now goes by the G65's own rules for which road it shows and how it
+turns:
+
+- A turn is seen coming: the road starts to turn well before the car is in the
+  corner. In 0.6.23 it turned only right at it.
+- Without a route, and off the motorway, there is one plain straight lane, as on
+  the G65. The lanes beside yours and the bends are gone there. On motorways they
+  stay, with a route or without.
+- Where a phone's route leaves the way the car's map expects, the plain lane is
+  shown without the blue line. As long as only the phone has a route, this can
+  happen at many turns.
+- With only near turns shown, the road and its blue line are also there while the
+  next turn is still far off.
+- Changes of the road's shape are eased as the G65's animations are.
+
+Tested on made-up maps, not yet on a car.
+
 ## 0.6.23
 
 The 3D road now runs along the points of the car's own map, as on the G65, so a

@@ -35,7 +35,7 @@ const c = preview.recorder(() => now);
 const notes = [];
 const d = new Drive3D(c, { info: (m) => notes.push(m), warn: (m) => notes.push(m) });
 d.ready();
-const base = { active: true, on: true, road, stamp: 1, turn: null, metres: null, routing: false, projected: false,
+const base = { active: true, on: true, road, stamp: 1, turn: null, metres: null, routing: true, projected: false,
     final: null, warning: null };
 // Nothing wanted: nothing built.
 d.frame(Object.assign({}, base, { on: false, road: null }), now);
@@ -81,7 +81,7 @@ d.frame(Object.assign({}, base, { turn: { uid: 9 }, metres: 150, routing: true }
 now += 50;
 d.frame(Object.assign({}, base, { turn: { uid: 9 }, metres: 120, routing: true }), now);
 assert(c.ops.slice(before).some((e) => e.o && e.o.op === 'animate' && e.o.ref === d.scene.camVal.ref), 'camera moves');
-assert(c.ops.slice(before).some((e) => e.o && e.o.name === 'u_Distance' && e.o.ref === d.scene.ribbon.layer.ref), 'route ribbon');
+assert(c.ops.some((e) => e.o && e.o.name === 'u_Distance' && e.o.ref === d.scene.ribbon.layer.ref), 'route ribbon');
 // No route and no road: the G65's EMPTY scene, the ego icon alone, up but
 // not a road; the road comes into the same scene and leaves the icon.
 {
@@ -299,7 +299,7 @@ assert.strictEqual(new Set(c.retired).size, made, 'refs retired');
     dd.frame(base, 0);
     rc.sock = {};
     rc.send = (o, force) => { if (force) rc.ops.push({ o }); return !!force; };
-    dd.frame(Object.assign({}, base, { stamp: 2, turn: { uid: 1 }, metres: 100, routing: true }), 100);
+    dd.frame(Object.assign({}, base, { stamp: 2, warning: 50 }), 100);
     assert(dd.scene.adapter.lost);
     let at = rc.ops.length;
     dd.frame(base, 200);

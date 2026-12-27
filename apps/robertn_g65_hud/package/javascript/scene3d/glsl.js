@@ -44,7 +44,8 @@ vec3 g65ViewDir(vec3 q, float b) {
 // Where the car's map is sure of the road (mapline.js), u_along.z of 1 takes the
 // map's line instead: u_line its points, STEP metres apart, two a vector, with
 // a curve through them; u_along.x the car's metres along it, u_along.y where the
-// road is straight on from. Ahead of the ego and behind it.
+// road is straight on from, u_along.w the way the car looks, in place of
+// u_pose.z. Ahead of the ego and behind it.
 const { EDGES } = require('./bend');
 const { POINTS, STEP } = require('./mapline');
 const F = (x) => x.toFixed(1);
@@ -53,7 +54,7 @@ const past = (step) => ['x', 'y', 'z', 'w'].map((c, i) => step(c, F(EDGES[i + 1]
 const POSE = `
 uniform vec4 u_pose;
 uniform vec4 u_bend;
-uniform vec3 u_along;
+uniform vec4 u_along;
 uniform vec4 u_line[${POINTS / 2}];
 vec2 g65Point(int i) {
     vec4 v = u_line[i >> 1];
@@ -70,14 +71,15 @@ vec4 g65Line(float s) {
     vec2 t = normalize(m + f * (2.0 * c + 3.0 * f * d));
     return vec4(a + f * (m + f * (c + f * d)) + (s - e) * t, t);
 }
-// How far the bend turns the road at road-frame x (radians, as u_pose.z turns it).
-float g65BendTurn(float x) {
+// How far the road at road-frame x is turned from the way the car looks
+// (radians, as u_pose.z turns it).
+float g65RoadTurn(float x) {
     float d = max(0.0, -(x + u_pose.x)), l = 0.0;
     if (u_along.z > 0.0) {
-        vec2 a = g65Line(u_along.x).zw, b = g65Line(u_along.x - x - u_pose.x).zw;
+        vec2 a = vec2(cos(u_along.w), sin(u_along.w)), b = g65Line(u_along.x - x - u_pose.x).zw;
         l = atan(a.x * b.y - a.y * b.x, dot(a, b));
     }
-    return u_along.z * l + (1.0 - u_along.z) * (u_pose.w * min(d, ${F(EDGES[1])})${past((c, from, l) => ` + u_bend.${c} * clamp(d - ${from}, 0.0, ${l})`)});
+    return u_along.z * l + (1.0 - u_along.z) * (radians(u_pose.z) + u_pose.w * min(d, ${F(EDGES[1])})${past((c, from, l) => ` + u_bend.${c} * clamp(d - ${from}, 0.0, ${l})`)});
 }
 // One arc of s metres and curvature k on from f, turned by a: its chord.
 void g65Arc(inout vec2 f, inout float a, float k, float s) {
@@ -97,12 +99,13 @@ vec3 roadToScene(vec3 v) {
         q = vec2(-f.x, f.y);
     }
     if (u_along.z > 0.0) {
-        vec4 a = g65Line(u_along.x), b = g65Line(u_along.x + d);
-        vec2 p = b.xy - a.xy + w.y * vec2(-b.w, b.z);
-        q = mix(q, vec2(-dot(p, a.zw), a.z * p.y - a.w * p.x), u_along.z);
+        vec4 b = g65Line(u_along.x + d);
+        vec2 p = b.xy - g65Line(u_along.x).xy + w.y * vec2(-b.w, b.z), a = vec2(cos(u_along.w), sin(u_along.w));
+        w = vec2(-dot(p, a), a.x * p.y - a.y * p.x);
     }
     float r = radians(u_pose.z), c = cos(r), s = sin(r);
-    return vec3(q.x * c + q.y * s, v.y, -q.x * s + q.y * c);
+    q = mix(vec2(q.x * c + q.y * s, -q.x * s + q.y * c), w, u_along.z);
+    return vec3(q.x, v.y, q.y);
 }
 `;
 const BEZIER = `

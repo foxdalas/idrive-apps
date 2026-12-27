@@ -128,7 +128,7 @@ function scene(ms) {
         d.scene.able = () => { ++builds; return false; };   // asked before each making
         let t = 1000;
         for (let k = 0; k < 40; k++, t += 100)
-            d.frame({ active: true, on: true, road, stamp: k + 1, turn: null, metres: null, routing: false,
+            d.frame({ active: true, on: true, road, stamp: k + 1, turn: null, metres: null, routing: true,
                 projected: false, final: null, warning: null }, t);
         return { events, answers, tears, builds, off: d.off };
     };

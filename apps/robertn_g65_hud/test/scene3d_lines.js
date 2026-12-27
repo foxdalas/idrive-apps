@@ -206,7 +206,7 @@ const view = { width: 3.5, sign: 1, offset: 0, sides: [], cars: [] };
         const m = message(drive, [1, 2, 0, 255]);
         shapes.take(2, m, G.inspect(2, m));
         d3.frame({ active: true, on: true, road: view, stamp: i, turn: null, metres: null, assist: null, geometry: shapes.shape(), lines: shapes.lines(),
-            speed: 15, bendRoad: true, routing: false, projected: false, final: null, warning: null }, now);
+            speed: 15, bendRoad: true, routing: true, projected: false, final: null, warning: null }, now);
     }
     assert.strictEqual(d3.off, null);
     assert.ok(lines.some((m) => /^3D scene lines DASHED \| SOLID, seen at 1\.29 m \| -2\.2/.test(m)), lines.join('\n'));
@@ -215,7 +215,7 @@ const view = { width: 3.5, sign: 1, offset: 0, sides: [], cars: [] };
     // The same traffic sample on: the lines still run out, and come back.
     const paint = () => Array.from(new Set(d3.scene.state.road.markings.map((m) => m[9] % 100))).sort().join();
     const on = (l) => { now += 50; d3.frame({ active: true, on: true, road: view, stamp: 99, turn: null, metres: null, assist: null, geometry: null,
-        lines: l, speed: 15, bendRoad: true, routing: false, projected: false, final: null, warning: null }, now); };
+        lines: l, speed: 15, bendRoad: true, routing: true, projected: false, final: null, warning: null }, now); };
     for (let i = 0; i < 100; ++i) on(null);
     assert.strictEqual(paint(), String(road.MARK.Unknown === undefined ? '' : road.MARK.Unknown));
     for (let i = 0; i < 3; ++i) { const m = message(drive, [1, 2, 0, 255]); shapes.take(2, m, G.inspect(2, m)); on(shapes.lines()); }

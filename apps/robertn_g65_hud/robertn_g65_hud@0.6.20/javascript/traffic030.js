@@ -514,6 +514,8 @@ class Traffic030 {
                 old.road = Object.assign({}, old.road, cues(old.road, fresh));
         }
     }
+    /** Whether any sample of a road is held, drawable yet or not. */
+    holds() { return this.samples.length > 0; }
     /** The latest ego speed in m/s within the last second, or null. */
     speed() {
         const now = this.now(), e = this.ego;

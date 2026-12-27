@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## 0.6.20
+
+Record road data in logs: when the car's own lane could not be drawn, the
+recording shows that lane and no longer a newer one. Nothing changes on the HUD.
+
+The app takes less of the head unit's processor, with the same picture:
+
+- Record road data in logs no longer listens to two of the car's sources whose
+  questions the last drives have answered. They sent some 130 messages a second,
+  more than half of all the app received.
+- Of the two largest messages, the road view and the lane lines, the parts that
+  the app never used are no longer unpacked.
+- With only the car's icon on the HUD, standing still, the app wakes up half as
+  often.
+
+The log now says once a minute how many messages the app received and from where.
+Not yet tested on a car.
+
 ## 0.6.19
 
 Fixed: the G65's stop line went away just as the car came to stand at the

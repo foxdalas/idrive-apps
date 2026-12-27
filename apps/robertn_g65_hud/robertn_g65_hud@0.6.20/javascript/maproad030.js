@@ -197,7 +197,7 @@ const CHANGE_MS = 1000, SAME_MS = 10000, IDLE_MS = 30000;
 // a row end it for this recording: a call without a reply holds the app's
 // other calls for its CALL_MS.
 // A failure, an answer without a shape and a slow one put the next off.
-const ASK_MS = 5000, FAIL_MS = 30000, SLOW_MS = 150, CALL_MS = 350, FAILS = 3, ASK_LINKS = 4;
+const ASK_MS = 5000, FAIL_MS = 30000, SLOW_MS = 150, CALL_MS = 350, FAILS = 3, ASK_LINKS = 4, MOST = 500;   // MOST: points looked at of a line
 // A cyclic source faster than RATE messages in RATE_MS is dropped.
 const RATE = 300, RATE_MS = 10000, OVER = 4;
 class Part {
@@ -348,12 +348,16 @@ class MapRoad {
         // Each value of the attribute carries one point of the line (all 48
         // answers of 26 and 27 Dec 2026), so the line is all of them in turn.
         const first = linkKey(asked[0].linkDescriptor), own = got.filter((a) => a.link === first).reduce((all, a) => all.concat(a.values), []);
-        const line = own.reduce((all, v) => all.concat(points(v)), []), any = own[0] || values[0];
+        const line = [], any = own[0] || values[0];
+        for (const v of own) {
+            if (line.length >= MOST) break;
+            for (const p of points(v).slice(0, MOST - line.length)) line.push(p);
+        }
         const kind = any ? KINDS.findIndex((k) => any[k] !== undefined) : -1, all = values.reduce((n, v) => n + points(v).length, 0);
         this.fails = error ? this.fails + 1 : 0;
-        const some = line.slice(0, 500), shape = measure(some);
-        if (shape[0] < some.length) {
-            this.points.push({ arrivals: 1, route, match, values: [some.length, cap(Math.round(length(asked[0])), 999999)].concat(refusals(some)) });
+        const shape = measure(line);
+        if (shape[0] < line.length) {
+            this.points.push({ arrivals: 1, route, match, values: [line.length, cap(Math.round(length(asked[0])), 999999)].concat(refusals(line)) });
             if (this.points.length > 4) this.points.shift();
         }
         if (shape[0] > 1) this.answered = true;

@@ -36,10 +36,40 @@ function nativeTick(fn) {
     return p;
 }
 
+// What the binding need not read. It makes a JavaScript object of every
+// member the config describes, seventeen times a second for these two, and
+// stops at the end of the description: a message may be longer. So members
+// this app reads nowhere are left out of it, from the end only, as those
+// before them are told apart by their length alone. Two thirds of
+// LaneBoundaries are the lines behind the car and the lines' deviations.
+const UNREAD = {
+    'de.bmw.environmentalmodel.LaneBoundaries': { LaneBoundaries: { at: [], names: ['laneBoundaryRear', 'laneBoundaryDeviationsFront', 'laneBoundaryDeviationsRear'] } },
+    'de.bmw.infotainment.navigation.sichtabsicht.SichtAbsicht': { cyclicSceneUpdate: { at: ['scene'], names: ['extensions'] } }
+};
+function trim(iface, cfg) {
+    const all = UNREAD[iface] || {};
+    for (const event of Object.keys(all)) {
+        let s = cfg.events && cfg.events[event] && cfg.events[event].schema;
+        for (const name of all[event].at) {
+            // Of a struct that is itself the last thing in the message.
+            const e = s && s.t === 'Struct' && Array.isArray(s.e) ? s.e[s.e.length - 1] : null;
+            s = e && e.n === name ? e : null;
+        }
+        if (!s || s.t !== 'Struct' || !Array.isArray(s.e)) continue;
+        while (s.e.length > 1 && all[event].names.includes(s.e[s.e.length - 1].n)) s.e.pop();
+    }
+    return cfg;
+}
+
+// Messages handed over since the start, by interface (load030.js).
+const tally = {};
+
 function loadConfig(iface) {
     const f = iface.replace(/\./g, '_') + '.json';
     for (const d of DIRS) {
-        try { return JSON.parse(fs.readFileSync(path.join(d, f), 'utf8')); } catch (e) { /* next */ }
+        let cfg = null;
+        try { cfg = JSON.parse(fs.readFileSync(path.join(d, f), 'utf8')); } catch (e) { /* next */ }
+        if (cfg) return trim(iface, cfg);
     }
     throw new Error('no SOME/IP config for ' + iface + ' (add it to app.json "signals")');
 }
@@ -74,6 +104,7 @@ async function watch(iface, instance, handlers, log, opts) {
         const receive = (f, v) => {
             if (closed || availability === false) return;
             revision[f] = (revision[f] || 0) + 1;
+            tally[iface] = (tally[iface] || 0) + 1;
             try { stalls.run(SIGNAL, () => handlers[f](v)); } catch (e) { if (log) log.warn(iface + '.' + f + ': ' + e); }
         };
         const fetchAll = () => fields.forEach((f) => {
@@ -136,4 +167,4 @@ function onAvailable(p, fn) {
         .then(() => { if (p.isAvailable && p.isAvailable()) fn(true); });
 }
 
-module.exports = { watch, proxy, call, on, onAvailable, loadConfig, hasNative: () => !!someip };
+module.exports = { watch, proxy, call, on, onAvailable, loadConfig, trim, tally, hasNative: () => !!someip };

@@ -292,13 +292,8 @@ class Turning030 {
         const w = this.signals.steer.value(now);
         return { yawRate: this.out || 0, steering: this.steer && w !== null ? w * this.steer.scale : 0 };
     }
-    // For the road recording (roadrecord030.js): the raw values as they
-    // are, and what is made of them.
-    raw() {
-        const now = this.o.now(), y = this.signals.yaw, s = this.signals.steer;
-        return { yaw: y.value(now), qualifier: y.q < 0 || y.q > 15 ? -1 : y.q + (this.kind === 'yaw' ? 100 : 0),
-            float: this.kind === 'yaw', steering: s.value(now) };
-    }
+    // Whether the icon can tilt at all.
+    known() { return !!(this.yaw || this.steer); }
     state() {
         const l = this.lane.line(), g = this.gnss.line(), s = this.steerFit.line(), now = this.o.now();
         return { source: this.kind === 'yaw' ? 2 : 1, proven: this.yaw ? this.yaw.by : 0, lane: l, laneN: this.lane.n, gnss: g, gnssN: this.gnss.n,

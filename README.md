@@ -14,7 +14,7 @@ To keep the stock HUD, leave **Show G65 HUD** off.
 | What to install | Components from this branch |
 | --- | --- |
 | Windshield directions | G65 HUD 0.6.26 and Cluster renderer 0.11.26 |
-| Cluster card and ETA | Maps on cluster (card preview) 0.11.13, waze-on-cluster 0.21.5 and Cluster renderer 0.11.26 |
+| Cluster card and ETA | Maps on cluster (card preview) 0.11.13, waze-on-cluster 0.21.6 and Cluster renderer 0.11.26 |
 | Both | All four components with one shared renderer |
 
 ## Cluster renderer 0.11.26
@@ -261,6 +261,11 @@ included. No separate graphics pack is required. Maps is optional.
 
 ## Maps on cluster 0.11.13
 
+With **waze-on-cluster 0.21.6**, Save logs includes the road source
+reported by G65 HUD 0.6.26. It also records the street label's word
+count category and whether it fits. These events contain no street
+names. Earlier versions of the service omit these events.
+
 The service clears old directions when Android Auto restarts. If saving
 a layout fails, the previous registration stays in place. The app follows
 quick changes of the map destination and reloads driver settings and
@@ -270,7 +275,7 @@ The service lets idle decoder threads sleep longer. It checks the
 connection table every ten seconds while disconnected without incoming
 packets. CPU savings still need measuring in a car.
 
-Update **waze-on-cluster to 0.21.5** and **Maps on cluster to 0.11.13**.
+Update **waze-on-cluster to 0.21.6** and **Maps on cluster to 0.11.13**.
 Restart the head unit once after updating. The service now follows the
 diagnostic log only during a manual recording. This reduces background
 work during wireless CarPlay and Android Auto sessions. The update also
@@ -331,4 +336,4 @@ See the [offline replay tool](https://github.com/foxdalas/idrive-apps/tree/card-
 
 ## Corresponding source
 
-[G65 HUD source](https://github.com/foxdalas/idrive-apps/tree/8180690dea28df8646db9c06b33406d02164e88d) and [Cluster renderer source](https://github.com/foxdalas/idrive-apps/tree/0af1d23dc9e80e5f5a242191bcbc4c369f4f2210) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud` or `node release/release.js build cluster-render` at the respective commit with the project build dependencies. Build the [Maps app](https://github.com/foxdalas/idrive-apps/tree/b7206b951b5c433fd234154793390048c5b422da) with `node release/release.js build robertn_waze_cluster`. Build the [Maps service](https://github.com/foxdalas/idrive-apps/tree/b7206b951b5c433fd234154793390048c5b422da) with `node release/release.js build waze-on-cluster`. The Store tree unpacks the artifacts and points the native component manifest at the prebuilt files. See LICENSE and bundled third-party notices.
+[G65 HUD source](https://github.com/foxdalas/idrive-apps/tree/8180690dea28df8646db9c06b33406d02164e88d) and [Cluster renderer source](https://github.com/foxdalas/idrive-apps/tree/0af1d23dc9e80e5f5a242191bcbc4c369f4f2210) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud` or `node release/release.js build cluster-render` at the respective commit with the project build dependencies. Build the [Maps app](https://github.com/foxdalas/idrive-apps/tree/b7206b951b5c433fd234154793390048c5b422da) with `node release/release.js build robertn_waze_cluster`. Build the [Maps service](https://github.com/foxdalas/idrive-apps/tree/6f0bfb16f6428c171204de6d245b05d6966f046a) with `node release/release.js build waze-on-cluster`. The Store tree unpacks the artifacts and points the native component manifest at the prebuilt files. See LICENSE and bundled third-party notices.

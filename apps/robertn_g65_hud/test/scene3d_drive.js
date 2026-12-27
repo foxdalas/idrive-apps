@@ -208,6 +208,17 @@ assert.strictEqual(new Set(c.retired).size, made, 'refs retired');
         assert.strictEqual(!!dd.scene.stopLine.at, stop !== null);
         assert.strictEqual(dd.scene.carpet.target.L, end, 'stamp ' + stamp + ' stop ' + stop);
     }
+    // The car slows down to stand before it, and BMW withholds its road: the
+    // line stays, over the change to the generic road and on it, and back
+    // again. Not without a road, and not over a warning.
+    const on = Object.assign({}, base, { stop: 2, routing: true }), none = { road: null, stamp: null, on: false };
+    const run = (o, ms) => { let blinks = 0; for (const to = t + ms; t < to;) { dd.frame(Object.assign({}, on, o), t += 50); if (!dd.scene.stopLine.at) blinks++; } return [dd.type, blinks]; };
+    assert.deepStrictEqual(run({ stamp: 4 }, 200), ['DYNAMIC', 0]);
+    assert.deepStrictEqual(run(Object.assign({}, none, { on: true, generic: true }), 300), ['TRANSIENT', 0]);
+    assert.deepStrictEqual(run(Object.assign({}, none, { on: true, generic: true }), 40000), ['STATIC', 0]);
+    assert.deepStrictEqual(run({ stamp: 5 }, 300), ['TRANSIENT', 0]);
+    assert.deepStrictEqual(run({ stamp: 6 }, 2000), ['DYNAMIC', 0]);
+    assert.deepStrictEqual(run(Object.assign({ cut: true }, none), 50), ['EMPTY', 1]);
 }
 // Preflight: a display linking 128 vertex vectors refuses the mask part;
 // nothing is made and only the 3D scene stops.

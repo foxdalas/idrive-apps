@@ -229,6 +229,9 @@ for (const r of [0, 1]) {
         const back = [{ value: { coordinateListValue: CORNER.slice().reverse() } }];
         assert.deepStrictEqual(many([1, {}], [2, { 7: shape }]), [2, 3, 0, 0, 0]);
         assert.deepStrictEqual(many([2, { 7: shape }], [1, { 7: back }]), [2, 6, 3, -900, 0]);
+        // As the car sends it: a value for each point, the line all of them.
+        assert.deepStrictEqual(many([1, { 7: CORNER.map((p) => ({ value: { coordinateListValue: [p] } })) }], [2, { 7: shape }]), [2, 6, 3, 900, 0]);
+        assert.deepStrictEqual(many([1, { 7: [{ value: {} }, { value: { coordinateListValue: null } }].concat(shape) }]), [1, 3, 3, 900, 0]);
         // Points not used: a record of its own says why, with the link's
         // length beside it, in the right form at its longest; none otherwise.
         {

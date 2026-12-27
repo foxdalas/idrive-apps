@@ -97,8 +97,9 @@ function sceneFrame(s) {
         return { status: 'warning' };
     const matches = lanes.filter((l) => l && l.laneId === ego.laneId);
     const lane = matches[0];
-    if (matches.length !== 1 || lane.available !== true || !range(lane.width, 2, 6) ||
-        !range(ego.positionY, -EDGE, EDGE)) return { status: 'geometry' };
+    // No lane of the car's own to draw; why goes into the recording.
+    const none = matches.length !== 1 ? 6 : lane.available !== true ? 7 : !range(lane.width, 2, 6) ? 8 : !range(ego.positionY, -EDGE, EDGE) ? 9 : 0;
+    if (none) return { status: 'geometry', why: none };
     const state = states(ego);
     if ((ego.lsaState && (state.left < 0 || state.right < 0 || state.change < 0)) ||
         (ego.accState && (state.acc < 0 || state.follow < 0))) return { status: 'invalid', why: 3 };

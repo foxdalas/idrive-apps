@@ -31,6 +31,12 @@ assert.strictEqual(feed(reduced, 400), false, 'no route, no road');
 nav.show = turn;
 assert.strictEqual(feed(reduced, 400), true);
 assert.deepStrictEqual([input.on, input.road, input.cut], [true, null, false], 'the scene is wanted, with no road');
+// The red light the car stands at has its stop line on this road too.
+hud.sources.lights.stop = () => 2;
+assert.strictEqual(feed(reduced, 80) && input.stop, 2);
+nav.show = null; tick();
+assert.deepStrictEqual([input.on, input.stop], [false, null], 'no road, no line');
+nav.show = turn;
 // A long reduced stretch, then the feed stops: a second later it is no word.
 assert.strictEqual(feed(reduced, 70000), true);
 assert.strictEqual(quiet(800), true);

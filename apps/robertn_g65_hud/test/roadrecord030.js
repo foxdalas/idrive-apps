@@ -275,7 +275,7 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     let now = 0;
     const rec = new R.RoadRecord({ now: () => now, speed: () => 20, subs: () => [] });
     assert.strictEqual(rec.next(), '8,' + R.VERSION);
-    assert.strictEqual(R.VERSION, 14);
+    assert.strictEqual(R.VERSION, 15);
     assert.strictEqual(rec.next(), null, 'not twice within 150 ms');
     now += R.GEO_MS;
     assert.strictEqual(rec.next(), '5,0,0,0,0,0,0,0');
@@ -411,7 +411,7 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     by('TrafficSignDisplayControl').fields.displaySpeedLimitAndNoPassingRestriction({ invalidFlag: 0, displaySpeedLimit: 80, displaySpeedLimitUnit: 0 });
     const out = all();
     const first = (t, pick) => out.map(R.decodeGeo).filter((d) => d.type === t && (!pick || pick(d.values)))[0].values;
-    assert.strictEqual(out[0], '8,14');
+    assert.strictEqual(out[0], '8,15');
     assert.deepStrictEqual([first(1)['left.curvature'], first(1)['right.curvature'], first(1).yaw, first(1).speed], [480, 478, 2000, 1390]);
     assert.deepStrictEqual([first(2).seen, first(2).egoZero, first(2).bothZero], [1, 1, 1]);
     assert.deepStrictEqual([first(3).entry, first(3).present, first(3).zero, first(3).model0, first(4).anyClean], [0, 1, 0, 1, 0]);
@@ -437,7 +437,7 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     // The offline tools read them.
     const stats = replay(out.map((r) => '2026-12-24 19:17:15.000 I G65 geo16 ' + r).join('\n') + '\nG65 geo16 8,x\nG65 geo16 0,1', () => {});
     assert.ok(stats.geo.records === out.length && stats.geo.malformed === 2 && stats.geo.types['1 LaneBoundariesLegacy ego pair'] >= 1, JSON.stringify(stats.geo));
-    assert.strictEqual(stats.geo.version, 14);
+    assert.strictEqual(stats.geo.version, 15);
     g.close();
     assert.ok(watches.every((w) => w.stopped), 'closing ends every subscription');
 }
@@ -635,6 +635,21 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     assert.deepStrictEqual([v.what, v.all, v.idForm, v.speed], [2, 2, 4, 2000], 'frames refused, and why');
     now += 500;
     assert.strictEqual(read(), null, 'said once');
+    // No lane of the car's own to draw: which of its reasons, as the road
+    // view gives it, and that lane as sent.
+    const { sceneFrame } = require('../package/javascript/traffic030');
+    const at = { seconds: 5, nanoSeconds: 0 }, good = { laneId: 7, available: true, width: 3.4 };
+    for (const [why, lanes, y, shown] of [[6, [{ laneId: 8, available: true, width: 3 }], .1, [-1, 10, 999999, 1]], [6, [good, good], 0, [1, 0, 340, 2]],
+        [7, [Object.assign({}, good, { available: false })], 0, [0, 0, 340, 1]], [7, [{ laneId: 7, width: 0 }], 0, [2, 0, 0, 1]],
+        [8, [Object.assign({}, good, { width: 1.5 })], 0, [1, 0, 150, 1]], [9, [good], .8, [1, 80, 340, 1]], [9, [good], undefined, [1, 999999, 340, 1]]]) {
+        const s = { displayState: 1, sourceTimeStamp: at, egoVehicle: { laneId: 7, positionY: y }, lanes, detectedObjects: [] }, f = sceneFrame(s);
+        assert.deepStrictEqual([f.status, f.why], ['geometry', why]);
+        now += 500;
+        rest.scene(s, f.why);
+        v = read();
+        assert.deepStrictEqual([v.what, v.all, v.idForm, v.available, v.egoY, v.ownWidth, v.lanes], [2, 1, why].concat(shown), 'why ' + why);
+    }
+    assert.strictEqual(sceneFrame({ displayState: 2, sourceTimeStamp: at, detectedObjects: [] }).why, undefined, 'BMW withholding it is no refusal of ours');
 }
 // The event list as a BMW pop-up came up.
 {

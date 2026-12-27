@@ -131,6 +131,55 @@ const turned = (ks) => ks.reduce((n, k, i) => n + k * (EDGES[i + 1] - EDGES[i]),
     await g.settle();
     assert.ok(g.road.profile(), 'the place waits for the line');
 
+    // It is as old as the position: 900 ms on the way to the line count.
+    const late = rig();
+    late.path([1, 2, 3]);
+    late.at([0, 60], 0);
+    late.road.profile();
+    late.now += 900;
+    await late.settle();
+    late.road.profile();
+    near(late.road.car.s, 69, 0.1, 'moved on since');
+    late.now += 2200;
+    assert.strictEqual(late.road.profile(), null, 'too old, counted from the position');
+    // Positioning gone while the points are on their way: no place.
+    const gone = rig();
+    gone.path([1, 2, 3]);
+    gone.at([0, 5], 0);
+    gone.road.profile();
+    gone.resets.Positioning();
+    await gone.settle();
+    assert.strictEqual(gone.road.profile(), null, 'no position any more');
+    // Closed before the query went out: it does not.
+    const shut = rig();
+    shut.path([1, 2, 3]);
+    shut.road.profile();
+    shut.road.close();
+    await shut.settle();
+    assert.strictEqual(shut.asks.length, 0, 'nothing asked once closed');
+    // Turned round on the same link: the line turns too.
+    const flip = rig(), link = (positive) => flip.handlers.mpp({ mainPathLinks: [{ linkDescriptor: desc(3), length: 25000, isPositiveDirection: positive }] });
+    link(true);
+    flip.at([-60, 140], 270);
+    flip.road.profile();
+    await flip.settle();
+    assert.ok(flip.road.profile(), 'west');
+    link(false);
+    assert.strictEqual(flip.road.profile(), null, 'west is not this way any more');
+    flip.at([-200, 140], 90);
+    assert.ok(flip.road.profile(), 'east');
+    // The sources drop it as they stop, and make no other after that.
+    const Sources = require('../package/javascript/sources030'), src = Object.create((Sources.Sources030 || Sources).prototype), nothing = { enable() {}, stop() {} };
+    let shutdowns = 0;
+    Object.assign(src, { now: () => 0, ctx: { log: null }, subs: [], turning: nothing, vehicle: nothing, view030: nothing, dock: nothing, recordGeometry() {},
+        watch: () => () => { shutdowns++; } });
+    src.mapRoad(true);
+    assert.ok(src.ahead);
+    src.stop();
+    assert.deepStrictEqual([src.ahead, shutdowns], [null, 2]);
+    src.mapRoad(true);
+    assert.strictEqual(src.ahead, null, 'stopped');
+
     // A phone's manoeuvre on a road the map takes straight on.
     const left = { ks: [0, 0, 0, 0.02, 0.01], at: 0 }, turn = (dir, kind) => ({ dir, kind, projected: true });
     assert.strictEqual(toTurn(left, turn('LEFT'), 60), left, 'the map turns the same way');

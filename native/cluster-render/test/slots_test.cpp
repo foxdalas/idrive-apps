@@ -5,6 +5,7 @@
  * identifies the holder. A published scene stays warm across releases,
  * losses and display restarts until another target needs its scene id.
  * Preloading requires a port that can keep a fetch without a mapping. */
+#include <algorithm>
 #include <cstdio>
 #include <functional>
 #include <map>

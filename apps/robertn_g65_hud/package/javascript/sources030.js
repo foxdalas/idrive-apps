@@ -168,7 +168,7 @@ class Sources030 {
     }
     // The road ahead from the car's map (roadahead030.js), for the same bends.
     mapRoad(enabled) {
-        if (enabled && !this.ahead) this.ahead = new RoadAhead030({ now: this.now, log: this.ctx.log, speed: () => this.traffic.speed(),
+        if (enabled && !this.ahead && !this.stopped) this.ahead = new RoadAhead030({ now: this.now, log: this.ctx.log, speed: () => this.traffic.speed(),
             watch: (name, instance, handlers, reset, periodic, up) => this.watch(name, instance, handlers, reset, periodic, up),
             call: (iface, method, params, ms) => this._call(iface, method, params, ms) });
         if (!enabled && this.ahead) {
@@ -415,6 +415,7 @@ class Sources030 {
         this.shapeWanted = this.lightsWanted = false;
         this.turning.enable(false);
         this.recordGeometry(false);
+        this.mapRoad(false);
         this.stopped = true;
         this.vehicle.stop();
         this.unwatchDirection = null;

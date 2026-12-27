@@ -118,7 +118,7 @@ class RoadAhead030 {
         this._lost();
         this.stops = [
             opts.watch(IFACE.path, 'Main_Instance', { [EVENT.path]: (v) => this.path(v) }, () => this._lost(), true),
-            opts.watch(IFACE.match, 'Main_Instance', { [EVENT.match]: (v) => this.position(v) }, () => { this.car = null; }, true)
+            opts.watch(IFACE.match, 'Main_Instance', { [EVENT.match]: (v) => this.position(v) }, () => { this.car = this.fix = null; this.why = 'no position'; }, true)
         ];
     }
     close() {
@@ -147,10 +147,12 @@ class RoadAhead030 {
         }
         // The path moves on to the next link a little before or after the
         // position does: the link just left stays in front of it.
-        const was = this.links, i = next.length ? was.findIndex((l) => l.key === next[0].key) : -1;
-        const back = i > 0 ? was[i - 1] : null;
+        // Not once the car has turned round.
+        const same = (a, b) => a.key === b.key && a.positive === b.positive;
+        const was = this.links, i = next.length ? was.findIndex((l) => same(l, next[0])) : -1;
+        const back = i > 0 && !next.some((l) => l.key === was[i - 1].key) ? was[i - 1] : null;
         const links = back ? [back].concat(next) : next;
-        if (links.length === was.length && links.every((l, n) => l.key === was[n].key)) return;
+        if (links.length === was.length && links.every((l, n) => same(l, was[n]))) return;
         this.links = links;
         this._join();
     }
@@ -177,6 +179,7 @@ class RoadAhead030 {
         const at = s && [s[0] + (from[0] - o[0]) * METRES * Math.cos(o[1] * RAD), s[1] + (from[1] - o[1]) * METRES];
         const found = at && this.line.find(at, this.car.heading);
         this.car = found ? Object.assign({}, this.car, { s: found.s }) : null;
+        if (!found) this.why = 'beside the path';
     }
     position(v) {
         const now = this.now(), h = obj(v).heading;
@@ -185,12 +188,13 @@ class RoadAhead030 {
         if (this.line) this._place(this.fix);
         else this.car = null;
     }
+    // The place is as old as the position is, however late the line came.
     _place(fix) {
-        const now = this.now(), heading = fix.heading, found = this.line.find(place(fix, this.origin), heading);
+        const heading = fix.heading, found = this.line.find(place(fix, this.origin), heading);
         if (!found) { this.car = null; this.why = 'beside the path'; return; }
-        const was = this.car ? this._along(now) : null;
+        const was = this.car ? this._along(fix.at) : null;
         const s = was === null || Math.abs(found.s - was) > SNAP ? found.s : was + (found.s - was) * PULL;
-        this.car = { s, at: now, seen: now, heading, off: found.off };
+        this.car = { s, at: fix.at, seen: fix.at, heading, off: found.off };
     }
     // Where the car is by now, metres along the line.
     _along(now) {
@@ -212,7 +216,7 @@ class RoadAhead030 {
             this.asking = false;
             this.wait = this._take(reply, want) ? ASK_MS : FAIL_MS;
         };
-        Promise.resolve().then(() => this.o.call(IFACE.path, METHOD, {
+        Promise.resolve().then(() => epoch !== this.epoch ? null : this.o.call(IFACE.path, METHOD, {
             linkFilter: want.map((l) => ({ linkDescriptor: l.desc, hasRange: false, range: { start: 0, end: 0 }, isPositiveDirection: l.positive })),
             attributeFilter: [{ attributeId: SHAPE_ID, liveLayerProductIds: [] }]
         }, CALL_MS)).then(done, () => done(null));

@@ -5111,6 +5111,12 @@ static void scene_long()
     r.pump(20);
     ok("long: the late answer brings all back", lease_view(r).mesh_on == 2 &&
        raw.events().find("\"ev\":\"error\"") == std::string::npos);
+    raw.send("{\"op\":\"scene_refresh\"}");
+    r.pump(1220);
+    const int kept = lease_view(r).mesh_on;
+    raw.send("{\"op\":\"scene_refresh\",\"epoch\":3,\"discard\":1}");
+    r.pump(20);
+    ok("long: an answer that discards the scene takes the road too", kept == 1 && lease_view(r).mesh_on == 0);
 }
 
 /* `since`: how far into an animation made late starts. */

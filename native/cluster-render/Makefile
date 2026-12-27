@@ -178,7 +178,7 @@ $(KO)/%.o: %.cpp
 $(H)/stage_times_test: $(O)/test/stage_times_test.o $(O)/src/stage_times.o
 	$(CXX) $(CXXFLAGS) -o $@ $^
 
-$(addprefix $(H)/,$(addsuffix _test,log slots ramses_console governor ceiling widget_memory compositor \
+$(addprefix $(H)/,$(addsuffix _test,log slots ramses_console governor frame_guard ceiling widget_memory compositor \
 		video_composite occlusion dcsm2_port dcsm27_port loss_guard scene settings)):
 	$(CXX) $(CXXFLAGS) -o $@ $^ -lpthread
 

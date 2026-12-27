@@ -700,6 +700,7 @@ static void backend(Gpu &gpu)
     since = needle && g->flush(11) && g->read_animation(needle, &start_behind);
     ok("animations: `since` 400 ms ago starts that long before",
        since && start_behind + 350 < start_now && start_behind + 2000 > start_now);
+    g->take_animation_bytes();
 #endif
     /* Within a key allowance of one dial's keys a flush: three replaced at
      * once, by two owners, made one a flush, the rest due meanwhile. */

@@ -641,6 +641,7 @@ void Server::expire_scene(Client &c, int64_t now_ms)
      * keeps updating it: what it shows of other cars goes now */
     const int64_t long_until = std::max(c.hud_alive_ms, c.scene_ms) + kSceneLongMs;
     const bool longer = c.scene_keep && now_ms < long_until;
+    size_t hidden = 0;
     for (const auto &h : hide) {
         if (longer && h.second->params.scene_long) {
             c.scene_long_until = long_until;
@@ -649,12 +650,14 @@ void Server::expire_scene(Client &c, int64_t now_ms)
         c.scene_visible[h.first] = h.second->params.visible;
         h.second->params.visible = false;
         comp_->changed(h.second);
+        hidden++;
     }
     ++status_gen_;
     send(c, cr::json_object({{"ev", cr::json_quote("scene_expired")}, {"epoch", std::to_string(c.scene_epoch)}}));
-    log_warn("G65 HUD 3D lease lapsed after %lld ms: %zu composites of client %llu hidden (epoch %u)",
-             (long long)(now_ms - std::max(c.hud_alive_ms, c.scene_ms)), hide.size(), (unsigned long long)c.id,
-             c.scene_epoch);
+    log_warn("G65 HUD 3D lease lapsed after %lld ms: %zu composites of client %llu hidden, %zu kept a little longer "
+             "(epoch %u)",
+             (long long)(now_ms - std::max(c.hud_alive_ms, c.scene_ms)), hidden, (unsigned long long)c.id,
+             hide.size() - hidden, c.scene_epoch);
 }
 
 void Server::hold_scene(Client &c)
@@ -708,6 +711,11 @@ void Server::op_scene_refresh(Client &c, const cr::Json &j)
      * drops the old one; the expired composites stay hidden, so no write
      * of its that arrives after this one can find them shown again */
     const bool discard = str(j, "discard") == "1";
+    /* the old scene's scene_long composites, still shown, go with it */
+    if (discard && c.scene_long_until >= 0) {
+        c.scene_long_until = -1;
+        hold_scene(c);
+    }
     c.scene_held = false;
     c.scene_long_until = -1;
     c.scene_ms = read_ms();

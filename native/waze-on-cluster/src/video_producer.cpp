@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include "log.h"
+#include "msdk_nap.h"
 #include "yuv_atlas.h"
 
 namespace woc {
@@ -206,6 +207,9 @@ std::string VideoProducer::probe_report() const
                       (unsigned long long)st.bytes, (unsigned long long)largest,
                       (long long)(queue_.oldest_wait_us() / 1000));
         r += line;
+        std::snprintf(line, sizeof line, "scheduler: naps=%llu polls=%llu threads=%d\n",
+                      (unsigned long long)msdk_nap::naps(), (unsigned long long)msdk_nap::polls(), msdk_nap::threads());
+        r += line;
     }
     return r + probe_.report();
 }
@@ -267,6 +271,7 @@ void VideoProducer::receive(const uint8_t *data, size_t len, int source)
         frame_start = ts != rtp_ts_[source];
         rtp_ts_[source] = ts;
     }
+    received_.fetch_add(1, std::memory_order_relaxed);
     queue_.push(data, len, source, frame_start);
 }
 

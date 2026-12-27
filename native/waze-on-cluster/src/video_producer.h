@@ -196,6 +196,8 @@ public:
     /* When the last frame of the decode size (or a part's or a layout's)
      * was decoded; -1 for none. */
     int64_t last_frame_ms() const { return last_frame_ms_.load(); }
+    /* Packets taken from the AVB stream and the UDP port so far. */
+    uint64_t packets_received() const { return received_.load(std::memory_order_relaxed); }
     /* The picture size of the last sequence's SPS; false before the first. */
     bool sequence(uint32_t *w, uint32_t *h) const
     {
@@ -399,6 +401,7 @@ private:
     std::atomic<uint64_t> paced_total_{0};
     uint64_t paced_seen_ = 0;            /* paced_total_ at the last take_paced (main thread) */
     std::atomic<int64_t> last_frame_ms_{-1};
+    std::atomic<uint64_t> received_{0};
     std::atomic<uint64_t> sequence_{0};   /* width << 32 | height (sequence()) */
     KeyframeWait keyframe_wait_;            /* main thread */
     std::string udp_status_, avb_status_, fifo_status_;   /* each source's state, for the probe report */

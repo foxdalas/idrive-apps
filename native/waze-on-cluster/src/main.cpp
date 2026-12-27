@@ -669,6 +669,7 @@ int serve(Config cfg)
     Picture last_picture = Picture::None;
     AltScreen::State alt_state = AltScreen::Unknown;
     int64_t alt_read_ms = 0;
+    AltScreenPace alt_pace;
     bool map_aa = false;   /* the map is Android Auto's, as far as can be told */
     std::vector<pollfd> p;
     p.reserve(8);
@@ -744,7 +745,8 @@ int serve(Config cfg)
                 feed.offer(&frame, id, now);
             }
         }
-        if (now - alt_read_ms >= 1000) {
+        /* iDrive 8 follows the connection every second, as it did. */
+        if (id8 ? now - alt_read_ms >= 1000 : alt_pace.due(alt_state, producer.packets_received(), now)) {
             const AltScreen::State s = cfg.num("alt_screen_port") ? alt.read() : AltScreen::Unknown;
             if (s != alt_state)
                 log_info("CarPlay's alternate-screen connection: %s",

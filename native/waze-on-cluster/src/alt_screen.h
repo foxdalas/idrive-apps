@@ -37,6 +37,51 @@ private:
     std::vector<std::string> tables_;
 };
 
+/* When the tables are read. Each read has the kernel walk its whole TCP
+ * hash table, twice while the connection is absent (both tables), so it is
+ * not done every second for nothing:
+ *   - connected, and a packet of the stream came within kPacketMs: the
+ *     connection is plainly there; read every kSlowMs.
+ *   - not connected, and no packet came since the last read: nothing says
+ *     a stream started (its SPS and keyframe come right behind the
+ *     connection); read every kSlowMs.
+ *   - otherwise every kReadMs, as before: the stream's end is seen within
+ *     kPacketMs + kReadMs of its last packet, a still map's connection is
+ *     followed every second, and a connection is seen within kReadMs of its
+ *     first packet. */
+class AltScreenPace {
+public:
+    static const int64_t kReadMs = 1000, kSlowMs = 10000, kPacketMs = 500;
+
+    /* Whether to read now: packets is the stream's packets so far. A read
+     * is counted as done. */
+    bool due(AltScreen::State state, uint64_t packets, int64_t now_ms)
+    {
+        if (packets != packets_) {
+            packets_ = packets;
+            packet_ms_ = now_ms;
+        }
+        if (read_ms_ >= 0) {
+            const int64_t since = now_ms - read_ms_;
+            if (since < kReadMs)
+                return false;
+            const bool quiet = state == AltScreen::Connected ? packet_ms_ >= 0 && now_ms - packet_ms_ < kPacketMs
+                                                             : packets == read_packets_;
+            if (quiet && since < kSlowMs)
+                return false;
+        }
+        read_ms_ = now_ms;
+        read_packets_ = packets;
+        return true;
+    }
+    /* How long until a read may be due, for a caller that sleeps. */
+    static int64_t wake_ms() { return kReadMs; }
+
+private:
+    int64_t read_ms_ = -1, packet_ms_ = -1;
+    uint64_t packets_ = 0, read_packets_ = 0;
+};
+
 /* The stream is live while its connection is there. Without it (carplay
  * takes another port when 6031 is busy, or the tables cannot be read): while
  * a frame was decoded within stall_ms, counting after a connection ended only

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Robert Nisipeanu
 #include "decoder_msdk.h"
+#include "msdk_nap.h"
 #include "nal_reader.h"
 #include "log.h"
 #include "yuv_atlas.h"
@@ -424,10 +425,13 @@ bool Decoder::State::session_up(bool gpu, std::string *why)
         par.Implementation = kImpl;
         par.Version = ver;
         par.GPUCopy = MFX_GPUCOPY_ON;
+        msdk_nap::session_opening();
         sts = MFXInitEx(par, &session);
     } else {
+        msdk_nap::session_opening();
         sts = MFXInit(kImpl, &ver, &session);
     }
+    msdk_nap::session_opened();
     if (sts < MFX_ERR_NONE) {
         session = nullptr;
         *why = mfx_error(gpu ? "MFXInitEx" : "MFXInit", sts);
@@ -438,6 +442,7 @@ bool Decoder::State::session_up(bool gpu, std::string *why)
      * vaInitialize and MFXVideoCORE_SetHandle for the same purpose). */
     sts = MFXVideoCORE_SetHandle(session, MFX_HANDLE_VA_DISPLAY, va);
     if (sts < MFX_ERR_NONE) {
+        msdk_nap::session_closing();
         MFXClose(session);
         session = nullptr;
         *why = mfx_error("MFXVideoCORE_SetHandle", sts);
@@ -455,6 +460,7 @@ bool Decoder::State::setup_failed(const AccessUnit &au, bool by_rect, const std:
     if (!session_gpu_copy)
         return fail(why);
     cpu_copy(why);
+    msdk_nap::session_closing();
     MFXClose(session);
     session = nullptr;
     start_by_rect = by_rect;
@@ -484,6 +490,7 @@ static void each_sps(const AccessUnit &au, const Decoder::SpsSink &sink)
 
 void Decoder::State::access_unit(const AccessUnit &au, const FrameSink &cb)
 {
+    msdk_nap::Busy busy;   /* the library has work from here until its last task was waited for */
     if (au_sink && *au_sink)
         (*au_sink)(au);
     if (au.sps && sps_sink && *sps_sink)
@@ -781,6 +788,7 @@ void Decoder::State::stop(bool keep_reorder)
         running = false;
     }
     if (session) {
+        msdk_nap::session_closing();
         MFXClose(session);
         session = nullptr;
     }
@@ -1208,6 +1216,7 @@ Decoder::~Decoder() { shutdown(); }
 bool Decoder::init(const char *dev, uint32_t out_w, uint32_t out_h, unsigned level_bits, bool gpu_copy,
                    std::string *err, const SourceCrop &crop)
 {
+    msdk_nap::Busy busy;
     shutdown();
     if ((out_w == 0) != (out_h == 0)) {
         *err = "out_w and out_h must both be 0 or both be set";
@@ -1298,6 +1307,7 @@ bool Decoder::feed_nal(const uint8_t *nal, size_t len, const FrameSink &cb, std:
 
 void Decoder::flush(const FrameSink &cb)
 {
+    msdk_nap::Busy busy;
     if (!s_)
         return;
     State &s = *s_;
@@ -1333,6 +1343,7 @@ void Decoder::set_layout(const LayoutCrop &l, int stream)
 
 bool Decoder::picture_skipped(const FrameSink &cb, std::string *err)
 {
+    msdk_nap::Busy busy;
     if (!s_ || !s_->running || !s_->skipped_out)
         return false;
     State &s = *s_;
@@ -1353,7 +1364,11 @@ bool Decoder::picture_skipped(const FrameSink &cb, std::string *err)
     return true;
 }
 
-void Decoder::shutdown() { s_.reset(); }
+void Decoder::shutdown()
+{
+    msdk_nap::Busy busy;
+    s_.reset();
+}
 
 bool Decoder::decoding() const { return s_ && s_->running; }
 

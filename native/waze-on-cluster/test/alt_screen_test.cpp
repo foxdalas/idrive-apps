@@ -58,6 +58,37 @@ int main()
     unlink(a.c_str());
     unlink(b.c_str());
 
+    {
+        AltScreenPace p;
+        int reads = 0;
+        /* no phone: a read at once, then one every 10 s */
+        for (int64_t t = 0; t < 60000; t += 250)
+            reads += p.due(AltScreen::Absent, 0, t);
+        ok("pace: no stream, a read every 10 s", reads == 6);
+        /* the stream's first packets: read within a second, and every second until it is connected */
+        ok("pace: the next read 10 s after the last", p.due(AltScreen::Absent, 0, 60000));
+        ok("pace: a packet while absent, not within a second of a read", !p.due(AltScreen::Absent, 3, 60250));
+        ok("pace: a packet while absent, read a second after the last", p.due(AltScreen::Absent, 3, 61000));
+        reads = 0;
+        uint64_t packets = 3;
+        for (int64_t t = 61050; t < 121050; t += 50)   /* a moving map: packets all the time */
+            reads += p.due(AltScreen::Connected, packets += 20, t);
+        ok("pace: connected with packets, a read every 10 s", reads == 6);
+        reads = 0;
+        int64_t first = -1;
+        for (int64_t t = 121000; t < 131000; t += 50)   /* the packets stop */
+            if (p.due(AltScreen::Connected, packets, t)) {
+                reads++;
+                if (first < 0)
+                    first = t;
+            }
+        ok("pace: connected and still, a read every second", reads >= 9 && reads <= 10);
+        ok("pace: the first of them within 1.5 s of the last packet", first >= 0 && first - 120950 <= 1500);
+        reads = 0;
+        for (int64_t t = 131000; t < 141000; t += 50)   /* Android Auto: packets, never connected */
+            reads += p.due(AltScreen::Absent, packets += 20, t);
+        ok("pace: packets while absent, a read every second", reads == 10);
+    }
     StreamLiveness l(6000);
     ok("no connection yet: frames within stall_ms", l.live(AltScreen::Absent, 1000, 6000) &&
                                                     !l.live(AltScreen::Absent, 1000, 8000));

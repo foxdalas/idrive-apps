@@ -118,9 +118,6 @@ run-idle_memory.%: $(H)/idle_memory_test
 run-head_unit: $(H)/head_unit_test
 	$(H)/head_unit_test test/head_unit_cases.jsonl
 
-run-level: $(H)/level_test
-	$(H)/level_test $(H)/cluster-render-level
-
 run-refused: $(H)/refused_test
 	$(H)/refused_test $(H)/cluster-render
 
@@ -221,11 +218,8 @@ $(H)/refused_test: $(O)/test/refused_test.o $(O)/client/protocol.o $(H)/cluster-
 $(H)/holds_test: $(O)/test/holds_test.o $(O)/src/holds.o
 	$(CXX) $(CXXFLAGS) -o $@ $^
 
-$(H)/cluster-render-level: $(O)/src/level_main.o $(O)/src/level.o
+$(H)/level_test: $(O)/test/level_test.o $(O)/src/level.o
 	$(CXX) $(CXXFLAGS) -o $@ $^
-
-$(H)/level_test: $(O)/test/level_test.o $(O)/src/level.o $(H)/cluster-render-level
-	$(CXX) $(CXXFLAGS) -o $@ $(O)/test/level_test.o $(O)/src/level.o
 
 $(H)/loss_guard_test: $(O)/test/loss_guard_test.o $(O)/src/loss_guard.o $(O)/src/log.o
 

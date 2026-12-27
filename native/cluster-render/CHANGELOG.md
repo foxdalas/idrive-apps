@@ -10,7 +10,7 @@
   (G65 HUD 0.6.22), and no higher. Other apps are refused. The app's memory
   limit stays BMW's. Not on iDrive 8.
 
-Restart the head unit once after the update. Not yet tried on a car.
+The helper starts working after one restart of the head unit. Not yet tried on a car.
 
 ## 0.11.24
 

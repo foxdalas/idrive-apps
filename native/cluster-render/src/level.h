@@ -4,45 +4,57 @@
  * oap.slice, all of them together a quarter of standard.slice's weight,
  * where this service and Maps on cluster run: with the head unit loaded, the
  * app that draws the road waited up to 2.2 s for its turn (the drive of
- * 27 Dec 2026). This puts that one app's process on the level of those two
- * services, and no higher: the same slice, the weight of one service, nice 0.
- * Only the cpu controller's group changes; its memory limit and the unit it
- * belongs to stay BMW's. README.md "The HUD app's processor share". */
+ * 27 Dec 2026). This gives that one app's process a group of its own in
+ * standard.slice that weighs no more than one of those two services does.
+ * Only the cpu controller's group changes: its threads' nice, its memory
+ * limit and the unit it belongs to stay BMW's. README.md "The HUD app's
+ * processor share". */
 #ifndef CRS_LEVEL_H
 #define CRS_LEVEL_H
 
 #include <sys/types.h>
 
+#include <functional>
 #include <string>
 
 namespace crs {
 
-/* The app it is for, and its record in the Store's own directory. */
 extern const char *const kLevelApp;
 
-/* The value of the top-level "userId" of a JSON object; -1: none. */
+/* The unit; tests stand in a directory and their own user for it. */
+struct LevelUnit {
+    std::string root;               // before /proc, /sys and /var
+    uid_t manager = 12201;          // BMW's app manager: it alone writes the record of an app
+    uid_t app_min = 12202;          // the users it gives to apps
+    uid_t app_max = 12999;
+    uid_t admin = 0;                // the owner of the socket's directory
+    /* Writes pid to a group's cgroup.procs; none: the real one. */
+    std::function<bool(const std::string &procs, pid_t pid)> move;
+};
+
+/* The app's user in its record: the record must be one whole JSON object
+ * with one "userId" at its top, a whole number, and no other app's "appId". -1: not so. */
 long long json_user_id(const std::string &text);
 
-/* The user the Store runs the app as; -1: not installed. */
-long long level_app_user(const std::string &root);
-
-/* The cpu controller's group of a process ("self" or its id), "" if there is
- * none (a head unit with other control groups). */
-std::string cpu_group(const std::string &root, const std::string &proc);
-
-/* Where an app on this service's level belongs, from this service's own
- * group: beside it, in a group of its own, if services have theirs; in the
- * slice itself if they do not. "": this service is not in standard.slice. */
-std::string level_group(const std::string &own);
+/* The user the Store runs the app as, from the record at
+ * /var/opt/public/oap/oap_12201/data/apps, or -1 and why. Each directory
+ * down to it is opened from the one above and never through a link; none may
+ * be an app's or open to everyone, and from oap_12201 on all is the manager's. */
+long long level_app_user(const LevelUnit &unit, std::string *why);
 
 struct LevelResult {
     bool ok = false;
     std::string from, to, error;
 };
 
-/* Moves process pid of user uid there, if that is the app's. root: "" on the
- * unit, a directory in tests. */
-LevelResult level_process(const std::string &root, pid_t pid, uid_t uid);
+/* Moves process pid of user uid there, if it is that app's, and looks that
+ * it is there and what the group weighs. */
+LevelResult level_process(const LevelUnit &unit, pid_t pid, uid_t uid);
+
+/* Answers those who connect to listen_fd with one line, the kernel's word
+ * (SO_PEERCRED) saying who they are, until idle_ms pass without one. Reads
+ * nothing from them. */
+int level_serve(const LevelUnit &unit, int listen_fd, int idle_ms);
 
 }  // namespace crs
 

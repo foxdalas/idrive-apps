@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 Robert Nisipeanu */
 /* The G65 HUD app's processor group (src/level.h) on a directory that stands
- * for the unit's /proc, /sys and /var; on Linux the program too, started as
- * its socket unit starts it (argv[1]). */
+ * for the unit's /proc, /sys and /var; on Linux its answers over a
+ * real socket too. */
 #include "level.h"
 
 #include <signal.h>
@@ -37,35 +37,73 @@ static std::string get(const std::string &path)
 }
 
 static const char kSys[] = "/sys/fs/cgroup/cpu,cpuacct/standard.slice";
+static const char kRecord[] = "/var/opt/public/oap/oap_12201/data/apps/robertn_g65_hud.json";
+static const char kTo[] = "/standard.slice/robertn_g65_hud";
 
-/* The unit: this service in a group of its own, the app (this process's
- * user) in BMW's background group. */
-static void unit(const std::string &root, const std::string &pid, const std::string &own)
+/* The unit in a directory: this program in a group of its own, the app
+ * (this process and its user) in BMW's background group, a mover that does
+ * what the kernel does with a number written to cgroup.procs. */
+static LevelUnit unit(const std::string &root, const std::string &own = "/standard.slice/cluster-render-level.service")
 {
+    const std::string pid = std::to_string(getpid());
     put(root + "/proc/self/cgroup", "11:memory:/x\n4:cpu,cpuacct:" + own + "\n1:name=systemd:/standard.slice/y.service\n");
     put(root + "/proc/" + pid + "/cgroup", "7:cpuset:/\n4:cpu,cpuacct:/oap.slice/oap-background.slice\n");
-    put(root + "/var/opt/public/oap/oap_12201/data/apps/robertn_g65_hud.json",
-        "{\"id\":\"robertn_g65_hud\",\"settings\":{\"userId\":1},\"userId\": " + std::to_string(getuid()) + ",\"x\":[]}");
-    put(root + kSys + "/cgroup.procs", "");
+    put(root + kRecord, "{\"appId\":\"robertn_g65_hud\",\"settings\":{\"userId\":1},\"userId\": " + std::to_string(getuid()) +
+        ",\"x\":[]}\n");
+    put(root + kSys + "/cluster-render-level.service/cpu.shares", "1024\n");
+    put(root + kSys + "/robertn_g65_hud/cpu.shares", "1024\n");
     put(root + kSys + "/robertn_g65_hud/cgroup.procs", "");
+    LevelUnit u;
+    u.root = root;
+    u.manager = u.app_min = u.app_max = u.admin = getuid();
+    u.move = [root](const std::string &procs, pid_t p) {
+        const size_t at = procs.find("/standard.slice");
+        put(procs, std::to_string((long long)p));
+        put(root + "/proc/" + std::to_string((long long)p) + "/cgroup",
+            "4:cpu,cpuacct:" + procs.substr(at, procs.rfind('/') - at) + "\n");
+        return true;
+    };
+    return u;
 }
+
+static LevelResult ask(const LevelUnit &u) { return level_process(u, getpid(), getuid()); }
 
 static void user_id()
 {
     ok("user: at the top", json_user_id("{\"userId\":12217}") == 12217);
-    ok("user: not a nested one", json_user_id("{\"a\":{\"userId\":1},\"b\":[{\"userId\":2}],\"userId\" : 3 }") == 3);
+    ok("user: not a nested one", json_user_id("{\"a\":{\"userId\":1},\"b\":[{\"userId\":2}],\"userId\" : 3 }\n") == 3);
     ok("user: not a value or an escaped key", json_user_id("{\"a\":\"userId\",\"\\\"userId\":5}") == -1);
-    ok("user: not a string, a fraction or cut off", json_user_id("{\"userId\":\"7\"}") == -1 &&
-       json_user_id("{\"userId\":7.5}") == -1 && json_user_id("{\"userId\":77") == -1 && json_user_id("") == -1);
+    for (const char *bad : {"{\"userId\":\"7\"}", "{\"userId\":7.5}", "{\"userId\":-7}", "{\"userId\":7e1}", "{\"userId\":77", "", "7",
+                            "{\"userId\":7,\"userId\":7}", "{\"userId\":7}{", "{\"userId\":7,}", "{\"userId\":7,\"a\":[1,}",
+                            "{\"userId\":7,\"a\":\"x}", "{\"userId\":7 \"a\":1}", "{\"userId\":7,\"a\":nil}", "[{\"userId\":7}]",
+                            "{\"userId\":1234567890}", "{\"appId\":\"other\",\"userId\":7}"})
+        if (json_user_id(bad) != -1)
+            ok((std::string("user: refused: ") + bad).c_str(), false);
+    ok("user: only a whole record, one number, no other app's", true);
 }
 
-static void groups()
+static void record()
 {
-    ok("group: beside a service that has its own", level_group("/standard.slice/cluster-render-level.service") ==
-       "/standard.slice/robertn_g65_hud");
-    ok("group: in the slice where services have none", level_group("/standard.slice") == "/standard.slice");
-    ok("group: nowhere else", level_group("/system.slice/x.service").empty() && level_group("/").empty() &&
-       level_group("").empty() && level_group("/standard.slice2/x").empty());
+    TestDir d;
+    LevelUnit u = unit(d.path());
+    std::string why;
+    ok("record: the app's user", level_app_user(u, &why) == (long long)getuid());
+    chmod((d.path() + kRecord).c_str(), 0666);
+    ok("record: not one everyone may write", level_app_user(u, &why) == -1 && why.find("mode 666") != std::string::npos);
+    chmod((d.path() + kRecord).c_str(), 0640);
+    chmod((d.path() + "/var/opt/public/oap").c_str(), 0777);
+    ok("record: nor under a directory everyone may write", level_app_user(u, &why) == -1);
+    chmod((d.path() + "/var/opt/public/oap").c_str(), 0770);
+    ok("record: a group's right is BMW's", level_app_user(u, &why) == (long long)getuid());
+    u.manager++;
+    ok("record: not the manager's", level_app_user(u, &why) == -1);
+    u.manager--;
+    u.app_min = u.app_max = getuid() + 1;
+    ok("record: not a user of an app", level_app_user(u, &why) == -1);
+    u.app_min = u.app_max = getuid();
+    const std::string data = d.path() + "/var/opt/public/oap/oap_12201/data";
+    ok("record: never through a link", rename(data.c_str(), (data + "2").c_str()) == 0 &&
+       symlink("data2", data.c_str()) == 0 && level_app_user(u, &why) == -1);
 }
 
 static void moves()
@@ -73,32 +111,53 @@ static void moves()
     const std::string pid = std::to_string(getpid());
     {
         TestDir d;
-        unit(d.path(), pid, "/standard.slice/cluster-render-level.service");
-        const LevelResult r = level_process(d.path(), getpid(), getuid());
-        ok("move: to a group of its own", r.ok && r.to == "/standard.slice/robertn_g65_hud" &&
-           r.from == "/oap.slice/oap-background.slice" &&
-           get(d.path() + kSys + "/robertn_g65_hud/cgroup.procs") == pid && get(d.path() + kSys + "/cgroup.procs").empty());
-        ok("move: another user is refused", !level_process(d.path(), getpid(), getuid() + 1).ok);
-        ok("move: a process that is gone", !level_process(d.path(), 999999, getuid()).ok);
+        LevelUnit u = unit(d.path());
+        const LevelResult r = ask(u);
+        ok("move: to a group of its own", r.ok && r.to == kTo && r.from == "/oap.slice/oap-background.slice" &&
+           get(d.path() + kSys + "/robertn_g65_hud/cgroup.procs") == pid);
+        u.move = [](const std::string &, pid_t) { return false; };
+        ok("move: there already, nothing moved", ask(u).ok);
+        ok("move: another user is refused", !level_process(u, getpid(), getuid() + 1).ok);
+        ok("move: a process that is gone", !level_process(u, 999999, getuid()).ok);
         put(d.path() + "/proc/" + pid + "/cgroup", "4:cpu,cpuacct:/interaction.slice/interaction-hmi.slice\n");
-        ok("move: never out of another group", !level_process(d.path(), getpid(), getuid()).ok);
-        put(d.path() + "/proc/" + pid + "/cgroup", "4:cpu,cpuacct:/standard.slice/robertn_g65_hud\n");
-        ok("move: there already", level_process(d.path(), getpid(), getuid()).ok);
-        std::remove((d.path() + "/var/opt/public/oap/oap_12201/data/apps/robertn_g65_hud.json").c_str());
-        ok("move: refused with no such app", !level_process(d.path(), getpid(), getuid()).ok);
+        ok("move: never out of another group", !ask(u).ok);
+        put(d.path() + "/proc/" + pid + "/cgroup", "4:cpu,cpuacct:/oap.slice2\n");
+        ok("move: nor out of one of a like name", !ask(u).ok);
     }
     {
         TestDir d;
-        unit(d.path(), pid, "/standard.slice");
-        ok("move: to the slice itself", level_process(d.path(), getpid(), getuid()).ok &&
-           get(d.path() + kSys + "/cgroup.procs") == pid);
-        put(d.path() + "/proc/self/cgroup", "0::/standard.slice/x.service\n");
-        ok("move: other control groups (iDrive 8): refused", !level_process(d.path(), getpid(), getuid()).ok);
+        LevelUnit u = unit(d.path());
+        u.move = [](const std::string &, pid_t) { return true; };
+        ok("move: not said done when it is not", !ask(u).ok);
+        u.move = [](const std::string &, pid_t) { return false; };
+        ok("move: refused by the kernel", !ask(u).ok);
     }
 }
 
+static void weight()
+{
+    TestDir d;
+    LevelUnit u = unit(d.path());
+    const std::string mine = d.path() + kSys + "/robertn_g65_hud/cpu.shares";
+    put(mine, "4096\n");
+    ok("weight: a heavier group left over is set right", ask(u).ok && atoi(get(mine).c_str()) == 1024);
+    put(d.path() + kSys + "/waze-on-cluster.service/cpu.shares", "512\n");
+    ok("weight: no more than Maps on cluster", ask(u).ok && atoi(get(mine).c_str()) == 512);
+    put(d.path() + kSys + "/waze-on-cluster.service/cpu.shares", "9999\n");
+    ok("weight: nor than a service by default", ask(u).ok && atoi(get(mine).c_str()) == 1024);
+    put(d.path() + kSys + "/waze-on-cluster.service/cpu.shares", "");
+    ok("weight: not known, not moved", !ask(u).ok);
+    TestDir e;
+    u = unit(e.path(), "/standard.slice");
+    ok("weight: a group of its own where services have none", ask(u).ok);
+    put(e.path() + "/proc/self/cgroup", "4:cpu,cpuacct:/system.slice/x.service\n");
+    ok("weight: this program elsewhere: refused", !ask(u).ok);
+    put(e.path() + "/proc/self/cgroup", "0::/standard.slice/x.service\n");
+    ok("weight: other control groups (iDrive 8): refused", !ask(u).ok);
+}
+
 #ifdef __linux__
-static std::string ask(const std::string &path)
+static std::string answer(const std::string &path)
 {
     const int fd = socket(AF_UNIX, SOCK_STREAM, 0);
     struct sockaddr_un a = {};
@@ -114,52 +173,49 @@ static std::string ask(const std::string &path)
     return out;
 }
 
-static void program(const char *exe)
+static void serves()
 {
     TestDir d;
-    const std::string pid = std::to_string(getpid()), sock = d.path() + "/s";
-    unit(d.path(), pid, "/standard.slice/cluster-render-level.service");
+    const std::string dir = d.path() + "/run", sock = dir + "/s";
+    const LevelUnit u = unit(d.path());
+    mkdir(dir.c_str(), 0755);
     const int l = socket(AF_UNIX, SOCK_STREAM, 0);
     struct sockaddr_un a = {};
     a.sun_family = AF_UNIX;
     sock.copy(a.sun_path, sizeof a.sun_path - 1);
-    ok("program: a socket for it", bind(l, (struct sockaddr *)&a, sizeof a) == 0 && listen(l, 4) == 0);
+    ok("serve: a socket for it", bind(l, (struct sockaddr *)&a, sizeof a) == 0 && listen(l, 4) == 0);
+    chmod(dir.c_str(), 0777);
+    ok("serve: nobody where everyone may put a socket", level_serve(u, l, 0) == 1);
+    chmod(dir.c_str(), 0755);
+    std::fflush(stdout);
     const pid_t child = fork();
-    if (child == 0) {
-        if (l != 3) {
-            dup2(l, 3);
-            close(l);
-        }
-        setenv("LISTEN_FDS", "1", 1);
-        execl(exe, exe, "--root", d.path().c_str(), (char *)nullptr);
-        _exit(127);
-    }
-    ok("program: moves who connects, by the kernel's word",
-       ask(sock).find("ok /standard.slice/robertn_g65_hud from /oap.slice/oap-background.slice nice ") == 0 &&
-       get(d.path() + kSys + "/robertn_g65_hud/cgroup.procs") == pid);
-    put(d.path() + "/var/opt/public/oap/oap_12201/data/apps/robertn_g65_hud.json", "{\"userId\":4242}");
-    ok("program: refuses another app", ask(sock) == "no not the G65 HUD app\n");
-    kill(child, SIGTERM);
-    waitpid(child, nullptr, 0);
+    if (child == 0)
+        _exit(level_serve(u, l, 1000));
+    ok("serve: who connects, by the kernel's word", answer(sock) == std::string("ok ") + kTo +
+       " from /oap.slice/oap-background.slice\n");
+    put(d.path() + kRecord, "{\"userId\":4242}");
+    ok("serve: another app is refused", answer(sock).find("no ") == 0);
+    int st = 1;
+    waitpid(child, &st, 0);
+    ok("serve: ends when nobody asks", st == 0);
     close(l);
 }
 #endif
 
-int main(int argc, char **argv)
+int main()
 {
     /* A Store app never runs as root, and is refused if it does. */
     if (getuid() == 0 && (setgid(65534) != 0 || setuid(65534) != 0)) {
         std::perror("setuid");
         return 1;
     }
+    umask(022);
     user_id();
-    groups();
+    record();
     moves();
+    weight();
 #ifdef __linux__
-    if (argc > 1)
-        program(argv[1]);
-#else
-    (void)argc, (void)argv;
+    serves();
 #endif
     std::printf(failures ? "FAILED\n" : "level ok\n");
     return failures != 0;

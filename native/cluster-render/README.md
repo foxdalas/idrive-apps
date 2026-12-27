@@ -665,18 +665,28 @@ this service and Maps on cluster run in `standard.slice` (350). With the
 head unit loaded the G65 HUD app stood still for up to 2.2 s. So
 `cluster-render-level`, a small root program, puts that app's process beside
 the two services: in the cpu controller's `standard.slice`, in a group of its
-own with the weight of one service (or in the slice itself if the head unit
-gives services no groups), its threads at nice 0. No higher, and nothing
-else: the memory group and the unit it belongs to stay as BMW set them.
+own (`robertn_g65_hud`). Its weight is set to what one service has there, the
+least of systemd's default (1024), this program's own and Maps on
+cluster's. All of the app's threads share it, so their nice does not matter
+and is left alone. The memory group and the unit the app belongs to stay as
+BMW set them too.
 
 Its socket (`/dev/shm/cluster-render/level.sock`, for Store apps) starts it
 when the app connects. It reads nothing from there: the kernel says which
-process connected, and only the user the Store runs `robertn_g65_hud` as is
-served, only out of `oap.slice`. The answer is one line, `ok` with the
-groups or `no` with the reason; after 10 s without another it ends. BMW's app
-manager moves an app between its own groups when the app's page opens or
-closes, so the app looks every 10 s and asks again. On a head unit without
-these groups (iDrive 8) nothing is moved.
+process connected. Served is only the user the Store runs `robertn_g65_hud`
+as, and only out of `oap.slice`. That user comes from the app manager's own
+record, which must be the manager's (12201), whole, and reached through no
+link and no directory of an app's or open to everyone. After the move it
+looks that the process is there. The answer is one line, `ok` with the
+groups or `no` with the reason; after 10 s without a request the program
+ends. When anything is not as expected, nothing is moved.
+
+BMW's app manager moves an app between its own groups when the app's page
+opens or closes, so the app looks every 10 s and asks again. On a head unit
+without these groups (iDrive 8) nothing is moved. After an update that brings
+this socket for the first time the head unit needs one restart: the deploy
+tool starts a new socket only then. Checked on a stand-in for the unit's
+files, not yet on a unit.
 
 ### Supported head units
 

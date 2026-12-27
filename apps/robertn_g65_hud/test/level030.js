@@ -48,11 +48,28 @@ server.listen(sock, async () => {
         l.tick();
         assert.strictEqual(r.asked, 4);
         await idle(l);
+        // Moved, and back each time: seldom too.
+        r.answer = 'ok moved\n';
+        const often = make(sock), before = r.asked;
+        for (let i = 0; i < 30; i++) {
+            r.now += CHECK_MS;
+            r.at = '/oap.slice/oap-normal.slice';
+            often.tick();
+            await idle(often);
+        }
+        assert.ok(r.asked - before <= 5, 'asked ' + (r.asked - before) + ' times in 5 min');
+        // Another group of that slice is not its own.
+        r.at = '/standard.slice/other';
+        const alien = make(sock);
+        alien.tick();
+        assert.strictEqual(alien.sock, null);
+        assert.ok(/left there/.test(r.logs[r.logs.length - 1]));
         // Anywhere else (another head unit): left alone.
         r.at = '/interaction.slice/x';
         r.now += REFUSED_MS;
+        const asked = r.asked;
         l.tick();
-        assert.strictEqual(r.asked, 4);
+        assert.strictEqual(r.asked, asked);
         // No helper, and closed while asking.
         r.at = '/oap.slice';
         const none = make(path.join(dir, 'none'));

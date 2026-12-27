@@ -10,13 +10,13 @@ After=cluster-render-level.socket
 StartLimitIntervalSec=0
 
 [Service]
-# root: only root may move another user's process to a group. It keeps the
-# rights to read the Store's record of the app and to set nice, no others.
+# root: only root may move another user's process to a group. Of
+# root's rights it keeps the one to read the Store's record of the app.
 ExecStart=/var/opt/cluster-render/current/cluster-render-level
 # Where cluster-render and waze-on-cluster run: the app goes beside this
 # service, so to their level.
 Slice=standard.slice
-CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_SYS_NICE
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
 NoNewPrivileges=yes
 ProtectHome=yes
 MemoryLimit=16M

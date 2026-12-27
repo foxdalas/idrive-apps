@@ -9,9 +9,10 @@
 // asked for again.
 const { group } = require('./load030');
 
-const SOCKET = '/dev/shm/cluster-render/level.sock';
+const SOCKET = '/dev/shm/cluster-render/level.sock', THERE = '/standard.slice/robertn_g65_hud';
 // Refused or no helper (an older renderer): again after some minutes.
-const CHECK_MS = 10000, REFUSED_MS = 300000, ANSWER_MS = 5000, LINES = 20;
+// So also after TRIES moves that did not last until the next look.
+const CHECK_MS = 10000, REFUSED_MS = 300000, ANSWER_MS = 5000, LINES = 20, TRIES = 3;
 
 class Level030 {
     // read(file) and connect(path): node's own, except in tests.
@@ -24,6 +25,7 @@ class Level030 {
         this.said = '';
         this.lines = 0;
         this.sock = null;
+        this.tries = 0;
     }
     // From the HUD's tick.
     tick() {
@@ -31,11 +33,15 @@ class Level030 {
         if (now < this.next || this.sock) return;
         this.next = now + CHECK_MS;
         const at = group(this.read);
-        if (/^\/standard\.slice(\/|,)/.test(at)) return this._say('processor group: ' + at);
+        if (at.split(',')[0] === THERE) {
+            this.tries = 0;
+            return this._say('processor group: ' + at);
+        }
         if (!/^\/oap\.slice(\/|,)/.test(at)) {
             this.next = now + REFUSED_MS;
             return this._say('processor group: ' + at + '; left there');
         }
+        if (this.tries++ >= TRIES) this.next = now + REFUSED_MS;
         this._ask(at);
     }
     _ask(at) {

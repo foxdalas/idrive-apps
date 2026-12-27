@@ -18,7 +18,8 @@
 // Nothing is drawn from it unless it agrees with the car: matched to a
 // road, not further than OFF_LINE from the line, heading along it, the
 // line known for NEED metres ahead. Otherwise profile() is null and the
-// road follows the camera. Read-only; no place is ever logged.
+// road follows the camera. CurrentLinkInfo says what kind of road the car is
+// on (street()). Read-only; no place is ever logged.
 const { IFACE, EVENT, METHOD, SHAPE_ID, linkKey, attribute, usable, named } = require('./maproad030');
 
 const METRES = 111320, RAD = Math.PI / 180;
@@ -27,7 +28,10 @@ const CHORD = 3;
 // Map points are 5 to 30 m apart and the line turns at them at once, by 90
 // degrees at a junction. Every place of the drawn line is the mean of the
 // map's over ROUND metres either way: a right angle becomes a bend of some
-// 7 m radius, a straight stays what it is. Its points are GRID apart.
+// 7 m radius, a straight stays what it is. Its points are GRID apart. (The G65's
+// curve through the points, scene-spec Part C 3.2, is made for a map that has the
+// corner's own shape: through a corner of one point the road swings out by 1.5 m
+// first.)
 const ROUND = 10, GRID = 2;
 const AHEAD = 260, NEED = 50, OFF_LINE = 15, OFF_HEADING = 35, JOIN = 6;
 // Of the road behind, this much is kept. Another origin past FAR metres.
@@ -64,6 +68,9 @@ const apart = (a, b) => Math.sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) 
 
 // A point in metres east and north of the origin [longitude, latitude].
 const place = (p, o) => [(p.longitude - o[0]) * METRES * Math.cos(o[1] * RAD), (p.latitude - o[1]) * METRES];
+// Metres from one origin as metres from another: the same place.
+const moved = (p, from, to) => !from || !to || from === to ? p :
+    place({ longitude: from[0] + p[0] / (METRES * Math.cos(from[1] * RAD)), latitude: from[1] + p[1] / METRES }, to);
 // The points of consecutive links ([{ points: [[x, y]...], positive }]) as one
 // line. Two neighbours share a point: that says which way round each runs,
 // and only a link alone goes by its flag. Ends where two do not meet.
@@ -203,10 +210,13 @@ class RoadAhead030 {
         this.forks = 0;                 // side roads asked for, and by link
         this.sides = new Set();
         this.next = 0;                  // the s a line of another road starts at
+        this.kind = null;               // the street type of the road the car is on
+        this.kinds = 0;
         this._lost();
         this.stops = [
             opts.watch(IFACE.path, 'Main_Instance', { [EVENT.path]: (v) => this.path(v) }, () => this._lost(), true),
-            opts.watch(IFACE.match, 'Main_Instance', { [EVENT.match]: (v) => this.position(v) }, () => { this.car = this.fix = null; this.why = 'no position'; }, true)
+            opts.watch(IFACE.match, 'Main_Instance', { [EVENT.match]: (v) => this.position(v) }, () => { this.car = this.fix = null; this.why = 'no position'; }, true),
+            opts.watch(IFACE.link, 'Main_Instance', { [EVENT.link]: (v) => this.onLink(v) }, () => { this.kind = null; }, true)
         ];
     }
     close() {
@@ -214,8 +224,19 @@ class RoadAhead030 {
         this.epoch++;
         this.stops.forEach((f) => f && f());
         this.stops = [];
+        this.kind = null;
         this._lost();
     }
+    // The type (maproad030.js NAMES.streetType) of the link the car is on.
+    onLink(v) {
+        const n = obj(v).valid === false ? -1 : named('streetType', obj(v).adasStreetType), kind = n > 0 && n < 24 ? n : null;
+        if (kind === this.kind) return;
+        this.kind = kind;
+        if (this.kinds++ < 40 && this.o.log) this.o.log.info('road from the map: street type ' + (kind === null ? 'not known' : kind));
+    }
+    // As drivingview030.js has street types, which count from one less: { current,
+    // next, distance }. What follows the link is not known here.
+    street() { return this.kind === null ? null : { current: this.kind - 1, next: null, distance: null }; }
     _lost() {
         this.epoch++;
         this.asking = false;
@@ -294,6 +315,7 @@ class RoadAhead030 {
         // The car keeps its place, on the new line, and s its meaning.
         const at = old && car ? new Line(line).find(old.point(car.s), car.heading) : null;
         this.line = new Line(line, at ? car.s - at.s : this.next);
+        this.line.origin = this.origin;
         this.next = this.line.end + 1000;
         if (at) return;
         this.car = null;
@@ -438,4 +460,4 @@ class RoadAhead030 {
         return null;
     }
 }
-module.exports = { RoadAhead030, Line, join, rounded, trail, forkOf };
+module.exports = { RoadAhead030, Line, join, rounded, trail, forkOf, moved };

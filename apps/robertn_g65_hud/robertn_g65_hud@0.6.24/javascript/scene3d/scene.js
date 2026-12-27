@@ -157,7 +157,7 @@ class Scene3D {
         this.camVal = a.value('vec4', this.state.camera);
         this.poseVal = a.value('vec4', [this.state.pose[0], this.state.pose[1], this.state.pose[2], this.state.bend[0]]);
         this.bendVal = a.value('vec4', this.state.bend.slice(1));
-        this.roadVal = a.value('vec3', [0, 0, 0]);
+        this.roadVal = a.value('vec4', [0, 0, 0, 0]);
         this.onRoad = [];               // the parts that lie on the road
         this.lineRows = null;
         this.lined = false;
@@ -349,7 +349,7 @@ class Scene3D {
     }
     // Not along the map any more, at once.
     unline() {
-        if (this.built && this.lined) this.adapter.animate(this.roadVal, 1, [[0, 0, 0, 0]]);
+        if (this.built && this.lined) this.adapter.animate(this.roadVal, 1, [[0, 0, 0, 0, 0]]);
         this.lined = false;
     }
     // Straight at once, where the pose is.

@@ -11,6 +11,7 @@ const { SceneTypes } = require('./scenetype');
 const { DynamicRoad } = require('./dynamic');
 const { RoadBend, beforeTurn } = require('./bend');
 const { MapLine } = require('./mapline');
+const { OnRoute } = require('./onroute');
 const { LaneLines } = require('./lines');
 const state030 = require('./state030');
 const { stalls, SCENE } = require('../stall030');
@@ -196,6 +197,9 @@ class Drive3D {
         this.road = new DynamicRoad(this.scene.gaps);
         this.bend = new RoadBend();
         this.map = new MapLine();
+        this.route = new OnRoute();
+        this.routeSaid = true;
+        this.routeLines = 0;
         this.lines = new LaneLines();
         this.lineKey = '';
         this.roadLines = null;
@@ -272,6 +276,7 @@ class Drive3D {
         this.road.reset();
         this.bend.reset();
         this.map.reset();
+        this.route.reset();
         this.lines.reset();
         this.scene.unbend();
     }
@@ -422,12 +427,17 @@ class Drive3D {
     // The road's rows and pose, with the lines' types it now shows.
     _road(r, bend, lines, now) {
         this.roadLines = typesOf(lines);
+        // Along the map the lane's heading turns nothing (glsl.js).
+        if (bend && this.map.whole(now)) bend = { split: bend.split, heading: 0 };
         this.scene.dynamic(this.road.update(r, bend, lines, now), now);
     }
     // i: { active (the projection draws), road (Traffic030 view without
     // interpolation, or null), assist (drivingview030 view(), or null), stamp
     // (its sample's), on
-    // (the road view is wanted), turn, metres (to the turn), routing,
+    // (the road view is wanted), turn, metres (to the turn), routing (a route
+    // is guided, its turn shown or not), ahead (the road on the car's map,
+    // roadahead030.js profile(), or null), street (the type of the road the car
+    // is on, its street(), or null),
     // final (metres to a drive's destination, or null), projected,
     // warning (0..100 or null), speed (m/s or null), geometry (the newest
     // valid lane clothoid, geometry030.js shape(), or null), lines (the
@@ -644,21 +654,31 @@ class Drive3D {
         const v = r ? i.assist || null : null;
         const lat = lateralOf(r, v);
         const adas = !!r;
-        // The lane layer (G65 calculateLaneLayerVisibility) on the street
-        // type, only where it arrives, and only with lanes beside the ego
-        // lane to show (the lateral sign known).
-        const st = v && v.street;
-        this.streetVisible = st ? laneLayerVisible(this.streetVisible, st, adas) : false;
+        // The G65 draws a road along its map, with the lanes and the route's
+        // ribbon, only while it guides and the map's likely path is on the
+        // route; on a motorway, the lanes alone. Else its plain straight lane.
+        if (i.routing) this.route.update(i.ahead || null, i.turn, i.metres, now);
+        else this.route.reset();
+        const guided = !!i.routing && this.route.on;
+        if (i.routing && this.route.on !== this.routeSaid) {
+            if (this.routeLines++ < LINE_LINES) this.log.info('3D scene: the map\'s likely path ' + (this.route.on ? 'is on the route' : 'leaves the route in ' +
+                Math.round(i.metres) + ' m (' + i.turn.kind + ' ' + (i.turn.dir || i.turn.exitAngle) + ')'));
+            this.routeSaid = this.route.on;
+        }
+        // The lane layer (G65 calculateLaneLayerVisibility) on the street type,
+        // where one arrives.
+        const st = v && v.street || i.street;
+        this.streetVisible = st ? laneLayerVisible(this.streetVisible, st, guided) : false;
         if (st && st.next !== null) gaps.hit('street.distance');
-        this.laneLayer = !!(r && this.streetVisible && r.sign && (r.sides || []).length);
+        this.laneLayer = !!(r && this.streetVisible);
         // A kept lapse with no road since: the scene still has the one drawn
         // before the app stood still, and answer() would show it fading. It
         // goes at once; a generic road comes in after the answer.
         const lapsed = this.expired !== null && !r, cut = !!i.cut || lapsed;
         const old = lapsed && (this.type === 'DYNAMIC' || this.type === 'TRANSIENT');
         const out = this.types.update({ roadVisible: !old && !!i.on && (adas || !!i.routing), living: false,
-            generic: !!i.generic, dynamicActive: adas, adas, laneLayer: this.laneLayer, lateralWarning: false, guidance: !!i.routing,
-            mppOnRoute: adas }, now) || this.types.tick(now);
+            generic: !!i.generic, dynamicActive: adas && guided, adas, laneLayer: this.laneLayer, lateralWarning: false, guidance: !!i.routing,
+            mppOnRoute: this.route.on }, now) || this.types.tick(now);
         if (out) {
             // A road that comes back starts straight: the bend it went
             // out with (kept through its fade) is not this road's.
@@ -701,9 +721,9 @@ class Drive3D {
         if (r) this._lineLog(lines, i.lines);
         if (r && drawn) {
             // The road runs along the car's map where that is sure of the
-            // road, else as the camera's bend; the heading is the camera's.
+            // road, else as the camera's bend.
             const move = this.bend.update(beforeTurn(i.geometry || null, i.turn, i.metres), now);
-            const along = this.map.update(i.ahead || null, speed, i.turn, i.metres, now);
+            const along = this.map.update(i.ahead || null, speed, now);
             if (this.map.on) this.bend.split = true;
             this._bendLog(i.geometry, i.ahead || null, draw, now);
             // The rows in short pieces before the first bend reaches them.
@@ -763,7 +783,7 @@ class Drive3D {
                 warningLevel: w, takeover: false }, now);
         }
         // Route ribbon along the ego lane (no route spline on 030).
-        const ribbon = !!i.routing && this.type === 'DYNAMIC';
+        const ribbon = guided && this.type === 'DYNAMIC';
         if (ribbon) { gaps.hit('ribbon.spline'); gaps.hit('ribbon.trajectory'); }
         const final = i.final === null || i.final === undefined ? null : i.final;
         // While the car changes lane its light runs along the ribbon (§7.4).

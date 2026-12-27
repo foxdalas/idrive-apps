@@ -178,6 +178,8 @@ class Sources030 {
     }
     // Its bends for the newest place of the car, or null.
     aheadRoad() { return this.ahead ? this.ahead.profile() : null; }
+    // What kind of road the car is on, for the G65's lane layer, or null.
+    streetType() { return this.ahead ? this.ahead.street() : null; }
     // A query on a source that is watched, over that same connection.
     _call(iface, method, params, ms) {
         const sub = this.subs.filter((s) => s.iface === iface && s.proxy).pop();

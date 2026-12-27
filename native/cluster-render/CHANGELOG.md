@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Packing a moving map takes less of the head unit's processor, with the same
+bytes on the cluster: a block whose two colours come out as they were is not
+sorted into them a second time. On a computer 6 to 19 % of the packing's time
+with map-like pictures, nothing with pure noise. Not yet tried on a car.
+
 ## 0.11.22
 
 BMW's HUD pop-up (0x01000600) no longer has the HUD for a second or two

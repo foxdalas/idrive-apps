@@ -15,6 +15,9 @@
 #if defined(__SSE2__)
 #include <emmintrin.h>
 #endif
+#if defined(__SSSE3__)
+#include <tmmintrin.h>
+#endif
 
 namespace crk {
 
@@ -420,14 +423,34 @@ void fit_block(const Block &p, uint8_t *out, bool simd)
             n0[c] = 3 * (B * P[c] - C * Q);
             n1[c] = 3 * (A * Q - C * P[c]);
         }
-        q0 = (uint16_t)(q(n0[0], 31) << 11 | q(n0[1], 63) << 5 | q(n0[2], 31));
-        q1 = (uint16_t)(q(n1[0], 31) << 11 | q(n1[1], 63) << 5 | q(n1[2], 31));
-        counts(p, q0, q1, cnt, simd);
+        const uint16_t f0 = (uint16_t)(q(n0[0], 31) << 11 | q(n0[1], 63) << 5 | q(n0[2], 31));
+        const uint16_t f1 = (uint16_t)(q(n1[0], 31) << 11 | q(n1[1], 63) << 5 | q(n1[2], 31));
+        /* the same two colours place the pixels as before */
+        if (f0 != q0 || f1 != q1) {
+            q0 = f0;
+            q1 = f1;
+            counts(p, q0, q1, cnt, simd);
+        }
     }
     out[0] = (uint8_t)q0;
     out[1] = (uint8_t)(q0 >> 8);
     out[2] = (uint8_t)q1;
     out[3] = (uint8_t)(q1 >> 8);
+#if defined(__SSSE3__)
+    if (simd) {
+        /* the loop below at once: the selectors as bytes, then neighbours
+         * joined, 1 and 4 times, and those pairs, 1 and 16 times */
+        const __m128i table = _mm_setr_epi8(1, 3, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        const __m128i n = _mm_packs_epi16(_mm_loadu_si128(reinterpret_cast<const __m128i *>(cnt)),
+                                          _mm_loadu_si128(reinterpret_cast<const __m128i *>(cnt + 8)));
+        const __m128i pairs = _mm_maddubs_epi16(_mm_shuffle_epi8(table, n), _mm_set1_epi16(1 | 4 << 8));
+        __m128i rows = _mm_madd_epi16(pairs, _mm_set1_epi32(1 | 16 << 16));
+        rows = _mm_packs_epi32(rows, rows);
+        const int four = _mm_cvtsi128_si32(_mm_packus_epi16(rows, rows));
+        std::memcpy(out + 4, &four, 4);
+        return;
+    }
+#endif
     for (int r = 0; r < 4; r++)
         out[4 + r] = (uint8_t)(kSelector[cnt[r * 4]] | kSelector[cnt[r * 4 + 1]] << 2 | kSelector[cnt[r * 4 + 2]] << 4 |
                                kSelector[cnt[r * 4 + 3]] << 6);

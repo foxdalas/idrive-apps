@@ -30,6 +30,7 @@ uniform float u_TotalLength;
 uniform float u_Width;
 out float v_u;
 out float v_v;
+out float v_end;
 vec3 ribbonAt(float extra, float y) {
     int i = gl_InstanceID;
     float t = clamp(A_UV0.x, 0.0, 1.0);
@@ -41,6 +42,7 @@ vec3 ribbonAt(float extra, float y) {
     p.y = y;
     v_u = (t * u_i2[i].x + u_i2[i].y) / max(u_TotalLength, 0.0001);
     v_v = A_UV0.y;
+    v_end = g65End() + u_pose.x;
     return roadToScene(p);
 }
 `;
@@ -68,9 +70,10 @@ uniform float u_FadeIn;
 uniform float u_FadeOut;
 in float v_u;
 in float v_v;
+in float v_end;     // metres the road is known for
 out vec4 o_color;
 float lengthFade() {
-    float k = 1.0 / max(u_TotalLength, 0.0001), d = u_Distance * k;
+    float k = 1.0 / max(u_TotalLength, 0.0001), d = min(u_Distance, v_end) * k;
     return (1.0 - smoothstep(d - u_FadeOut, d, v_u)) * smoothstep(0.0, u_FadeIn, v_u);
 }
 `;
@@ -211,6 +214,15 @@ class Ribbon {
         else ms = (target - cur) / CFG.growSpeed * 1000;
         this.dist = { from: ms ? cur : target, to: target, start: now, ms };
         for (const no of ALL) this.s.adapter.animateUniform(this.layer, no, 'u_Distance', anim.eased([this.dist.from], [target], ms));
+    }
+    // More of the road is known than the `from` metres it had: the ribbon grows on
+    // from there, as the G65's does with a longer route.
+    grow(from, now) {
+        from = Math.max(0, from);
+        if (!this.visible || !this.dist || this.dist.to - from < CFG.tolerance || from > this._at(this.dist, now)) return;
+        const to = this.dist.to, ms = (to - from) / CFG.growSpeed * 1000;
+        this.dist = { from, to, start: now, ms };
+        for (const no of ALL) this.s.adapter.animateUniform(this.layer, no, 'u_Distance', anim.eased([from], [to], ms));
     }
     // i: { visible, path: SAND [[x, y], …] from the ego, route: { short,
     // final (m) | null, secondaryStart (m) | null }, laneChange, points:

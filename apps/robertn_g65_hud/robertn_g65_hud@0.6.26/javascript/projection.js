@@ -486,6 +486,7 @@ class Projection {
                 if (value && (!old.turn || value !== old.turn[field] || old.turn.uid !== p.turn.uid))
                     this._event('guide.' + value.toLowerCase().replace(/_/g, '-'));
             }
+            this._streetLog(p.turn);
             if (!!p.calculating !== !!old.calculating) this._event(p.calculating ? 'route.calculating' : 'route.ready');
             this.programme = p;
             const kind = p.panel && p.panel.kind;
@@ -580,6 +581,16 @@ class Projection {
             this.log.error('HUD tick: ' + (e.stack || e));
             this._fail('tick');
         }
+    }
+    // How long the turn's street line is, for the exported log: a phone may
+    // give a road's name or a whole sentence. Never the words themselves.
+    _streetLog(turn) {
+        const text = turn && !turn.calculating && turn.kind !== 'calculating' ? turn.road || '' : null;
+        if (text === null || text === this.streetSaid) return;
+        this.streetSaid = text;
+        const n = text.split(' ').filter((w) => w && w !== '/').length;
+        this._event('street.' + (!n ? 'none' : n > 3 ? 'words-more' : 'words-' + n));
+        if (n) this._event(G65.streetFits(G65.get(), text) ? 'street.fits' : 'street.cut');
     }
     // The 3D driving scene from what this tick decided: the newest 030
     // sample (no 2D interpolation), the assistance state, the turn and the

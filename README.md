@@ -13,7 +13,7 @@ To keep the stock HUD, leave **Show G65 HUD** off.
 
 | What to install | Components from this branch |
 | --- | --- |
-| Windshield directions | G65 HUD 0.6.25 and Cluster renderer 0.11.26 |
+| Windshield directions | G65 HUD 0.6.26 and Cluster renderer 0.11.26 |
 | Cluster card and ETA | Maps on cluster (card preview) 0.11.13, waze-on-cluster 0.21.5 and Cluster renderer 0.11.26 |
 | Both | All four components with one shared renderer |
 
@@ -85,7 +85,15 @@ hidden until the renderer confirms the grant.
 If KOMBI disables the HUD slot, the renderer hides the layer immediately.
 It waits for an enabled slot with its own scene mapped before resuming.
 
-## G65 HUD 0.6.25
+## G65 HUD 0.6.26
+
+On a roundabout, Road view can keep following a short stretch of mapped
+road once it has started. The route line grows as more geometry arrives.
+The view can extend the last segment straight to 20 m ahead of the car.
+
+Near a turn, an empty CarPlay description leaves the street line blank.
+The exported log counts words and records whether the text fits without
+including the words themselves.
 
 G65 HUD can keep the turn, road and speed row visible during a BMW
 warning. With fresh assistance data, Road view can show a marked car
@@ -296,7 +304,7 @@ With BMW camera alerts enabled, version 11 also records counts of nearby
 navigation events when BMW content appears. Use the journal for replay.
 The renderer no longer writes road samples to its rotating log file.
 
-Only G65 HUD 0.6.25 and Cluster renderer 0.11.26
+Only G65 HUD 0.6.26 and Cluster renderer 0.11.26
 are needed for recording. Switch recording off after the trip.
 The setting persists. The diagnostic journal can include relative
 positions, relative speed, selected ACC gap, anonymous track numbers,
@@ -323,4 +331,4 @@ See the [offline replay tool](https://github.com/foxdalas/idrive-apps/tree/card-
 
 ## Corresponding source
 
-[G65 HUD source](https://github.com/foxdalas/idrive-apps/tree/0af1d23dc9e80e5f5a242191bcbc4c369f4f2210) and [Cluster renderer source](https://github.com/foxdalas/idrive-apps/tree/0af1d23dc9e80e5f5a242191bcbc4c369f4f2210) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud` or `node release/release.js build cluster-render` at the respective commit with the project build dependencies. Build the [Maps app](https://github.com/foxdalas/idrive-apps/tree/b7206b951b5c433fd234154793390048c5b422da) with `node release/release.js build robertn_waze_cluster`. Build the [Maps service](https://github.com/foxdalas/idrive-apps/tree/b7206b951b5c433fd234154793390048c5b422da) with `node release/release.js build waze-on-cluster`. The Store tree unpacks the artifacts and points the native component manifest at the prebuilt files. See LICENSE and bundled third-party notices.
+[G65 HUD source](https://github.com/foxdalas/idrive-apps/tree/8180690dea28df8646db9c06b33406d02164e88d) and [Cluster renderer source](https://github.com/foxdalas/idrive-apps/tree/0af1d23dc9e80e5f5a242191bcbc4c369f4f2210) by Robert Nisipeanu and contributors with preview modifications. Run `node release/release.js build robertn_g65_hud` or `node release/release.js build cluster-render` at the respective commit with the project build dependencies. Build the [Maps app](https://github.com/foxdalas/idrive-apps/tree/b7206b951b5c433fd234154793390048c5b422da) with `node release/release.js build robertn_waze_cluster`. Build the [Maps service](https://github.com/foxdalas/idrive-apps/tree/b7206b951b5c433fd234154793390048c5b422da) with `node release/release.js build waze-on-cluster`. The Store tree unpacks the artifacts and points the native component manifest at the prebuilt files. See LICENSE and bundled third-party notices.

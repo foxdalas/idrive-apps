@@ -625,10 +625,12 @@ function Tracker() {
                 const pair = m.then;
                 if (!pair || !m.uid || !(pair.uid > m.uid) || pair.unreliable) m.then = null;
                 // NavigationStateExtensions.comingRoadName: GS2 begins at
-                // 3000 m. The 030 substitute for Cue.alternateText is the
-                // event description. Only the displayed distance is known.
+                // 3000 m. Cue.alternateText is the event description: with
+                // CarPlay both are the phone's maneuverDescription, and one
+                // that is empty stays so near the turn. What Android Auto
+                // gives is not known. Only the displayed distance is known.
                 const range = metres(m);
-                if (range !== null && (range > 3000 || !m.road)) {
+                if (range !== null && (range > 3000 || (!m.road && guide() !== 'CAR_PLAY'))) {
                     m.road = currentRoad;
                     m.shield = currentShield;
                     m.secondShield = currentSecond;

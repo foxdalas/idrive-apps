@@ -45,9 +45,12 @@ vec3 g65ViewDir(vec3 q, float b) {
 // map's line instead: u_line its points, STEP metres apart, two a vector, with
 // a curve through them; u_along.x the car's metres along it, u_along.y where the
 // road is straight on from, u_along.w the way the car looks, in place of
-// u_pose.z. Ahead of the ego and behind it.
+// u_pose.z. Ahead of the ego and behind it. The road ends where the map's does, as
+// the G65's (scene-spec Part C 3.2: it is as long as its data), but no nearer than
+// ON metres, and starts at the first of the points; while the camera's bend takes
+// over, both ends move out of sight.
 const { EDGES } = require('./bend');
-const { POINTS, STEP } = require('./mapline');
+const { POINTS, STEP, ON } = require('./mapline');
 const F = (x) => x.toFixed(1);
 // The four sections past the first, as code: step(i, from, length).
 const past = (step) => ['x', 'y', 'z', 'w'].map((c, i) => step(c, F(EDGES[i + 1]), F(EDGES[i + 2] - EDGES[i + 1]))).join('');
@@ -87,7 +90,7 @@ void g65Arc(inout vec2 f, inout float a, float k, float s) {
     f += s * (1.0 - u + 0.3 * u * u) * vec2(cos(m), sin(m));
     a += t;
 }
-vec3 roadToScene(vec3 v) {
+vec3 g65Place(vec3 v) {
     vec2 q = v.xz + u_pose.xy, w = q;
     float d = -q.x;
     if (u_along.z < 1.0 && d > 0.0 && (u_pose.w != 0.0 || u_bend != vec4(0.0))) {
@@ -106,6 +109,17 @@ vec3 roadToScene(vec3 v) {
     float r = radians(u_pose.z), c = cos(r), s = sin(r);
     q = mix(vec2(q.x * c + q.y * s, -q.x * s + q.y * c), w, u_along.z);
     return vec3(q.x, v.y, q.y);
+}
+// Metres ahead of the car the road ends at.
+float g65End() {
+    return u_along.z > 0.0 && u_along.y < ${F((POINTS - 1) * STEP - 0.5)} ? max(u_along.y - u_along.x, ${F(ON)}) / max(u_along.z * u_along.z, 0.0001) : 100000.0;
+}
+// Of the road itself: nothing past its end, nor behind the first of the points.
+// What stands on it is g65Place's.
+vec3 roadToScene(vec3 v) {
+    v.x = max(v.x, -u_pose.x - g65End());
+    if (u_along.z > 0.0) v.x = min(v.x, u_along.x / max(u_along.z * u_along.z, 0.0001) - u_pose.x);
+    return g65Place(v);
 }
 `;
 const BEZIER = `

@@ -17,7 +17,9 @@
 //
 // Nothing is drawn from it unless it agrees with the car: matched to a
 // road, not further than OFF_LINE from the line, heading along it, the
-// line known for NEED metres ahead. Otherwise profile() is null and the
+// line known for NEED metres ahead to begin with, and then to its end: before
+// and in a roundabout the path often names no more than 60 to 15 m, until the car
+// has nearly left it (drive of 27 Dec 2026). Otherwise profile() is null and the
 // road follows the camera. CurrentLinkInfo says what kind of road the car is
 // on (street()). Read-only; no place is ever logged.
 const { IFACE, EVENT, METHOD, SHAPE_ID, linkKey, attribute, usable, named } = require('./maproad030');
@@ -206,6 +208,7 @@ class RoadAhead030 {
         this.asking = false;
         this.epoch = 0;
         this.said = '';
+        this.followed = false;          // drawn last time
         this.lines = 0;
         this.forks = 0;                 // side roads asked for, and by link
         this.sides = new Set();
@@ -443,13 +446,16 @@ class RoadAhead030 {
         this._ask(now);
         const c = this.car, out = !this.line || !c ? null : now - c.seen > PLACE_MS || now < c.seen ? 'position too old' : null;
         if (!this.line || !c || out) return this._say(out || this.why);
+        const need = this.followed ? 0 : NEED;
         c.s = this._along(now);
         c.at = now;
-        if (this.line.end - c.s < NEED) return this._say('its end is near');
+        if (this.line.end - c.s < need) return this._say('its end is near');
         this._say('');
+        this.followed = true;
         return { line: this.line, s: c.s, off: c.off, at: now };
     }
     _say(why) {
+        if (why) this.followed = false;
         const said = why || 'followed';
         if (said !== this.said && this.lines < 60) {
             this.said = said;

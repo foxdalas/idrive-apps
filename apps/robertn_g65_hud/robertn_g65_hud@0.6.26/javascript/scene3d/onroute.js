@@ -11,14 +11,19 @@ const { moved } = require('../roadahead030');
 const RAD = Math.PI / 180;
 // The line's direction from BEFORE metres before the manoeuvre to PAST after it
 // (GENTLE for a fork, an exit or a slight turn) turns by TURN_OFF to the side the
-// phone names, or by no more than that where it says straight on. Out of a
-// roundabout it goes straight for OUT metres, within ROUND of its start, at the
-// angle the phone gives, to within EXIT.
+// phone names, or by no more than that where it says straight on. Of a
+// roundabout, the way the line leaves it is compared with the angle the phone
+// gives (exitOf): phones round it to the likes of 0 and 180, so only another exit
+// altogether, more than EXIT off, is off the route.
 // Phones give the distance in steps of up to 50 m, seconds apart: a turn counts
 // up to SHIFT metres before or after its place, and the road only does not go
 // straight on where it bends over all of STRAIGHT.
-const SHIFT = [0, -10, 10, -20, 20, -30, 30], STRAIGHT = [0, -10, 10, -20], ROUND_SHIFT = [0, -10, -20, -30];
-const LOOK = 150, BEFORE = 15, PAST = 35, GENTLE = 70, TURN_OFF = 0.26, OUT = 15, ROUND = 130, EXIT = 0.45;
+const SHIFT = [0, -10, 10, -20, 20, -30, 30], STRAIGHT = [0, -10, 10, -20];
+const LOOK = 150, BEFORE = 15, PAST = 35, GENTLE = 70, TURN_OFF = 0.26, ROUND = 130, EXIT = 1;
+// The roundabout: looked for from RING_FROM metres before its place, begun within
+// RING_IN after it, over by RING_MOST. A way round bends by RING_BEND a metre at
+// least and RING_LEAST in all; the way out is over within RING_OUT.
+const RING_FROM = 25, RING_IN = 45, RING_MOST = 330, RING_BEND = 1 / 50, RING_LEAST = 0.4, RING_FLAT = 16, RING_OUT = 24;
 // Another answer has to stay the same for SETTLE_MS. Once off the route, the
 // path is on it again when it goes another way than the wrong one, or the car
 // has gone that way; NEAR metres before the manoeuvre the next one no longer
@@ -30,16 +35,40 @@ const SETTLE_MS = 500, NEAR = 40, LOST_MS = 5000, SAME = 5, AGAIN = 30;
 const turnBy = (a, b) => { const d = b - a; return d - 2 * Math.PI * Math.round(d / (2 * Math.PI)); };
 // How far past a manoeuvre the way it leads shows.
 const past = (turn) => turn.kind === 'roundabout' ? ROUND : turn.kind === 'branch' || /SLIGHT/.test(turn.dir) ? GENTLE : PAST;
-// Whether the line bends both ways there, as the way straight over does round
-// an island: a line that only goes straight on is not known to.
-function round(line, a, b) {
-    let left = 0, right = 0;
-    for (let x = a; x < b; x += 4) {
-        const t = -turnBy(line.heading(x), line.heading(x + 4));
-        if (t > 0) left += t;
-        else right -= t;
+// Which way the line leaves the roundabout at its metre `at`, left positive from
+// the way it came; null where not enough of it is known. The way round is the
+// first long bend against the way in: to the left where one drives on the right.
+// The road out bends the other way again; what it does after that is its own.
+function exitOf(line, at, side) {
+    const sign = side === 'left' ? -1 : 1, a = at - RING_FROM, from = line.heading(a), out = Math.min(line.end, at + RING_MOST);
+    const h = (x) => -sign * turnBy(from, line.heading(x));
+    let was = h(a), turned = was, best = was, bent = null, last = null, low = was;
+    for (let x = a + 2; x <= out; x += 2) {
+        // Added up, so that a way back is not taken for one the other way.
+        const now = h(x), d = turnBy(was, now), next = turned + d;
+        was = now;
+        if (last === null) {
+            // The way in, up to where it begins to go round; the map's ring has
+            // straight pieces up to RING_FLAT long.
+            if (d > RING_BEND * 2) {
+                if (bent === null) best = turned;
+                bent = x;
+            } else if (bent !== null && (d < -RING_BEND * 2 || x - bent > RING_FLAT)) {
+                if (turned - best > RING_LEAST) { last = bent; low = turned; }
+                bent = null;
+            }
+            if (last === null && bent === null) {
+                if (x > at + RING_IN) return sign * low;
+                low = Math.min(low, next);
+            }
+        }
+        if (last !== null) {
+            if (x > last + RING_OUT || next > low + 0.02) return sign * low;
+            low = Math.min(low, next);
+        }
+        turned = next;
     }
-    return left > 0.3 && right > 0.3;
+    return null;
 }
 // Whether the line takes the manoeuvre at its metre `at`: true, false, or null
 // where not enough of it is known. Only a turn, a fork and a roundabout can
@@ -50,10 +79,8 @@ function takes(line, at, turn) {
     const h = (x, from) => -turnBy(line.heading(from), line.heading(x));
     if (turn.kind === 'roundabout') {
         if (!Number.isFinite(turn.exitAngle)) return false;
-        const want = turnBy(turn.exitAngle * RAD, 0);
-        for (const from of ROUND_SHIFT.map((d) => at + d - BEFORE)) for (let x = at + 15; x + OUT <= Math.min(line.end, at + ROUND); x += 5)
-            if (Math.abs(turnBy(want, h(x, from))) < EXIT && Math.abs(h(x + OUT, x)) < 0.1 && (Math.abs(want) > 0.5 || round(line, from, x))) return true;
-        return line.end < at + ROUND ? null : false;
+        const is = exitOf(line, at, turn.side);
+        return is === null ? null : Math.abs(turnBy(is, turnBy(turn.exitAngle * RAD, 0))) < EXIT;
     }
     if (line.end < at + past(turn)) return null;
     const by = (d) => h(at + d + past(turn), at + d - BEFORE);

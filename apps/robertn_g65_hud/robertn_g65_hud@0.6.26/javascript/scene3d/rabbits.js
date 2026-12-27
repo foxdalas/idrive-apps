@@ -75,7 +75,7 @@ void main() {
     if (g65Unused()) { gl_Position = G65_GONE; return; }
     float h = radians(u_place.z);
     vec3 local = A_POS * u_place.w;
-    vec3 world = roadToScene(rotY(local, h) + vec3(u_place.x, 0.0, u_place.y));
+    vec3 world = g65Place(rotY(local, h) + vec3(u_place.x, 0.0, u_place.y));
     vec3 n = normalize(rotY(A_NRM, h + g65RoadTurn(u_place.x)));
     vec4 eye = g65Eye();
     vec3 nv = g65ViewDir(n, eye.w);
@@ -149,7 +149,7 @@ vec3 rotY(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(c * p.x +
 void main() {
     if (g65Unused()) { gl_Position = G65_GONE; return; }
     v_uv = A_UV0;
-    vec3 world = roadToScene(rotY(A_POS * u_place.w, radians(u_place.z)) + vec3(u_place.x, 0.0, u_place.y));
+    vec3 world = g65Place(rotY(A_POS * u_place.w, radians(u_place.z)) + vec3(u_place.x, 0.0, u_place.y));
     gl_Position = g65Clip(world);
 }
 `;
@@ -173,7 +173,7 @@ void main() {
     vec3 p = A_POS;
     v_shadow = p.y <= 0.05 ? 1.0 : 0.0;
     vec4 eye = g65Eye();
-    vec3 pivot = roadToScene(vec3(u_place.x, 0.0, u_place.y));
+    vec3 pivot = g65Place(vec3(u_place.x, 0.0, u_place.y));
     vec3 dc = eye.xyz - pivot;
     float rot = radians(u_place.z) + g65RoadTurn(u_place.x);
     float hz = clamp(-1.0 + 1.5 * abs(cos(atan(dc.z, dc.x) - rot)), 0.0, 1.0);
@@ -187,7 +187,7 @@ void main() {
     bool turned = (u_mk2.x < 0.5) || (u_mk2.x > 1.5 && gl_InstanceID == 1);
     if (turned) p = rotY(p, 3.1415927);
     v_uv = A_UV0;
-    vec3 world = roadToScene(rotY(p * u_place.w, radians(u_place.z)) + vec3(u_place.x, 0.0, u_place.y));
+    vec3 world = g65Place(rotY(p * u_place.w, radians(u_place.z)) + vec3(u_place.x, 0.0, u_place.y));
     gl_Position = g65Clip(world);
 }
 `;

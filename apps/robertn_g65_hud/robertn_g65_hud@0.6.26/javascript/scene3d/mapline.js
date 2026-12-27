@@ -16,21 +16,28 @@
 // Sent: POINTS points, STEP metres apart, from BACK metres behind that place; a
 // new window every MOVE metres or with a new line. And one value, played by the
 // renderer (u_along): the place's metres from the window's first point, the metre
-// from which the road is drawn straight on, the line's share, 0 to 1, against the
+// the road ends at (straight on to there and no further, glsl.js ON), the line's share, 0 to 1, against the
 // camera's bend (bend.js), and the way the car looks, radians from the points' x
 // to their y.
 //
 // No step is a jump:
 //  - the car goes at its speed; the place the map gives pulls it over by up to
 //    PULL of that speed;
-//  - a longer line is the same up to the old one's end; the road past it turns
-//    into place over MORPH_MS. A line that parts from the old one ahead: first
-//    straight on from there, then the new one;
-//  - none, or another one right at the car: over to the camera's bend.
+//  - a longer line is the same up to the old one's end; the road past it is there
+//    at once, as the G65's is, and the ribbon grows on along it (ribbon.js grow).
+//    A line that parts from the old one ahead: first back to there, then the new
+//    one;
+//  - none: over to the camera's bend.
+// Only another road right at the car takes the old one's place at once.
 // A scene that begins with a line has it at once.
 const { ease } = require('./anim');
 const POINTS = 54, STEP = 4, BACK = 40, MOVE = 24;
 const MORPH_MS = 600, SEND_MS = 200, HOLD_MS = 1000, PULL = 0.3, SNAP = 12;
+// The road goes straight on past its known end to this far ahead of the car.
+const ON = 20;
+// The G65's frame interpolation of a new pose (scene-spec Part C 2 C): what more
+// of the road becomes known is there within it.
+const POSE_MS = 100;
 const LOOK = 3, LOOK_S = 0.7, TURN_MIN = 10, TURN_MAX = 30;
 // A key every KEY_MS, left out where the ones beside it say as much to within
 // these: metres, metres, share, radians.
@@ -79,8 +86,13 @@ class MapLine {
         this.half = new Track(TURN_MIN, true);
         this.begun = false;
         this.first = null;              // the s of the window's first point
+        this.grew = null;
         this.sentAt = -Infinity;
     }
+    // Metres ahead of the car the road is known for.
+    known(now) { return this.cut.at(now) - this.s - this.look.at(now); }
+    // Where the road ended before more of it became known, once; else null.
+    grown() { const g = this.grew; this.grew = null; return g; }
     // Whether any of the road is drawn from it, and whether all is.
     get on() { return this.line !== null; }
     whole(now) { return this.on && this.share.to === 1 && this.share.at(now) === 1; }
@@ -121,7 +133,14 @@ class MapLine {
         } else if (p && this.line) {
             if (p.line !== this.line) {
                 const at = part(this.line, p.line, this.s);
-                if (Math.abs(p.s - this.s) > SNAP || (at !== null && at < this.s + NEAR)) send = this.share.go(0, MORPH_MS, now) || send;
+                if (at !== null && at < this.s + NEAR) {
+                    // Another road right at the car: the G65 puts the new one
+                    // in the old one's place.
+                    this.line = p.line;
+                    this.s = p.s;
+                    this.cut.set(p.line.end);
+                    this.first = null;
+                } else if (Math.abs(p.s - this.s) > SNAP) send = this.share.go(0, MORPH_MS, now) || send;
                 else if (at === null || this.cut.at(now) <= at + 0.5) {
                     const end = this.cut.at(now);
                     this.line = p.line;
@@ -131,7 +150,10 @@ class MapLine {
             } else if (Math.abs(p.s - this.s) > SNAP) send = this.share.go(0, MORPH_MS, now) || send;
             if (p.line === this.line && Math.abs(p.s - this.s) <= SNAP) {
                 send = this.share.go(1, MORPH_MS, now) || send;
-                send = this.cut.go(p.line.end, MORPH_MS, now) || send;
+                const more = p.line.end > this.cut.at(now);
+                // In sight, the route's ribbon grows on from where it ended.
+                if (more && this.known(now) < MOST) this.grew = this.known(now);
+                send = this.cut.go(p.line.end, more ? POSE_MS : MORPH_MS, now) || send;
             }
         } else if (this.line) send = this.share.go(0, MORPH_MS, now) || send;
         if (!this.line) return null;
@@ -176,4 +198,4 @@ class MapLine {
         return out.concat([all[all.length - 1]]);
     }
 }
-module.exports = { MapLine, Track, part, POINTS, STEP, BACK, MOVE, MORPH_MS, SEND_MS, HOLD_MS, PULL, SNAP, LOOK, LOOK_S, TURN_MIN, TURN_MAX };
+module.exports = { MapLine, Track, part, ON, POINTS, STEP, BACK, MOVE, MORPH_MS, SEND_MS, HOLD_MS, PULL, SNAP, LOOK, LOOK_S, TURN_MIN, TURN_MAX };

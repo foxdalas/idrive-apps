@@ -17,6 +17,7 @@ const B = require('../package/javascript/scene3d/bend');
 const { DynamicRoad } = require('../package/javascript/scene3d/dynamic');
 const { Gaps } = require('../package/javascript/scene3d/gaps');
 const { Drive3D } = require('../package/javascript/scene3d/drive');
+const { Line, rounded } = require('../package/javascript/roadahead030');
 const { Sources030 } = require('../package/javascript/sources030');
 const glsl = require('../package/javascript/scene3d/glsl');
 const preview = require('../tools/preview3d');
@@ -504,9 +505,6 @@ for (const s of [1, -1]) {
     same5(B.sectionsOf({ k: 0.5 * s, c: 0, length: 80 }).slice(0, 1), [B.K_MAX * s]);
     near(B.sectionsOf({ k: 0.5 * s, c: 0, length: 80 }).reduce((n, k, i) => n + k * (B.EDGES[i + 1] - B.EDGES[i]), 0), B.TURN_MAX * s);
 }
-// The map's as they are, within the same limits.
-same5(B.sectionsOf({ ks: [0, 0.01, -0.02, 0, 0.001] }), [0, 0.01, -0.02, 0, 0.001]);
-same5(B.sectionsOf({ ks: [0.05, 0.05, 0, -0.01, NaN] }), [0.05, 0.4 / 16, 0, -0.01, 0]);
 same5(B.sectionsOf(null), NONE);
 near(B.arc({ k: 0.004, c: 0.00003, length: 80 }), 0.004 + 0.00003 * 60 / 3);
 assert.strictEqual(B.arc(null), 0);
@@ -570,10 +568,6 @@ assert.strictEqual(B.headingOf({ heading: null, length: 80 }), 0);
     assert.ok(Math.abs(b.k) <= B.SLEW * 0.3 + 1e-12);
     b.reset();
     assert.deepStrictEqual([b.k, b.split, b.sent], [0, false, NONE]);
-    // The map's: quicker, for the car drives into its bends.
-    const map = new B.RoadBend(), ks = [0.02, 0.03, 0, 0, 0];
-    for (let i = 0; i <= 20; ++i) map.update({ ks, at: i * 50, heading: null, length: 0 }, i * 50);
-    same5(map.ks.map((k) => Math.round(k * 500) / 500), ks);
 }
 
 // 5. The road rows and the pose. -------------------------------------------
@@ -584,18 +578,20 @@ assert.strictEqual(B.headingOf({ heading: null, length: 80 }), 0);
     const same = new DynamicRoad(new Gaps(null)).update(view, { split: false, heading: 0 });
     assert.deepStrictEqual(same, plain, 'no bend: the rows and the pose as ever');
     assert.strictEqual(plain.model.lanes[0].left.length, 2);
-    // Bent: 150 m ahead in 11 pieces, the pose turned by the heading.
+    // Bent: 150 m ahead in 13 pieces, 48 m behind in 6, the pose turned by
+    // the heading.
     const u = d.update(view, { split: true, heading: 1.5 });
-    assert.strictEqual(u.model.lanes[0].left.length, 12);
-    near(u.model.lanes[0].left[1][3][0], 150 / 11); near(u.model.lanes[0].left[2][0][0], 150 / 11);
-    assert.deepStrictEqual(u.model.lanes[0].left[11][3], [150, plain.model.lanes[0].left[1][3][1]]);
+    const cuts = u.model.lanes[0].left;
+    assert.deepStrictEqual(cuts.map((p) => Math.round(p[3][0])), [-48, -36, -26, -18, -12, -6, 0, 6, 12, 18, 24, 32, 40, 50, 60, 75, 90, 110, 130, 150]);
+    cuts.forEach((p, i) => assert.deepStrictEqual(p[0], i ? cuts[i - 1][3] : [-200, p[3][1]], 'no gap'));
+    assert.deepStrictEqual(cuts[19][3], [150, plain.model.lanes[0].left[1][3][1]]);
     near(u.pose.keys[u.pose.keys.length - 1][3], 1.5);   // scene θ = the lane's heading, left positive
     assert.deepStrictEqual(d.update(view, { split: true, heading: 1.5 }), {}, 'unchanged: nothing sent');
 }
 // The shader: the road frame bent along an arc (the GLSL's maths, in JS).
 {
     // Read from the shader itself: its sections are bend.js's.
-    assert.ok(/if \(d > 0\.0 && \(u_pose\.w != 0\.0 \|\| u_bend != vec4\(0\.0\)\)\)/.test(glsl.POSE), 'no bend: the old path');
+    assert.ok(/if \(u_along\.z < 1\.0 && d > 0\.0 && \(u_pose\.w != 0\.0 \|\| u_bend != vec4\(0\.0\)\)\)/.test(glsl.POSE), 'no bend: the old path');
     const arcs = [], each = /if \(d > ([\d.]+)\) g65Arc\(f, a, u_bend\.(\w), min\(d - \1, ([\d.]+)\)\)/g;
     for (let m = each.exec(glsl.POSE); m; m = each.exec(glsl.POSE)) arcs.push([+m[1], m[2], +m[3]]);
     assert.deepStrictEqual(arcs, [[12, 'x', 16], [28, 'y', 22], [50, 'z', 35], [85, 'w', 65]]);
@@ -624,7 +620,7 @@ const road = { width: 3.6, offset: 0.1, sign: 1, sides: [{ id: 8, center: 3.6, w
     cars: [{ id: 3, kind: 'car', lane: 7, x: 40, lateral: 0, width: 2, following: true, alpha: 1 }] };
 const base = { active: true, on: true, road, turn: null, metres: null, routing: false, projected: false, final: null, warning: null };
 // A drive of `ms` with a shape per tick from `geometry(t)`
-// and the map's bends from `ahead(t)`, "Bend the
+// and the map's line from `ahead(t)`, "Bend the
 // road" on unless `off`; the client's ops and the log.
 function drive(ms, geometry, off, ahead) {
     let now = 0;
@@ -741,13 +737,13 @@ const bentRun = drive(12000, shapeAt);
     // Cheap: at most one pose animation a tick, no row upload after the split.
     assert.ok(anims.length <= 12000 / 50 + 1);
     const rows = ops.filter((e) => e.o && e.o.op === 'uniform' && e.o.ref === lanes.ref && e.o.name === 'u_i0');
-    assert.strictEqual(rows.length, 2, 'rows sent twice: straight, then split');
+    assert.strictEqual(rows.length, 3, 'rows sent twice: straight, then split over two parts');
     // Nothing else of the scene differs from the straight drive: the same
     // layers, parts, links and visibility (the bend moves vertices only;
-    // the road's rows are more, in the same parts).
+    // the road's rows are more, in one more part of their layer each).
     const roads = new Set(Array.from(d.scene.roadLayers.values()).map((l) => l.ref));
     const kinds = (run) => run.c.ops.filter((e) => e.o && ['layer', 'part', 'canvas', 'value', 'link', 'bind', 'set', 'part_set', 'drop'].includes(e.o.op) && !(e.o.op === 'value' && !e.o.type) &&
-        !(e.o.op === 'part_set' && roads.has(e.o.ref))).map((e) => JSON.stringify(e.o));
+        !(roads.has(e.o.ref) && (e.o.op === 'part_set' || e.o.part > 1))).map((e) => JSON.stringify(e.o));
     assert.deepStrictEqual(kinds(bentRun), kinds(drive(12000, null)), 'same scene objects and visibility');
 }
 // The view withdrawn (a takeover: no road) and the generic road: straight
@@ -797,8 +793,8 @@ const bentRun = drive(12000, shapeAt);
 // 7. Pictures (approximate WebGL preview of the very messages). ------------
 if (preview.chrome()) {
     const shots = process.env.G65_SHOTS;
-    const shot = (name, k, heading, ks) => {
-        const run = drive(5000, k === null ? null : (t) => ({ k, c: 0, heading: heading || 0, length: 120, at: t }), false, ks && ((t) => ({ ks, at: t })));
+    const shot = (name, k, heading, along) => {
+        const run = drive(5000, k === null ? null : (t) => ({ k, c: 0, heading: heading || 0, length: 120, at: t }), false, along && (() => along));
         const r = preview.render(run.c.ops, run.end + 500);
         assert.deepStrictEqual(r.errors, [], name);
         if (shots) fs.writeFileSync(path.join(shots, 'road-bend-' + name + '.png'), preview.png(800, 480, r.rgba));
@@ -812,11 +808,11 @@ if (preview.chrome()) {
     };
     const straight = shot('straight', null), left = shot('left', 0.006), right = shot('right', -0.006), tight = shot('left-clamped', 0.5);
     shot('left-heading', 0.004, 0.05);
-    // The map's: straight for 28 m, then a town's bend to the left.
-    const town = shot('town', null, 0, [0, 0, 0.03, 0.01, 0]);
+    // Along the map: straight for 28 m, then left at a corner.
+    const corner = new Line(rounded([[0, 0], [0, 88], [-200, 88]]));
+    const town = shot('town', null, 0, { line: corner, s: 60 });
     assert.ok(Math.abs(centre(town, 46 + 225) - centre(straight, 46 + 225)) < 3, 'straight at the car');
     assert.ok(centre(town, 46 + 70) < centre(straight, 46 + 70) - 15, 'left further on');
-    shot('s-bend', null, 0, [0, 0.02, -0.03, 0.01, 0]);
     const far = 46 + 70, nearRow = 46 + 225;
     const s = centre(straight, far), l = centre(left, far), rr = centre(right, far);
     assert.ok(s !== null && l !== null && rr !== null, 'road at the far row');

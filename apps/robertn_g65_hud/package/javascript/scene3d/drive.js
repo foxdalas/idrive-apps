@@ -9,7 +9,8 @@
 const { Scene3D } = require('./scene');
 const { SceneTypes } = require('./scenetype');
 const { DynamicRoad } = require('./dynamic');
-const { RoadBend, beforeTurn, toTurn } = require('./bend');
+const { RoadBend, beforeTurn } = require('./bend');
+const { MapLine } = require('./mapline');
 const { LaneLines } = require('./lines');
 const state030 = require('./state030');
 const { stalls, SCENE } = require('../stall030');
@@ -194,6 +195,7 @@ class Drive3D {
         this.types = new SceneTypes();
         this.road = new DynamicRoad(this.scene.gaps);
         this.bend = new RoadBend();
+        this.map = new MapLine();
         this.lines = new LaneLines();
         this.lineKey = '';
         this.roadLines = null;
@@ -269,6 +271,7 @@ class Drive3D {
         this.ids.reset();
         this.road.reset();
         this.bend.reset();
+        this.map.reset();
         this.lines.reset();
         this.scene.unbend();
     }
@@ -344,6 +347,11 @@ class Drive3D {
         this.anchor = 0;
         this.scene.built = this.scene.partial = false;
         this.scene.adapter.reset();
+        // The next scene enters its type anew: kept, the road it was in would
+        // count as shown, and none would be drawn.
+        this.resumeOut = null;
+        this.types = new SceneTypes();
+        this.lastOut = null;
         this.reset();
     }
     // The scene's state in the exported HUD log (hud_log.js "scene"):
@@ -532,13 +540,20 @@ class Drive3D {
     // a line every BEND_LOG_MS, BEND_LINES a run.
     _bendLog(shape, ahead, draw, now) {
         const b = this.bend;
-        if (b.state !== 'following' || (!shape && !ahead) || this.bendLines >= BEND_LINES || now - this.bendLogAt < BEND_LOG_MS) return;
+        if ((b.state !== 'following' && !this.map.on) || (!shape && !ahead) || this.bendLines >= BEND_LINES || now - this.bendLogAt < BEND_LOG_MS) return;
         this.bendLogAt = now;
         this.bendLines++;
         this.log.info('3D scene bend ' + (draw ? 'drawn' : 'not drawn (Bend the road is off)') + ': ' +
-            (ahead ? 'the map' : 'the camera') + '\'s, by section ' + b.ks.map((k) => (k * 1000).toFixed(1)).join(' ') +
-            ' /km, heading ' + b.h.toFixed(1) + ' deg; ' + (!shape ? 'no lane line' : (shape.source === 2 ? 'LaneBoundaries' : 'RoadModel') +
+            (this.map.on ? 'along the map' + this._turns(now) : 'the camera\'s, by section ' + b.ks.map((k) => (k * 1000).toFixed(1)).join(' ') + ' /km') +
+            ', heading ' + b.h.toFixed(1) + ' deg; ' + (!shape ? 'no lane line' : (shape.source === 2 ? 'LaneBoundaries' : 'RoadModel') +
             ' k ' + shape.k.toFixed(5) + ' c ' + shape.c.toFixed(7) + ' valid ' + Math.round(shape.length) + ' m'));
+    }
+    // How far the map's road turns 25, 50 and 100 m ahead, degrees left, and
+    // where it is drawn straight on from.
+    _turns(now) {
+        const m = this.map, l = m.line, h = (d) => l.heading(m.s + d);
+        const by = (d) => { const t = h(0) - h(d); return Math.round((t - 2 * Math.PI * Math.round(t / (2 * Math.PI))) * 180 / Math.PI); };
+        return ', turning ' + [25, 50, 100].map(by).join(' ') + ' deg 25 50 100 m ahead, straight on from ' + Math.round(m.cut.at(now) - m.s) + ' m';
     }
     // A lapsed scene whose teardown threw: tried again at most
     // CLEANUP_TRIES times, CLEANUP_MS apart; nothing of it is updated
@@ -649,6 +664,7 @@ class Drive3D {
             // out with (kept through its fade) is not this road's.
             if (this.type === 'EMPTY' && out.type !== 'EMPTY') {
                 this.bend.reset();
+                this.map.reset();
                 sc.straighten(now);
             }
             // A warning takes the road away, whatever it was fading to.
@@ -661,7 +677,7 @@ class Drive3D {
             sc.sceneType(out, now);
             if (out.type !== 'DYNAMIC') this.road.reset();
             // The generic road is straight (sceneType set the pose).
-            if (out.type === 'STATIC' || out.type === 'BASIC') this.bend.reset();
+            if (out.type === 'STATIC' || out.type === 'BASIC') { this.bend.reset(); this.map.reset(); }
         }
         if (cut && this.type === 'EMPTY' && sc.clearAt !== null && sc.clearAt !== undefined && sc.clearAt > now) sc.sceneType(Object.assign({}, this.lastOut, { ms: 0 }), now);
         // The bend of the dynamic road, from a valid lane clothoid only:
@@ -676,6 +692,7 @@ class Drive3D {
             // Switched: from straight, whichever way.
             this.bendDrawn = draw;
             this.bend.reset();
+            this.map.reset();
             sc.straighten(now);
         }
         // The lines' types, by the road driven since the camera saw them.
@@ -683,14 +700,16 @@ class Drive3D {
         const speed = i.speed === undefined ? null : i.speed, lines = this.lines.update(r ? i.lines || null : null, speed, now);
         if (r) this._lineLog(lines, i.lines);
         if (r && drawn) {
-            // The road's bends from the car's map where it is sure of the
-            // road, else the camera's; the heading always the camera's.
-            const seen = beforeTurn(i.geometry || null, i.turn, i.metres), ahead = toTurn(i.ahead || null, i.turn, i.metres);
-            const move = this.bend.update(ahead ? Object.assign({ heading: seen ? seen.heading : null, length: seen ? seen.length : 0 }, ahead) : seen, now);
-            this._bendLog(i.geometry, ahead, draw, now);
+            // The road runs along the car's map where that is sure of the
+            // road, else as the camera's bend; the heading is the camera's.
+            const move = this.bend.update(beforeTurn(i.geometry || null, i.turn, i.metres), now);
+            const along = this.map.update(i.ahead || null, speed, i.turn, i.metres, now);
+            if (this.map.on) this.bend.split = true;
+            this._bendLog(i.geometry, i.ahead || null, draw, now);
             // The rows in short pieces before the first bend reaches them.
             if (draw && this.bend.split && !this.road.split) this._road(r, this.bend, lines, now);
             if (draw && move) sc.bend(move.ks, move.ms, now);
+            if (draw && along) sc.line(along, now);
         }
         this.wanted = this.type !== 'EMPTY' || !!i.icon;
         // A new 030 sample (its stamp): the road, lanes, objects, states.

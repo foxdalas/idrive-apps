@@ -20,16 +20,17 @@
 //
 // With a valid lane clothoid from the car (bend.js) the road bends: the
 // vertex shaders do it (glsl.js roadToScene), so the rows stay those of
-// the straight road, only cut into PIECES pieces ahead of the ego
-// once (the road meshes have four segments a piece), and the pose takes
-// the lane's heading.
+// the straight road, only cut at CUTS once (the road meshes have four
+// segments a piece), and the pose takes the lane's heading. Along the car's
+// map (mapline.js) it turns behind the ego as well.
 const spline = require('./spline');
 const { EgoPose } = require('./egopose');
 const { LENGTH } = require('./scenetype');
-const { PIECES } = require('./bend');
 const { LaneSweep, LANE } = require('./lanesweep');
 
 const BEHIND = 200, OFFSET_STEP = 0.005, REAR = 48;
+// Where the pieces of a road that bends end, metres from the ego.
+const CUTS = [-REAR, -36, -26, -18, -12, -6, 0].concat(spline.CUTS, LENGTH.DYNAMIC);
 
 // The lanes beside the ego lane, by their side: { left, right }, IDs or null.
 function sidesOf(r) {
@@ -47,23 +48,17 @@ function lanesOf(r) {
     const s = sidesOf(r);
     return lanesFor(s.left === null ? 0 : 1, s.right === null ? 0 : 1);
 }
-// A straight road model (road.js) for those lanes; split: ahead of the
-// ego in PIECES pieces, for the shaders to bend. lines: the types of the
-// ego lane's two lines and of the next one on each side. swept: the stretch
-// just behind the ego is a piece of its own, for a sweep to pass over.
+// A straight road model (road.js) for those lanes; cut: in pieces that end at
+// CUTS, for the shaders to bend and for a lane that sweeps in or out. lines:
+// the types of the ego lane's two lines and of the next one on each side.
 const NO_LINES = { left: 'UNKNOWN', right: 'UNKNOWN', nextLeft: 'UNKNOWN', nextRight: 'UNKNOWN' };
-function model(lanes, length, split, lines, swept) {
-    const along = (y) => {
-        const out = swept ? [spline.straight([-BEHIND, y], [-REAR, y]), spline.straight([-REAR, y], [0, y])] :
-            [spline.straight([-BEHIND, y], [0, y])];
-        const n = split ? PIECES : 1;
-        for (let i = 0; i < n; ++i) out.push(spline.straight([length * i / n, y], [length * (i + 1) / n, y]));
-        return out;
-    };
+function model(lanes, length, cut, lines) {
+    const at = (cut ? [-BEHIND].concat(CUTS) : [-BEHIND, 0, length]);
+    const along = (y) => at.slice(1).map((x, i) => spline.straight([at[i], y], [x, y]));
     const out = { lanes: [], boundaries: [], highlight: [], fading: 'dynamic' };
     // Boundary i is the left edge of lane i.
-    const ego = lanes.findIndex((l) => l.ego), at = lines || NO_LINES;
-    const type = (i) => i === ego ? at.left : i === ego + 1 ? at.right : i === ego - 1 ? at.nextLeft : i === ego + 2 ? at.nextRight : 'UNKNOWN';
+    const ego = lanes.findIndex((l) => l.ego), seen = lines || NO_LINES;
+    const type = (i) => i === ego ? seen.left : i === ego + 1 ? seen.right : i === ego - 1 ? seen.nextLeft : i === ego + 2 ? seen.nextRight : 'UNKNOWN';
     lanes.forEach((l, i) => {
         const left = along(l.centre + l.width / 2), right = along(l.centre - l.width / 2);
         out.lanes.push({ left, right });
@@ -122,12 +117,12 @@ class DynamicRoad {
             out.sweep = { edges: sweep.edges, keys: sweep.keys };
         }
         const lanes = lanesFor(this.shown.left, this.shown.right), cut = split || this.swept;
-        const key = JSON.stringify(lanes) + (split ? '+' : '') + (this.swept ? '~' : '') +
+        this.split = split;
+        const key = JSON.stringify(lanes) + (cut ? '+' : '') +
             [seen.left, seen.right, seen.nextLeft, seen.nextRight].join();
         if (key !== this.key) {
             this.key = key;
-            this.split = split;
-            out.model = model(lanes, LENGTH.DYNAMIC, cut, seen, this.swept);
+            out.model = model(lanes, LENGTH.DYNAMIC, cut, seen);
         }
         // Ego lateral position in the lane frame (left positive): −offset.
         const y = -(r.offset || 0) * LANE / r.width || 0;

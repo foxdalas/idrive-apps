@@ -37,9 +37,9 @@ assert.strictEqual(L.arrow('OFF', 'OFF').visible, false);
 assert.deepStrictEqual([1, 2, 3, 4, 0].map(L.laneChange030), ['ACTIVE_LEFT', 'ACTIVE_RIGHT', 'SEARCH_LEFT', 'SEARCH_RIGHT', 'OFF']);
 // Strips sit on the lane edge, cut to length, in scene axes (−x ahead).
 const s = L.strip(null, 1.75, 70);
-assert.strictEqual(s.count, 1);
+assert.strictEqual(s.count, 9);
 near(s.total, 70, 1e-6);
-assert.deepStrictEqual([s.i0[0], s.i0[1], s.i1[2], s.i1[3]].map((v) => Math.round(v * 100) / 100 + 0), [0, 1.75, -70, 1.75]);
+assert.deepStrictEqual([s.i0[0], s.i0[1], s.i1[2], s.i1[3]].map((v) => Math.round(v * 100) / 100 + 0), [0, 1.75, -6, 1.75]);
 
 let now = 0;
 const c = preview.recorder(() => now);

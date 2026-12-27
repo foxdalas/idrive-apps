@@ -33,6 +33,15 @@ function chain(points) {
 function straight(A, B) {
     return [A, add(A, mul(sub(B, A), 0.333)), add(A, mul(sub(B, A), 0.666)), B];
 }
+// A straight line of two points as pieces that end at CUTS metres from its
+// start, for the shaders to bend (a piece has a few segments): short where the
+// road is large in the picture, so a corner is round there.
+const CUTS = [6, 12, 18, 24, 32, 40, 50, 60, 75, 90, 110, 130];
+function along(A, B) {
+    const l = len(sub(B, A)), at = [0].concat(CUTS.filter((c) => c < l - 1), l);
+    const p = at.map((c) => add(A, mul(sub(B, A), l > 0 ? c / l : 0)));
+    return p.slice(1).map((q, i) => straight(p[i], q));
+}
 function quadratic(P0, P1, P2) {
     return [P0, add(P0, mul(sub(P1, P0), 0.66)), add(P2, mul(sub(P1, P2), 0.66)), P2];
 }
@@ -59,4 +68,4 @@ function normal(t) {
     const l = len(t) || 1;
     return [-t[1] / l, t[0] / l];
 }
-module.exports = { chain, piece, straight, quadratic, at, tangent, chord, degraded, offset };
+module.exports = { chain, piece, straight, along, CUTS, quadratic, at, tangent, chord, degraded, offset };

@@ -237,7 +237,7 @@ class Ribbon {
             const key = JSON.stringify(pts.map((p) => p.map((v) => Math.round(v * 100) / 100)));
             if (key !== this.key) {
                 this.key = key;
-                const pieces = given || (pts.length === 2 ? [spline.straight(pts[0], pts[1])] : spline.chain(pts)).slice(0, CFG.maxPieces);
+                const pieces = given || (pts.length === 2 ? spline.along(pts[0], pts[1]) : spline.chain(pts)).slice(0, CFG.maxPieces);
                 const i0 = [], i1 = [], i2 = [];
                 let acc = 0;
                 for (let n = 0; n < pieces.length; ++n) {

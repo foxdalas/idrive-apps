@@ -199,7 +199,7 @@ class Carpet {
         const key = JSON.stringify(pts);
         if (key === this.geometryKey || !this.layer) return;
         this.geometryKey = key;
-        const pieces = pts.length === 2 ? [spline.straight(pts[0], pts[1])] : spline.chain(pts);
+        const pieces = pts.length === 2 ? spline.along(pts[0], pts[1]) : spline.chain(pts);
         const i0 = [], i1 = [], i2 = [];
         let acc = 0;
         for (const p of pieces.slice(0, 50)) {

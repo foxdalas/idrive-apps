@@ -341,7 +341,7 @@ assert(!d.laneLayer && d.lastOut.colorize[2] === 0, 'unknown street: none');
     assert.strictEqual(go().parts.get(1).count, 0);
     let out = step({ go: true, acc: false, assist: null });
     assert(/^0:0 .* 1500:1$/.test(wave(out).keys) && wave(out).loop, 'waves of 1500 ms');
-    assert.strictEqual(go().parts.get(1).count, 1);
+    assert.strictEqual(go().parts.get(1).count, 13);
     assert.strictEqual(dd.scene.carpet.opacity.to, 0.5, 'on the green carpet');
     out = step({ go: true, acc: false, assist: null });
     assert.strictEqual(wave(out), undefined, 'running on');

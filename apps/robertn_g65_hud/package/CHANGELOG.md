@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## 0.6.23
+
+The 3D road now runs along the points of the car's own map, as on the G65, so a
+90° turn and a roundabout have their real shape, and the road just driven turns
+away behind the car. Before, it could only curve gently.
+
+- Where a phone's route leaves the way the car expects, the road is drawn
+  straight on from just before the turn.
+- When the car is not sure of its place on the map, the road follows the
+  camera's lane line as before, without a jump.
+- As before, the other roads at a junction are not drawn.
+- When Cluster renderer restarts during a drive, the 3D road comes back. Before,
+  it stayed away until the road was next lost and found.
+
+Tested on made-up maps, not yet on a car.
+
 ## 0.6.22
 
 With the G65 projection on, the app now gets as much of the processor as Maps on

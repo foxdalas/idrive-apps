@@ -2,11 +2,10 @@
 'use strict';
 // The road ahead from the car's map (roadahead030.js) on a synthetic map:
 // links joined the right way round, the car put on the line and moved on by
-// its speed, the bends' sections with their sign and their whole turn, and
-// every case in which the map is not sure to be the road: then no profile.
+// its speed, its corners rounded, the road just driven kept behind, and every
+// case in which the map is not sure to be the road: then no profile.
 const assert = require('assert');
-const { RoadAhead030, Line, join, sections } = require('../package/javascript/roadahead030');
-const { EDGES, toTurn } = require('../package/javascript/scene3d/bend');
+const { RoadAhead030, Line, join, rounded } = require('../package/javascript/roadahead030');
 
 const LON = 8.5, LAT = 47.4, M = 111320, RAD = Math.PI / 180;
 const geo = (p) => ({ longitude: LON + p[0] / (M * Math.cos(LAT * RAD)), latitude: LAT + p[1] / M, coordinatesValid: true });
@@ -47,7 +46,8 @@ function rig(o) {
     r.settle = () => new Promise((f) => setImmediate(f));
     return r;
 }
-const turned = (ks) => ks.reduce((n, k, i) => n + k * (EDGES[i + 1] - EDGES[i]), 0) / RAD;
+// How far the drawn line turns from s to s + d, degrees left.
+const turned = (l, s, d) => { const t = l.heading(s) - l.heading(s + d); return (t - 2 * Math.PI * Math.round(t / (2 * Math.PI))) / RAD; };
 
 (async () => {
     // The line: whichever way round its links run.
@@ -60,16 +60,23 @@ const turned = (ks) => ks.reduce((n, k, i) => n + k * (EDGES[i + 1] - EDGES[i]),
         assert.deepStrictEqual(l.points[0], [0, 0]);
     }
     assert.strictEqual(new Line(join([pts[0], pts[2]])).length, 60, 'two links that do not meet: the first alone');
-    // The bend: left is positive, the whole turn kept, straight before it.
-    let ks = sections(whole, 60);
-    assert.ok(ks[0] === 0 || Math.abs(ks[0]) < 1e-9, 'straight at the car');
-    assert.ok(ks[2] > 0.01 && ks[3] > 0.01, 'left ahead ' + ks);
-    near(turned(ks), 90, 4, 'the whole turn');
-    ks = sections(whole, 115);
-    near(ks[0], 1 / R, 0.004, 'in the bend');
-    ks = sections(new Line(road.map((p) => [-p[0], p[1]])), 60);
-    near(turned(ks), -90, 4, 'the other way');
-    assert.strictEqual(sections(new Line([[0, 0], [0, 40]]), 0)[3], 0, 'nothing where the map is not known');
+    // Drawn: corners rounded, straights and ends as they are, the whole turn kept.
+    const drawn = new Line(rounded(whole.points));
+    near(turned(drawn, 60, 150), 90, 1, 'the whole turn, left');
+    near(turned(drawn, 20, 30), 0, 1e-6, 'straight before it');
+    near(turned(drawn, 125, 10), 10 / R / RAD, 2, 'in the bend');
+    near(turned(new Line(rounded(whole.points.map((p) => [-p[0], p[1]]))), 60, 150), -90, 1, 'the other way');
+    const corner = new Line(rounded([[0, 0], [0, 100], [100, 100]]));
+    assert.deepStrictEqual([corner.points[0], corner.points[corner.points.length - 1].map(Math.round)], [[0, 0], [100, 100]]);
+    let most = 0;
+    for (let s = 60; s < 140; s++) most = Math.max(most, Math.abs(turned(corner, s, 1)));
+    assert.ok(most * RAD < 1 / 5.5 && most * RAD > 1 / 12, 'a corner is a bend of ' + (1 / (most * RAD)).toFixed(1) + ' m');
+    // s means a place: from any base, found again, straight on past the ends.
+    const moved = new Line(corner.points, 500), f0 = moved.find([1, 40], 0);
+    near(f0.s, 540, 0.01); near(f0.off, 1, 0.01);
+    assert.deepStrictEqual(moved.point(490).map((v) => Math.round(v) + 0), [0, -10]);
+    assert.strictEqual(moved.find([1, 40], 180 * RAD), null, 'the other way');
+    assert.ok(moved.find([1, 40]), 'no heading asked for');
 
     for (const reversed of [[], [1], [2, 3]]) {
         const r = rig({ reversed });
@@ -83,29 +90,41 @@ const turned = (ks) => ks.reduce((n, k, i) => n + k * (EDGES[i + 1] - EDGES[i]),
         r.at([2, 60], 1);
         let p = r.road.profile();
         assert.ok(p && p.at === r.now, 'followed: ' + r.logs);
-        near(turned(p.ks), 90, 5);
-        // Moved on by its speed between two positions: the bend comes nearer.
-        const before = p.ks[1];
+        near(turned(p.line, p.s, 120), 90, 3);
+        // Moved on by its speed between two positions.
+        const before = p.s;
         r.now += 1000;
         p = r.road.profile();
-        assert.ok(p.ks[1] > before, 'nearer');
+        near(p.s, before + 10, 1e-6);
         // A position within a few metres pulls it over, no jump.
         const s = r.road.car.s;
         r.at([0, 74], 0);
         assert.ok(r.road.car.s > s && r.road.car.s < 74, 'pulled ' + s + ' ' + r.road.car.s);
         r.at([0, 98], 0);
         near(r.road.car.s, 98, 0.1, 'far off: there at once');
-        // The path moved on: the link just left stays, the car keeps its place.
+        // The path moved on: the road behind stays, the car keeps its place,
+        // and s goes on meaning the same place.
+        const was = r.road.line;
         r.path([2, 3]);
-        assert.ok(r.road.profile(), 'the path moved on');
-        near(r.road.car.s, 98, 0.1);
+        r.path([3]);
+        assert.ok(r.road.line !== was);
+        p = r.road.profile();
+        assert.ok(p, 'the path moved on');
+        near(p.s, 98, 0.1);
+        for (const s of [60, 98, 130, 200]) near(Math.hypot(...p.line.point(s).map((v, i) => v - was.point(s)[i])), 0, 0.8, 'the same place at ' + s);
+        r.path([2, 3]);
         assert.strictEqual(r.asks.length, 1, 'nothing asked twice');
         // Old, off the road, beside it, against it: no profile.
         r.now += 3500;
         assert.strictEqual(r.road.profile(), null, 'too old');
         r.at([0, 98], 0);
         assert.ok(r.road.profile());
-        for (const bad of [[[0, 98], 0, 2], [[30, 60], 0], [[0, 60], 180], [[0, 60], NaN]]) {
+        for (const bad of [[[0, 98], 0, 2], [[30, 90], 0], [[0, 90], 180], [[0, 90], NaN]]) {
+            r.at([0, 98], 0);
+            assert.ok(r.road.profile());
+            // Beside the line once is no other road yet; for BESIDE_MS it is.
+            r.at(bad[0], bad[1], bad[2]);
+            r.now += 1300;
             r.at(bad[0], bad[1], bad[2]);
             assert.strictEqual(r.road.profile(), null, 'refused ' + bad);
         }
@@ -234,12 +253,5 @@ const turned = (ks) => ks.reduce((n, k, i) => n + k * (EDGES[i + 1] - EDGES[i]),
     src.mapRoad(true);
     assert.strictEqual(src.ahead, null, 'stopped');
 
-    // A phone's manoeuvre on a road the map takes straight on.
-    const left = { ks: [0, 0, 0, 0.02, 0.01], at: 0 }, turn = (dir, kind) => ({ dir, kind, projected: true });
-    assert.strictEqual(toTurn(left, turn('LEFT'), 60), left, 'the map turns the same way');
-    assert.deepStrictEqual(toTurn(left, turn('RIGHT'), 60).ks.map((k) => +k.toFixed(4)), [0, 0, 0, 0, 0], 'the other way: straight on from there');
-    assert.strictEqual(toTurn(left, Object.assign(turn('RIGHT'), { projected: false }), 60), left, 'BMW\'s own route is the map\'s');
-    assert.strictEqual(toTurn(left, null, null), left);
-    assert.strictEqual(toTurn(null, turn('LEFT'), 60), null);
     console.log('roadahead030 ok');
 })().catch((e) => { console.error(e); process.exit(1); });

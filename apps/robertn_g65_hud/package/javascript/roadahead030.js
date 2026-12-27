@@ -35,6 +35,8 @@ const FORKS = 60;                       // side roads asked for in a run, for th
 
 const list = (x) => (Array.isArray(x) ? x : []);
 const obj = (x) => (x && typeof x === 'object' ? x : {});
+// The same link, the same way.
+const same = (a, b) => a.key === b.key && a.positive === b.positive;
 const turnBy = (a, b) => { const d = b - a; return d - 2 * Math.PI * Math.round(d / (2 * Math.PI)); };
 const apart = (a, b) => Math.sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]));
 
@@ -117,7 +119,7 @@ function forkOf(a, b, side) {
     const come = way(back) + Math.PI;
     return { gap: apart(l.points[0], at), turn: -turnBy(come, way(l)) / RAD, main: -turnBy(come, way(on)) / RAD, metres: l.length };
 }
-// opts: forks() (whether to ask for side roads too, for the log), now(), log, speed() (m/s or null), watch(name, instance, handlers,
+// opts: forks() (the recording side roads are asked for, or null), now(), log, speed() (m/s or null), watch(name, instance, handlers,
 // reset, periodic, up) and call(iface, method, params, ms).
 class RoadAhead030 {
     constructor(opts) {
@@ -167,11 +169,14 @@ class RoadAhead030 {
         // The path moves on to the next link a little before or after the
         // position does: the link just left stays in front of it.
         // Not once the car has turned round.
-        const same = (a, b) => a.key === b.key && a.positive === b.positive;
         const was = this.links, i = next.length ? was.findIndex((l) => same(l, next[0])) : -1;
         const back = i > 0 && !next.some((l) => l.key === was[i - 1].key) ? was[i - 1] : null;
         const links = back ? [back].concat(next) : next;
-        if (links.length === was.length && links.every((l, n) => same(l, was[n]))) return;
+        if (links.length === was.length && links.every((l, n) => same(l, was[n]))) {
+            // The same line; the ways on at its forks may have come or gone.
+            links.forEach((l, n) => { was[n].next = l.next; });
+            return;
+        }
         this.links = links;
         this._join();
     }
@@ -242,11 +247,12 @@ class RoadAhead030 {
     // yet. While road data is recorded: ask for one at a time, once all of
     // the path is there, and log what came. Nothing is drawn from it.
     _fork(now) {
-        if (!this.o.forks || !this.o.forks() || this.forks >= FORKS || this.links.length < 2) return;
+        const recording = this.o.forks && this.o.forks(), on = () => this.o.forks() === recording;
+        if (!recording || this.forks >= FORKS || this.links.length < 2) return;
         for (let i = 0; i + 1 < this.links.length; i++) {
             const a = this.links[i], b = this.links[i + 1], next = a.next;
             // Only of a list that has the path's own next link in it.
-            if (!next.some((n) => n.key === b.key)) continue;
+            if (!next.some((n) => same(n, b))) continue;
             const side = next.find((n) => n.key !== b.key && n.key !== a.key && !this.sides.has(n.key));
             if (!side) continue;
             this.sides.add(side.key);
@@ -258,6 +264,7 @@ class RoadAhead030 {
                 if (epoch !== this.epoch) return;
                 this.asking = false;
                 this.wait = ASK_MS;
+                if (!on()) return;      // the recording it was for is over
                 const got = new Map([[side.key, null]]);
                 this._points(reply, got);
                 const p = got.get(side.key), pa = this.shapes.get(a.key), pb = this.shapes.get(b.key);
@@ -268,7 +275,7 @@ class RoadAhead030 {
                 }
                 if (this.o.log) this.o.log.info('side road from the map: ' + next.length + ' ways on, ' + what);
             };
-            Promise.resolve().then(() => epoch !== this.epoch ? null : this._query([side])).then(done, () => done(null));
+            Promise.resolve().then(() => epoch !== this.epoch || !on() ? null : this._query([side])).then(done, () => done(null));
             return;
         }
     }

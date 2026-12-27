@@ -1282,6 +1282,8 @@ renderer 0.11.25 or newer to put its process on the level of Maps on cluster
 looks every 10 s whether it is still there. The log says `processor group: …`
 with the group, its weight and the answer. With an older renderer the app
 stays in BMW's group and asks again every 5 minutes.
+Switching the projection off ends the asking, not the share: the process
+stays there until BMW's app manager moves it or the app restarts.
 
 ## Bend chevron artwork
 

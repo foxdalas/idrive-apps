@@ -190,6 +190,38 @@ const turned = (ks) => ks.reduce((n, k, i) => n + k * (EDGES[i + 1] - EDGES[i]),
         assert.ok(+m[1] < 0.5 && Math.abs(m[2]) <= 1 && +m[3] > 5 && +m[3] < 40 && Math.abs(m[4] - 60) <= 1, said[0]);
         assert.ok(!k.road.shapes.has(JSON.stringify(desc(SIDE))) && k.road.shapes.size === 3, 'not part of the path');
     }
+    // The ways on that come later, on the same path, count; those gone do
+    // not; the path's own next link must be there the same way round; and
+    // nothing is asked or said for a recording that is over.
+    {
+        const k = rig(), main = [21, 22, 23], said = () => k.logs.filter((x) => /side road/.test(x)).length;
+        let rec = {};
+        k.road.o.forks = () => rec;
+        const send = (next) => k.handlers.mpp({ mainPathLinks: main.map((id, i) => ({ linkDescriptor: desc(id), isPositiveDirection: true, length: long(LINKS.find((l) => l[0] === id)[1]) * 100,
+            nextLinks: i ? [] : next.map((n) => ({ linkDescriptor: desc(n[0]), isPositiveDirection: n[1] })) })) });
+        const run = async (n) => { for (let i = 0; i < n; i++) { k.road.profile(); await k.settle(); k.now += 800; } };
+        send([]);
+        await run(4);
+        const line = k.road.line;
+        send([[22, true], [SIDE, true]]);
+        send([[22, true]]);
+        await run(3);
+        assert.deepStrictEqual([k.asks.length, said()], [1, 0], 'gone again');
+        send([[22, false], [SIDE, true]]);
+        await run(3);
+        assert.strictEqual(k.asks.length, 1, 'not the way the path goes on');
+        send([[22, true], [SIDE, true]]);
+        k.road.profile();
+        rec = null;
+        await k.settle();
+        await run(3);
+        assert.deepStrictEqual([k.asks.length, said(), k.road.asking], [1, 0, false], 'the recording is over');
+        rec = {};
+        k.road.sides.clear();
+        await run(3);
+        assert.deepStrictEqual([k.asks.length, said()], [2, 1]);
+        assert.strictEqual(k.road.line, line, 'the line is not made again for it');
+    }
     // The sources drop it as they stop, and make no other after that.
     const Sources = require('../package/javascript/sources030'), src = Object.create((Sources.Sources030 || Sources).prototype), nothing = { enable() {}, stop() {} };
     let shutdowns = 0;

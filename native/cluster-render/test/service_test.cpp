@@ -5073,6 +5073,63 @@ static void scene_keep()
     ok("keep: caught up and answered in one read: shown at once", lease_view(r).mesh_on == 4 - 1);
 }
 
+/* scene_long: the road outlives the lapse by a little, whatever the client
+ * still says, and goes with the rest when nobody answers. */
+static void scene_long()
+{
+    Rig r;
+    g65_rig(r);
+    Raw raw(r.path);
+    raw.send("{\"op\":\"hello\",\"app\":\"robertn_g65_hud\",\"proto\":1,\"g65_split\":1,\"scene_lease\":1,"
+             "\"scene_keep\":1}");
+    r.pump(20);
+    ok("long: the hello reply gives 2400", raw.events().find("\"scene_long\":2400") != std::string::npos);
+    for (int ref = 2; ref <= 4; ref++)
+        raw.send("{\"op\":\"layer\",\"ref\":" + std::to_string(ref) + ",\"target\":\"hud\",\"kind\":\"mesh\",\"y\":46,"
+                 "\"scene_long\":" + (ref == 4 ? "0" : "1") + ",\"w\":800,\"h\":240}");
+    raw.send("{\"op\":\"scene_refresh\"}");
+    r.pump(1220);
+    ok("long: the lapse takes the rest and tells", lease_view(r).mesh_on == 2 && lease_view(r).mesh_off == 1 &&
+       raw.events().find("{\"ev\":\"scene_expired\",\"epoch\":1}") != std::string::npos);
+    raw.send("{\"op\":\"set\",\"ref\":2,\"visible\":0}");
+    raw.send("{\"op\":\"set\",\"ref\":4,\"visible\":1}");
+    r.pump(20);
+    ok("long: the road takes updates, the rest stays hidden", lease_view(r).mesh_on == 1);
+    raw.send("{\"op\":\"scene_refresh\",\"epoch\":1}");
+    r.pump(20);
+    ok("long: answered in time, all as set", lease_view(r).mesh_on == 2);
+    raw.send("{\"op\":\"scene_refresh\"}");
+    r.pump(1220);
+    raw.send("{\"op\":\"hud_alive\"}");
+    r.pump(1140);
+    ok("long: still there just short of 2400 ms", lease_view(r).mesh_on == 1);
+    const int wake = r.svc->timeout_ms(r.now);
+    ok("long: the loop wakes for its end", wake > 0 && wake <= 60);
+    r.pump(60);
+    ok("long: gone past it, whatever hud_alive says", lease_view(r).mesh_on == 0);
+    raw.send("{\"op\":\"scene_refresh\",\"epoch\":2}");
+    r.pump(20);
+    ok("long: the late answer brings all back", lease_view(r).mesh_on == 2 &&
+       raw.events().find("\"ev\":\"error\"") == std::string::npos);
+}
+
+/* `since`: how far into an animation made late starts. */
+static void animation_since()
+{
+    crs::Animation a;
+    a.t = {0, 20000};
+    ok("since: none, from its start", crs::played_ms(a, 5000) == 0);
+    a.since_ms = 4000;
+    ok("since: made 1 s late, 1 s in", crs::played_ms(a, 5000) == 1000);
+    ok("since: a time to come is now", crs::played_ms(a, 3000) == 0);
+    ok("since: one over plays its last 100 ms", crs::played_ms(a, 90000) == 19900);
+    a.loop = true;
+    ok("since: a loop goes round", crs::played_ms(a, 29000) == 5000);
+    a.t = {0, 50};
+    a.loop = false;
+    ok("since: a short one is never before its start", crs::played_ms(a, 90000) == 0);
+}
+
 /* A leasing client with no 3D composite past its lease: the deadline is
  * checked once and the loop does not wake every millisecond for it; a
  * composite made later, still unrenewed, is hidden as it comes, and a
@@ -7951,6 +8008,8 @@ int main()
     scene_lease();
     scene_lease_quiet();
     scene_keep();
+    scene_long();
+    animation_since();
     hud_handoff_with_scene();
     hud_scene_over_popup();
     hud_turn_beside_shown_scene();

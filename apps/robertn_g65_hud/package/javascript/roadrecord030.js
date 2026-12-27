@@ -833,7 +833,7 @@ class RoadRecord {
         this.lights = new TrafficLights(now, opts.speed, subs);
         this.rest = new SceneRest(now, opts.speed);
         this.mapOffers = { link: new Offer(), path: new Offer(), position: new Offer(), ccp: new Offer(), lanes: new Offer(), sides: new Offer() };
-        this.map = new MapRoad({ now, speed: opts.speed, subs, route: opts.route, call: opts.call }, this.mapOffers, subscription);
+        this.map = new MapRoad({ now, speed: opts.speed, subs, route: opts.route, call: opts.call, asked: opts.asked }, this.mapOffers, subscription);
         this.own = this.first = 0;
         this.load = opts.load || (() => null);
         this.log = opts.log || (() => null);

@@ -370,7 +370,21 @@ struct Animation {
     std::vector<uint32_t> t;
     std::vector<float> v;
     uint64_t owner = 0;    /* its connection's: whose turn it takes (KeyGate) */
+    /* The service's clock its first key stands for (PROTOCOL.md `since`): made
+     * later, it plays from where it would be by then. 0: from when it is made. */
+    int64_t since_ms = 0;
 };
+/* How far into a an animation made at now_ms starts. One over by then still
+ * plays its last kSinceLeftMs: the renderer applies none that ended before
+ * the display first draws it. */
+const int64_t kSinceLeftMs = 100;
+inline int64_t played_ms(const Animation &a, int64_t now_ms)
+{
+    if (a.since_ms <= 0 || now_ms <= a.since_ms || a.t.empty() || !a.t.back())
+        return 0;
+    const int64_t played = now_ms - a.since_ms, whole = a.t.back();
+    return a.loop ? played % whole : std::min(played, std::max<int64_t>(0, whole - kSinceLeftMs));
+}
 
 /* Whether a mesh layer's pass (a view's) clears depth before it draws. Its
  * parts share one depth buffer, and one mesh layer does not depth-test
@@ -654,7 +668,7 @@ public:
             const Built b = build(an, was, replaced);
             if (b.ok) {
                 an.made = true;
-                an.made_ms = keys_.now();
+                an.made_ms = keys_.now() - played_ms(an.a, keys_.now());
                 an.due = false;
             } else {
                 m_.erase(it);

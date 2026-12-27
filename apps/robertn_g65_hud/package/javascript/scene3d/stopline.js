@@ -117,7 +117,7 @@ class StopLine {
             const l = a.mesh({ canvas: s.canvasD, class: 'content', z });
             a.part(l, 1, { vs, fs, state: el.state, counted: true, use: { Position: 'xyz', TextureCoordinate: 'xy' } });
             a.link(l, 1, 'u_cam', s.camVal);
-            a.link(l, 1, 'u_pose', s.poseVal);
+            s.linkPose(l, 1);
             a.link(l, 1, 'u_Place', this.placeVal);
             u = Object.assign({ u_Width: CFG.width, u_Thickness: CFG.thickness, u_HoverHeight: CFG.hover, u_Brightness: CFG.brightness }, u);
             for (const n of Object.keys(u)) a.uniform(l, 1, n, Array.isArray(u[n]) ? 'vec4' : null, u[n]);

@@ -164,13 +164,13 @@ class Icon {
         const el = pack.element('SCALE_IconicElement/IconicElement'), sh = pack.element('SCALE_Shadow/Shadow');
         this.noise = s.texture('T_Noise');
         this.alpha = s.texture('T_Shadow_Alpha');
-        this.shadowLayer = a.mesh({ canvas: s.canvasD, class: 'content', z: Z.shadow });
+        this.shadowLayer = a.mesh({ canvas: s.canvasD, class: 'content', z: Z.shadow, long: true });
         a.part(this.shadowLayer, 1, { vs: SHADOW_VS, fs: SHADOW_FS, state: sh.state, use: { Position: 'xyz', TextureCoordinate: 'xy' } });
         a.link(this.shadowLayer, 1, 'u_cam', s.camVal);
         a.bind(this.shadowLayer.ref, 1, 'u_AlphaMap', this.alpha);
         a.uniform(this.shadowLayer, 1, 'u_BaseColor', 'vec3', [0, 0, 0]);
         a.geometry(this.shadowLayer, 1, pack.mesh(sh.mesh));
-        this.layer = a.mesh({ canvas: s.canvasD, class: 'content', z: Z.icon });
+        this.layer = a.mesh({ canvas: s.canvasD, class: 'content', z: Z.icon, long: true });
         a.part(this.layer, 1, { vs: ICON_VS, fs: ICON_FS, state: el.state, use: ICON_USE });
         a.link(this.layer, 1, 'u_cam', s.camVal);
         a.bind(this.layer.ref, 1, 'u_NoiseTexture', this.noise);

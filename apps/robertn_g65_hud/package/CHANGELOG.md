@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+## 0.6.21
+
+From the drive of 27 Dec 2026, on which the picture stuttered, went out three
+times and showed bends that were not the road's:
+
+- The road's bends come from the car's own map, as on the G65, while the car is
+  sure of its place on it. They start where the road's do, also in town, and
+  one can follow another. Otherwise the camera's lane line is used, now only
+  as far as it was seen.
+- The lines' dashes no longer jump when the head unit is busy (with Cluster
+  renderer 0.11.24).
+- When the app has to wait for the processor, the road stays: it first reads
+  what the car sent meanwhile. Before, it took the road away for up to a
+  second after each such wait. The road and the car on it now outlast a wait of up to
+  2.4 s (with Cluster renderer 0.11.24), cars and distance cues 1.2 s as before.
+
+The log now says which processor group the app runs in, and why the map is not
+used when it is not. Not yet tested on a car.
+
 ## 0.6.20
 
 Record road data in logs: when the car's own lane could not be drawn, the

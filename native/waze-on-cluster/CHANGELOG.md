@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.21.5
+
+Takes in upstream's 0.21.2 and 0.21.3: directions left over from before are
+cleared when Android Auto restarts, and a layout that could not be saved no
+longer leaves the map registered in the wrong place. Not yet tested on a car.
+
 ## 0.21.4
 
 Maps on cluster takes less of the head unit's processor, with the same

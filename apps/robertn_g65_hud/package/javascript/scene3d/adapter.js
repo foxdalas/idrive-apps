@@ -216,7 +216,7 @@ class Adapter {
         const c = this.client.caps || {};
         this.caps = {
             msaa: +c.canvas_samples >= 4, share: c.canvas_share === 1, light: c.canvas_light === 1, attrs: c.attributes === 2,
-            liveCount: c.part_set === 1, parts: c.part_set === 1 ? 256 : 16, links: 32,
+            since: c.animation_since === 1, long: c.scene_long > 0, liveCount: c.part_set === 1, parts: c.part_set === 1 ? 256 : 16, links: 32,
             vectors: +c.uniform_vectors > 0 ? +c.uniform_vectors : 256,
             fragmentVectors: +c.fragment_uniform_vectors > 0 ? +c.fragment_uniform_vectors : 224
         };
@@ -318,14 +318,23 @@ class Adapter {
     effect(o) {
         const ref = this._ref('layer');
         this._send(Object.assign({ op: 'layer', kind: 'effect', ref, target: 'hud', yield: 1, guide_hold: 0,
-            contend: 0, exclusive: 0 }, o));
+            contend: 0, exclusive: 0 }, this._long(o)));
         return ref;
+    }
+    // long: the layer outlives a lapse of the 3D lease a little (hello
+    // scene_long): the road and the ego on it, whose motion the renderer
+    // plays by itself, and nothing of other cars or warnings.
+    _long(o) {
+        const out = Object.assign({}, o);
+        delete out.long;
+        if (o.long && this.caps.long) out.scene_long = 1;
+        return out;
     }
     // A mesh layer; its camera is unused (our vertex shaders project).
     mesh(o) {
         const ref = this._ref('layer');
         this._send(Object.assign({ op: 'layer', kind: 'mesh', ref, target: 'hud', yield: 1, guide_hold: 0,
-            contend: 0, exclusive: 0 }, o));
+            contend: 0, exclusive: 0 }, this._long(o)));
         const layer = { ref, parts: new Map(), links: 0, anims: new Map(), own: new Map() };
         this.layers.set(ref, layer);
         return layer;
@@ -459,14 +468,18 @@ class Adapter {
     //
     // keys: [[t, v...], ...] ms ascending; anim: the caller's number for it,
     // replaced in place.
-    animate(val, anim, keys, interp) {
+    // since: the time (ms, process.hrtime) the first key stands for: a message
+    // that waited plays on from where the value is by then.
+    animate(val, anim, keys, interp, since) {
         const last = keys[keys.length - 1].slice(1);
         const rest = () => {
             if (val.own !== last.map(fmt).join(' ')) this.set(val, last);
             if (this._still(val.anims, anim)) this._send({ op: 'stop', ref: val.ref, anim });
         };
         if (!moves(keys)) return rest();
-        this._send({ op: 'animate', ref: val.ref, anim, keys: keysText(keys), loop: 0, interp: interp || 'linear' });
+        const msg = { op: 'animate', ref: val.ref, anim, keys: keysText(keys), loop: 0, interp: interp || 'linear' };
+        if (since > 0 && this.caps.since) msg.since = Math.round(since);
+        this._send(msg);
         this._moves(val.anims, anim, anim, keys, false, rest);
     }
     // A part uniform (float, vec3 or vec4) animated by the renderer. The

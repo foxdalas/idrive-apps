@@ -366,6 +366,13 @@ the epoch: the same scene shows again as last set, with nothing made
 again. It sends the refresh last, after the updates it depends on. Older
 services leave `scene_keep` out of the reply and refuse as above.
 
+To a service whose reply has `scene_long` (2400, in ms), such a client can
+make a layer with `scene_long: 1`: at a lapse it stays until 2400 ms after
+the last renewal, then goes like the rest, unless the lapse is answered
+before. `hud_alive` does not move that time. The G65 HUD marks its road and
+the car on it, which a renderer that plays the motion itself keeps right a
+little longer, and leaves out all it shows of other cars.
+
 If the lease lapses while the client has no 3D composite, nothing is
 hidden and no event is sent. The service checks once and sets no timer
 for it until a renewal. A composite that the client makes before a
@@ -658,6 +665,7 @@ or uniform back its own value once it is made.
 | `name` | the uniform's name (`property` `uniform`) |
 | `keys` | `t:v[,v,v,v] t:v ...`: `t` in ms from the start, ascending; every key the same number of values; at most 256 keys |
 | `loop` | 1: from the first key again after the last; 0 (default): holds the last |
+| `since` | to a service whose hello has `animation_since` 1: the time the first key stands for, in ms of the unit's monotonic clock (`CLOCK_MONOTONIC`, Node's `process.hrtime()`). Made later, the animation starts from where it would be by then, so what the message waited does not show as a jump against the one it replaces. A time to come counts as now; one over by then plays its last 100 ms |
 | `interp` | `linear` (default) or `step`; to a service whose hello has `curves` 1, `ease_in`, `ease_out`, `ease_in_out` (each segment between two keys eased by a cubic: starting slow, ending slow, or both) or `smooth` (a Catmull-Rom curve through every key, without corners where segments meet) |
 
 Values a key takes:

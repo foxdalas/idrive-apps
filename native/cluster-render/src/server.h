@@ -121,6 +121,10 @@ private:
          * composites stay hidden and take their updates */
         bool scene_keep = false;
         bool scene_refuses() const { return scene_held && !scene_keep; }
+        /* When the composites made with scene_long go too, unless the lapse
+         * is answered before (-1: gone, or none to go). Set at the lapse;
+         * a heartbeat does not move it. */
+        int64_t scene_long_until = -1;
         std::map<uint32_t, bool> scene_visible;   /* ref -> the visible the client set, while held */
         int64_t scene_deadline() const { return std::max(hud_alive_ms, scene_ms) + kSceneLeaseMs; }
         /* The test flag, renewed within kHudTestLeaseMs, on a live heartbeat. */
@@ -204,6 +208,8 @@ private:
     static const int64_t kHudAliveMs = 2500, kHudHoldMs = 5000;
     /* The G65's watchdog empties its driving scene after 1200 ms without data. */
     static const int64_t kSceneLeaseMs = 1200;
+    /* scene_long composites from the last renewal: below kHudAliveMs. */
+    static const int64_t kSceneLongMs = 2400;
     static const unsigned kHudRefusedLines = 20;
     void log_refused(Client &c, const std::string &op, uint32_t ref, const std::string &why);
     bool binds_canvas(const Client &c, const cr::Json &j) const;

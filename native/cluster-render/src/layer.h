@@ -98,6 +98,7 @@ struct LayerParams {
     enum class HudSource { Other, MapsCue, Standalone };
     HudSource hud_source = HudSource::Other;
     bool hud_instruction = false;  // set only on creation, by the server
+    bool scene_long = false;       // set only on creation: outlives a lapse of the 3D lease a little (server.h)
     bool guide_hold = true;   /* false: no guide hold for its target while it wants it (slots.h) */
     bool yield = true;        /* false: its target gives way to no stock pop-up while it wants it (slots.h) */
     bool remember = false;    /* remember this iDrive 8 widget while the layer wants it */

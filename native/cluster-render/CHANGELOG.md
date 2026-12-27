@@ -1,6 +1,21 @@
 # Changelog
 
-## Unreleased
+## 0.11.24
+
+- **Animations go on where they are.** An animation may say which moment its
+  first key stands for (`since`). The renderer then starts it from where it
+  would be by now, however long the message waited. On the drive of 27 Dec
+  2026 the head unit was so busy that the app ran 14 to 29 ms late on
+  average, and by more than 50 ms in up to 16 % of its ticks. The road's
+  dashes were sent again every second or less, and each time jumped by what
+  the car had driven meanwhile.
+- **A short stall no longer takes the whole road away.** Without news from
+  the app for 1.2 s the 3D scene still loses the cars, the distance cues and
+  the warnings. The road, and the car on it, now stay until 2.4 s
+  (`scene_long`). On that drive the app waited 1.3 to 2.2 s for the processor
+  seven times, and the scene went out three times.
+
+Not yet tried on a car.
 
 ## 0.11.23
 

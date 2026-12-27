@@ -560,10 +560,11 @@ app, a BMW warning) and built again when the road returns.
 What 030 does not carry is not drawn, and each missing input is logged
 once per run as `3D scene 030 gap: …`:
 
-- No road geometry beyond one bend: lanes come from SichtAbsicht (their
-  widths and places), and no ramps or most probable path. Their painted
-  lines come from the camera ("The painted lines" below), their bend from
-  its lane clothoid ("The bend of the road").
+- No lane geometry from the map: lanes come from SichtAbsicht (their
+  widths and places), and no ramps. Their painted lines come from the
+  camera ("The painted lines" below), their bends from the shape of the
+  road on the car's map or the camera's lane clothoid ("The bend of the
+  road").
 - Objects have no heading, height or G65 class beyond car, van, truck,
   bus, motorbike and bicycle; pedestrians are only recorded (type 9,
   source 6), as are traffic lights (source 7). The G65 ACC auxiliary target has no 030
@@ -583,9 +584,23 @@ once per run as `3D scene 030 gap: …`:
 The road bends as on the G65. **Bend the road** (on by default, on the
 classic settings list only, About → Classic list) switches it off: the
 same bend is then worked out and logged every 10 s while a shape is
-followed (`3D scene bend not drawn (Bend the road is off): arc … 1/m,
-heading … deg, from LaneBoundaries k … c … valid … m`, 40 lines a run),
-and the road stays straight.
+followed (`3D scene bend not drawn (Bend the road is off): the map's, by
+section … /km, heading … deg; LaneBoundaries k … c … valid … m`, 40 lines
+a run), and the road stays straight.
+
+The G65 draws its road from its map. So does this scene while the map is
+sure of the road (`roadahead030.js`): `MapData.mpp` names the links ahead,
+`getDataAttributesForLinks` (attribute 7) gives their points, once a link,
+and `Positioning.currentLocation` the car's place on them, moved on by its
+speed in between. The map comes with a phone's route, with BMW's or with
+none. It is used only while the car is matched to a road, within 15 m of
+the line and 35° of its direction, with 50 m of it known ahead; otherwise
+the road follows the camera, as below. Up to a phone's manoeuvre the map's
+road is drawn, past it straight on, unless the map turns the same way there.
+All of it is read-only, and no place is logged, only `road from the map: …`
+with the reason when it is not used. In the drive of 27 Dec 2026 the points
+measured as long as their link in 9 of 11 answers. Drawn from it on a car:
+not yet tried.
 
 While Road view is on, `geometry030.js` watches the ego lane's clothoid:
 `LaneBoundaries.LaneBoundaries`, the camera's lines, and
@@ -657,26 +672,28 @@ road geometry LaneBoundaries no drawable shape (the ego boundaries disagree in c
 A line when a source's picture changes, at most one a source in 10 s, an
 unchanged one again after 5 minutes, 60 a run.
 
-A valid shape bends the dynamic road (`scene3d/bend.js`): the clothoid
-k + c·s as the one arc that meets it 60 m ahead (k + c·L/3, L no further
-than its valid length). That is the small-angle lateral approximation
-(y = k·x²/2 + c·x³/6 at L), a choice of one number for one arc and not a
-calibration: nearer and further than L the arc leaves the clothoid, and
-nothing has been fitted against a car. It is weighed down below 45 m of valid length (nothing
-below 15 m), clamped to ±0.01 1/m (a 100 m radius), low-passed (350 ms)
-and slew-limited (0.012 1/m a second). The lane's heading (±8°) turns the
-road about the ego the same way. A shape older than 400 ms is not
-followed: the bend holds for 1 s, then eases back to straight; a road
-that comes back after a withdrawal starts straight. The renderer does the
-bending: the vertex shaders take the road frame as arc length and offset
-along a circle through the ego (`glsl.js` roadToScene, the fourth
-component of the pose value, with existing protocol ops only, so every
-renderer that draws the scene bends it), so lanes, ACC carpet, cars, lane
-lines and the route ribbon turn together, a change costs one animation of
-one value, and the road's rows are sent once more (cut into 11 pieces
-ahead of the ego). Nothing bends within the first metres and nothing
-shows or hides by it: which cues show, their colours and every withdrawal
-are decided without the geometry.
+The dynamic road bends in five sections of one curvature each
+(`scene3d/bend.js`), from the ego to 12, 28, 50, 85 and 150 m. The map's
+turn by as much as its line does between their ends. The clothoid
+k + c·s gives each its mean up to its valid length and nothing past it:
+the road runs straight on where the camera sees no more. (Up to 0.6.20 one
+arc met it 60 m ahead and went on to 150 m, no tighter than a 100 m radius.
+In the drive of 27 Dec 2026 the camera saw 35 to 50 m in town, where the
+road's bends had radii down to 20 m.) A clothoid is weighed down below 30 m
+of valid length (nothing below 15 m). A section turns by at most 0.07 1/m,
+all of them together by one radian. They are low-passed (350 ms, the map's
+200 ms) and slew-limited (0.02 1/m a second, the map's 0.08). The lane's
+heading (±8°, always the camera's) turns the road about the ego. A shape
+older than 400 ms is not followed: the bend holds for 1 s, then eases back
+to straight; a road that comes back after a withdrawal starts straight. The
+renderer does the bending: the vertex shaders take the road frame as arc
+length and offset along those arcs (`glsl.js` roadToScene, the fourth
+component of the pose value and the bend value, with existing protocol ops
+only, so every renderer that draws the scene bends it), so lanes, ACC
+carpet, cars, lane lines and the route ribbon turn together, a change costs
+one animation of two values, and the road's rows are sent once more (cut
+into 11 pieces ahead of the ego). Nothing shows or hides by it: which cues
+show, their colours and every withdrawal are decided without the geometry.
 
 Left is positive, and RoadModel's angle is in radians, LaneBoundaries' in
 degrees. The recording of 25 Dec 2026 bears this out: the arc from the

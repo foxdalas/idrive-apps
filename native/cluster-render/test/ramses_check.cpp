@@ -687,6 +687,19 @@ static void backend(Gpu &gpu)
        "made",
        read && rebuilt && g->read_animation(played[1], &start_after) && start_after == start_before &&
            g->read_animation(needle, &needle_start) && needle_start > 0);
+    /* `since`: one made 400 ms after what its first key stands for starts
+     * that long before one made with it. */
+    struct timespec mono;
+    clock_gettime(CLOCK_MONOTONIC, &mono);
+    Animation behind = dial;
+    behind.since_ms = (int64_t)mono.tv_sec * 1000 + mono.tv_nsec / 1000000 - 400;
+    uint64_t start_now = 0, start_behind = 0;
+    needle = g->replace(needle, dials[0], dial);
+    bool since = needle && g->flush(11) && g->read_animation(needle, &start_now);
+    needle = since ? g->replace(needle, dials[0], behind) : 0;
+    since = needle && g->flush(11) && g->read_animation(needle, &start_behind);
+    ok("animations: `since` 400 ms ago starts that long before",
+       since && start_behind + 350 < start_now && start_behind + 2000 > start_now);
 #endif
     /* Within a key allowance of one dial's keys a flush: three replaced at
      * once, by two owners, made one a flush, the rest due meanwhile. */

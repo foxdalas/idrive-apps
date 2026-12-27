@@ -166,7 +166,7 @@ class Carpet {
         this.layer = a.mesh({ canvas: s.canvasD, class: 'content', z: 220 });
         a.part(this.layer, 1, { vs: CARPET_VS, fs: CARPET_FS, state: el.state, instances: 50, use: { Position: 'xyz' } });
         a.link(this.layer, 1, 'u_cam', s.camVal);
-        a.link(this.layer, 1, 'u_pose', s.poseVal);
+        s.linkPose(this.layer, 1);
         const tok = (p) => tokens.token(s.pack, p);
         const u = { u_ColorDefault: tok('Surface.Scene.ADASInactive.main'), u_ColorActive: tok('Surface.Scene.ADAS.main'),
             u_ColorWarning: tok('Surface.Scene.ADASWarningAcute.main'), u_Ramp: [CFG.ramp], u_AA: [CFG.aa],
@@ -178,7 +178,7 @@ class Carpet {
         this.goLayer = a.mesh({ canvas: s.canvasD, class: 'content', z: 210 });
         a.part(this.goLayer, 1, { vs: CARPET_VS, fs: GO_FS, state: ge.state, instances: 50, use: { Position: 'xyz' } });
         a.link(this.goLayer, 1, 'u_cam', s.camVal);
-        a.link(this.goLayer, 1, 'u_pose', s.poseVal);
+        s.linkPose(this.goLayer, 1);
         a.uniform(this.goLayer, 1, 'u_Color', 'vec4', tok('Surface.Scene.goRequest'));
         a.uniform(this.goLayer, 1, 'u_Brightness', null, CFG.brightness);
         a.uniform(this.goLayer, 1, 'u_Width', null, CFG.goWidth);

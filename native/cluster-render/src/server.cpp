@@ -378,7 +378,7 @@ bool parse_keys(const std::string &text, Animation *a, std::string *err)
  * name, loop, interp and keys, its curve sampled; false with *err. */
 bool animation_fields(const cr::Json &j, bool of_value, Animation *a, double *anim, std::string *err)
 {
-    double loop = 0;
+    double loop = 0, since = 0;
     int property = 0, interp = 0;
     if (!num(j, "anim", 1, 4294967295.0, anim, err) || !*anim) {
         if (err->empty())
@@ -386,7 +386,7 @@ bool animation_fields(const cr::Json &j, bool of_value, Animation *a, double *an
         return false;
     }
     if (!choice(j, "property", {"rotate", "translate", "scale", "uniform", "value"}, &property, err) ||
-        !num(j, "loop", 0, 1, &loop, err) ||
+        !num(j, "loop", 0, 1, &loop, err) || !num(j, "since", 0, 9007199254740991.0, &since, err) ||
         !choice(j, "interp", {"linear", "step", "ease_in", "ease_out", "ease_in_out", "smooth"}, &interp, err) ||
         !parse_keys(str(j, "keys"), a, err))
         return false;
@@ -400,6 +400,7 @@ bool animation_fields(const cr::Json &j, bool of_value, Animation *a, double *an
     a->property = of_value ? Animated::Value : props[property];
     a->uniform = str(j, "name");
     a->loop = loop != 0;
+    a->since_ms = (int64_t)since;
     a->step = interp == 1;
     static const Curve curves[] = {Curve::Linear, Curve::Step, Curve::EaseIn, Curve::EaseOut, Curve::EaseInOut,
                                    Curve::Smooth};
@@ -609,8 +610,18 @@ bool Server::binds_canvas(const Client &c, const cr::Json &j) const
 
 void Server::expire_scene(Client &c, int64_t now_ms)
 {
-    if (!c.scene_lease || c.hud_alive_ms < 0 || c.parked || c.closing || c.scene_held ||
-        now_ms < c.scene_deadline())
+    if (!c.scene_lease || c.hud_alive_ms < 0 || c.parked || c.closing)
+        return;
+    if (c.scene_held) {
+        if (c.scene_long_until < 0 || now_ms < c.scene_long_until)
+            return;
+        c.scene_long_until = -1;
+        hold_scene(c);
+        log_warn("G65 HUD 3D lease still not answered: the road of client %llu hidden too (epoch %u)",
+                 (unsigned long long)c.id, c.scene_epoch);
+        return;
+    }
+    if (now_ms < c.scene_deadline())
         return;
     std::vector<std::pair<uint32_t, Layer *>> hide;
     for (const auto &kv : c.refs)
@@ -625,7 +636,16 @@ void Server::expire_scene(Client &c, int64_t now_ms)
     c.scene_held = true;
     c.scene_epoch++;
     c.scene_visible.clear();
+    c.scene_long_until = -1;
+    /* the road itself (scene_long) stays a little longer where the client
+     * keeps updating it: what it shows of other cars goes now */
+    const int64_t long_until = std::max(c.hud_alive_ms, c.scene_ms) + kSceneLongMs;
+    const bool longer = c.scene_keep && now_ms < long_until;
     for (const auto &h : hide) {
+        if (longer && h.second->params.scene_long) {
+            c.scene_long_until = long_until;
+            continue;
+        }
         c.scene_visible[h.first] = h.second->params.visible;
         h.second->params.visible = false;
         comp_->changed(h.second);
@@ -643,7 +663,8 @@ void Server::hold_scene(Client &c)
         return;
     for (const auto &kv : c.refs) {
         Layer *l = composite_3d(c, kv.second) ? comp_->layer(c.id, kv.second) : nullptr;
-        if (!l || (!l->params.visible && c.scene_visible.count(kv.first)))
+        if (!l || (!l->params.visible && c.scene_visible.count(kv.first)) ||
+            (c.scene_long_until >= 0 && l->params.scene_long))
             continue;
         c.scene_visible[kv.first] = l->params.visible;
         if (!l->params.visible)
@@ -688,6 +709,7 @@ void Server::op_scene_refresh(Client &c, const cr::Json &j)
      * of its that arrives after this one can find them shown again */
     const bool discard = str(j, "discard") == "1";
     c.scene_held = false;
+    c.scene_long_until = -1;
     c.scene_ms = read_ms();
     if (!discard)
         for (const auto &kv : c.scene_visible) {
@@ -1185,6 +1207,8 @@ int64_t Server::wake_in_ms(int64_t now_ms) const
         int64_t delay = std::max<int64_t>(1, c.hud_deadline() - now_ms);
         if (c.scene_lease && !c.scene_held && c.scene_quiet_at != c.scene_deadline())
             delay = std::min(delay, std::max<int64_t>(1, c.scene_deadline() - now_ms));
+        if (c.scene_held && c.scene_long_until >= 0)
+            delay = std::min(delay, std::max<int64_t>(1, c.scene_long_until - now_ms));
         if (c.hud_test && c.hud_test_ms >= 0)
             delay = std::min(delay, std::max<int64_t>(1, c.hud_test_ms + kHudTestLeaseMs - now_ms));
         if (next < 0 || delay < next) next = delay;
@@ -1443,6 +1467,7 @@ void Server::op_layer(Client &c, const cr::Json &j, int64_t now_ms)
     }
     if (spec.guarded_hud() && c.hud_alive_ms >= 0)
         lp.hud_source = LayerParams::HudSource::Standalone;
+    lp.scene_long = c.scene_keep && str(j, "scene_long") == "1";
     // The speed-test cover rectangle is reserved on a guarded HUD: only the
     // G65 HUD's own image, as a HUD instruction while its test runs.
     if (spec.guarded_hud() && !lp.canvas && lp.rect == kHudTestCover) {
@@ -1880,6 +1905,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
                                  {"scene_lease", c.hud_alive_ms >= 0 ? std::to_string(kSceneLeaseMs) : "0"},
                                  {"scene_discard", c.hud_alive_ms >= 0 ? "1" : "0"},
                                  {"scene_keep", c.scene_keep ? "1" : "0"},
+                                 {"scene_long", c.scene_keep ? std::to_string(kSceneLongMs) : "0"},
                                  {"g65_split", c.hud_split ? "1" : "0"},
                                  {"trip_large", targets.find("guide_auto:") != std::string::npos ? "1" : "0"},
                                  {"repeat", "1"},
@@ -1896,6 +1922,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
                                  {"fresh_ms", "1"},
                                  {"canvas", "1"},
                                  {"curves", "1"},
+                                 {"animation_since", backend_ == "id7" ? "1" : "0"},
                                  {"nodes", "1"},
                                  {"draw", "1"},
                                  {"attributes", "2"},

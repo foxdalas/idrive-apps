@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <map>
 #include <memory>
 #include <set>
@@ -23,6 +24,14 @@ namespace crs {
 namespace {
 
 bool ok(ramses::status_t s) { return s == ramses::StatusOK; }
+
+/* The clock of an animation's `since` (PROTOCOL.md). */
+int64_t monotonic_ms()
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
 
 /* The display's enums for the graph's (graph.h). */
 ramses::ETextureAddressMode wrap19(Wrap w)
@@ -1957,7 +1966,10 @@ private:
         if (!an.seq || !ok(an.seq->addAnimation(*an.anim)) || (a.loop && !ok(an.seq->setAnimationLooping(*an.anim))) ||
             !ok(anim_->updateLocalTime()))
             return false;
-        const ramses::globalTimeStamp_t at = an.start ? an.start : anim_->getTime();
+        /* a `since`: from where it would be by now, by the clock itself, as
+         * a pass on a loaded unit takes long to come here */
+        const ramses::globalTimeStamp_t at =
+            an.start ? an.start : anim_->getTime() - (ramses::globalTimeStamp_t)played_ms(a, monotonic_ms());
         an.sys = anim_;
         if (!ok(an.seq->startAt(at)))
             return false;

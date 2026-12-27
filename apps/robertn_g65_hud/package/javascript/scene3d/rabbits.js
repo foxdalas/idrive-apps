@@ -287,7 +287,7 @@ class Rabbits {
             const place = a.value('vec4', [0, 0, 0, 0]);
             for (let p = 1; p <= 4; ++p) {
                 a.link(l, p, 'u_cam', s.camVal);
-                a.link(l, p, 'u_pose', s.poseVal);
+                s.linkPose(l, p);
                 a.link(l, p, 'u_place', place);
             }
             for (const p of [3, 4]) {

@@ -131,7 +131,7 @@ assert(c.ops.slice(before).some((e) => e.o && e.o.name === 'u_Distance' && e.o.r
     assert.strictEqual(g.type, 'TRANSIENT');
     run(none, 1000);
     assert.strictEqual(g.type, 'STATIC');
-    assert(g.wanted && !g.scene.state.bend, 'shown, and straight whatever the last road did');
+    assert(g.wanted && g.scene.state.bend.every((k) => k === 0), 'shown, and straight whatever the last road did');
     assert.deepStrictEqual(models[models.length - 1], ['STATIC', 'static']);
     const count = models.length;
     run((t) => Object.assign({}, route, { stamp: t }), 600);

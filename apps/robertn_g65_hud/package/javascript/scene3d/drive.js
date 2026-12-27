@@ -9,7 +9,7 @@
 const { Scene3D } = require('./scene');
 const { SceneTypes } = require('./scenetype');
 const { DynamicRoad } = require('./dynamic');
-const { RoadBend, beforeTurn } = require('./bend');
+const { RoadBend, beforeTurn, toTurn } = require('./bend');
 const { LaneLines } = require('./lines');
 const state030 = require('./state030');
 const { stalls, SCENE } = require('../stall030');
@@ -530,14 +530,15 @@ class Drive3D {
     }
     // The bend the filter holds while it follows a shape, drawn or not:
     // a line every BEND_LOG_MS, BEND_LINES a run.
-    _bendLog(shape, draw, now) {
+    _bendLog(shape, ahead, draw, now) {
         const b = this.bend;
-        if (b.state !== 'following' || !shape || this.bendLines >= BEND_LINES || now - this.bendLogAt < BEND_LOG_MS) return;
+        if (b.state !== 'following' || (!shape && !ahead) || this.bendLines >= BEND_LINES || now - this.bendLogAt < BEND_LOG_MS) return;
         this.bendLogAt = now;
         this.bendLines++;
-        this.log.info('3D scene bend ' + (draw ? 'drawn' : 'not drawn (Bend the road is off)') + ': arc ' + b.k.toFixed(5) +
-            ' 1/m, heading ' + b.h.toFixed(1) + ' deg, from ' + (shape.source === 2 ? 'LaneBoundaries' : 'RoadModel') +
-            ' k ' + shape.k.toFixed(5) + ' c ' + shape.c.toFixed(7) + ' valid ' + Math.round(shape.length) + ' m');
+        this.log.info('3D scene bend ' + (draw ? 'drawn' : 'not drawn (Bend the road is off)') + ': ' +
+            (ahead ? 'the map' : 'the camera') + '\'s, by section ' + b.ks.map((k) => (k * 1000).toFixed(1)).join(' ') +
+            ' /km, heading ' + b.h.toFixed(1) + ' deg; ' + (!shape ? 'no lane line' : (shape.source === 2 ? 'LaneBoundaries' : 'RoadModel') +
+            ' k ' + shape.k.toFixed(5) + ' c ' + shape.c.toFixed(7) + ' valid ' + Math.round(shape.length) + ' m'));
     }
     // A lapsed scene whose teardown threw: tried again at most
     // CLEANUP_TRIES times, CLEANUP_MS apart; nothing of it is updated
@@ -682,11 +683,14 @@ class Drive3D {
         const speed = i.speed === undefined ? null : i.speed, lines = this.lines.update(r ? i.lines || null : null, speed, now);
         if (r) this._lineLog(lines, i.lines);
         if (r && drawn) {
-            const move = this.bend.update(beforeTurn(i.geometry || null, i.turn, i.metres), now);
-            this._bendLog(i.geometry, draw, now);
+            // The road's bends from the car's map where it is sure of the
+            // road, else the camera's; the heading always the camera's.
+            const seen = beforeTurn(i.geometry || null, i.turn, i.metres), ahead = toTurn(i.ahead || null, i.turn, i.metres);
+            const move = this.bend.update(ahead ? Object.assign({ heading: seen ? seen.heading : null, length: seen ? seen.length : 0 }, ahead) : seen, now);
+            this._bendLog(i.geometry, ahead, draw, now);
             // The rows in short pieces before the first bend reaches them.
             if (draw && this.bend.split && !this.road.split) this._road(r, this.bend, lines, now);
-            if (draw && move) sc.bend(move.k, move.ms, now);
+            if (draw && move) sc.bend(move.ks, move.ms, now);
         }
         this.wanted = this.type !== 'EMPTY' || !!i.icon;
         // A new 030 sample (its stamp): the road, lanes, objects, states.

@@ -257,8 +257,9 @@ class Part {
         return !(waited >= 0 && waited < (key !== this.sent ? CHANGE_MS : this.arrivals ? SAME_MS : IDLE_MS));
     }
 }
-// opts: now(), speed(), subs(), route() and call(iface, method, params, ms),
-// a promise of the reply; the last two may be missing. offers: { link, path,
+// opts: now(), speed(), subs(), route(), call(iface, method, params, ms),
+// a promise of the reply, and asked(): the shape is asked for elsewhere
+// (roadahead030.js); the last three may be missing. offers: { link, path,
 // position, ccp, lanes, sides }, roadrecord030.js Offer; subscription(): its.
 class MapRoad {
     constructor(opts, offers, subscription) {
@@ -319,7 +320,7 @@ class MapRoad {
         const want = this.path.ask, route = this._route(), match = this.matched;
         // A path from before the route began or ended says nothing of this one.
         if (want && want.route !== route) { this.path.ask = null; return; }
-        if (!want || this.asking || this.closed || !this.o.call || this.fails >= FAILS || want.key + '/' + route === this.asked) return;
+        if (!want || this.asking || this.closed || !this.o.call || (this.o.asked && this.o.asked()) || this.fails >= FAILS || want.key + '/' + route === this.asked) return;
         if (now >= this.askAt && now - this.askAt < this.wait) return;
         this.asking = true;
         this.asked = want.key + '/' + route;
@@ -455,4 +456,4 @@ class MapRoad {
     }
     close() { this.closed = true; this.epoch++; }
 }
-module.exports = { MapRoad, WHICH, HEAD, IFACE, EVENT, METHOD, KINDS, measure, refusals, attribute, RATE, ASK_MS, FAIL_MS, CALL_MS, FAILS };
+module.exports = { MapRoad, WHICH, HEAD, IFACE, EVENT, METHOD, SHAPE_ID, KINDS, measure, refusals, attribute, linkKey, usable, named, RATE, ASK_MS, FAIL_MS, CALL_MS, FAILS };

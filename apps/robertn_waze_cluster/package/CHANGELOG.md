@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.11.13
+
+Includes the changes of 0.11.4 and 0.11.5: the map's destination follows
+quick selections, and driver settings and the restart status are read again
+when you come back to the page. Not yet tested on a car.
+
 ## 0.11.12
 
 Includes the iDrive 8 changes of 0.11.1 to 0.11.3: a bigger HUD map, the

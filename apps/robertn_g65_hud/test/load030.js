@@ -136,6 +136,15 @@ const formed = (r) => { assert.ok(r.length <= R.GEO_BYTES && /^[1-9](,(0|-?[1-9]
 // The whole HUD: the first turn finds its pictures made, a step a turn of
 // the event loop; the turn's records only while the road is recorded, the
 // app's cost always.
+// The processor group, as the unit's kernel says it (cgroup v1).
+{
+    const { group } = require('../package/javascript/load030');
+    const files = { '/proc/self/cgroup': '7:memory:/x\n4:cpuacct,cpu:/oap.slice/oap-normal.slice/app\n1:name=systemd:/y\n', '/sys/fs/cgroup/cpu/oap.slice/oap-normal.slice/app/cpu.shares': '1024\n' };
+    const read = (f) => { if (!(f in files)) throw new Error('ENOENT'); return files[f]; };
+    assert.strictEqual(group(read), '/oap.slice/oap-normal.slice/app, cpu.shares 1024');
+    assert.strictEqual(group((f) => (f[1] === 'p' ? files['/proc/self/cgroup'] : read('none'))), '/oap.slice/oap-normal.slice/app, cpu.shares ?');
+    assert.strictEqual(group(() => { throw new Error('no'); }), 'not known');
+}
 (async () => {
     const h = harness({ projection: true, navDirections: 'route', roadView: true, recordRoad: true, lanes: true }), hud = h.hud;
     hud.sources.now = hud.sources.traffic.now = hud.sources.view030.now = () => h.clock.now;

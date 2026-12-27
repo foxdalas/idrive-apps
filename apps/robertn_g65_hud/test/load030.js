@@ -82,11 +82,11 @@ const formed = (r) => { assert.ok(r.length <= R.GEO_BYTES && /^[1-9](,(0|-?[1-9]
         decide: 1000, turn: 525, scene: 254, rest: 251, decideWorst: 10, turnWorst: 300, sceneWorst: 50, restWorst: 20,
         late: 40, lates: 1, sent: 10000, rss: 70, heap: 20 });
     // The messages of that minute, by where they came from, after it.
-    const m = R.decodeGeo(formed(l.take(now + 50)));
+    const m = R.decodeGeo((assert.strictEqual(l.take(now + 199), null, 'not within the renderer\'s 140 ms'), formed(l.take(now + 200))));
     assert.strictEqual(m.name, 'messages');
     assert.deepStrictEqual(Object.keys(m.values).filter((k) => m.values[k]).map((k) => [k, m.values[k]]),
         [['source', 13], ['seconds', 60], ['all', 1012], ['tickCpu', 20], ['scene', 1000], ['seen', 7]]);
-    assert.strictEqual(l.take(now + 100), null, 'the next in a minute');
+    assert.strictEqual(l.take(now + 300), null, 'the next in a minute');
     l.mark(); l.end(true);
     assert.strictEqual(l.ticks, 0, 'a tick whose start it did not see does not count');
     // Whatever happens, the renderer takes the record.
@@ -95,7 +95,7 @@ const formed = (r) => { assert.ok(r.length <= R.GEO_BYTES && /^[1-9](,(0|-?[1-9]
     for (const k of ['sums', 'peaks']) l[k].fill(1e12);
     came['de.bmw.environmentalmodel.Lanes'] = 1e12; l.inTicks = 1e15;
     l.over.fill(1e9); l.ticks = 1e5; l.road = 1e9; l.total = 1e15;
-    formed(l.take(now)); formed(l.take(now));
+    formed(l.take(now)); formed(l.take(now + 200));
 }
 
 // The turn as shown.
@@ -157,7 +157,13 @@ const formed = (r) => { assert.ok(r.length <= R.GEO_BYTES && /^[1-9](,(0|-?[1-9]
     hud.client.geo16 = true;
     h.nav.show = { kind: 'turn', dir: 'RIGHT', uid: 5, routeEpoch: 1, src: 'events', dist: '300', unit: 'm', road: 'Secret' };
     const seen = [];
-    hud.client.heartbeat = (q, s, m, r, c, fields) => { if (fields.geo16) seen.push(fields.geo16); };
+    let logged = -Infinity;
+    hud.client.heartbeat = (q, s, m, r, c, fields) => {
+        // As the renderer: one within 140 ms of the last is dropped (server.cpp kGeoMs).
+        if (!fields.geo16 || h.clock.now - logged < 140) return;
+        logged = h.clock.now;
+        seen.push(fields.geo16);
+    };
     for (let i = 0; i < 1300; i++) h.tick();
     const got = seen.map((r) => R.decodeGeo(formed(r)));
     assert.ok(got.every(Boolean));
@@ -172,7 +178,7 @@ const formed = (r) => { assert.ok(r.length <= R.GEO_BYTES && /^[1-9](,(0|-?[1-9]
     for (let i = 0; i < 2600; i++) h.tick();
     // The app's cost alone, a record a minute.
     const quiet = seen.map((r) => R.decodeGeo(formed(r)).name);
-    assert.ok(quiet.length >= 1 && quiet.length <= 6 && quiet.every((n, i) => n === ['load', 'messages'][i % 2]), quiet.join());
+    assert.ok(quiet.length >= 2 && quiet.length <= 6 && quiet.length % 2 === 0 && quiet.every((n, i) => n === ['load', 'messages'][i % 2]), quiet.join());
     hud.stop();
     h.ctx.cleanup();
     console.log('PASS warm-up, pictures sent once, the turn and load records');

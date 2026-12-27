@@ -10,6 +10,7 @@ const MINUTE_MS = 60000, LATE_MS = 25;
 // the 3D scene; the rest.
 const PARTS = 4;
 const OVER = [5, 20, 50];
+const NEXT_MS = 200;
 // Where the car's messages come from, by the interface's last word: the
 // rest is only in the sum.
 const FEEDS = [['scene', 'SichtAbsicht'], ['lines', 'LaneBoundaries'], ['model', 'DAADataServer'], ['lights', 'TrafficLightRecognitionFrontCameraLegacy'],
@@ -68,9 +69,11 @@ class Load030 {
         OVER.forEach((limit, i) => { if (ms >= limit) this.over[i]++; });
         this.at = null;
     }
-    // The next record due, whole, or null: two once a minute is over, one a call.
+    // The next record due, whole, or null: two once a minute is over, the
+    // second NEXT_MS after the first, as the renderer drops one that follows
+    // within 140 ms.
     take(now) {
-        if (this.rows.length) return this.rows.shift();
+        if (this.rows.length) return now - this.since >= NEXT_MS || now < this.since ? this.rows.shift() : null;
         const span = now - this.since;
         if (span >= 0 && span < MINUTE_MS) return null;
         if (!(span > 0) || !this.ticks) { this._reset(now); return null; }

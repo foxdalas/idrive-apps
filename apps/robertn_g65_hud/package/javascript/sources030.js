@@ -350,15 +350,15 @@ class Sources030 {
         const changed = (fn) => (v) => {
             if (closed || this.stopped) return;
             // Cyclic traffic is sampled by the regular HUD tick, except the
-            // first sample of a road (the ticks may be slow, projection.js
-            // _calm) and a withdrawal: a road or an ACC cue that goes, the standstill
+            // first sample of a road, the icon's tilt once proven (the ticks may
+            // be slow, projection.js _calm) and a withdrawal: a road or an ACC cue that goes, the standstill
             // the speed-cover test rests on, or an assistant's takeover
             // warning that begins, ticks at once.
             if (periodic) {
-                const none = !this.traffic.holds(), had = this.traffic.road, stood = this.traffic.standing(), warned = this.assistWarning(), asked = this.takeover();
+                const none = !this.traffic.holds(), level = !this.turning.known(), had = this.traffic.road, stood = this.traffic.standing(), warned = this.assistWarning(), asked = this.takeover();
                 const rested = !!this.unwatchDirection && this.rest() === 'standing', moved = this.moved();
                 fn(v);
-                if ((none && this.traffic.holds()) || withdrawn(had, this.traffic.road) || (stood && !this.traffic.standing()) ||
+                if ((none && this.traffic.holds()) || (level && this.turning.known()) || withdrawn(had, this.traffic.road) || (stood && !this.traffic.standing()) ||
                     (rested && this.rest() !== 'standing') || (this.unwatchDirection && !moved && this.moved()) ||
                     (!warned && this.assistWarning()) || (!asked && this.takeover())) this.changed();
                 return;

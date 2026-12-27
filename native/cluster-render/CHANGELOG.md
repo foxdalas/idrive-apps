@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.23
+
 Packing a moving map takes less of the head unit's processor, with the same
 bytes on the cluster: a block whose two colours come out as they were is not
 sorted into them a second time. On a computer 6 to 19 % of the packing's time

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.20
+
 Record road data in logs: when the car's own lane could not be drawn, the
 recording shows that lane and no longer a newer one. Nothing changes on the HUD.
 

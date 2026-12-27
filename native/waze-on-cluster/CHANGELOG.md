@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.21.4
+
 Maps on cluster takes less of the head unit's processor, with the same
 picture. The video decoder's library woke up a thousand times a second to
 look for work, also between frames and with no video; it now sleeps until

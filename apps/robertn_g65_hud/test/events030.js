@@ -107,7 +107,7 @@ function roads() {
     // A frame continuing the stamps within the hold resumes without a gap.
     now = 390; t.push(scene(380)); assert(t.view());
     now = 450; t.push(scene(450)); assert(t.view());
-    now = 460; t.push(scene(30)); assert(!t.view());
+    now = 460; t.push(scene(30)); assert(t.view(), 'a late one changes nothing');
     now = 500; t.push(scene(9999)); assert(!t.view());
     now = 550; t.push(scene(10049)); assert(t.view());
     t.push({ displayState: 2 }); assert(!t.view());

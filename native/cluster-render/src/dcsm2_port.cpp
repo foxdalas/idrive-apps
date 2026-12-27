@@ -353,7 +353,7 @@ void Dcsm2Port::on_fetch_status(uint64_t scene, uint32_t status, int64_t now_ms)
             if (manager_)
                 manager_->on_lost(scene, "fetch removed", now_ms);
         } else if (c.phase == Phase::Fetching || c.phase == Phase::Mapping) {
-            refuse(scene, c, Refusal::Transient, "fetch removed", now_ms);
+            refuse(scene, c, Refusal::Dropped, "fetch removed", now_ms);
         } else if (c.phase == Phase::Kept && manager_) {
             manager_->on_lost(scene, "fetch removed", now_ms);
         }

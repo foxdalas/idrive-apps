@@ -213,9 +213,8 @@ class Traffic030 {
         this.unstamped = false;
         // After a restart of the source's clock: arrival minus source time
         // of the quickest frame that proved it, which follows the drift of
-        // the two clocks and nothing faster. And the source time of a
-        // stray frame, while it is looked at.
-        this.offset = this.stray = null;
+        // the two clocks and nothing faster.
+        this.offset = null;
         this.offsetAt = 0;
         // Frames that never catch up with the clock are of a new one.
         this.epoch = new ClockRun((a, b) => a > b && a - b < STEP_MS,
@@ -235,7 +234,7 @@ class Traffic030 {
         else if (status === 'stale' || status === 'timing') this.recovering = true;
         if (status === 'off' || status === 'down') {
             this.epoch.clear();
-            this.offset = this.stray = null;
+            this.offset = null;
         }
         this.status = status;
         this.ego = null;
@@ -271,7 +270,6 @@ class Traffic030 {
         this.mark = run.last;
         this.offset = run.least;
         this.offsetAt = now;
-        this.stray = null;
     }
     push(v) {
         if (!this.active) return;
@@ -285,7 +283,6 @@ class Traffic030 {
         // frame of the clock before is far ahead: it counts for nothing.
         const said = stampOf(scene), stray = said !== null && this.offset !== null && now - said < this.offset - STRAY_MS;
         const newer = said !== null && !stray && (this.mark === null || said > this.mark);
-        this.stray = stray ? said : null;
         if (newer) {
             this.mark = said;
             if (this.offset !== null) {
@@ -302,10 +299,14 @@ class Traffic030 {
             this.unrestAt = now;
             if (Math.abs(v0) >= STAND_MS) this.moved = true;
         }
+        let known = newer;
         if (newer) this.epoch.clear();
         else if (said !== null) {
             const run = this.epoch.step(said, now);
-            if (run) this._restarted(run, now);
+            if (run) {
+                this._restarted(run, now);
+                known = true;
+            }
         }
         if (!frame.road) {
             if (frame.status !== this.status) {
@@ -320,8 +321,10 @@ class Traffic030 {
             return;
         }
         const stamp = frame.stamp;
-        if (this.stray !== null) return;    // no road of a clock before
-        if (stamp === this.stamp) return;   // never renew a duplicate
+        // No road from a duplicate, a late frame, a queue read again or a
+        // clock before: what they say of a warning is over, too. A clock
+        // that did start again is believed after its run (ClockRun).
+        if (!known) return;
 
         // Two independent monotonic clocks. Measure accumulated delay
         // against the best observed offset, never against the last frame.

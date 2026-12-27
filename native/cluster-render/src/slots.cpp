@@ -3001,6 +3001,21 @@ void SlotManager::on_refused(uint64_t scene_id, Refusal r, const std::string &wh
     const bool retry_offer = t.hud_offer && t.hud_offer == t.hud_owner && !t.hud_declined &&
                              !t.hud_confirmed && t.first_show && t.status.state == TargetState::Acquiring &&
                              t.hud_fetch_retries < kFreshRetries;
+    /* 27 Dec 2026, 16:52:36: KOMBI unsubscribed the scene of an offered turn
+     * 9 ms after it had fetched it and removed the fetch, with no word on our
+     * map, and fetched it again by itself. No refusal either. */
+    if (r == Refusal::Dropped && t.hud_offer && t.hud_offer == t.hud_owner && t.wanted && !t.hud_declined &&
+        !t.hud_confirmed && t.hud_fetch_retries < kFreshRetries) {
+        ++t.hud_fetch_retries;
+        t.hud_offer = 0;
+        t.hud_over_keep = hud_over_pending(i);
+        log_info("target %s: the display dropped its scene before mapping it (%s); asking again in %lld ms (%d of %d)",
+                 specs_[i].name.c_str(), why.c_str(), (long long)kFreshRetryMs, t.hud_fetch_retries, kFreshRetries);
+        take_down(i, now_ms);
+        t.fresh_retry = true;
+        set(i, TargetState::Waiting, Holder::None, "refused: " + why, now_ms, now_ms + kFreshRetryMs);
+        return;
+    }
     if (r == Refusal::FetchFailed && now_ms - t.scene_ms <= kFreshSceneMs && t.fresh_retries < kFreshRetries &&
         (!t.hud_offer || retry_offer)) {
         t.fresh_retries++;
@@ -3096,22 +3111,6 @@ void SlotManager::on_lost(uint64_t scene_id, const std::string &why, int64_t now
     if ((s == TargetState::Shown || (s == TargetState::Parked && t_[i].contend)) && lock_trusted(i, now_ms) &&
         keep(i, now_ms))
         return;
-    /* 27 Dec 2026, 16:52:36: KOMBI dropped the scene of an offered turn 9 ms
-     * after it had fetched it, before any mapping, and fetched it again by
-     * itself. No refusal, like a fetch that fails (on_refused). */
-    if (s == TargetState::Acquiring && t_[i].hud_offer && t_[i].hud_offer == t_[i].hud_owner && t_[i].wanted &&
-        !t_[i].hud_declined && !t_[i].hud_confirmed && t_[i].hud_fetch_retries < kFreshRetries) {
-        Target &t = t_[i];
-        ++t.hud_fetch_retries;
-        t.hud_offer = 0;
-        t.hud_over_keep = hud_over_pending(i);
-        log_info("target %s: the display dropped its scene before mapping it (%s); asking again in %lld ms (%d of %d)",
-                 specs_[i].name.c_str(), why.c_str(), (long long)kFreshRetryMs, t.hud_fetch_retries, kFreshRetries);
-        take_down(i, now_ms);
-        t.fresh_retry = true;
-        set(i, TargetState::Waiting, Holder::None, "taken: " + why, now_ms, now_ms + kFreshRetryMs);
-        return;
-    }
     const bool ours_named = named(i);
     const Holder h = other_holder(i);
     take_down(i, now_ms);

@@ -2601,7 +2601,7 @@ static void guide_door_lock()
         const std::string c = joined();
         all += c + "; ";
         if (c.find("request map") != std::string::npos && ++map_requests == 1) {
-            r.m.on_refused(kMapScene, Refusal::Transient, "fetch removed", r.now);
+            r.m.on_refused(kMapScene, Refusal::Dropped, "fetch removed", r.now);
         } else if (c.find("request map") != std::string::npos) {
             r.rows(kMapSlot, 2, {{kMapScene, 1}});
             r.m.on_shown(kMapScene, r.now);
@@ -3042,7 +3042,7 @@ static void panel_falls_back_on_refusal()
         for (int k = 0; k <= SlotManager::kFreshRetries; k++)
             answered = refuse(Refusal::FetchFailed, "E_FETCH_STATUS_FAILED") && answered;
         answered = refuse(Refusal::Config, "E_DCSM_HANDLE_UNKNOWN") && answered;
-        answered = refuse(Refusal::Transient, "fetch removed") && answered;
+        answered = refuse(Refusal::Dropped, "fetch removed") && answered;
         answered = refuse(Refusal::Busy, "E_DCSM_PRIOTOOLOW") && answered;
         ok("fallback: failed fetches, an unknown client, a removed fetch, a busy slot, each answering a request: "
            "no fallback",
@@ -4860,7 +4860,7 @@ static void preload_dropped()
                                                      r.m.status(1).retry_ms == r.now + 5000);
     r.run(5010);
     ok("preload: loaded at 5 s", calls_are("load panel"));
-    r.m.on_refused(kPanelScene, Refusal::Transient, "fetch removed", r.now);
+    r.m.on_refused(kPanelScene, Refusal::Dropped, "fetch removed", r.now);
     ok("preload: a refused load waits on the ladder too (10 s)",
        calls_are("release panel") && r.state(1) == TargetState::Waiting && r.m.status(1).retry_ms == r.now + 10000);
     r.run(10010);
@@ -6832,7 +6832,7 @@ static void hud_offer_dropped_030()
             continue;
         }
         if (scenario <= 1 || scenario == 3) {
-            m.on_lost(kPanelScene, "removed by the display", now);
+            m.on_refused(kPanelScene, Refusal::Dropped, "fetch removed", now);
             if (scenario == 3)
                 m.on_slots({{0x321, 2, 0x01000600, 0, 1}}, now);
             run(100);
@@ -6853,10 +6853,10 @@ static void hud_offer_dropped_030()
         if (scenario == 1) {
             for (int n = 1; n < SlotManager::kFreshRetries; ++n) {
                 ok((name + "again").c_str(), asked(2000) >= 0);
-                m.on_lost(kPanelScene, "removed by the display", now);
+                m.on_refused(kPanelScene, Refusal::Dropped, "fetch removed", now);
             }
             ok((name + "the last quick one").c_str(), asked(2000) >= 0);
-            m.on_lost(kPanelScene, "removed by the display", now);
+            m.on_refused(kPanelScene, Refusal::Dropped, "fetch removed", now);
         } else
             m.on_parked(kPanelScene, now);
         run(100);

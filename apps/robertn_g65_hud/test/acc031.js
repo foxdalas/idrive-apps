@@ -113,7 +113,29 @@ for (const [a, f] of [['TAKE_OVER_REQUEST', 'NOT_FOLLOWING'], ['ACTIVE', 'TAKE_O
     x.push(Object.assign(frame((RUN + 21) * 50, 4, 0), { displayState: 2 }));
     assert(x.withholds(), 'a newer word of the new clock');
     x.push(frame(old + 50, 4, 0));
+    x.push(frame(old + 100, 3, 0));
     assert.strictEqual(x.view(false), null, 'and none of the one before');
+}
+// A queue of frames from before, with a takeover that is over: none of it is
+// drawn, in none of the views (Codex, review of 25005254).
+{
+    const x = new Traffic030(() => now), at = now, base = now + 100000;
+    x.enable(true);
+    for (let i = 0; i < 160; ++i) {
+        now += 50;
+        x.push(frame(base + i * 50, i < 80 ? 3 : 1, 0));
+        const r = x.view(false, true);
+        if (i > 1) assert.strictEqual(r.assist === 'takeover', x.road.assist === 'takeover' && i < 90);
+    }
+    for (let i = 0; i < 60; ++i) {
+        now += 50;
+        x.push(frame(base + 20 * 50 + i * 50, 3, 0));
+        for (const args of [[false], [true], [false, true]]) {
+            const r = x.view(args[0], args[1]);
+            assert(!r || r.assist !== 'takeover', 'a warning of long ago: ' + i);
+        }
+    }
+    assert(now > at);
 }
 // A late frame (lease expired) keeps no ACC state.
 const u = new Traffic030(() => now, { playout: 100 });

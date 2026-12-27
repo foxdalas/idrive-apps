@@ -410,7 +410,8 @@ enum class Refusal {
     Config,       /* the client is unknown to the display */
     NoSlot,       /* the slot is unknown to the display: E_DCSM_SLOTID_UNKNOWN */
     FetchFailed,  /* E_FETCH_STATUS_FAILED */
-    Transient,    /* no valid reply, the fetch removed before it showed */
+    Transient,    /* no valid reply */
+    Dropped,      /* the fetch removed before it showed */
 };
 
 /* The display's placement service (iDrive 7: Dcsm2 fetch and map; iDrive

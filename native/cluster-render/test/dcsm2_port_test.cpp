@@ -1079,8 +1079,59 @@ static void late_reply_after_unmap()
     calls.clear();
 }
 
+/* 27 Dec 2026, 16:52:36: the scene of a turn offered in the roadbook's place is
+ * FETCHED, our map goes out, and 23 ms later the display removes the fetch (and,
+ * in the car, fetches the scene again by itself) with no map status. That is no
+ * refusal: asked for again as soon as the release is confirmed. */
+static void hud_offer_dropped()
+{
+    for (bool refetched : {false, true}) {
+        Wire wire;
+        Scenes0 scenes;
+        Dcsm2Port port{&wire};
+        SlotManager m{&port, &scenes};
+        TargetSpec hud;
+        hud.name = "hud"; hud.slot = 0x323; hud.scene_id = kPanel; hud.width = 800; hud.height = 480;
+        hud.yield_slots = {0x300, 0x321, 0x322};
+        m.add(hud);
+        port.set_manager(&m);
+        int64_t now = 100000;
+        const auto run = [&](int ms) { for (int d = 0; d < ms; d += 10) m.tick(now += 10); };
+        const auto ok_reply = [&](uint16_t method) {
+            port.on_reply(method, wire.next_reply(method), true, dcsm::E_DCSM_OK, "E_DCSM_OK", now);
+        };
+        port.on_availability(true, now);
+        now += SlotManager::kBootHoldMs;
+        m.on_other_foreground(0x01000210, now);
+        port.on_slots({{0x300, 2, 0x01000211, 1024, 3}, {0x300, 2, 0x01000210, 0, 1}, {0x301, 1}, {0x302, 1},
+                       {0x321, 1}, {0x322, 1}, {0x323, 1}}, now);
+        m.want(0, true, false, false, true);
+        m.hud_instruction(0, 47);
+        for (int n = 0; n < 250 && !m.requested(0); n++)
+            run(10);
+        ok("hud offer dropped: asked for", m.requested(0));
+        ok_reply(dcsm::kReqFetchContent);
+        port.on_fetch_status(kPanel, dcsm::E_FETCH_STATUS_FETCHED, now);
+        run(20);
+        port.on_fetch_status(kPanel, dcsm::E_FETCH_STATUS_REMOVED, now);
+        ok("hud offer dropped: released", !m.requested(0));
+        run(150);
+        if (refetched)
+            port.on_fetch_status(kPanel, dcsm::E_FETCH_STATUS_FETCHING, now);
+        run(70);
+        ok_reply(dcsm::kReqUnmapContent);
+        ok_reply(dcsm::kReqUnfetchContent);
+        int wait = 0;
+        for (; wait < 9000 && !m.requested(0); wait += 10)
+            run(10);
+        ok("hud offer dropped: asked for again within a second", wait < 1000);
+    }
+}
+
 int main()
 {
+    hud_offer_dropped();
+    calls.clear();
     basics();
     warm_guide();
     stock_foreground();

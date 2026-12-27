@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+## 0.6.27
+
+**Roundabouts no longer look like a U-turn.** Without a route of its own the car's
+map expects you to go all the way round, and 0.6.26 drew just that. The road now
+leaves the roundabout by the exit CarPlay names:
+
+- The shape of the ring and of the road out comes from the car's map, the exit from
+  the phone. The road stays the same one all the way through, instead of being
+  redrawn as you leave.
+- The same at a turn: the road bends into the street the phone names. Before, there was
+  a plain straight lane until you had turned.
+- And at forks and exits of a motorway: the road takes the side the phone names.
+- Where the map has no shape for the road out, the road ends in the ring at your
+  exit. Where the exit is not known, the plain lane is drawn, never the way round and back.
+
+**More from the phone itself**, with Maps on cluster 0.21.7 or later installed. This goes
+beyond the G65, which draws neither road nor blue line for a phone's route:
+
+- CarPlay's distance to the turn in metres, not rounded to 100 m, places the road's bend.
+- The angles of all roads of a junction, where the phone gives them, are laid over the
+  map's: that tells two exits or two streets close together apart.
+- The view goes in on the turn as you get near, as the G65's does with BMW's own route.
+
+Without Maps on cluster, or with Android Auto, the HUD uses what BMW passes on, as before.
+Whether an iPhone fills in all the angles has not been seen on a drive yet.
+
+**A steadier picture:**
+
+- Standing or crawling, the road stays as it is. Before, it changed into a
+  straight lane and back at every stop, because BMW withholds its own then.
+- No more jerk after a turn off a long straight road: the part behind the car went
+  missing there, and the view turned at once.
+- On a long road, the map's next streets are now known in time. Before, only once the
+  car had left it.
+
 ## 0.6.26
 
 **Roundabouts.** On the drive of 27 Dec 2026 the road broke up in them:

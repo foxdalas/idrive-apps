@@ -598,8 +598,8 @@ class Projection {
     _scene3d(p, now) {
         const traffic = this.sources.traffic, on = !!p.road, generic = this._generic(p, now);
         const road = on ? this._roadNow() : null;
-        const t = p.state === 'turn' && !p.calculating ? p.turn : null;
-        const metres = t ? Nav.metres(t) : null;
+        const said = p.state === 'turn' && !p.calculating ? p.turn : null;
+        const { turn: t, metres } = this.sources.phoneTurn(said, said ? Nav.metres(said) : null);
         // A route whose turn is not shown yet is guided all the same.
         const guided = !p.calculating && this.setting('navDirections') !== 'off' && !!(this.directions && this.directions.routing());
         this.drive3d.frame({ active: !QUIET.has(p.state), on: on || generic, generic, road,
@@ -610,7 +610,7 @@ class Projection {
             icon: !!(this.setting('roadView') || this.setting('positionMarker')) &&
                 (p.state !== 'no-turn' || !!this.held && this.drive3d.built),
             stamp: on ? traffic.stamp : null, turn: t, metres,
-            assist: on ? this.sources.view030.view(now) : null, geometry: on ? this.sources.shape() : null, ahead: on ? this.sources.aheadRoad() : null, street: on ? this.sources.streetType() : null,
+            assist: on ? this.sources.view030.view(now) : null, geometry: on ? this.sources.shape() : null, ahead: on || generic ? this.sources.aheadRoad(t, metres) : null, street: on ? this.sources.streetType() : null,
             lines: on ? this.sources.lines() : null, speed: on ? traffic.speed() : null, stop: on || generic ? this.sources.lights.stop() : null, bendRoad: !!this.setting('roadBend'),
             light: !!this.setting('lightDrawing'), turning: this.sources.turning.view(now), routing: !!t || guided, projected: !!(t && t.projected),
             final: t && t.kind === 'destination' && t.flag !== false ? metres : null,

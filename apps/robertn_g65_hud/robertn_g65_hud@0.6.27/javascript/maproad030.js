@@ -21,7 +21,7 @@
 // another route. A map link's ID and a
 // coordinate are compared or measured here, never recorded.
 const NAV = 'de.bmw.infotainment.navigation.';
-const LINK = 0, PATH = 1, SHAPE = 2, SIDES = 3, POSITION = 4, EDGES = 5, CCP = 6, LANES = 7, POINTS = 8;
+const LINK = 0, PATH = 1, SHAPE = 2, SIDES = 3, POSITION = 4, EDGES = 5, CCP = 6, LANES = 7, POINTS = 8, RING = 9;
 const HEAD = ['source', 'which', 'offer', 'got', 'arrivals', 'route', 'match', 'speed'];
 const pairs = (names, a, b) => names.reduce((all, n) => all.concat(n + a, n + b), []);
 const FIVE = ['leftNext', 'left', 'ego', 'right', 'rightNext'];
@@ -71,7 +71,18 @@ const WHICH = [
     // ways: unflagged, whatever coordinatesValid says; steps, each after the
     // first a step from the one before; scaled, in parts of 2^32 a turn.
     { name: 'map points', fields: ['points', 'length', 'missing', 'odd', 'oddType', 'refused', 'unsaid', 'range', 'digits', 'zero', 'same', 'first',
-        'unflagged', 'steps', 'scaled'] }
+        'unflagged', 'steps', 'scaled'] },
+    // A roundabout the path goes round (roadahead030.js), each time what is
+    // made of it changes. links and metres of it, degrees it turns by, what is
+    // left open of it in hundredths of that length; the roads out the map names (exits) and those with
+    // points (shaped); the phone's exit and exitAngle (999 none); chosen: which of the
+    // places to leave it (-1 none), known: with that road's points, off: degrees
+    // between it and the phone's angle; gap: metres from the phone's place to it (999 not known).
+    // From the phone itself (phoneroute030.js): arms, the junction's other roads it gives an
+    // angle for (-1 it says nothing), fit: degrees a road these are off the map's (-1 not
+    // compared), by: 1 chosen by number and angle, 2 by the arms; exact: its metres are
+    // known; steps: the manoeuvres it names ahead; next: metres from this one to the one after.
+    { name: 'ring', fields: ['links', 'metres', 'turn', 'open', 'exits', 'shaped', 'exit', 'exitAngle', 'chosen', 'known', 'off', 'gap', 'arms', 'fit', 'by', 'exact', 'steps', 'next'] }
 ];
 const IFACE = { link: NAV + 'currentlinkinfo.CurrentLinkInfo', path: NAV + 'mapdata.MapData', position: NAV + 'foresight.LanePosition',
     ccp: NAV + 'externalize.adasng.CCP', lanes: 'de.bmw.environmentalmodel.Lanes', sides: 'de.bmw.environmentalmodel.DAADataServer',
@@ -269,7 +280,7 @@ class MapRoad {
         this.offers = offers;
         this.subscription = subscription;
         this.parts = WHICH.map((_, i) => new Part(i, now));
-        [offers.link, offers.path, offers.path, offers.sides, offers.position, offers.position, offers.ccp, offers.lanes, offers.path]
+        [offers.link, offers.path, offers.path, offers.sides, offers.position, offers.position, offers.ccp, offers.lanes, offers.path, offers.path]
             .forEach((offer, i) => { this.parts[i].offer = offer; });
         this.matched = -1;
         this.turn = this.lane = 0;
@@ -278,6 +289,7 @@ class MapRoad {
             [CCP, () => { this.ccp = { n: [0, 0, 0, 0, 0], v: [-1, -1, -1, -1, -1, -1] }; }]];
         sums.forEach(([i, clear]) => { clear(); this.parts[i].forget = clear; });
         this.shapes = [];
+        this.rings = [];
         this.points = [];        // what some shapes' points were like
         this.asking = this.answered = false;
         this.asked = null;
@@ -425,7 +437,7 @@ class MapRoad {
     }
     // The binding's word on one source: [offer, got].
     _state(which) {
-        const key = ['link', 'path', 'path', 'sides', 'position', 'position', 'ccp', 'lanes', 'path'][which], iface = IFACE[key], events = [].concat(EVENT[key]);
+        const key = ['link', 'path', 'path', 'sides', 'position', 'position', 'ccp', 'lanes', 'path', 'path'][which], iface = IFACE[key], events = [].concat(EVENT[key]);
         const all = events.map((e) => this.subscription(this.o.subs(), iface, [e])), p = this.parts[which];
         const sub = p.dropped ? 6 : all.includes(5) ? 5 : all.includes(0) ? 0 : all.includes(2) ? 2 : 1;
         const s = list(this.o.subs()).filter((x) => x && x.iface === iface).pop();
@@ -435,9 +447,12 @@ class MapRoad {
     // The next record that is due, the sources in turn, or null.
     next(now) {
         this._ask(now);
+        const ring = this.o.ring && this.o.ring();
+        if (ring) this.rings.push({ arrivals: 1, route: this._route(), match: this.matched, values: ring });
+        if (this.rings.length > 4) this.rings.shift();
         const speed = this.o.speed ? this.o.speed() : null, route = this._route();
         for (let n = 0; n < this.parts.length; n++) {
-            const which = (this.turn + n) % this.parts.length, p = this.parts[which], state = this._state(which), shape = which === SHAPE ? this.shapes : which === POINTS ? this.points : null;
+            const which = (this.turn + n) % this.parts.length, p = this.parts[which], state = this._state(which), shape = which === SHAPE ? this.shapes : which === POINTS ? this.points : which === RING ? this.rings : null;
             if (shape ? !shape.length : !state[0] && !p.arrivals && !p.over.length) continue;
             const w = shape ? shape[0] : p.next(route, this.matched), key = [state.join(), w.route, w.match, w.key].join('/');
             // The lines only beside a message that had some; the lanes' own

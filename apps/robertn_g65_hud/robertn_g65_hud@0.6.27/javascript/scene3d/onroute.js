@@ -36,7 +36,8 @@ const turnBy = (a, b) => { const d = b - a; return d - 2 * Math.PI * Math.round(
 // How far past a manoeuvre the way it leads shows.
 const past = (turn) => turn.kind === 'roundabout' ? ROUND : turn.kind === 'branch' || /SLIGHT/.test(turn.dir) ? GENTLE : PAST;
 // Which way the line leaves the roundabout at its metre `at`, left positive from
-// the way it came; null where not enough of it is known. The way round is the
+// the way it came; null where not enough of it is known, NaN where the line
+// ends in the ring. The way round is the
 // first long bend against the way in: to the left where one drives on the right.
 // The road out bends the other way again; what it does after that is its own.
 function exitOf(line, at, side) {
@@ -68,18 +69,23 @@ function exitOf(line, at, side) {
         }
         turned = next;
     }
-    return null;
+    return last !== null || (bent !== null && turned - best > RING_LEAST) ? NaN : null;
 }
 // Whether the line takes the manoeuvre at its metre `at`: true, false, or null
 // where not enough of it is known. Only a turn, a fork and a roundabout can
 // lead off the likely path.
-function takes(line, at, turn) {
+// p: roadahead030.js profile(), what it says of a roundabout, or missing.
+function takes(line, at, turn, p) {
     if (!turn || !turn.projected || !['turn', 'branch', 'roundabout'].includes(turn.kind)) return true;
+    // The line is led the phone's way already.
+    if (p && p.exit) return true;
     // The turn, left positive, from `from` to x.
     const h = (x, from) => -turnBy(line.heading(from), line.heading(x));
     if (turn.kind === 'roundabout') {
         if (!Number.isFinite(turn.exitAngle)) return false;
         const is = exitOf(line, at, turn.side);
+        // All of the path, and it does not come out again.
+        if (is !== is) return p && p.whole ? false : null;
         return is === null ? null : Math.abs(turnBy(is, turnBy(turn.exitAngle * RAD, 0))) < EXIT;
     }
     if (line.end < at + past(turn)) return null;
@@ -93,19 +99,21 @@ class OnRoute {
     // On the route until something says otherwise, which counts at once.
     reset() {
         this.route = null;                          // whose the manoeuvres are
-        this.on = true;
+        this.fine = true;
+        this.loop = false;                          // it goes round a roundabout, the exit not known
         this.first = true;
         this.id = this.metres = this.at = null;     // the manoeuvre, its metres as last given and its place by them
         this.since = null;
         this.s = null;
         this.wrong = null;                          // a place on the wrong way, from the line's origin, `past` metres after the manoeuvre
         this.seen = null;
-        this.asked = { line: null, at: null, id: null, is: null };
+        this.asked = { line: null, at: null, id: null, exit: null, is: null };
     }
+    get on() { return this.fine && !this.loop; }
     // takes(), worked out once for a line, a manoeuvre and its place.
-    _takes(line, turn) {
-        const a = this.asked;
-        if (a.line !== line || a.at !== this.at || a.id !== this.id) this.asked = { line, at: this.at, id: this.id, is: takes(line, this.at, turn) };
+    _takes(p, turn) {
+        const a = this.asked, line = p.line, exit = [p.exit, p.whole].join();
+        if (a.line !== line || a.at !== this.at || a.id !== this.id || a.exit !== exit) this.asked = { line, at: this.at, id: this.id, exit, is: takes(line, this.at, turn, p) };
         return this.asked.is;
     }
     // p: roadahead030.js profile(), or null; metres: to the manoeuvre, as the
@@ -125,6 +133,9 @@ class OnRoute {
             return this.on;
         }
         this.seen = now;
+        // Nobody drives round and round. Over once the path is known to go elsewhere.
+        if (Number.isFinite(p.loop)) this.loop = p.loop - p.s < LOOK;
+        else if (p.exit || p.whole !== false) this.loop = false;
         // Its place is worked out when a new distance comes, and kept: also
         // where the line starts anew and its metres mean another place.
         if (this.s !== null && Math.abs(p.s - this.s) > AGAIN) this.at += p.s - this.s;
@@ -149,12 +160,13 @@ class OnRoute {
         this.id = id;
         this.metres = metres;
         if (this.wrong && this.wrong.passed) return this.on;
-        const is = this.at - p.s < LOOK ? this._takes(p.line, turn) : true;
-        if (is === null || is === this.on) this.since = null;
+        const is = this.at - p.s < LOOK ? this._takes(p, turn) : true;
+        if (is === null || is === this.fine) this.since = null;
         else {
             if (this.since === null) this.since = now;
             if (this.first || now - this.since >= SETTLE_MS) {
-                const by = Math.min(past(turn), GENTLE);
+                // Not past the line's end: it would be on no line then.
+                const by = Math.min(past(turn), GENTLE, Math.max(0, p.line.end - 1 - this.at));
                 this._set(is ? null : { place: p.line.point(this.at + by), origin: p.line.origin, past: by, passed: false });
             }
         }
@@ -163,7 +175,7 @@ class OnRoute {
     }
     _set(wrong) {
         this.wrong = wrong;
-        this.on = this.first = !wrong;
+        this.fine = this.first = !wrong;
         this.since = null;
     }
 }

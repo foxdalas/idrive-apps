@@ -169,7 +169,7 @@ function guidance(turn, metres) {
 }
 
 // After a renderer write backlog the scene is made again no sooner than this.
-const RETRY_MS = 5000, FAIL_TRIES = 3, HEALTHY_MS = 60000, ID_LINES = 12, BEND_LOG_MS = 10000, BEND_LINES = 40, LINE_LINES = 60;
+const BACKWARDS = 60, RETRY_MS = 5000, FAIL_TRIES = 3, HEALTHY_MS = 60000, ID_LINES = 12, BEND_LOG_MS = 10000, BEND_LINES = 40, LINE_LINES = 60;
 const CLEANUP_MS = 200, CLEANUP_TRIES = 3;
 // A road drawn from a sample this new was not drawn before the app stood
 // still: a lease lapses 1200 ms after the last renewal (500 before 0.11.17).
@@ -205,6 +205,7 @@ class Drive3D {
         this.lineKey = '';
         this.roadSaid = '';
         this.roadLines = null;
+        this.roadFrom = null;           // BMW's road it was drawn from
         this.lineLines = 0;
         this.off = null;
         // After a failure: since when, and how many in a row (_again).
@@ -429,6 +430,7 @@ class Drive3D {
     // The road's rows and pose, with the lines' types it now shows.
     _road(r, bend, lines, now) {
         this.roadLines = typesOf(lines);
+        this.roadFrom = r;
         // Along the map the lane's heading turns nothing (glsl.js).
         if (bend && this.map.whole(now)) bend = { split: bend.split, heading: 0 };
         this.scene.dynamic(this.road.update(r, bend, lines, now), now);
@@ -671,10 +673,13 @@ class Drive3D {
         else this.route.reset();
         const guided = !!i.routing && this.route.on;
         if (i.routing && this.route.on !== this.routeSaid) {
-            if (this.routeLines++ < LINE_LINES) this.log.info('3D scene: the map\'s likely path ' + (this.route.on ? 'is on the route' : 'leaves the route in ' +
-                Math.round(i.metres) + ' m (' + i.turn.kind + ' ' + (i.turn.dir || i.turn.exitAngle) + ')'));
+            if (this.routeLines++ < LINE_LINES) this.log.info('3D scene: the map\'s likely path ' + (this.route.on ? 'is on the route' : 'leaves the route' +
+                (i.turn ? ' in ' + Math.round(i.metres) + ' m (' + i.turn.kind + ' ' + (i.turn.dir || i.turn.exitAngle) + ')' : '')));
             this.routeSaid = this.route.on;
         }
+        // Standing or crawling, BMW withholds its road. The map's goes on, as the
+        // G65's does: it needs no driver assistance.
+        const held = !r && !!i.generic && !!i.ahead && guided && !!i.bendRoad && this.expired === null && this.type === 'DYNAMIC' && this.map.on;
         // The lane layer (G65 calculateLaneLayerVisibility) on the street type,
         // where one arrives.
         const st = v && v.street || i.street;
@@ -687,7 +692,7 @@ class Drive3D {
         const lapsed = this.expired !== null && !r;
         const old = lapsed && (this.type === 'DYNAMIC' || this.type === 'TRANSIENT');
         const out = this.types.update({ roadVisible: !old && !!i.on && (adas || !!i.routing), living: false,
-            generic: !!i.generic, dynamicActive: adas && guided, adas, laneLayer: this.laneLayer, lateralWarning: false, guidance: !!i.routing,
+            generic: !!i.generic && !held, dynamicActive: (adas || held) && guided, adas, laneLayer: this.laneLayer, lateralWarning: false, guidance: !!i.routing,
             mppOnRoute: this.route.on }, now) || this.types.tick(now);
         if (out) {
             // A road that comes back starts straight: the bend it went
@@ -726,9 +731,10 @@ class Drive3D {
         }
         // The lines' types, by the road driven since the camera saw them.
         const drawn = this.type === 'DYNAMIC' || (this.type === 'TRANSIENT' && !this.generic);
-        const speed = i.speed === undefined ? null : i.speed, lines = this.lines.update(r ? i.lines || null : null, speed, now);
+        const pace = i.ahead && Number.isFinite(i.ahead.pace) ? i.ahead.pace : null;
+        const speed = i.speed === undefined || i.speed === null ? pace : i.speed, lines = this.lines.update(r ? i.lines || null : null, speed, now);
         if (r) this._lineLog(lines, i.lines);
-        if (r && drawn) {
+        if ((r || held) && drawn) {
             // The road runs along the car's map where that is sure of the
             // road, else as the camera's bend.
             const move = this.bend.update(beforeTurn(i.geometry || null, i.turn, i.metres), now);
@@ -736,7 +742,7 @@ class Drive3D {
             if (this.map.on) this.bend.split = true;
             this._bendLog(i.geometry, i.ahead || null, draw, now);
             // The rows in short pieces before the first bend reaches them.
-            if (draw && this.bend.split && !this.road.split) this._road(r, this.bend, lines, now);
+            if (draw && this.bend.split && !this.road.split) this._road(r || this.roadFrom, this.bend, lines, now);
             if (draw && move) sc.bend(move.ks, move.ms, now);
             if (draw && along) sc.line(along, now);
         }
@@ -767,7 +773,7 @@ class Drive3D {
             this.sample = stamp;
             this.sampleDyn = this.type === 'DYNAMIC';
             this.cueKey = cueKey;
-            if (fresh && drawn) this._road(r, draw ? this.bend : null, lines, now);
+            if (fresh && drawn && !held) this._road(r, draw ? this.bend : null, lines, now);
             const main = who[0];
             sc.carpet.update({ keepDistance: regulates(r) ? kd0 : 'OFF', lateral: lat, scene: this.type, mask,
                 target: main ? { x: main.x, egoLane: true } : null, stopLine: stop, path: null, cut: !fresh || lapsed }, now);
@@ -776,8 +782,9 @@ class Drive3D {
             if (r) for (const g of ['lsa.nextLanes', 'lsa.cp60', 'alc.target']) gaps.hit(g);
             if (v && v.lcw && v.lcw.nonAcute) gaps.hit('lcw.nonAcute');
         }
-        // A line's type is taken or runs out between two samples as well.
-        if (r && this.type === 'DYNAMIC' && typesOf(lines) !== this.roadLines) this._road(r, draw ? this.bend : null, lines, now);
+        // A line's type is taken or runs out between two samples as well, and
+        // while BMW withholds its road.
+        if ((r || held) && this.type === 'DYNAMIC' && typesOf(lines) !== this.roadLines) this._road(r || this.roadFrom, draw ? this.bend : null, lines, now);
         // The icon: tint from the assistance, the bend warning (our formula).
         const w = i.warning === null || i.warning === undefined ? 0 : i.warning;
         if (i.warning !== null && i.warning !== undefined) gaps.hit('icon.warning');
@@ -810,20 +817,36 @@ class Drive3D {
         if (grown !== null) sc.ribbon.grow(grown, now);
         // Camera: guidance samples (distance travelled = the drop of the
         // distance to the same manoeuvre).
-        const g = this.type === 'DYNAMIC' && !i.projected ? guidance(i.turn, i.metres) : null;
+        // The G65's comes with BMW's own route only. Where the phone says its
+        // metres as exactly, ours comes with the phone's as well.
+        const exact = !!(i.projected && i.turn && i.turn.exact && i.ahead && guided && Number.isFinite(this.route.at));
+        const led = this.type === 'DYNAMIC' && (exact || (i.projected && i.turn && i.turn.step !== undefined && this.last && this.last.uid === (i.turn.uid || 0)));
+        const g = this.type === 'DYNAMIC' && (!i.projected || led) ? guidance(i.turn, led ? this._remaining(i, exact) : i.metres) : null;
         if (!g) gaps.hit('camera.highway');
         let travel = 0;
         if (g && this.last && this.last.uid === g.uid) travel = Math.max(0, this.last.remaining - g.remaining);
         const camKey = (g ? g.uid + ':' + Math.round(g.remaining) : 'none:' + this.type) + ':' + this.laneLayer;
         if (camKey !== this.camKey || sc.cams.due(now)) {
             this.camKey = camKey;
-            sc.cameraInput({ guidance: g, projected: !!i.projected, scene: this.type === 'DYNAMIC' ? 'DYNAMIC' : this.type,
+            sc.cameraInput({ guidance: g, projected: !!i.projected && !led, scene: this.type === 'DYNAMIC' ? 'DYNAMIC' : this.type,
                 laneLayer: this.laneLayer, joyRoadbook: false, living: false }, travel, now);
         }
         this.last = g;
         // The dashes come with the road, unless the road stands in a hold.
-        sc.travel(r && this.type === 'DYNAMIC' ? speed : 0, now);
+        sc.travel((r || held) && this.type === 'DYNAMIC' ? speed : 0, now);
         sc.tick(now);
+    }
+    // To the phone's manoeuvre, by the car's place on the road between two of the
+    // phone's distances. It never goes back by a little: the camera would shake.
+    _remaining(i, exact) {
+        const l = this.last && this.last.uid === (i.turn.uid || 0) ? this.last.remaining : null;
+        if (!exact && !(l !== null && i.ahead && this.ledTo && this.ledTo.uid === (i.turn.uid || 0))) return l;
+        // Each distance the phone gives moves the place by a part of the difference.
+        const raw = exact ? this.route.at : this.ledTo.raw, uid = i.turn.uid || 0, p = this.ledTo;
+        if (!p || p.uid !== uid || Math.abs(raw - p.at) > BACKWARDS) this.ledTo = { uid, raw, at: raw };
+        else if (raw !== p.raw) { p.at += (raw - p.at) * 0.3; p.raw = raw; }
+        const by = Math.max(0, Math.round((this.ledTo.at - i.ahead.s) / 2) * 2);
+        return l !== null && by > l && by < l + BACKWARDS ? l : by;
     }
 }
 module.exports = { Drive3D, roles, idMatches, IdProof, ID_PROOF, guidance, keepDistance, lateralOf, laneChangeOf, arrowOf, laneOf, KIND };

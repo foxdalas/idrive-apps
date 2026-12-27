@@ -418,7 +418,7 @@ offsets or names are read into a record.
 | 5 | RoadOutputAssistedDrivingView, every 30 s and when it changes | `seconds`, `available`, availability changes to offered and to not offered, `subscription`, arrivals of roadSegmentUpdate and of egoVehiclePositionUpdate |
 | 6 | Map curvature, every 60 s, for MapApiLinksSD (source 0) and MapApiLinksSDLow (1), `linksFrame.linkAttributes.curvatureOnLinkPool` | `source`, `seconds`, `available`, `subscription`, `frames`, the last event and extended qualifier, the largest pool and refs array, values looked at, negative, zero, positive; values by size below 1e-4, 3e-4, 1e-3, 3e-3, 1e-2 and from 1e-2 1/m; not numbers; smallest and largest in 1e-6 1/m (clamped to ±99999) |
 | 7 | The speed limit the car's sign recognition displays (TrafficSignDisplayControl `displaySpeedLimitAndNoPassingRestriction`), when it changes (2 s apart at least) and every 60 s | `seconds`, `available`, `subscription`, `arrivals`, `changes`, `displaySpeedLimit`, unit (0 km/h, 1 mph, 2 not available), `invalidFlag` |
-| 8 | The recorder's version and what the icon's tilt has made of the raw yaw rate and steering angle, at the start, every minute and when either is proven or lost | `version` (17; 16 had also type 1 and source 3 of type 9, and no source 13 there; 15 had the newest frame's lane beside `what` 2 of source 9 in type 9; 14 had no `idForm` 6 to 9 there, and of source 11 only the first point of a shape; 13 had no `which` 8 in source 11 of type 9; 12 had no source 12 in type 9; 11 had three fields less in source 10 of type 9; 10 had no source 11, 9 less in sources 9 and 10; 8 had no source 9 and 10 in type 9; 7 no source 8; 6 had no source 6 and 7 in type 9; 5 no source 4 and 5; 4 no source 3 in type 9, no `yawRaw` to `steering` in type 1 and nothing after `version` here; 3 no fields after `speed` in type 9); `source` (1 YawSpeedVehicle, 2 YawRateProvision), `proven` (0 no, 1 by the lane, 2 by GNSS, 3 by both), `still` (the raw value while the car stands); then the fit to the lane and the fit to GNSS, each: slope in 1e-6 deg/s a unit, zero in the raw unit, r² × 100, samples of left turns, straight on and right turns; then `steering` (1 degrees, 57 radians, negative: right is positive, 0 not proven), its gain for 1/m, r² × 100 and samples; `interval` of the yaw messages in ms. 999999 or -1: none |
+| 8 | The recorder's version and what the icon's tilt has made of the raw yaw rate and steering angle, at the start, every minute and when either is proven or lost | `version` (18; 17 had no `which` 9 in source 11 of type 9; 16 had also type 1 and source 3 of type 9, and no source 13 there; 15 had the newest frame's lane beside `what` 2 of source 9 in type 9; 14 had no `idForm` 6 to 9 there, and of source 11 only the first point of a shape; 13 had no `which` 8 in source 11 of type 9; 12 had no source 12 in type 9; 11 had three fields less in source 10 of type 9; 10 had no source 11, 9 less in sources 9 and 10; 8 had no source 9 and 10 in type 9; 7 no source 8; 6 had no source 6 and 7 in type 9; 5 no source 4 and 5; 4 no source 3 in type 9, no `yawRaw` to `steering` in type 1 and nothing after `version` here; 3 no fields after `speed` in type 9); `source` (1 YawSpeedVehicle, 2 YawRateProvision), `proven` (0 no, 1 by the lane, 2 by GNSS, 3 by both), `still` (the raw value while the car stands); then the fit to the lane and the fit to GNSS, each: slope in 1e-6 deg/s a unit, zero in the raw unit, r² × 100, samples of left turns, straight on and right turns; then `steering` (1 degrees, 57 radians, negative: right is positive, 0 not proven), its gain for 1/m, r² × 100 and samples; `interval` of the yaw messages in ms. 999999 or -1: none |
 | 9 | The road clothoid as sent, about three a second: RoadModel's ego lane, first segment (source 1), and LaneBoundaries' front entries, first segment, the filled ones in turn (source 2). Only while a mask is not all ones (255) | `source`, `entry`, `model` (numSegments, or modelQualifier), `flags` (invalidFlags, or laneBoundaryInvalidFlags), `baseFlags` (invalid_flags, or the base's), `parameterFlags` (-1 for RoadModel), `pointFlags` of the start point; `curvature` in 1e-6, `change` in 1e-8, `angle` in 1e-4, `length` in 0.1, start point `x` and `y` in 0.01 of the unit sent; `yaw`, `yawUnit`, `speed` as in type 1. 999999: no number there. Then, for LaneBoundaries: `lineType`, the entry's `typeInfo.type` (0 unknown, 1 dashed, 2 solid, 3 dotted, 4 road edge, 5 to 8 double and multiple lines, 9 kerb, 10 snow edge, 11 structure, 255 not filled), `legacyType`, until version 16 LaneBoundariesLegacy's own type of the ego's left or right line, since then -1, `dash`, the length of a dash in 0.1 m; and SichtAbsicht's `lanes` and how many of them are `available`; `status`, the entry's `statusMeasurement` (0 to 3 measured, 4 and 5 predicted, 255 not filled), and `odds`, its existence probability × 1000 plus its type's: 0 to 100 for 0 to 1, 101 to 200 for above 1 to 100, 999 none. -1: not there |
 | 9, source 3, until version 16 | The car ahead as the car's sensors have it (`de.bmw.dass.GapVehicleAhead`), raw, once a second while anything arrives, else every 30 s and when the offer changes | `source` (3), `offer` (ten times `available`, plus `subscription` for its three events: 1, or 2 when one failed), arrivals of GapVehicleDrivingAhead, DataFrontVehicle and DataFrontVehicleExtended; `gapQualifier`, `measured`, `gap`, `vehicle`; `eventQualifier`, `extendedQualifier`, `gapX`, `gapY`, `speedX`, `speedY`; `changes` of the object followed; `object` (3 car, 4 truck, bus or van, 1 and 2 two-wheelers, 0 pedestrian), `moves`, `width`; `age` of DataFrontVehicle in ms; the car SichtAbsicht shows ahead, `sceneX` in 0.1 m and `sceneY` in 0.01 m from the ego (-1 none, -2 no road view); `speed` as in type 1 |
 | 9, source 4 | The turn this HUD shows, to play a drive back with: at once when it changes, every 2 s while there is one, every 30 s without. No street name | `source` (4), `state` (0 none, 1 a turn, 2 the route being worked out, 3 again), `step` counting the turns, `kind` and `dir` (their places in `KINDS` and `DIRS`), `metres` to it, `phase` (`PHASES`), `exit`, `exitAngle` in degrees (999 none), `side` (0 left, 1 right); the turn after it, `thenKind`, `thenDir`, `gap` in metres; `lanes` in the row, `recommended`, `own`, `bar` in percent, and `lane1` to `lane6`: the direction to follow × 10 plus one other of the lane (0 to 8 as `DIRS`, 9 none), + 100 highlighted, + 200 closed |
@@ -439,6 +439,7 @@ offsets or names are read into a record.
 | | 6: adasng.CCP, the place on the map | arrivals and last value of laneNumber, roadClass (two), urbanFlag, roundaboutFlag and rampFlag |
 | | 7: environmentalmodel.Lanes, the lanes the car sees | `event`, `extended`; for the lanes next to the left one, left, own, right and next to the right one: 1000 × the mask + the type (1 hard shoulder, 2 carpool, 3 oncoming, 4 own direction), the lane's probability in thousandths |
 | | 8: why points of the first link's shape were not used, beside a record of `which` 2 where some were not (from version 14); counts and metres, no place | its `points`, its `length` as the path sent it, points `missing` a coordinate, points with something `odd` for one (`oddType`: 1 a string, 2 a bigint, 3 other), `refused` by their coordinatesValid and `unsaid` (it is neither true nor false), out of `range` of degrees and the most `digits` such a number has, `zero` (both 0), `same` as the one before, place of the `first` usable one; metres along the points whatever coordinatesValid says (`unflagged`), with each a step from the one before (`steps`), and in parts of 2^32 a turn (`scaled`): the one near `length` / 100 (it is sent in cm, going by how the head unit's navigation reads it) is how they are meant |
+| | 9: a roundabout the path goes round (from version 18), each time what is made of it changes | `links` and `metres` of it, `turn` in degrees, `open` (what is left open of it, in hundredths of its length); `exits` the map names and those with points (`shaped`); the phone's `exit` and `exitAngle` (999 none); `chosen` of the places to leave it (-1 none), `known` (1 that road's points are there), `off` in degrees between it and the phone's angle; `gap` in metres from the phone's place to it (999 not known) |
 
 `available`: 0 nothing heard yet, 1 offered, 2 not offered (the binding's
 availability callback). `subscription`: 0 not made yet, 1 made and no
@@ -611,7 +612,8 @@ phone does not say which way, the plain lane is drawn until the map's path is
 the way the car took, or the car has gone on along it (`3D scene: the map's
 likely path leaves the route in … m`). A step or distance that is missing
 meanwhile changes nothing; another route starts anew. Without a route from BMW the map mostly
-expects the car to go straight on, so this can happen at many turns. With no
+expects the car to go straight on; the road is then led the phone's way, as below, and
+this happens only where the map does not name that road. With no
 place on the map there is nothing to compare, and the road stays.
 
 ### The bend of the road
@@ -634,6 +636,23 @@ with; otherwise the road follows the camera, as below. Once followed it stays
 to the line's end: before and in the roundabouts of the drive of 27 Dec 2026 the
 map named no more than 17 to 60 m ahead, and the next links up to 8 s later. Up to
 0.6.25 the road went over to a straight lane there.
+
+That was not all the map knew: without a route from BMW its likely path goes round
+a roundabout until it is back where it came in, and names the road out only once
+the car has taken it. All 13 of those drives ended there, and 0.6.26 drew the way
+round and back. So where a phone guides, its exit (`exitNumber`, `exitAngle`) says where
+the road leaves the ring, and the map gives the rest: each link names the roads on
+from it (`nextLinks`), whose points are asked for as the path's are. The exit is the
+one of that number within a radian of the angle, unless another fits it better by
+half a radian; without it the one nearest to the angle. The same goes for a crossing the
+phone turns off at, where the likely path goes on another way: the road to that side
+nearest to the phone's distance, within 30 m, or where it rounds to 100 m the only one.
+Past it the path itself takes over, along the same points. Where the map has no points
+for the road out, the road ends in the ring at the exit; where the exit is not to be told, or
+the phone says nothing of the ring, the plain lane is drawn. Whether the map gives
+the points of such side roads was not seen on a drive before 0.6.27; the recording says
+so (type 9, source 11, `which` 9). It is not known what the G65 itself
+draws there with a phone's route.
 
 The road then runs along the map's points (`scene3d/mapline.js`), so a 90°
 corner and the way round a roundabout have their shape, and the road just
@@ -800,6 +819,10 @@ empty. On the G65 the road on a route comes from the map, bends included;
 Only a frame with a source time newer than any before counts as BMW's
 word, for 1 s; a stopped feed, a replayed frame or one without a time
 (`road unstamped` in the log) shows no generic lane.
+
+A road along the map (above) stays instead while it is known, as the G65's own does:
+it needs nothing of the driver assistance. The car's pace is then taken from its
+places on the map, as BMW withholds the speed too.
 
 ### The painted lines
 

@@ -671,10 +671,13 @@ class Drive3D {
         else this.route.reset();
         const guided = !!i.routing && this.route.on;
         if (i.routing && this.route.on !== this.routeSaid) {
-            if (this.routeLines++ < LINE_LINES) this.log.info('3D scene: the map\'s likely path ' + (this.route.on ? 'is on the route' : 'leaves the route in ' +
-                Math.round(i.metres) + ' m (' + i.turn.kind + ' ' + (i.turn.dir || i.turn.exitAngle) + ')'));
+            if (this.routeLines++ < LINE_LINES) this.log.info('3D scene: the map\'s likely path ' + (this.route.on ? 'is on the route' : 'leaves the route' +
+                (i.turn ? ' in ' + Math.round(i.metres) + ' m (' + i.turn.kind + ' ' + (i.turn.dir || i.turn.exitAngle) + ')' : '')));
             this.routeSaid = this.route.on;
         }
+        // Standing or crawling, BMW withholds its road. The map's goes on, as the
+        // G65's does: it needs no driver assistance.
+        const held = !r && !!i.generic && !!i.ahead && guided && !!i.bendRoad && this.expired === null && this.type === 'DYNAMIC' && this.map.on;
         // The lane layer (G65 calculateLaneLayerVisibility) on the street type,
         // where one arrives.
         const st = v && v.street || i.street;
@@ -687,7 +690,7 @@ class Drive3D {
         const lapsed = this.expired !== null && !r;
         const old = lapsed && (this.type === 'DYNAMIC' || this.type === 'TRANSIENT');
         const out = this.types.update({ roadVisible: !old && !!i.on && (adas || !!i.routing), living: false,
-            generic: !!i.generic, dynamicActive: adas && guided, adas, laneLayer: this.laneLayer, lateralWarning: false, guidance: !!i.routing,
+            generic: !!i.generic && !held, dynamicActive: (adas || held) && guided, adas, laneLayer: this.laneLayer, lateralWarning: false, guidance: !!i.routing,
             mppOnRoute: this.route.on }, now) || this.types.tick(now);
         if (out) {
             // A road that comes back starts straight: the bend it went
@@ -726,9 +729,10 @@ class Drive3D {
         }
         // The lines' types, by the road driven since the camera saw them.
         const drawn = this.type === 'DYNAMIC' || (this.type === 'TRANSIENT' && !this.generic);
-        const speed = i.speed === undefined ? null : i.speed, lines = this.lines.update(r ? i.lines || null : null, speed, now);
+        const pace = i.ahead && Number.isFinite(i.ahead.pace) ? i.ahead.pace : null;
+        const speed = i.speed === undefined || i.speed === null ? pace : i.speed, lines = this.lines.update(r ? i.lines || null : null, speed, now);
         if (r) this._lineLog(lines, i.lines);
-        if (r && drawn) {
+        if ((r || held) && drawn) {
             // The road runs along the car's map where that is sure of the
             // road, else as the camera's bend.
             const move = this.bend.update(beforeTurn(i.geometry || null, i.turn, i.metres), now);
@@ -767,7 +771,7 @@ class Drive3D {
             this.sample = stamp;
             this.sampleDyn = this.type === 'DYNAMIC';
             this.cueKey = cueKey;
-            if (fresh && drawn) this._road(r, draw ? this.bend : null, lines, now);
+            if (fresh && drawn && !held) this._road(r, draw ? this.bend : null, lines, now);
             const main = who[0];
             sc.carpet.update({ keepDistance: regulates(r) ? kd0 : 'OFF', lateral: lat, scene: this.type, mask,
                 target: main ? { x: main.x, egoLane: true } : null, stopLine: stop, path: null, cut: !fresh || lapsed }, now);
@@ -822,7 +826,7 @@ class Drive3D {
         }
         this.last = g;
         // The dashes come with the road, unless the road stands in a hold.
-        sc.travel(r && this.type === 'DYNAMIC' ? speed : 0, now);
+        sc.travel((r || held) && this.type === 'DYNAMIC' ? speed : 0, now);
         sc.tick(now);
     }
 }

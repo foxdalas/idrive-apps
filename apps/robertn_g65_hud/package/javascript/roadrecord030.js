@@ -41,6 +41,7 @@
 //     with source 11, what the map and the camera say of the road and its
 //     lanes with a route and without (maproad030.js); with source 12, that
 //     the app's log file is in trouble
+// 18: which 9 in source 11 of type 9 (17 had none).
 // 17: no type 1 and no source 3 of type 9, and no legacyType: LaneBoundariesLegacy and GapVehicleAhead have
 // answered what they were watched for, and came 130 times a second. Source 13 of type 9.
 // 16: the lane beside source 9's what 2 is the refused frame's; before, the newest's.
@@ -58,7 +59,7 @@ const { typeCode } = require('./lines030');
 const { stalls } = require('./stall030');
 const { FEEDS } = require('./load030');
 const { MapRoad, WHICH, HEAD } = require('./maproad030');
-const VERSION = 17;
+const VERSION = 18;
 const GEO_MS = 150, GEO_FIELDS = 24, GEO_BYTES = 128;
 // A clothoid is recorded this often at most, as when it took turns with type 1.
 const CLOTHOID_MS = 300;

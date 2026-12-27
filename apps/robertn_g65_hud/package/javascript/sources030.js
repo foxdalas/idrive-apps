@@ -162,7 +162,7 @@ class Sources030 {
         }
     }
     // Its bends for the newest place of the car, or null.
-    aheadRoad() { return this.ahead ? this.ahead.profile() : null; }
+    aheadRoad(turn, metres) { return this.ahead ? this.ahead.profile(turn, metres) : null; }
     // What kind of road the car is on, for the G65's lane layer, or null.
     streetType() { return this.ahead ? this.ahead.street() : null; }
     // A query on a source that is watched, over that same connection.
@@ -213,6 +213,7 @@ class Sources030 {
             call: (iface, method, params, ms) => self._call(iface, method, params, ms),
             // The scene asks for the road's shape itself: not asked twice.
             asked: () => !!self.ahead,
+            ring: () => (self.ahead ? self.ahead.told() : null),
             watch: (name, instance, handlers, reset, periodic, up) => {
             if (name === REC.lights && handlers[REC_EVENT.lights]) {
                 const own = handlers[REC_EVENT.lights], lights = this.lights;

@@ -249,7 +249,7 @@ const turned = (l, s, d) => { const t = l.heading(s) - l.heading(s + d); return 
         const m = /2 ways on, 3 points, (\S+) m off the fork, turns (-?\d+) deg where the path turns (-?\d+), (\d+) m long/.exec(said[0]);
         assert.ok(m, said[0]);
         assert.ok(+m[1] < 0.5 && Math.abs(m[2]) <= 1 && +m[3] > 5 && +m[3] < 40 && Math.abs(m[4] - 60) <= 1, said[0]);
-        assert.ok(!k.road.shapes.has(JSON.stringify(desc(SIDE))) && k.road.shapes.size === 3, 'not part of the path');
+        assert.ok(k.road.shapes.size === 4 && k.road.links.length === 3 && !k.road.links.some((l) => l.key === JSON.stringify(desc(SIDE))), 'known, but not part of the path');
     }
     // The ways on that come later, on the same path, count; those gone do
     // not; the path's own next link must be there the same way round; and

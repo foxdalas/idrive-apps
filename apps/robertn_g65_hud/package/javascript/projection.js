@@ -610,7 +610,7 @@ class Projection {
             icon: !!(this.setting('roadView') || this.setting('positionMarker')) &&
                 (p.state !== 'no-turn' || !!this.held && this.drive3d.built),
             stamp: on ? traffic.stamp : null, turn: t, metres,
-            assist: on ? this.sources.view030.view(now) : null, geometry: on ? this.sources.shape() : null, ahead: on ? this.sources.aheadRoad() : null, street: on ? this.sources.streetType() : null,
+            assist: on ? this.sources.view030.view(now) : null, geometry: on ? this.sources.shape() : null, ahead: on || generic ? this.sources.aheadRoad(t, metres) : null, street: on ? this.sources.streetType() : null,
             lines: on ? this.sources.lines() : null, speed: on ? traffic.speed() : null, stop: on || generic ? this.sources.lights.stop() : null, bendRoad: !!this.setting('roadBend'),
             light: !!this.setting('lightDrawing'), turning: this.sources.turning.view(now), routing: !!t || guided, projected: !!(t && t.projected),
             final: t && t.kind === 'destination' && t.flag !== false ? metres : null,

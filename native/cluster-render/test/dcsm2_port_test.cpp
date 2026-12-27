@@ -1125,6 +1125,31 @@ static void hud_offer_dropped()
         for (; wait < 9000 && !m.requested(0); wait += 10)
             run(10);
         ok("hud offer dropped: asked for again within a second", wait < 1000);
+        if (!refetched)
+            continue;
+        // The display's own second fetch comes through while ours is on its
+        // way, and is removed as well, 1 s after the first: once more.
+        run(310);
+        port.on_fetch_status(kPanel, dcsm::E_FETCH_STATUS_FETCHED, now);
+        run(470);
+        port.on_fetch_status(kPanel, dcsm::E_FETCH_STATUS_REMOVED, now);
+        ok("hud offer dropped: the second one too", !m.requested(0));
+        ok_reply(dcsm::kReqFetchContent);
+        ok_reply(dcsm::kReqUnmapContent);
+        ok_reply(dcsm::kReqUnfetchContent);
+        for (wait = 0; wait < 9000 && !m.requested(0); wait += 10)
+            run(10);
+        ok("hud offer dropped: and asked for again within a second", wait < 1000);
+        // Now it is let through.
+        ok_reply(dcsm::kReqFetchContent);
+        port.on_fetch_status(kPanel, dcsm::E_FETCH_STATUS_FETCHED, now);
+        run(20);
+        port.on_map_status(kPanel, 0, dcsm::E_MAP_STATUS_MAPPED_FOREGROUND, now);
+        port.on_map_status(0x01000210, 1, 3, now);
+        port.on_slots({{0x300, 0, 0x01000211, 1024, 3}, {0x300, 0, 0x01000210, 0, 3}, {0x301, 0}, {0x302, 0},
+                       {0x321, 1}, {0x322, 1}, {0x323, 2, kPanel, 0, 1}}, now);
+        run(50);
+        ok("hud offer dropped: shown in the end", m.requested(0) && !m.hud_hidden(0));
     }
 }
 

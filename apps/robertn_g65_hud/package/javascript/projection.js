@@ -9,6 +9,7 @@ const { HudClaim } = require('./kit/hud_claim');
 const { navKey } = require('./hud_nav');
 const { Trace } = require('./trace030');
 const { Load030 } = require('./load030');
+const { tally } = require('./kit/signals');
 const { stalls, TICK } = require('./stall030');
 const { RoadIcons } = require('./roadicons030');
 const { TURN, ROW, SOLO, COMPANION, layout, context, laneStrip, laneView, forgetCall, bendRaster } = require('./context030');
@@ -36,6 +37,9 @@ const QUIET = new Set(['off', 'connecting', 'unsupported', 'waiting-hud', 'hud-o
 // Below this (m/s) the car stands.
 const STANDING = .3;
 const QUIET_MS = 250;
+// The ego icon alone for CALM_MS, every fade of what was there long over:
+// ticks CALM_BEAT_MS apart, the heartbeat's own beat, and not 50.
+const CALM_MS = 3000, CALM_BEAT_MS = 100;
 // The dots of the route card: one after the other.
 const BEAT_MS = 500;
 // The donor's delayHiding, 3 s.
@@ -353,6 +357,7 @@ class Projection {
         return spent < 50 ? 50 - spent : 50 - (spent % 50);
     }
     _timerMs() {
+        if (this.calmAt !== undefined && Nav.mono() - this.calmAt >= CALM_MS) return CALM_BEAT_MS;
         if (!this.idleUntil || this.sources.traffic.active) return 50;
         return Math.max(50, Math.min(QUIET_MS, this.idleUntil - Nav.mono()));
     }
@@ -438,7 +443,7 @@ class Projection {
             // What the app costs, once a minute, with the recording or without:
             // the recording itself is part of the cost.
             if (!!this.load !== !!this.client.geo16)
-                this.load = this.load ? null : new Load030(() => Nav.mono(), () => this.client.sentBytes);
+                this.load = this.load ? null : new Load030(() => Nav.mono(), () => this.client.sentBytes, null, () => tally);
             // The lane clothoid the 3D road bends by: only while the scene can draw it.
             this.sources.roadShape(this._contextWanted('roadView') && !this.drive3d.off);
             // The red light ahead, for the scene's stop line.
@@ -567,6 +572,7 @@ class Projection {
             this._speedTest();
             // The speed-test cover's renderer lease is 500 ms: no idle ticks while it is up.
             this.idleUntil = this._quiet(p) && !this.coverAllowed ? now + (this.sources.traffic.trace ? 100 : QUIET_MS) : 0;
+            this.calmAt = this._calm(p) ? (this.calmAt === undefined ? now : this.calmAt) : undefined;
             // No longer idle (or Road view on): back to 50 ms at once.
             if (this.tickTimer && this.timerMs > 50 && this._timerMs() === 50) this._arm(50);
             this._status();
@@ -657,6 +663,15 @@ class Projection {
         this.bendLook = this.warningBand = this.bendWarning = undefined;
         this.adas.reset();
     }
+    // Only the ego icon on the HUD and nothing that could move it (no tilt
+    // proven, no speed cover up): a tick renews the heartbeat, no more. What
+    // ends it ticks at once (a turn, a panel, a warning, the first sample of
+    // a road, a setting).
+    _calm(p) {
+        return p.state === 'marker' && !p.road && !p.panel && !this.pictures.size && !this.overlay.active && !this.cameraPose && !this.held &&
+            !this.sources.traffic.holds() && !this.directions.routing() && !this.setting('dockRow') && !this.client.hudTest &&
+            !this.sources.turning.known();
+    }
     _quiet(p) {
         return QUIET.has(p.state) && !p.road && !p.panel && !this.pictures.size && !this.overlay.active && !this.cameraPose &&
             !this.sources.traffic.road && !(this.directions && this.directions.routing());
@@ -700,7 +715,7 @@ class Projection {
             if (geo) fields.geo16 = geo;
         } else if (this.load) {
             const load = this.load.take(now);
-            if (load) fields.geo16 = [9, 5].concat(load).join(',');
+            if (load) fields.geo16 = load;
         }
         if (this.client.heartbeat(quiet, state, moving, traffic.status, this.directions.cameraStatus(), fields) === false) return;
         this.moving = moving;

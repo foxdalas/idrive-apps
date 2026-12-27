@@ -391,12 +391,6 @@ class Shapes {
     }
 }
 function measure(index,v) { return inspect(index,v).k; }
-// Extra probe feeds (roadprobe030.js): availability index, interface,
-// event and probe handler. They never feed the measurement.
-const legacy = [
-    [3,'de.bmw.environmentalmodel.LaneBoundariesLegacy','LaneMarkingEGOLeftHandGeometry',0],
-    [4,'de.bmw.environmentalmodel.LaneBoundariesLegacy2','laneMarkingEgoLeftHandGeometry',1]
-];
 class Geometry {
     constructor(owner) {
         this.owner = owner;
@@ -430,17 +424,7 @@ class Geometry {
                 if (i === 1) map.lost('sides');
                 if (i < 2 && why !== 'error') (i ? mapOffers.sides : record.road.offer).down(); },true,
             () => { up(); if (i < 2) (i ? mapOffers.sides : record.road.offer).up(); });
-        }).concat(legacy.map(([i,name,field,n]) => {
-            const [down,up] = state(i);
-            const hooks = {[field]:(v)=>{ probe.legacy(n,v); if (!n) record.pairs.take(0,v); }};
-            // Legacy's right boundary, on the same subscription as its left.
-            // And the type of both lines, to compare LaneBoundaries' with.
-            if (!n) {
-                hooks[REC_EVENT.legacy[1]] = (v) => record.pairs.take(1,v);
-                REC_EVENT.property.forEach((event, side) => { hooks[event] = (v) => record.clothoids.property(side,v); });
-            }
-            return owner.watch(name,'1',hooks,down,true,up);
-        }),REC.maps.map((name,n) => {
+        }).concat(REC.maps.map((name,n) => {
             // The map's link frames: watched until the recorder drops them.
             const m = record.maps[n];
             const stop = owner.watch(name,'1',{[REC_EVENT.map]:(v)=>m.frame(v)},(why)=>{ if (why !== 'error') m.offer.down(); },true,()=>m.offer.up());
@@ -448,8 +432,6 @@ class Geometry {
             return stop;
         }),[owner.watch(REC.sign,'1',{[REC_EVENT.sign]:(v)=>record.sign.feed(v)},
             (why)=>{ record.sign.lost(); if (why !== 'error') record.sign.offer.down(); },true,()=>record.sign.offer.up()),
-        owner.watch(REC.front,'1',REC_EVENT.front.reduce((h,event,i)=>Object.assign(h,{[event]:(v)=>record.front.take(i,v)}),{}),
-            (why)=>{ record.front.lost(); if (why !== 'error') record.front.offer.down(); },true,()=>record.front.offer.up()),
         ...[['objects',record.objects],['lights',record.lights]].map(([what,part]) => {
             const stop = owner.watch(REC[what],'1',{[REC_EVENT[what]]:(v)=>part.take(v)},
                 (why)=>{ part.lost(); if (why !== 'error') part.offer.down(); },true,()=>part.offer.up());
@@ -472,7 +454,7 @@ class Geometry {
     // Subscribe calls that threw (kit/signals.js res.failed), per interface.
     _failures() {
         const subs = Array.isArray(this.owner.subs) ? this.owner.subs : [];
-        feeds.map(([name])=>name).concat(legacy.map(([,name])=>name)).forEach((name,i) => {
+        feeds.forEach(([name],i) => {
             if (subs.some((s)=>s && s.iface===name && Array.isArray(s.failed) && s.failed.some((f)=>f !== MAP_EVENT.sides)))
                 this.probe.subscribeFailed(i);
         });
@@ -481,7 +463,7 @@ class Geometry {
     shape() { return this.shapes.shape(); }
     lines() { return this.shapes.lines(); }
     // SichtAbsicht scene, passed in by the Road view subscription.
-    scene(v, why) { this.probe.scene(v); this.record.clothoids.lanes(v); this.record.front.scene(v); this.record.objects.scene(v); this.record.rest.scene(v, why); }
+    scene(v, why) { this.record.clothoids.lanes(v); this.record.objects.scene(v); this.record.rest.scene(v, why); }
     // The GNSS heading the app watches anyway, for the turning beside a
     // Legacy pair; null when the fix went.
     heading(h) { if (h === null) this.record.turning.lost(); else this.record.turning.heading(h); }
@@ -505,7 +487,7 @@ class Geometry {
         }
         // Other polls without a numeric sample carry one due probe record,
         // once any source has answered: a primary feed, a probe-only feed
-        // (egoVehiclePositionUpdate, legacy, scene extensions) or a state.
+        // (egoVehiclePositionUpdate) or a state.
         this._failures();
         if (readings.every(k=>k<0) && (readings.some(k=>k!==-5) || this.probe.evidence())) {
             const record = this.probe.next();
@@ -519,7 +501,7 @@ class Geometry {
 // records: LaneBoundaries, which has both, and RoadModel only while
 // LaneBoundaries has given no shape for FALLBACK_MS (dropped again once it
 // has for as long), so one large cyclic event is decoded, not two. No
-// probe, no legacy feeds.
+// probe.
 const FALLBACK_MS = 3000;
 class RoadShape {
     constructor(owner) {

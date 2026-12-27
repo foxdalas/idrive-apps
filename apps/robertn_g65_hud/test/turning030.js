@@ -165,8 +165,7 @@ for (const [slope, zero, steer] of [[0.005, 32768, 1], [-0.005, 32768, -1], [0.0
     for (let i = 0; i < T.INTERVALS; i++) c.subs[T.IFACE.speed].handlers.YawSpeedVehicle({ yawVelocityVehicle: 1, aliveYawVelocityVehicle: i % 15, qualifierYawVelocityVehicle: 1 });
     assert(!c.subs[T.IFACE.speed]);
 }
-// The recording: type 1 and type 8 carry the raw values and the fits,
-// within the renderer's limits.
+// The recording: type 8 carries the fits, within the renderer's limits.
 {
     const c = car({});
     const rec = new R.RoadRecord({ now: c.now, speed: () => 14, turning: c.t });
@@ -178,13 +177,6 @@ for (const [slope, zero, steer] of [[0.005, 32768, 1], [-0.005, 32768, -1], [0.0
     assert(d && line.length <= R.GEO_BYTES, line);
     assert.deepStrictEqual([d.values.source, d.values.steering], [1, 1]);
     near(d.values.laneSlope, 5000, 60); near(d.values.laneZero, 32768, 20);
-    while (rec.next()) c.run(200);
-    c.run(200);
-    const side = (e) => ({ ['aliveLaneMarking' + e]: 3 });
-    rec.pairs.take(0, side('EGOLeftHandGeometry')); rec.pairs.take(1, side('EGORightHandGeometry'));
-    const pair = R.decodeGeo(rec.next()).values;
-    near(pair.yawRaw, 32768 + c.w() / 0.005, 60); assert.strictEqual(pair.yawQualifier, 1);
-    near(pair.steering, c.w() * RAD / 14 * 45 / RAD * 100, 60);
     assert.strictEqual(R.decodeGeo('1' + ',1'.repeat(20)).values.yawQualifier, -1, 'a record of version 4');
 }
 // The whole way: BMW's messages, the sources, the projection's tick, the

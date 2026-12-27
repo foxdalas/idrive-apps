@@ -62,9 +62,10 @@ const formed = (r) => { assert.ok(r.length <= R.GEO_BYTES && /^[1-9](,(0|-?[1-9]
 // The load: means, the longest, the parts, and a reset each minute.
 {
     let now = 0, sent = 0, cpu = 0;
+    const came = { 'de.bmw.infotainment.navigation.sichtabsicht.SichtAbsicht': 70, 'de.bmw.x.Unlisted': 4 };
     const host = { cpuUsage: (from) => (from ? { user: cpu - from.user, system: 0 } : { user: cpu, system: 0 }), memoryUsage: () => ({ rss: 70 * 1048576, heapUsed: 20 * 1048576 }) };
-    const l = new Load030(() => now, () => sent, host), tick = (a, b, c, d, road) => {
-        l.begin();
+    const l = new Load030(() => now, () => sent, host, () => came), tick = (a, b, c, d, road) => {
+        l.begin(); cpu += 1000;
         for (const ms of [a, b, c]) { now += ms; l.mark(); }
         now += d;
         l.end(road);
@@ -73,12 +74,18 @@ const formed = (r) => { assert.ok(r.length <= R.GEO_BYTES && /^[1-9](,(0|-?[1-9]
     for (let i = 0; i < 1199; i++) tick(1, .5, .25, .25, true);
     tick(1, 30, 5, 2, false);
     l.late(10); l.late(40);
-    sent += 600000; cpu += 3e6;
+    sent += 600000; cpu += 18e5;
+    came['de.bmw.infotainment.navigation.sichtabsicht.SichtAbsicht'] += 1000; came['de.bmw.x.Unlisted'] += 5; came['de.bmw.environmentalmodel.Lanes'] = 7;
     now = MINUTE_MS;
-    const row = l.take(now), v = R.decodeGeo(formed([9, 5].concat(row).join(','))).values;
+    const v = R.decodeGeo(formed(l.take(now))).values;
     assert.deepStrictEqual(v, { source: 5, seconds: 60, ticks: 1200, road: 1199, cpu: 50, mean: 2030, over5: 1, over20: 1, over50: 0, worst: 380,
         decide: 1000, turn: 525, scene: 254, rest: 251, decideWorst: 10, turnWorst: 300, sceneWorst: 50, restWorst: 20,
         late: 40, lates: 1, sent: 10000, rss: 70, heap: 20 });
+    // The messages of that minute, by where they came from, after it.
+    const m = R.decodeGeo(formed(l.take(now + 50)));
+    assert.strictEqual(m.name, 'messages');
+    assert.deepStrictEqual(Object.keys(m.values).filter((k) => m.values[k]).map((k) => [k, m.values[k]]),
+        [['source', 13], ['seconds', 60], ['all', 1012], ['tickCpu', 20], ['scene', 1000], ['seen', 7]]);
     assert.strictEqual(l.take(now + 100), null, 'the next in a minute');
     l.mark(); l.end(true);
     assert.strictEqual(l.ticks, 0, 'a tick whose start it did not see does not count');
@@ -86,8 +93,9 @@ const formed = (r) => { assert.ok(r.length <= R.GEO_BYTES && /^[1-9](,(0|-?[1-9]
     now += 100; l.begin(); now += 1e7; l.end(true); l.late(1e9); sent += 1e12; cpu += 1e15;
     host.memoryUsage = () => ({ rss: 1e15, heapUsed: 1e15 });
     for (const k of ['sums', 'peaks']) l[k].fill(1e12);
+    came['de.bmw.environmentalmodel.Lanes'] = 1e12; l.inTicks = 1e15;
     l.over.fill(1e9); l.ticks = 1e5; l.road = 1e9; l.total = 1e15;
-    formed([9, 5].concat(l.take(now)).join(','));
+    formed(l.take(now)); formed(l.take(now));
 }
 
 // The turn as shown.
@@ -164,7 +172,7 @@ const formed = (r) => { assert.ok(r.length <= R.GEO_BYTES && /^[1-9](,(0|-?[1-9]
     for (let i = 0; i < 2600; i++) h.tick();
     // The app's cost alone, a record a minute.
     const quiet = seen.map((r) => R.decodeGeo(formed(r)).name);
-    assert.ok(quiet.length >= 1 && quiet.length <= 3 && quiet.every((n) => n === 'load'), quiet.join());
+    assert.ok(quiet.length >= 1 && quiet.length <= 6 && quiet.every((n, i) => n === ['load', 'messages'][i % 2]), quiet.join());
     hud.stop();
     h.ctx.cleanup();
     console.log('PASS warm-up, pictures sent once, the turn and load records');

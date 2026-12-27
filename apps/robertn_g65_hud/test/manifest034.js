@@ -111,8 +111,7 @@ for (const iface of [LAT, COORD, 'de.bmw.dass.driverassistanceapplications.Assis
     const SIGN = 'de.bmw.dass.driverassistanceapplications.TrafficSignDisplayControl';
     const MAPS = ['de.bmw.infotainment.navigation.foresight.MapApiLinksSD', 'de.bmw.infotainment.navigation.foresight.MapApiLinksSDLow'];
     const RECORDED = MAPS.concat(SIGN, 'de.bmw.dass.pad.communication.RoadOutputAssistedDrivingView', 'de.bmw.environmentalmodel.DAADataServer',
-        'de.bmw.environmentalmodel.LaneBoundaries', 'de.bmw.environmentalmodel.LaneBoundariesLegacy',
-        'de.bmw.environmentalmodel.LaneBoundariesLegacy2');
+        'de.bmw.environmentalmodel.LaneBoundaries');
     for (const iface of RECORDED) {
         const g = manifest.proxies[iface];
         assert.ok(g && typeof g === 'object' && g.instances === '1' && !g.methods, iface + ': instance 1, no methods');
@@ -124,13 +123,12 @@ for (const iface of [LAT, COORD, 'de.bmw.dass.driverassistanceapplications.Assis
     assert.deepStrictEqual(manifest.proxies[DOCK.IFACE.speed], { instances: '1', attributes: { [DOCK.FIELD.speed]: 's' } });
     assert.strictEqual(DOCK.IFACE.signs, SIGN);
     for (const iface of MAPS) assert.deepStrictEqual(manifest.proxies[iface], { instances: '1', broadcasts: ['linksFrame'] });
-    assert.deepStrictEqual(manifest.proxies['de.bmw.environmentalmodel.LaneBoundariesLegacy'].broadcasts,
-        ['LaneMarkingEGOLeftHandGeometry', 'LaneMarkingEGORightHandGeometry', 'LaneMarkingEGOLeftHandProperty', 'LaneMarkingEGORightHandProperty']);
     // What the recorder subscribes is what the manifest grants.
     const R = require('../package/javascript/roadrecord030');
-    assert.deepStrictEqual([R.IFACE.sign, R.IFACE.maps, R.IFACE.legacy], [SIGN, MAPS, 'de.bmw.environmentalmodel.LaneBoundariesLegacy']);
+    assert.deepStrictEqual([R.IFACE.sign, R.IFACE.maps], [SIGN, MAPS]);
+    for (const gone of ['LaneBoundariesLegacy', 'LaneBoundariesLegacy2', 'GapVehicleAhead'])
+        assert.ok(!Object.keys(manifest.proxies).some((k) => k.endsWith('.' + gone)), gone + ': watched no more');
     assert.ok(manifest.proxies[SIGN].attributes[R.EVENT.sign] && manifest.proxies[MAPS[0]].broadcasts.includes(R.EVENT.map));
-    for (const e of R.EVENT.legacy) assert.ok(manifest.proxies[R.IFACE.legacy].broadcasts.includes(e), e);
     for (const e of R.EVENT.road) assert.ok(manifest.proxies[R.IFACE.road].broadcasts.includes(e), e);
     // Reading the sign display would fail the install: it has no getter.
     assert.strictEqual(fields[SIGN].members.displaySpeedLimitAndNoPassingRestriction.get, false);

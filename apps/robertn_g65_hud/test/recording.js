@@ -37,6 +37,11 @@ assert.strictEqual(bad.frames+bad.snapshots,0);
         '7,3,1,1,1,1,50,0,0','7,60,1,1,9,0,50,0,0','7,2,1,1,2,1,80,0,0',
         '9,1,0,1,252,240,-1,254,4000,0,0,800,0,20,3000,1,1500','9,1,0,1,252,240,-1,254,-2500,0,0,800,0,20,3000,1,1500',
         '9,1,0,1,252,255,-1,254,999999,999999,0,800,0,20,3000,1,1500','9,2,3,0,254,252,252,254,-100,0,0,800,0,180,99999,0,1500'];
+    // The app's own records count too: none of them is malformed.
+    const app=tool.geoSummary(['9,12,31,1,7','9,10,1200,1,900,300,4,60','9,10,1200,1,900,300,4,60,2,950,400,800,0',
+        '9,13,60,8000,20,1000,1010,1000,0,0,0,0,0,0,0,0,60,0,0','9,13,60,4000,25,1000,0,0,0,0,0,0,0,0,0,0,60,0,0']);
+    assert.deepStrictEqual([app.records,app.malformed,app.types['9 stall'],app.types['9 log file'],app.types['9 messages']],[5,0,2,1,2]);
+    assert.deepStrictEqual([app.messages.minutes,app.messages.seconds,app.messages.all,app.messages.tickCpu,app.messages.feeds.slice(0,3)],[2,120,12000,25,[2000,1010,1000]]);
     const junk=['8,x','0,1','3,4,10,54,53,3,53,0,0,0,0,2','6,2,60,2,1,0,-1,-1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0','1,2,3','8,2,2','9,3,0,1,252,240,-1,254,4000,0,0,800,0,20,3000,1,1500'];
     const text=lines.concat(junk).map((l,i)=>'2026-12-24 19:17:'+String(10+i)+'.000 I G65 geo16 '+l).join('\n');
     const g=JSON.parse(JSON.stringify(sandbox.analyze(new Map([[0,text]])).geo));

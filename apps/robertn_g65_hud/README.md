@@ -375,20 +375,20 @@ picture; only a wholly valid clothoid bends the 3D road ("The bend of the
 road" below).
 
 A road probe (`roadprobe030.js`, version 2: kind 30 says so) shares the same line. On a poll with
-no numeric sample, once any of its six sources has arrived or reported
+no numeric sample, once any of its four sources has arrived or reported
 availability (the version record alone does not count), it sends one due
 record `200000,K,P` (K 1–30, P below 200000; `KINDS` names each K).
 Invalid masks are reported as AND + 257 × OR over the interval (256:
 not an integer), so always-set and sometimes-set bits differ. Kinds 11
 and 12 carry the curvature that the strict check discards because of a
 lane- or boundary-level mask. Kind 17 holds the availability of
-RoadOutputAssistedDrivingView, DAADataServer, LaneBoundaries,
-LaneBoundariesLegacy and LaneBoundariesLegacy2 (two bits each: none,
+RoadOutputAssistedDrivingView, DAADataServer and LaneBoundaries (two
+bits each: none,
 up, down, subscription error: a failed proxy or a subscribe call that
-threw, kept for the rest of the run); kinds 18–23 hold arrivals and the
+threw, kept for the rest of the run); kinds 18–21 hold arrivals and the
 longest gap per minute for each source, including
-egoVehiclePositionUpdate. Kinds 28 and 29 list SichtAbsicht scene
-extension ids. An unchanged mask is repeated every two minutes at most.
+egoVehiclePositionUpdate. Kinds 22 to 29 are of earlier versions
+(LaneBoundariesLegacy, the ids of SichtAbsicht's scene extensions). An unchanged mask is repeated every two minutes at most.
 `replay-road.js` and `check-recording.html` list the records apart
 from the samples.
 
@@ -405,22 +405,23 @@ offsets or names are read into a record.
 
 | Type | What | Fields after the type |
 |---|---|---|
-| 1 | LaneBoundariesLegacy: the ego lane's left (event 0x8003) and right (0x8004) boundary of one cycle, raw. Up to about 5 a second | `seq` (0–99999, a gap means lost records); for left then right: `alive`, `cHL`, `positionY` (10 bits), `length` (6), `angle` (10), `curvature` (10), `curvaturechange` (12), `age` in ms at pairing; then `yaw`, `yawUnit`, `speed`, and as sent `yawRaw`, `yawQualifier`, `steering` |
+| 1, until version 16 | LaneBoundariesLegacy: the ego lane's left (event 0x8003) and right (0x8004) boundary of one cycle, raw. Up to about 5 a second | `seq` (0–99999, a gap means lost records); for left then right: `alive`, `cHL`, `positionY` (10 bits), `length` (6), `angle` (10), `curvature` (10), `curvaturechange` (12), `age` in ms at pairing; then `yaw`, `yawUnit`, `speed`, and as sent `yawRaw`, `yawQualifier`, `steering` |
 | 2 | RoadModel, every 10 s: exact counts over the interval's samples | `seconds`, `seen`, samples with `egoLane.invalidFlags` exactly 0, with `segments[0].invalid_flags` exactly 0, with both; `numSegments` 0, 1, 2, 3, 4, 5, other |
 | 3 | LaneBoundaries front entry, every 10 s, one record for each of entries 0–3 | `entry`, `seconds`, `seen`, entries present, with `laneBoundaryInvalidFlags` exactly 0; `modelQualifier` 0, 1, 2, 255, other; `clean` (that mask 0, both clothoid masks 0 and the qualifier 0) |
 | 4 | LaneBoundaries front, every 10 s | `seconds`, `seen`, fewest and most entries in a sample, samples with at least one clean entry, with two or more |
 | 5 | RoadOutputAssistedDrivingView, every 30 s and when it changes | `seconds`, `available`, availability changes to offered and to not offered, `subscription`, arrivals of roadSegmentUpdate and of egoVehiclePositionUpdate |
 | 6 | Map curvature, every 60 s, for MapApiLinksSD (source 0) and MapApiLinksSDLow (1), `linksFrame.linkAttributes.curvatureOnLinkPool` | `source`, `seconds`, `available`, `subscription`, `frames`, the last event and extended qualifier, the largest pool and refs array, values looked at, negative, zero, positive; values by size below 1e-4, 3e-4, 1e-3, 3e-3, 1e-2 and from 1e-2 1/m; not numbers; smallest and largest in 1e-6 1/m (clamped to ±99999) |
 | 7 | The speed limit the car's sign recognition displays (TrafficSignDisplayControl `displaySpeedLimitAndNoPassingRestriction`), when it changes (2 s apart at least) and every 60 s | `seconds`, `available`, `subscription`, `arrivals`, `changes`, `displaySpeedLimit`, unit (0 km/h, 1 mph, 2 not available), `invalidFlag` |
-| 8 | The recorder's version and what the icon's tilt has made of the raw yaw rate and steering angle, at the start, every minute and when either is proven or lost | `version` (16; 15 had the newest frame's lane beside `what` 2 of source 9 in type 9; 14 had no `idForm` 6 to 9 there, and of source 11 only the first point of a shape; 13 had no `which` 8 in source 11 of type 9; 12 had no source 12 in type 9; 11 had three fields less in source 10 of type 9; 10 had no source 11, 9 less in sources 9 and 10; 8 had no source 9 and 10 in type 9; 7 no source 8; 6 had no source 6 and 7 in type 9; 5 no source 4 and 5; 4 no source 3 in type 9, no `yawRaw` to `steering` in type 1 and nothing after `version` here; 3 no fields after `speed` in type 9); `source` (1 YawSpeedVehicle, 2 YawRateProvision), `proven` (0 no, 1 by the lane, 2 by GNSS, 3 by both), `still` (the raw value while the car stands); then the fit to the lane and the fit to GNSS, each: slope in 1e-6 deg/s a unit, zero in the raw unit, r² × 100, samples of left turns, straight on and right turns; then `steering` (1 degrees, 57 radians, negative: right is positive, 0 not proven), its gain for 1/m, r² × 100 and samples; `interval` of the yaw messages in ms. 999999 or -1: none |
-| 9 | The road clothoid as sent, in turn with type 1: RoadModel's ego lane, first segment (source 1), and LaneBoundaries' front entries, first segment, the filled ones in turn (source 2). Only while a mask is not all ones (255) | `source`, `entry`, `model` (numSegments, or modelQualifier), `flags` (invalidFlags, or laneBoundaryInvalidFlags), `baseFlags` (invalid_flags, or the base's), `parameterFlags` (-1 for RoadModel), `pointFlags` of the start point; `curvature` in 1e-6, `change` in 1e-8, `angle` in 1e-4, `length` in 0.1, start point `x` and `y` in 0.01 of the unit sent; `yaw`, `yawUnit`, `speed` as in type 1. 999999: no number there. Then, for LaneBoundaries: `lineType`, the entry's `typeInfo.type` (0 unknown, 1 dashed, 2 solid, 3 dotted, 4 road edge, 5 to 8 double and multiple lines, 9 kerb, 10 snow edge, 11 structure, 255 not filled), `legacyType`, LaneBoundariesLegacy's own type of the ego's left or right line, `dash`, the length of a dash in 0.1 m; and SichtAbsicht's `lanes` and how many of them are `available`; `status`, the entry's `statusMeasurement` (0 to 3 measured, 4 and 5 predicted, 255 not filled), and `odds`, its existence probability × 1000 plus its type's: 0 to 100 for 0 to 1, 101 to 200 for above 1 to 100, 999 none. -1: not there |
-| 9, source 3 | The car ahead as the car's sensors have it (`de.bmw.dass.GapVehicleAhead`), raw, once a second while anything arrives, else every 30 s and when the offer changes | `source` (3), `offer` (ten times `available`, plus `subscription` for its three events: 1, or 2 when one failed), arrivals of GapVehicleDrivingAhead, DataFrontVehicle and DataFrontVehicleExtended; `gapQualifier`, `measured`, `gap`, `vehicle`; `eventQualifier`, `extendedQualifier`, `gapX`, `gapY`, `speedX`, `speedY`; `changes` of the object followed; `object` (3 car, 4 truck, bus or van, 1 and 2 two-wheelers, 0 pedestrian), `moves`, `width`; `age` of DataFrontVehicle in ms; the car SichtAbsicht shows ahead, `sceneX` in 0.1 m and `sceneY` in 0.01 m from the ego (-1 none, -2 no road view); `speed` as in type 1 |
+| 8 | The recorder's version and what the icon's tilt has made of the raw yaw rate and steering angle, at the start, every minute and when either is proven or lost | `version` (17; 16 had also type 1 and source 3 of type 9, and no source 13 there; 15 had the newest frame's lane beside `what` 2 of source 9 in type 9; 14 had no `idForm` 6 to 9 there, and of source 11 only the first point of a shape; 13 had no `which` 8 in source 11 of type 9; 12 had no source 12 in type 9; 11 had three fields less in source 10 of type 9; 10 had no source 11, 9 less in sources 9 and 10; 8 had no source 9 and 10 in type 9; 7 no source 8; 6 had no source 6 and 7 in type 9; 5 no source 4 and 5; 4 no source 3 in type 9, no `yawRaw` to `steering` in type 1 and nothing after `version` here; 3 no fields after `speed` in type 9); `source` (1 YawSpeedVehicle, 2 YawRateProvision), `proven` (0 no, 1 by the lane, 2 by GNSS, 3 by both), `still` (the raw value while the car stands); then the fit to the lane and the fit to GNSS, each: slope in 1e-6 deg/s a unit, zero in the raw unit, r² × 100, samples of left turns, straight on and right turns; then `steering` (1 degrees, 57 radians, negative: right is positive, 0 not proven), its gain for 1/m, r² × 100 and samples; `interval` of the yaw messages in ms. 999999 or -1: none |
+| 9 | The road clothoid as sent, about three a second: RoadModel's ego lane, first segment (source 1), and LaneBoundaries' front entries, first segment, the filled ones in turn (source 2). Only while a mask is not all ones (255) | `source`, `entry`, `model` (numSegments, or modelQualifier), `flags` (invalidFlags, or laneBoundaryInvalidFlags), `baseFlags` (invalid_flags, or the base's), `parameterFlags` (-1 for RoadModel), `pointFlags` of the start point; `curvature` in 1e-6, `change` in 1e-8, `angle` in 1e-4, `length` in 0.1, start point `x` and `y` in 0.01 of the unit sent; `yaw`, `yawUnit`, `speed` as in type 1. 999999: no number there. Then, for LaneBoundaries: `lineType`, the entry's `typeInfo.type` (0 unknown, 1 dashed, 2 solid, 3 dotted, 4 road edge, 5 to 8 double and multiple lines, 9 kerb, 10 snow edge, 11 structure, 255 not filled), `legacyType`, until version 16 LaneBoundariesLegacy's own type of the ego's left or right line, since then -1, `dash`, the length of a dash in 0.1 m; and SichtAbsicht's `lanes` and how many of them are `available`; `status`, the entry's `statusMeasurement` (0 to 3 measured, 4 and 5 predicted, 255 not filled), and `odds`, its existence probability × 1000 plus its type's: 0 to 100 for 0 to 1, 101 to 200 for above 1 to 100, 999 none. -1: not there |
+| 9, source 3, until version 16 | The car ahead as the car's sensors have it (`de.bmw.dass.GapVehicleAhead`), raw, once a second while anything arrives, else every 30 s and when the offer changes | `source` (3), `offer` (ten times `available`, plus `subscription` for its three events: 1, or 2 when one failed), arrivals of GapVehicleDrivingAhead, DataFrontVehicle and DataFrontVehicleExtended; `gapQualifier`, `measured`, `gap`, `vehicle`; `eventQualifier`, `extendedQualifier`, `gapX`, `gapY`, `speedX`, `speedY`; `changes` of the object followed; `object` (3 car, 4 truck, bus or van, 1 and 2 two-wheelers, 0 pedestrian), `moves`, `width`; `age` of DataFrontVehicle in ms; the car SichtAbsicht shows ahead, `sceneX` in 0.1 m and `sceneY` in 0.01 m from the ego (-1 none, -2 no road view); `speed` as in type 1 |
 | 9, source 4 | The turn this HUD shows, to play a drive back with: at once when it changes, every 2 s while there is one, every 30 s without. No street name | `source` (4), `state` (0 none, 1 a turn, 2 the route being worked out, 3 again), `step` counting the turns, `kind` and `dir` (their places in `KINDS` and `DIRS`), `metres` to it, `phase` (`PHASES`), `exit`, `exitAngle` in degrees (999 none), `side` (0 left, 1 right); the turn after it, `thenKind`, `thenDir`, `gap` in metres; `lanes` in the row, `recommended`, `own`, `bar` in percent, and `lane1` to `lane6`: the direction to follow × 10 plus one other of the lane (0 to 8 as `DIRS`, 9 none), + 100 highlighted, + 200 closed |
 | 9, source 5 | What the app costs the head unit (`load030.js`), once a minute, with the recording or without: the recording is itself part of the cost | `source` (5), `seconds`, `ticks` and those with a `road`, `cpu` of the process in thousandths of a core; a tick's `mean` in µs, ticks of 5, 20 and 50 ms or more, the longest in 0.1 ms; its four parts (sources and decision, turn and lanes, 3D scene, rest), each its mean in µs, then each its longest in 0.1 ms; the timer's worst lateness in ms and how often it was 25 ms or more; bytes a second to the renderer; resident memory and heap in MB |
 | 9, source 6 | One object of the list the car's assistance works with (`de.bmw.dass.pad.communication.ObjectListSuAAR`), raw, twice a second while the list arrives: in turn a pedestrian or bicycle, one SichtAbsicht has too, and any. A list faster than 30 a second is dropped | `source` (6), `offer` as source 3's, `quality` (1000 × the event qualifier + the extended one), `arrivals` of the list, `objects` in it; `kind` (0 car, 1 truck, 2 motorcycle, 3 other vehicle, 4 bicycle, 5 pedestrian, 6 stationary, 7 unknown) and `sure`, its probability; `exists`; `x`, `y`, `heading`, `reference` point (8 centre); `speedX`, `speedY`; `length`, `width`, `height`; `moves` (10 × the movement status + the direction: 1 oncoming, 2 crossing, 3 the same way); `lane` (3 ego, 2 left, 4 right); `same`, `sceneX`, `sceneY`: SichtAbsicht's metres (0.1 m, 0.01 m) for the object of the same ID (1), for its car ahead beside the nearest one in the ego lane (2), or none (0; -1 no road view); `speed` as in type 1. 999999: no number |
 | 9, source 7 | A traffic light as the front camera reports it (`de.bmw.environmentalmodel.TrafficLightRecognitionFrontCameraLegacy`), raw: each change of one, and the newest once a second | `source` (7), `offer`, `arrivals`, `changes`, `light` (numbered as they were first seen; -1 the camera reports none), `x`, `y`, `z`, `status`, `arrow`, `direction`, `colour`, `quality`, `held` (0.1 s in this state), `known` lights, `speed` as in type 1 |
 | 9, source 9 | What the road view leaves out of SichtAbsicht, raw, twice a second at most: the lanes beside the car's own and the objects not in it, in turn; and frames refused | `source` (9), `what` (0 a lane, 1 an object, 2 frames refused), `all` (how many the message has; refused since the last such record), `no`, `idForm` (0 a valid ID, 1 larger, 2 none, 3 the own lane's, 4 another lane sent; for 2 why: 1 no scene, 2 its state, time or lists, 3 the lane or cruise state, 4 an object's marking, 5 only an object left out; from version 15, with `available`, `egoY`, `ownWidth` and `lanes` of the frame refused (in version 15 the newest one's), that the car has no lane to draw: 6 its lane is not in the list, or twice, 7 it is not available, 8 its width is not 2 to 6 m, 9 the car's place is outside the road), `available`, `kind`, `centre` and `y` from the car in cm (an object: `centre` is how far ahead), `width`, `highlight`, `egoY`, the own lane's `own` and `ownWidth`, `lanes`, `speed`, `place` in the list from the own lane (-1 the one before it, on the left; 1 the one after it; 999999 not in it). `y`, `egoY` and `own`, sent as shares of a lane's width, are in hundredths of it |
 | 9, source 10 | The app stood still for a second or more (`stall030.js`) | `source` (10), `ms`, `where` (0 in no step it times, 1 a HUD tick, 2 a native SOME/IP call, 3 a step of making the 3D scene, 4 a signal's handler, 5 a step of opening the drawn settings page; 5 from version 13), `longest` step in ms, `cpu` time the app used meanwhile in ms, `call` (which native call since the start), `age` of the app in s, `steps` it timed meanwhile and their `total` ms (many short ones have no `where`; -1 before version 10); `ran` and `waited`, ms the app's main thread was on a processor and ms it was ready to run but had none, and `faults`, major page faults: pages the app had to have read from swap or from a file, its program's own among them (-1 before version 12, or unknown). `age` to `faults` come again after a reconnection: the same `age` is the same stop |
+| 9, source 13 | How many messages of the car the app was handed in the minute of source 5, and where from (`load030.js`): each one costs a wake-up and its decoding, whatever becomes of it. Right after source 5's (from version 17) | `source` (13), `seconds`, `all`, `tickCpu`, what the app's ticks took of the processor in thousandths of a core (source 5's `cpu` is the whole process); then the messages of each interface: `scene` SichtAbsicht, `lines` LaneBoundaries, `model` DAADataServer, `lights` TrafficLightRecognitionFrontCameraLegacy, `seen` Lanes, `lateral`, `avoidance`, `coordinated` the assistants' displays, `yaw`, `steering`, `chassis` SpeedAcceleration, `place` Positioning, `kombi` KombiIF, `fasus` FASuS; what is of others is in `all` alone |
 | 9, source 12 | The app's own log file is in trouble (`kit/file_log.js`), once a minute while it is (from version 13) | `source` (12), `writing` s its write has been under way (0: none is), `given` up as hung, `lost` lines |
 | 9, source 11 | What the car's map and camera say of the road and its lanes, with a route and without (`maproad030.js`): each source at once when it says something new (a second apart at least), every 10 s while it arrives, else every 30 s. Nothing for a source never heard of | `source` (11), `which`, `offer` as source 3's, `got` (its getter: 0 not asked or no answer yet, 1 answered, 2 failed), `arrivals` since its last record, `route` when they arrived (0 none, 1 BMW's, 2 a phone's, 3 BMW works one out, -1 nothing heard yet; never two in one record, and what arrived under one is not repeated under another), `match` then (Positioning's MapMatchingStatus: 1 on a road, 2 off, 4 off the map), `speed`; then by `which`: |
 | | 0: CurrentLinkInfo, the road the car is on | `valid`, `roadClass`, `streetType` (NDSTypes' numbers: 18 to 21 a motorway), `changes` of these, `links` passed |
@@ -442,15 +443,13 @@ means only that nothing failed on this side.
 
 Notes on what each can and cannot tell:
 
-- **Type 1.** The catalogue gives these fields no scale, offset, sign or
-  reference point, and its defaults (all ones: 1023, 63, 4095, 15) are
-  schema defaults, not proven "invalid" markers; so the values are
-  recorded as sent. A left and a right sample count as one cycle's when
-  they arrive within 30 ms; both `alive` counters and ages are there to
-  check that offline. A side that had no partner for a second is recorded
-  alone, the other side as -1. Only the ego events are read: the next
-  boundaries of 0x8006 are not, and on LaneBoundariesLegacy2 the left
-  geometry stays event 0x8002 as before. `yaw` is the car's turning from
+- **Type 1 and type 9's source 3** are no longer recorded. The drives of
+  24 to 27 Dec 2026 have them, and the offline tools still read them:
+  LaneBoundariesLegacy's lines are those of LaneBoundaries, and
+  GapVehicleAhead's car is there to be scaled against SichtAbsicht's.
+  Together they sent some 130 messages a second while recording, more than
+  half of all the app was handed, and half the records.
+- **`yaw`, `yawUnit`, `speed` of type 9.** `yaw` is the car's turning from
   the one source the app watches anyway, the GNSS heading of
   `rawPositionData`: its change per second times 1000 (99999: none in the
   last 2.5 s). The catalogue types that heading as a Double without a
@@ -459,11 +458,7 @@ Notes on what each can and cannot tell:
   heading itself is never recorded. `speed` is the ego speed from
   SichtAbsicht in cm/s. The fix comes about once a second and is noise
   while standing, so this gives the sign and rough size of a bend, not a
-  calibration. `yawRaw` is SpeedAcceleration's `yawVelocityVehicle` and
-  `yawQualifier` its qualifier (YawRateProvision's Float times 1000, its
-  qualifier plus 100), `steering` SteeringAngleProvision's Float times
-  100: beside `speed` and type 9's `curvature` they settle unit, offset
-  and sign offline whatever the app made of them.
+  calibration.
 - **Types 2 to 4.** The first probe's AND and OR of a mask over an
   interval cannot show whether any single sample was 0; these count it.
   "Exactly 0" is no measure of validity: see type 9.
@@ -489,23 +484,11 @@ Notes on what each can and cannot tell:
   LaneBoundariesLegacy has them (median difference 1 cm on the left, 5 cm
   on the right). Whether the car fills in `lineType` or `legacyType` is
   not known: no drive has recorded them yet.
-- **Type 1, first drive.** None were recorded on 0.6.0 to 0.6.2: the age
-  had a fraction, and the renderer drops such a record. The left
-  curvature in curve16 (kind 24) of that drive reads as a 10-bit value
-  with its bytes swapped: the low 8 bits change smoothly from sample to
-  sample and the top 2 do not. An inference too; the values stay raw.
 - **Type 6.** A candidate for comparing the sensed lane with the map,
   nothing more. At most 2000 values of a frame are looked at, and a
   source that sends more than 40 frames in a minute is unsubscribed for
   the rest of the recording (the binding decodes each whole frame, up to
   10000 values on MapApiLinksSD), which shows as subscription 6.
-- **Type 9, source 3.** Recorded only, to be judged after a drive. BMW
-  withholds its road view, cars included, when it is not sure of the
-  lane; the G65 still shows a car on its plain straight lane there, up to
-  95 m ahead. This source may have that car. Unknown: whether this car
-  sends it, whether only with ACC on, and the scale and zero of its
-  numbers. The offline tools fit `sceneX` against `gapX` and count the
-  seconds it had a car while the road view was withheld.
 - **Type 9, sources 6 and 7.** Whether this car sends either is not known,
   and the catalogue gives no scale, reference or code for them. Where an
   object is SichtAbsicht's too, its raw `x` beside the metres gives the
@@ -515,17 +498,18 @@ Notes on what each can and cannot tell:
   stricter rules (`dockdata030.js`), whether or not this records. Which raw values mean "no limit" is
   not established.
 
-The recorder sends one record every 150 ms at the soonest, counts and
-pairs in turn: with pairs flowing that is 5 lines and about 530 bytes of
-log a second, 32 KB a minute, beside road16 and curve16. The renderer
+The recorder sends one record every 150 ms at the soonest, the
+clothoids and the rest in turn: in a test with the clothoids flowing that
+is 3 to 4 lines and about 440 bytes of log a second, 26 KB a minute,
+beside road16 and curve16. The renderer
 takes at most one every 140 ms. Its log file takes 512 bytes a second
 after a 64 KB reserve, which road16 alone already passes, and rotates at
 512 KB: the file holds the first minutes and then notes how many lines it
 left out, and the complete recording is in the journal the log export
 keeps. That limit is unchanged.
 
-`check-recording.html` and `replay-road.js` sum the records up: pairs and
-the raw curvature range on each side, exact-zero counts, what
+`check-recording.html` and `replay-road.js` sum the records up: the
+pairs of earlier versions, exact-zero counts, what
 RoadOutputAssistedDrivingView and the map sources offered, the limits
 shown. Tested on a computer with synthetic values
 (`test/roadrecord030.js`, `test/recording.js`, `test/socket.js` through
@@ -1046,7 +1030,9 @@ removes all of these layers at once.
 ![The 2D overlays in motion](docs/media/hud/overlay.gif)
 
 A burst of navigation updates schedules one immediate refresh. The
-50 ms timer continues to handle animation and expiry. A previously
+50 ms timer continues to handle animation and expiry; with the ego icon
+alone and still for 3 s it runs every 100 ms, with nothing to show at most
+every 250 ms, and any change ticks at once. A previously
 displayed turn interrupted by a pop-up or BMW warning resumes with
 current pixels at full opacity on the same route. Long street labels
 can abbreviate common Spanish, Catalan, English and Russian street

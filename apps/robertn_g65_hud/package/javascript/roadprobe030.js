@@ -17,16 +17,14 @@
 // per 900 ms, so the probe adds no log lines. Fixed codes only: no
 // coordinates, IDs or payloads. P is below 200000. Pairs are a + 257 * b,
 // where 256 in a byte means "seen, but not an integer 0..255".
-// 2: with the geo16 records of roadrecord030.js beside these.
-const VERSION = 2;
+// 3: 22 to 29 gone. 2: with the geo16 records of roadrecord030.js beside these.
+const VERSION = 3;
 // Sources, in this order, in the availability (K 17) and timing (K 18..23)
 // records.
-const SOURCES = ['roadSegmentUpdate', 'RoadModel', 'LaneBoundaries', 'egoVehiclePositionUpdate',
-    'LaneBoundariesLegacy', 'LaneBoundariesLegacy2'];
+const SOURCES = ['roadSegmentUpdate', 'RoadModel', 'LaneBoundaries', 'egoVehiclePositionUpdate'];
 // Interfaces in the availability record, two bits each: 0 nothing yet,
 // 1 available, 2 unavailable, 3 subscription error.
-const IFACES = ['RoadOutputAssistedDrivingView', 'DAADataServer', 'LaneBoundaries',
-    'LaneBoundariesLegacy', 'LaneBoundariesLegacy2'];
+const IFACES = ['RoadOutputAssistedDrivingView', 'DAADataServer', 'LaneBoundaries'];
 // Enum names from the 030 catalogue, for bindings that deliver names.
 const ENUMS = {
     EVENT_DATA_AVAILABLE: 0, EVENT_DATA_AVAILABLE_REDUCED: 1, EVENT_DATA_NOT_AVAILABLE: 2,
@@ -37,7 +35,8 @@ const ENUMS = {
     LANE_BOUNDARY_MODEL_AVAILABLE: 0, LANE_BOUNDARY_MODEL_AVAILABLE_REDUCED: 1,
     LANE_BOUNDARY_MODEL_NOT_AVAILABLE: 2, SIGNAL_UNFILLED: 255
 };
-// Record kinds (K). Kind 0 stays the older field-code summary.
+// Record kinds (K). Kind 0 stays the older field-code summary. 22 to 29 are
+// of versions 1 and 2 (LaneBoundariesLegacy, the scene's extensions).
 const KINDS = {
     1: 'RoadModel.egoLane.invalidFlags', 2: 'RoadModel.egoLane.segments[0].invalid_flags',
     3: 'RoadModel.leftLane.invalidFlags', 4: 'RoadModel.rightLane.invalidFlags',
@@ -62,17 +61,16 @@ const KINDS = {
 };
 // Flag masks: AND + 257 * OR over the interval, so always-set bits and
 // sometimes-set bits are both visible.
-const FLAG_KINDS = [1, 2, 3, 4, 5, 6, 7, 8, 10, 25, 27];
+const FLAG_KINDS = [1, 2, 3, 4, 5, 6, 7, 8, 10];
 const VALUE_KINDS = [9, 13, 14, 15, 16, 17];
-const FRESH_KINDS = [11, 12, 24, 26];
-const QUIET_MS = 120000, TIMING_MS = 60000, MAX_IDS = 16;
+const FRESH_KINDS = [11, 12];
+const QUIET_MS = 120000, TIMING_MS = 60000;
 
 const byte = (x) => Number.isInteger(x) && x >= 0 && x <= 255 ? x : 256;
 const enumv = (x) => byte(typeof x === 'string' && Object.prototype.hasOwnProperty.call(ENUMS, x) ? ENUMS[x] : x);
 const pair = (a, b) => a + 257 * b;
 const curvature = (k) => Number.isFinite(k) && Math.abs(k) <= 1 ?
     Math.min(199999, Math.max(0, 100000 + Math.round(100000 * k))) : null;
-const raw16 = (x) => Number.isInteger(x) && x >= 0 && x <= 65535 ? x : null;
 
 class RoadProbe {
     constructor(now) {
@@ -83,11 +81,8 @@ class RoadProbe {
         this.sent = {};
         this.timing = SOURCES.map(() => ({ count: 0, last: null, gap: 0, since: now() }));
         this.states = IFACES.map(() => 0);
-        this.ids = [];
-        this.queue = [];
-        this.extensions = null;
         this.order = [30].concat(VALUE_KINDS.filter((k) => k === 17), FLAG_KINDS, FRESH_KINDS,
-            VALUE_KINDS.filter((k) => k !== 17), [18, 19, 20, 21, 22, 23, 28, 29]);
+            VALUE_KINDS.filter((k) => k !== 17), [18, 19, 20, 21]);
         this.cursor = 0;
         this.hello = true;
     }
@@ -112,7 +107,7 @@ class RoadProbe {
         this.failed.add(iface);
         this.state(iface, 3);
     }
-    // Anything seen beyond the version: a state, an arrival or extensions.
+    // Anything seen beyond the version: a state or an arrival.
     evidence() { return !!this.seen; }
     state(iface, code) {
         if (this.failed && this.failed.has(iface)) code = 3;
@@ -166,34 +161,12 @@ class RoadProbe {
         this.values[13] = models;
         if (k !== null) this.fresh[12] = k;
     }
-    legacy(n, v) {
-        this._arrive(4 + n);
-        if (!v || typeof v !== 'object') return;
-        const raw = n ? raw16(v.coefficient2LaneMarkingEgoLeftHand) : raw16(v.curvatureLaneMarkingEGOLeftHand);
-        this._flag(n ? 27 : 25, n ? v.cHLLaneMarkingEgoLeftHandGometry : v.cHLLaneMarkingEGOLeftHandGeometry);
-        if (raw !== null) this.fresh[n ? 26 : 24] = raw;
-    }
-    scene(v) {
-        const s = v && v.scene !== undefined ? v.scene : v;
-        const list = s && Array.isArray(s.extensions) ? s.extensions : null;
-        if (!list) return;
-        this.seen = true;
-        this.extensions = Math.max(this.extensions || 0, Math.min(list.length, 199999));
-        for (const e of list) {
-            const id = e && e.key && e.key.id;
-            if (this.ids.length >= MAX_IDS || !Number.isInteger(id) || this.ids.includes(id)) continue;
-            this.ids.push(id);
-            this.queue.push(Math.min(199999, Math.max(0, id)));
-        }
-    }
     // The payload of one kind if it is due, else null.
     _due(kind, now) {
         const sent = this.sent[kind];
         const quiet = (value) => !sent || sent.value !== value || now - sent.at >= QUIET_MS ? value : null;
         if (kind === 30) return this.hello ? VERSION : null;
-        if (kind === 28) return this.queue.length ? this.queue[0] : null;
-        if (kind === 29) return this.extensions === null ? null : quiet(this.extensions);
-        if (kind >= 18 && kind <= 23) {
+        if (kind >= 18 && kind <= 21) {
             const t = this.timing[kind - 18];
             if (now - t.since < TIMING_MS) return null;
             const gap = Math.max(t.gap, now - (t.last === null ? t.since : t.last));
@@ -210,10 +183,8 @@ class RoadProbe {
     _sent(kind, value, now) {
         this.sent[kind] = { value, at: now };
         if (kind === 30) this.hello = false;
-        else if (kind === 28) this.queue.shift();
-        else if (kind === 29) this.extensions = null;
         else if (kind === 9) this.clothoid = null;
-        else if (kind >= 18 && kind <= 23) this.timing[kind - 18] = { count: 0, last: this.timing[kind - 18].last, gap: 0, since: now };
+        else if (kind >= 18 && kind <= 21) this.timing[kind - 18] = { count: 0, last: this.timing[kind - 18].last, gap: 0, since: now };
         else if (FRESH_KINDS.includes(kind)) delete this.fresh[kind];
         else if (FLAG_KINDS.includes(kind)) delete this.flags[kind];
     }

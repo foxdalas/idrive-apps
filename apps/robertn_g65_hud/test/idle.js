@@ -2,7 +2,8 @@
 'use strict';
 // Idle cost: repeated notifications that change nothing do not run a HUD
 // tick, a real change still ticks synchronously, and with nothing on the
-// glass the timer only renews the heartbeat until traffic or a route appears.
+// glass, or the ego icon alone, the timer only renews the heartbeat until
+// traffic or a route appears.
 const assert = require('assert');
 const Projection = require('../package/javascript/projection');
 const { context, host, wait, until, FIX } = require('./fixture');
@@ -57,6 +58,30 @@ function scene(ms) {
         // Position marker on: a fix that went stale and returns ticks at once.
         ctx.settings.set('positionMarker', true);
         await until(() => h.programme.state === 'marker', 'marker');
+        const fix = setInterval(() => ctx.emit('rawPositionData', FIX), 500);
+        // The icon alone, still, for three seconds: every 100 ms, the
+        // heartbeat with it, and not every 50.
+        await wait(3300);
+        assert.strictEqual(h.programme.state, 'marker');
+        before = ticks;
+        let pulses = 0;
+        const beat = h.client.heartbeat;
+        h.client.heartbeat = function () { pulses++; return beat.apply(this, arguments); };
+        await wait(1000);
+        assert(ticks - before >= 6 && ticks - before <= 11, 'ticks with the icon alone ' + (ticks - before) + ' in 1 s');
+        assert(pulses >= 5, 'heartbeats ' + pulses + ' in 1 s');
+        h.client.heartbeat = beat;
+        // The first sample of a road ticks at once and brings the beat back.
+        ctx.settings.set('roadView', true);
+        await until(() => ctx.handlers.cyclicSceneUpdate, 'road subscription');
+        await wait(3300);
+        assert.strictEqual(h.timerMs, 100);
+        before = ticks;
+        ctx.emit('cyclicSceneUpdate', scene(0));
+        assert.strictEqual(ticks, before + 1, 'the first sample ticks');
+        assert.strictEqual(h.timerMs, 50);
+        clearInterval(fix);
+        ctx.settings.set('roadView', false);
         ctx.settings.set('positionMarker', false);
         await until(() => h.programme.state === 'no-marker', 'idle again');
 

@@ -12,69 +12,14 @@ const { replay } = require('../tools/replay-road');
 // The renderer's own check (server.cpp geo_record), restated.
 const FORM = /^[1-9](,(0|-?[1-9]\d{0,5})){1,23}$/;
 const formed = (s) => { assert.ok(FORM.test(s) && s.length <= R.GEO_BYTES && s.split(',').length <= R.GEO_FIELDS, s); return s; };
-const left = (o) => Object.assign({ cRCLaneMarkingEGOLeftHandGeometry: 200, aliveLaneMarkingEGOLeftHandGeometry: 7,
-    cHLLaneMarkingEGOLeftHandGeometry: 3, positionYLaneMarkingEGOLeftHand: 540, lengthLaneMarkingEGOLeftHand: 40,
-    angleLaneMarkingEGOLeftHand: 511, curvatureLaneMarkingEGOLeftHand: 480, curvaturechangeLaneMarkingEGOLeftHand: 2047 }, o);
-const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, aliveLaneMarkingEGORightHandGeometry: 7,
-    cHLLaneMarkingEGORightHandGeometry: 3, positionYLaneMarkingEGORightHand: 470, lengthLaneMarkingEGORightHand: 38,
-    angleLaneMarkingEGORightHand: 512, curvatureLaneMarkingEGORightHand: 478, curvaturechangeLaneMarkingEGORightHand: 2050 }, o);
-
-// 1. Legacy pairs: one cycle's left and right, raw, with the turning. ----
+// 1. Until version 17: LaneBoundariesLegacy's pairs, still read offline.
+// And the turning beside a clothoid. ------------------------------------
 {
     let now = 1000, speed = 27.8;
-    const t = new R.Turning(() => now, () => speed);
-    const p = new R.LegacyPairs(() => now, () => t.fields());
-    assert.strictEqual(p.next(now), null);
-    p.take(0, left());
-    assert.strictEqual(p.next(now), null, 'a side alone is no pair yet');
-    now += 4;
-    p.take(1, right());
-    const row = formed(p.next(now));
-    assert.strictEqual(row, '1,1,7,3,540,40,511,480,2047,4,7,3,470,38,512,478,2050,0,99999,0,2780');
-    const d = R.decodeGeo(row);
+    const d = R.decodeGeo('1,1,7,3,540,40,511,480,2047,4,7,3,470,38,512,478,2050,0,99999,0,2780');
     assert.deepStrictEqual([d.type, d.name, d.values.seq, d.values['left.curvature'], d.values['right.curvature'], d.values['left.age'],
         d.values['right.positionY'], d.values.yaw, d.values.speed], [1, 'LaneBoundariesLegacy ego pair', 1, 480, 478, 4, 470, 99999, 2780]);
-    assert.strictEqual(p.next(now), null, 'once');
-    // The source's 17 Hz gives a recorded pair every third cycle.
-    let rows = 0;
-    for (let n = 0; n < 170; n++) {
-        now += 59;
-        p.take(0, left({ aliveLaneMarkingEGOLeftHandGeometry: n % 15 }));
-        now += 1;
-        p.take(1, right({ aliveLaneMarkingEGORightHandGeometry: n % 15 }));
-        const r = p.next(now);
-        if (!r) continue;
-        rows++;
-        const v = R.decodeGeo(formed(r)).values;
-        assert.deepStrictEqual([v['left.alive'], v['left.age'], v['right.age']], [v['right.alive'], 1, 0], 'the two of one cycle');
-    }
-    assert.ok(rows >= 50 && rows <= 60, 'every third cycle, 5 to 6 a second: ' + rows);
-    // A right sample too late for the left one is no pair; alone it is
-    // recorded after a second, the missing side as -1.
-    now += 5000;
-    p.take(0, left());
-    now += 45;
-    p.take(1, right());
-    assert.strictEqual(p.pending, null, '45 ms apart');
-    let lone = R.decodeGeo(formed(p.next(now))).values;
-    assert.deepStrictEqual([lone['left.age'], lone['right.age'], lone['left.curvature']], [45, 0, 480]);
-    assert.strictEqual(p.next(now), null);
-    now += 1200;
-    p.take(1, right());
-    assert.strictEqual(p.next(now), null, 'its partner may still come');
-    now += 40;
-    lone = R.decodeGeo(formed(p.next(now))).values;
-    assert.deepStrictEqual([lone['left.alive'], lone['left.curvature'], lone['left.age'], lone['right.curvature'], lone['right.age']], [-1, -1, -1, 478, 40]);
-    // Schema defaults and anything out of the field's bits: as sent, or -1.
-    now += 1200;
-    p.take(0, left({ positionYLaneMarkingEGOLeftHand: 1023, curvatureLaneMarkingEGOLeftHand: 1024, lengthLaneMarkingEGOLeftHand: 'x',
-        curvaturechangeLaneMarkingEGOLeftHand: 4095, cHLLaneMarkingEGOLeftHandGeometry: 15, angleLaneMarkingEGOLeftHand: 1.5 }));
-    p.take(1, right());
-    const odd = R.decodeGeo(formed(p.next(now))).values;
-    assert.deepStrictEqual([odd['left.positionY'], odd['left.curvature'], odd['left.length'], odd['left.curvaturechange'], odd['left.cHL'],
-        odd['left.angle']], [1023, -1, -1, 4095, 15, -1]);
-    p.take(0, null);
-    p.take(1, 'x');
+    const t = new R.Turning(() => now, () => speed);
     // The turning: the heading's change per second times 1000, never the heading.
     t.heading(90);
     assert.deepStrictEqual(t.fields(), [99999, 1, 2780]);
@@ -270,25 +215,25 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     assert.deepStrictEqual(R.decodeGeo(said[0][1]), { type: 9, name: 'log file', values: { source: 12, writing: 31, given: 1, lost: 7 } });
 }
 
-// The recorder as a whole: one record per 150 ms, counts and pairs in turn.
+// The recorder as a whole: one record per 150 ms, counts and clothoids in turn.
 {
     let now = 0;
     const rec = new R.RoadRecord({ now: () => now, speed: () => 20, subs: () => [] });
     assert.strictEqual(rec.next(), '8,' + R.VERSION);
-    assert.strictEqual(R.VERSION, 16);
+    assert.strictEqual(R.VERSION, 17);
     assert.strictEqual(rec.next(), null, 'not twice within 150 ms');
     now += R.GEO_MS;
     assert.strictEqual(rec.next(), '5,0,0,0,0,0,0,0');
     const sent = [];
     for (let step = 0; step < 6000; step++) {
         now += 10;
-        if (step % 6 === 0) { rec.pairs.take(0, left()); rec.pairs.take(1, right()); rec.masks.roadModel({ egoLane: { invalidFlags: 252 } }); }
+        if (step % 6 === 0) rec.roadModel({ egoLane: { invalidFlags: 252, centerLine: { numSegments: 1, segments: [{ invalid_flags: 240, curvature: 0.001 }] } } });
         if (step % 10 === 0) { const r = rec.next(); if (r) sent.push([now, formed(r)]); }
     }
     for (let i = 1; i < sent.length; i++) assert.ok(sent[i][0] - sent[i - 1][0] >= R.GEO_MS, 'spacing');
     const types = sent.map(([, r]) => +r[0]);
-    const pairs = types.filter((t) => t === 1).length;
-    assert.ok(pairs >= 280 && pairs <= 300, 'about 5 pairs a second for a minute: ' + pairs);
+    const bends = types.filter((t) => t === 9).length;
+    assert.ok(bends >= 150 && bends <= 200, 'about 3 clothoids a second for a minute: ' + bends);
     assert.ok(types.filter((t) => t === 2).length >= 5 && types.includes(5), 'the counts get through beside them');
     assert.ok(sent.every(([, r]) => R.decodeGeo(r)), 'every record decodes');
     // The volume: a minute of it as log lines ("YYYY-MM-DD HH:MM:SS.mmm I G65 geo16 ...").
@@ -304,11 +249,13 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
 
 // 9. The clothoids: raw masks and scaled numbers, whatever the masks say,
 // but nothing while they are all ones. Then the whole recorder on a clock
-// with fractions, as the car's is (Nav.mono): every record in form, pairs,
-// clothoids and counts all through, and no gap in the pair numbers.
+// with fractions, as the car's is (Nav.mono): every record in form,
+// clothoids and counts all through.
 {
     let now = 1000.4567;
     const c = new R.Clothoids(() => now, () => [-3000, 1, 1390]);
+    // What a message says, whatever the pace; the pace itself is below.
+    const next = () => { c.sentAt = null; return c.next(now); };
     const model = (lane, seg, o) => ({ egoLane: { invalidFlags: lane, centerLine: { numSegments: 1, startPoint: { commonPoint2DInvalidFlags: 252, x: 1.25, y: -0.31 },
         segments: [Object.assign({ invalid_flags: seg, curvature: -0.0041239, curvature_change: 0.0000123, angle: 0.0123, valid_length: 80.24 }, o)] } } });
     c.roadModel(model(252, 240));
@@ -317,50 +264,53 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     assert.strictEqual(R.decodeGeo(row).values.curvature, -4124);
     // A record of version 3 ended at the speed: read as before.
     assert.deepStrictEqual(R.decodeGeo('9,1,0,1,252,240,-1,252,-4124,1230,123,802,125,-31,-3000,1,1390'), R.decodeGeo(row));
-    assert.strictEqual(c.next(now), null, 'each message once');
+    assert.strictEqual(next(), null, 'each message once');
     c.roadModel(model(252, 240, { curvature: NaN, curvature_change: 5, angle: 'x', valid_length: undefined }));
-    assert.deepStrictEqual(formed(c.next(now)).split(',').slice(8, 12), ['999999', '999998', '999999', '999999'], 'no number, and clamped');
+    assert.deepStrictEqual(formed(next()).split(',').slice(8, 12), ['999999', '999998', '999999', '999999'], 'no number, and clamped');
     c.roadModel(model(255, 255));
-    assert.strictEqual(c.next(now), null, 'no model');
+    assert.strictEqual(next(), null, 'no model');
     c.roadModel(model(252, 240)); c.roadModel(model(255, 255));
-    assert.strictEqual(c.next(now), null, 'the model went before its turn');
+    assert.strictEqual(next(), null, 'the model went before its turn');
     c.roadModel(model(252, 240)); now += R.CLOTHOID_FRESH_MS + 1;
-    assert.strictEqual(c.next(now), null, 'too old');
-    for (const v of [null, {}, { egoLane: {} }, { egoLane: { centerLine: { segments: [] } } }, 'x']) { c.roadModel(v); c.laneBoundaries(v); assert.strictEqual(c.next(now), null); }
+    assert.strictEqual(next(), null, 'too old');
+    for (const v of [null, {}, { egoLane: {} }, { egoLane: { centerLine: { segments: [] } } }, 'x']) { c.roadModel(v); c.laneBoundaries(v); assert.strictEqual(next(), null); }
     const edge = (flags, y, more) => ({ laneBoundaryInvalidFlags: flags, modelQualifier: 0, pointSegment1: { commonPoint2DInvalidFlags: 252, x: 0, y },
         baseSegment1: { commonClothoidBaseInvalidFlags: 252, angle: 0, curvature: 0.001 },
         parametersSegment1: { commonClothoidParametersInvalidFlags: 252, curvatureChange: 0, validLength: 60 }, ...more });
     const seen = [];
     for (let n = 0; n < 6; n++) {
         c.laneBoundaries({ laneBoundaryFront: [edge(255, 5), edge(254, 1.8), null, edge(254, -1.7)] });
-        const v = R.decodeGeo(formed(c.next(now))).values;
+        const v = R.decodeGeo(formed(next())).values;
         seen.push(v.entry + ':' + v.y);
     }
     assert.deepStrictEqual(seen, ['1:180', '3:-170', '1:180', '3:-170', '1:180', '3:-170'], 'the filled entries in turn');
-    // The line's type (by number or name), Legacy's own of the ego's two
-    // lines, the dashes' length and SichtAbsicht's lanes, each while fresh.
+    // The line's type (by number or name), the dashes' length and SichtAbsicht's lanes, each while fresh.
     const info = (type, o) => ({ typeInfo: Object.assign({ type, markingPattern: { markingPatternInvalidFlags: 252, lengthMarking: 3.04 } }, o) });
-    const beside = (v) => { c.laneBoundaries(v); const d = R.decodeGeo(formed(c.next(now))).values; return [d.entry, d.lineType, d.legacyType, d.dash, d.lanes, d.available]; };
-    c.property(1, { typeLaneMarkingEGORightHand: 2 });
+    const beside = (v) => { c.laneBoundaries(v); const d = R.decodeGeo(formed(next())).values; return [d.entry, d.lineType, d.legacyType, d.dash, d.lanes, d.available]; };
     c.lanes({ scene: { lanes: [{ available: true }, { available: false }, null] } });
     const both = { laneBoundaryFront: [null, edge(254, -1.7), edge(254, 5)], laneBoundaryPropertiesFront: [null, info('DASHED'),
         info(255, { markingPattern: { markingPatternInvalidFlags: 255, lengthMarking: 9 } })] };
     // Whichever entry's turn it is first.
-    assert.deepStrictEqual([beside(both), beside(both)].sort((a, b) => a[0] - b[0]), [[1, 1, 2, 30, 3, 1], [2, 255, -1, -1, 3, 1]]);
+    assert.deepStrictEqual([beside(both), beside(both)].sort((a, b) => a[0] - b[0]), [[1, 1, -1, 30, 3, 1], [2, 255, -1, -1, 3, 1]]);
     // The measurement's status and the two probabilities, on either scale.
     const judged = (o, t, m) => { c.laneBoundaries({ laneBoundaryFront: [edge(m || 254, 1.7, o)], laneBoundaryPropertiesFront: [
-        { typeInfo: Object.assign({ laneBoundaryTypeInfoInvalidFlags: 252, type: 2 }, t) }] }); const d = R.decodeGeo(formed(c.next(now))).values; return [d.status, d.odds]; };
+        { typeInfo: Object.assign({ laneBoundaryTypeInfoInvalidFlags: 252, type: 2 }, t) }] }); const d = R.decodeGeo(formed(next())).values; return [d.status, d.odds]; };
     assert.deepStrictEqual(judged({ statusMeasurement: 4, existenceProbability: 0.87 }, { existenceProbability: 0 }), [4, 87000]);
     assert.deepStrictEqual(judged({ statusMeasurement: 'SIGNAL_UNFILLED', existenceProbability: 63 }, { existenceProbability: 1 }), [255, 163100]);
     assert.deepStrictEqual(judged({ statusMeasurement: 'ELEMENT_MEASURED' }, { laneBoundaryTypeInfoInvalidFlags: 255, existenceProbability: 1 }), [2, 999999]);
     now += 1001;
     assert.deepStrictEqual([beside(both), beside(both)].sort((a, b) => a[0] - b[0]), [[1, 1, -1, 30, -1, -1], [2, 255, -1, -1, -1, -1]]);
 
+    // A message a little after the last recorded one waits for its turn.
+    c.roadModel(model(252, 240)); assert.ok(next());
+    now += R.CLOTHOID_MS - 1; c.roadModel(model(252, 240));
+    assert.strictEqual(c.next(now), null);
+    now += 1;
+    assert.ok(c.next(now));
     const rec = new R.RoadRecord({ now: () => now, speed: () => 20.123, subs: () => [] });
     const sent = [];
     for (let step = 0; step < 6000; step++) {
         now += 10.0371;
-        if (step % 6 === 0) { rec.pairs.take(0, left()); now += 0.613; rec.pairs.take(1, right()); }
         if (step % 8 === 0) rec.roadModel(model(252, 240));
         if (step % 6 === 3) rec.laneBoundaries({ laneBoundaryFront: [edge(254, 1.8), edge(254, -1.7)] });
         if (step % 100 === 0) rec.turning.heading(step / 100);
@@ -368,9 +318,7 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     }
     assert.ok(sent.every(Boolean), 'every record decodes');
     const n = (t, s) => sent.filter((d) => d.type === t && (!s || d.values.source === s)).length;
-    assert.ok(n(1) > 110 && n(9, 1) > 50 && n(9, 2) > 50 && n(2) >= 5 && n(3) >= 20, JSON.stringify([n(1), n(9, 1), n(9, 2), n(2), n(3)]));
-    const seqs = sent.filter((d) => d.type === 1).map((d) => d.values.seq);
-    assert.ok(seqs.every((s, i) => !i || s === seqs[i - 1] + 1), 'no gap in the pair numbers');
+    assert.ok(n(9, 1) > 50 && n(9, 2) > 50 && n(2) >= 5 && n(3) >= 20, JSON.stringify([n(9, 1), n(9, 2), n(2), n(3)]));
 }
 
 // Geometry (the recorder): what it subscribes, and that each feed reaches
@@ -386,14 +334,11 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     } });
     const by = (suffix) => watches.filter((w) => w.name.endsWith(suffix))[0];
     assert.deepStrictEqual(watches.map((w) => w.name.split('.').pop()), ['RoadOutputAssistedDrivingView', 'DAADataServer', 'LaneBoundaries',
-        'LaneBoundariesLegacy', 'LaneBoundariesLegacy2', 'MapApiLinksSD', 'MapApiLinksSDLow', 'TrafficSignDisplayControl', 'GapVehicleAhead', 'ObjectListSuAAR',
+        'MapApiLinksSD', 'MapApiLinksSDLow', 'TrafficSignDisplayControl', 'ObjectListSuAAR',
         'TrafficLightRecognitionFrontCameraLegacy', 'CurrentLinkInfo', 'MapData', 'LanePosition', 'CCP', 'Lanes', 'Positioning']);
     assert.deepStrictEqual([Object.keys(by('ObjectListSuAAR').fields), Object.keys(by('FrontCameraLegacy').fields)], [['suAARObjectList'], ['RecognitionTrafficLightCamera']]);
-    assert.deepStrictEqual(Object.keys(by('GapVehicleAhead').fields), R.EVENT.front);
     assert.ok(watches.every((w) => w.inst === (/CurrentLinkInfo|MapData|Positioning$/.test(w.name) ? 'Main_Instance' : '1') && w.periodic === true &&
         typeof w.up === 'function'), 'cyclic: none of them ticks the HUD');
-    assert.deepStrictEqual(Object.keys(by('LaneBoundariesLegacy').fields), R.EVENT.legacy.concat(R.EVENT.property));
-    assert.deepStrictEqual(Object.keys(by('LaneBoundariesLegacy2').fields), ['laneMarkingEgoLeftHandGeometry'], 'Legacy2 as before: 0x8002 is its left geometry');
     assert.deepStrictEqual(Object.keys(by('MapApiLinksSD').fields), ['linksFrame']);
     assert.deepStrictEqual(Object.keys(by('TrafficSignDisplayControl').fields), ['displaySpeedLimitAndNoPassingRestriction']);
     const all = () => { const out = []; for (let n = 0; n < 4000; n++) { now += 50; const r = g.geo(); if (r) out.push(formed(r)); } return out; };
@@ -405,14 +350,12 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     by('DAADataServer').fields.RoadModel({ eventDataQualifier: 0, extendedQualifier: 0, egoLane: { invalidFlags: 0, centerLine: { numSegments: 1, segments: [{ invalid_flags: 0 }] } } });
     by('LaneBoundaries').fields.LaneBoundaries({ eventDataQualifier: 0, extendedQualifier: 0, laneBoundaryFront: [{ laneBoundaryInvalidFlags: 254, modelQualifier: 0 }] });
     g.heading(10); now += 1000; g.heading(12);
-    by('LaneBoundariesLegacy').fields.LaneMarkingEGOLeftHandGeometry(left());
-    by('LaneBoundariesLegacy').fields.LaneMarkingEGORightHandGeometry(right());
     by('MapApiLinksSDLow').fields.linksFrame({ eventDataQualifier: 0, extendedQualifier: 0, linkAttributes: { curvatureOnLinkPool: [{ curvaturePerMeter: -0.002, offset: 5 }] } });
     by('TrafficSignDisplayControl').fields.displaySpeedLimitAndNoPassingRestriction({ invalidFlag: 0, displaySpeedLimit: 80, displaySpeedLimitUnit: 0 });
     const out = all();
     const first = (t, pick) => out.map(R.decodeGeo).filter((d) => d.type === t && (!pick || pick(d.values)))[0].values;
-    assert.strictEqual(out[0], '8,16');
-    assert.deepStrictEqual([first(1)['left.curvature'], first(1)['right.curvature'], first(1).yaw, first(1).speed], [480, 478, 2000, 1390]);
+    assert.strictEqual(out[0], '8,17');
+    assert.deepStrictEqual([g.record.turning.fields()[1], out.some((r) => r[0] === '1')], [1, false], 'no pairs any more');
     assert.deepStrictEqual([first(2).seen, first(2).egoZero, first(2).bothZero], [1, 1, 1]);
     assert.deepStrictEqual([first(3).entry, first(3).present, first(3).zero, first(3).model0, first(4).anyClean], [0, 1, 0, 1, 0]);
     assert.deepStrictEqual([first(5).available, first(5).subscription, first(5).downs], [2, 1, 1]);
@@ -436,55 +379,13 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     assert.ok(all().map(R.decodeGeo).some((d) => d.name === 'road user' && d.values.offer % 10 === 6), 'and it says so');
     // The offline tools read them.
     const stats = replay(out.map((r) => '2026-12-24 19:17:15.000 I G65 geo16 ' + r).join('\n') + '\nG65 geo16 8,x\nG65 geo16 0,1', () => {});
-    assert.ok(stats.geo.records === out.length && stats.geo.malformed === 2 && stats.geo.types['1 LaneBoundariesLegacy ego pair'] >= 1, JSON.stringify(stats.geo));
-    assert.strictEqual(stats.geo.version, 16);
+    assert.ok(stats.geo.records === out.length && stats.geo.malformed === 2 && !stats.geo.types['1 LaneBoundariesLegacy ego pair'], JSON.stringify(stats.geo));
+    assert.strictEqual(stats.geo.version, 17);
     g.close();
     assert.ok(watches.every((w) => w.stopped), 'closing ends every subscription');
 }
-// 9, source 3. The car ahead: raw, once a second, beside SichtAbsicht's. --
+// 9, source 3, until version 17: the car ahead, still read offline. -----
 {
-    let now = 1000, speed = 25;
-    const subs = [{ iface: R.IFACE.front, failed: [], error: null }];
-    const f = new R.FrontVehicle(() => now, () => speed, () => subs);
-    const read = () => { const r = f.next(now); return r && R.decodeGeo(formed(r)); };
-    let d = read();
-    assert.deepStrictEqual([d.type, d.name, d.values.offer, d.values.gapX, d.values.sceneX, d.values.age], [9, 'car ahead', 1, -1, -2, -1]);
-    now += 5000;
-    assert.strictEqual(read(), null, 'nothing heard: once per half minute');
-    f.offer.up();
-    assert.strictEqual(read().values.offer, 11, 'offered: at once');
-    const gap = (o) => Object.assign({ qualifierFunctionVehicleDrivingAhead: 'FUNKTION_VERFUEGBAR', statusMeasurementVehicleDrivingAhead: 2,
-        gapVehicleDrivingAhead: 30, vehicleTypeVehicleDrivingAhead: 'ZWEISPURIGES_FAHRZEUG' }, o);
-    const data = (o) => Object.assign({ frontVehicleObjectID: 17, frontVehicleSpeedX: 2100, frontVehicleSpeedY: 2048, frontVehicleGapX: 480,
-        frontVehicleGapY: 2050, qualifierEventDataFunctionFrontVehicle: 'EVENT_DATA_AVAILABLE', qualifierExtendedFunctionFrontVehicle: 0 }, o);
-    const view = (o, more) => Object.assign({ displayState: 1, egoVehicle: { laneId: 2, positionY: .5 }, detectedObjects: o }, more);
-    f.take(0, gap()); f.take(1, data()); f.take(1, data({ frontVehicleObjectID: 18 }));
-    f.take(2, { frontVehicleExtendedObjectType: 'TRUCK_BUS_VAN', frontVehicleExtendedStatusMove: 5, frontVehicleExtendedWidth: 25 });
-    f.scene(view([{ laneId: 3, positionX: 9, positionY: 4 }, { laneId: 2, positionX: 55, positionY: 0 }, { laneId: 2, positionX: 30.04, positionY: .75 }]));
-    assert.strictEqual(read(), null, 'one a second');
-    now += 990; f.take(1, data({ frontVehicleObjectID: 18 })); now += 10;
-    d = read().values;
-    assert.deepStrictEqual(Object.values(d), [3, 11, 1, 3, 1, 1, 2, 30, 2, 0, 0, 480, 2050, 2100, 2048, 1, 4, 5, 25, 10, -2, -2, 2500].map((x, i) =>
-        (i >= 5 && i <= 8 || i >= 16 && i <= 18 ? -1 : x)), 'what is a second old is not there');
-    // The object SichtAbsicht marks as followed goes first; what is none.
-    const scene = (s) => { now += 1000; f.take(1, data()); f.scene(s); const v = read().values; return [v.sceneX, v.sceneY]; };
-    assert.deepStrictEqual(scene(view([{ laneId: 2, positionX: 30.04, positionY: .75 }, { laneId: 2, positionX: 55, positionY: 0, highlighting: 'FOLLOWING' }])), [550, -50]);
-    assert.deepStrictEqual(scene(view([{ laneId: 2, positionX: 55, positionY: 0 }, { laneId: 2, positionX: 30.04, positionY: .75 }])), [300, 25]);
-    assert.deepStrictEqual(scene(view([])), [-1, -1]);
-    assert.deepStrictEqual(scene({ displayState: 2 }), [-2, -2]);
-    // Junk, the longest record, the provider gone, a failed subscription.
-    f.take(1, null); f.take(0, 7);
-    now += 1000;
-    f.take(0, gap({ gapVehicleDrivingAhead: 'x', statusMeasurementVehicleDrivingAhead: 'new word' }));
-    f.take(1, data({ frontVehicleGapX: -3, frontVehicleGapY: 65535, frontVehicleSpeedX: 65535, frontVehicleSpeedY: 65535 }));
-    f.counts = [9e9, 9e9, 9e9]; f.changes = 9e9;
-    f.scene(view([{ laneId: 2, positionX: 5000, positionY: -900 }]));
-    d = read().values;
-    assert.deepStrictEqual([d.gap, d.measured, d.gapX, d.gapY, d.gaps, d.changes], [-1, -1, -1, 65535, 99999, 99999]);
-    f.lost(); f.offer.down(); subs[0].failed = ['DataFrontVehicle'];
-    now += 1000;
-    d = read().values;
-    assert.deepStrictEqual([d.offer, d.gapX, d.age], [22, -1, -1]);
     // Offline: the scale, and the seconds BMW showed no road.
     const rows = [];
     for (let i = 0; i < 20; i++) rows.push('9,3,11,17,17,17,1,2,30,2,0,0,' + (400 + 10 * i) + ',2050,2100,2048,0,3,5,18,20,' + (250 + 6 * i) + ',0,2500');
@@ -666,21 +567,21 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
     }
     assert.deepStrictEqual([d && d.name, d.values.popup, d.values.cameras, d.values.unreliable, d.values.nearest], ['BMW pop-up', 3, 1, 1, 400]);
 }
-// With all of them due at once the lane pairs and clothoids still get their share.
+// With all of them due at once the clothoids still get their share.
 {
     let now = 0;
     const rec = new R.RoadRecord({ now: () => now, speed: () => 20, subs: () => [] });
     const seen = {};
     for (let n = 0; n < 1200; n++) {
         now += 50;
-        rec.pairs.take(0, left()); rec.pairs.take(1, right());
-        rec.front.take(0, {}); rec.objects.take({ objectList: [] });
+        rec.roadModel({ egoLane: { invalidFlags: 252, centerLine: { numSegments: 1, segments: [{ invalid_flags: 240, curvature: 0.001 }] } } });
+        rec.objects.take({ objectList: [] });
         rec.lights.take({ trafficLightID: 3, trafficLightColor: n >> 3 & 1 });
         const r = rec.next(), d = r && R.decodeGeo(formed(r));
         if (d) seen[d.name] = (seen[d.name] || 0) + 1;
     }
-    assert.ok(seen['LaneBoundariesLegacy ego pair'] >= 110, JSON.stringify(seen));
-    assert.ok(seen['road user'] >= 60 && seen['traffic light'] >= 60 && seen['car ahead'] >= 40, JSON.stringify(seen));
+    assert.ok(seen['road clothoid'] >= 110, JSON.stringify(seen));
+    assert.ok(seen['road user'] >= 60 && seen['traffic light'] >= 50, JSON.stringify(seen));
 }
 {
     const handlers = {};
@@ -705,6 +606,6 @@ const right = (o) => Object.assign({ cRCLaneMarkingEGORightHandGeometry: 17, ali
         s.recordGeometry(false);
         assert.strictEqual(s.geometry, null);
         s.stop();
-        console.log('PASS road recording v3: Legacy pairs, clothoids, exact mask counts, RoadOutput offer, map curvature, speed limit, form, rate and subscriptions');
+        console.log('PASS road recording: clothoids, exact mask counts, RoadOutput offer, map curvature, speed limit, form, rate and subscriptions');
     });
 }

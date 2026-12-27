@@ -170,6 +170,7 @@ function geoSummary(records) {
             both: 0, scale: null, zero: null, r2: null, changes: 0 },
         route: { records: 0, turns: 0, kinds: {} },
         load: { minutes: 0, cpu: 0, mean: 0, worst: 0, part: '', over50: 0, late: 0, sent: 0, rss: 0 },
+        messages: { minutes: 0, seconds: 0, all: 0, tickCpu: 0, feeds: [] },
         users: { records: 0, available: 0, subscription: 0, arrivals: 0, most: 0, kinds: {}, byId: 0, ahead: 0, apart: 0, both: 0, scale: null,
             zero: null, r2: null },
         lights: { records: 0, available: 0, subscription: 0, arrivals: 0, known: 0, states: {} },
@@ -268,6 +269,21 @@ function geoSummary(records) {
             const said = [own[0] === 1, own[0] > 0, own[0] === 0 && own[7] > 1, own[0] < 2 && [2, 4, 6].some((i) => own[i] >= 0 && own[i] < 255), own[3] > 0,
                 own[0] > 0, [1, 3, 4, 6, 8, 10].some((i) => own[i] >= 0), own[0] < 2 && [2, 4, 6, 8, 10].some((i) => own[i] >= 0 && own[i] < 255000), own[0] > 0][f[2]];
             if (f[5] > 0 && said) { m.filled[when]++; m.last[when] = own; }
+            continue;
+        }
+        // The app's own: how it stood still, its log file, a BMW pop-up, what
+        // the road view leaves out. Counted here, read by hand.
+        const own = { 8: ['BMW pop-up', 1], 9: ['beside', 1], 10: ['stall', 7], 12: ['log file', 4], 13: ['messages', 18] }[f[0] === 9 ? f[1] : 0];
+        if (own && f.length > own[1]) {
+            out.records++;
+            out.types['9 ' + own[0]] = (out.types['9 ' + own[0]] || 0) + 1;
+            // Source 13: the car's messages the app was handed, a minute each.
+            if (f[1] === 13) {
+                const m = out.messages;
+                m.minutes++; m.seconds += f[2]; m.all += f[3];
+                m.tickCpu = Math.max(m.tickCpu, f[4]);
+                f.slice(5).forEach((n, i) => { m.feeds[i] = (m.feeds[i] || 0) + n; });
+            }
             continue;
         }
         if (!t || f.length !== t[1].length + 1 || (f[0] === 3 && f[1] > 3) || (f[0] === 6 && f[1] > 1) ||
@@ -476,6 +492,9 @@ function render(r){
         const said=(x,k)=>x.filled[k]+' записей с данными'+(x.last[k]?' (последняя '+x.last[k].join('/')+')':'');
         g.mapRoad.forEach((x,i)=>{ if (x.records) row(gb,mn[i]+' (не показывается)',offer(x)+(i<2?' · запрос значения: '+['нет ответа','получен','ошибка'][x.got]:'')+' · без маршрута: '+said(x,'without')+' · с маршрутом: '+said(x,'routed')+(x.unknown?' · маршрут неизвестен: '+said(x,'unknown'):''),'сообщений без маршрута '+x.without+' · с маршрутом '+x.routed+(x.unknown?' · неизвестно '+x.unknown:''),!x.filled.without); });
         const rt=g.route, ld=g.load;
+        const ms=g.messages;
+        if(ms.minutes)row(gb,'Сообщения машины приложению: '+Math.round(ms.all/ms.seconds)+' в секунду','SichtAbsicht, LaneBoundaries, DAADataServer, светофоры, Lanes, далее по README, источник 13: '+
+            ms.feeds.map((n)=>(n/ms.seconds).toFixed(1)).join(' / ')+' в секунду · тики HUD до '+ms.tickCpu/10+' % ядра');
         if (rt.records) row(gb,'Повороты на HUD','Поворотов '+rt.turns+' · записей '+rt.records);
         if (ld.minutes) row(gb,'Нагрузка приложения','Процессор до '+ld.cpu/10+' % ядра · такт в среднем до '+ld.mean/1000+' мс, самый долгий '+ld.worst+' мс ('+({decide:'данные',turn:'поворот',scene:'3D-сцена',rest:'остальное'}[ld.part]||'?')+') · дольше 50 мс: '+ld.over50+' · опоздание таймера до '+ld.late+' мс · память '+ld.rss+' МБ','минут '+ld.minutes,ld.over50>0);
         g.clothoids.forEach((x,i)=>row(gb,'Изгиб дороги · '+['RoadModel','LaneBoundaries'][i]+' (не показывается)','Маски: '+(Object.entries(x.masks).sort((a,b)=>b[1]-a[1]).slice(0,4).map(([k,c])=>k+' × '+c).join(' · ')||'нет')+(x.min===null?'':' · кривизна от '+x.min/1e6+' до '+x.max/1e6+' 1/м')+' · знак как у поворота по курсу '+x.sameSign+', обратный '+x.oppositeSign,x.values+' / '+x.records,!x.values));

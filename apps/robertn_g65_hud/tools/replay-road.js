@@ -82,6 +82,7 @@ function geoSummary(records) {
             both: 0, scale: null, zero: null, r2: null, changes: 0 },
         route: { records: 0, turns: 0, kinds: {} },
         load: { minutes: 0, cpu: 0, mean: 0, worst: 0, part: '', over50: 0, late: 0, sent: 0, rss: 0 },
+        messages: { minutes: 0, seconds: 0, all: 0, tickCpu: 0, feeds: [] },
         users: { records: 0, available: 0, subscription: 0, arrivals: 0, most: 0, kinds: {}, byId: 0, ahead: 0, apart: 0, both: 0, scale: null,
             zero: null, r2: null },
         lights: { records: 0, available: 0, subscription: 0, arrivals: 0, known: 0, states: {} },
@@ -180,6 +181,21 @@ function geoSummary(records) {
             const said = [own[0] === 1, own[0] > 0, own[0] === 0 && own[7] > 1, own[0] < 2 && [2, 4, 6].some((i) => own[i] >= 0 && own[i] < 255), own[3] > 0,
                 own[0] > 0, [1, 3, 4, 6, 8, 10].some((i) => own[i] >= 0), own[0] < 2 && [2, 4, 6, 8, 10].some((i) => own[i] >= 0 && own[i] < 255000), own[0] > 0][f[2]];
             if (f[5] > 0 && said) { m.filled[when]++; m.last[when] = own; }
+            continue;
+        }
+        // The app's own: how it stood still, its log file, a BMW pop-up, what
+        // the road view leaves out. Counted here, read by hand.
+        const own = { 8: ['BMW pop-up', 1], 9: ['beside', 1], 10: ['stall', 7], 12: ['log file', 4], 13: ['messages', 18] }[f[0] === 9 ? f[1] : 0];
+        if (own && f.length > own[1]) {
+            out.records++;
+            out.types['9 ' + own[0]] = (out.types['9 ' + own[0]] || 0) + 1;
+            // Source 13: the car's messages the app was handed, a minute each.
+            if (f[1] === 13) {
+                const m = out.messages;
+                m.minutes++; m.seconds += f[2]; m.all += f[3];
+                m.tickCpu = Math.max(m.tickCpu, f[4]);
+                f.slice(5).forEach((n, i) => { m.feeds[i] = (m.feeds[i] || 0) + n; });
+            }
             continue;
         }
         if (!t || f.length !== t[1].length + 1 || (f[0] === 3 && f[1] > 3) || (f[0] === 6 && f[1] > 1) ||

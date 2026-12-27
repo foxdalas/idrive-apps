@@ -203,21 +203,6 @@
         "LaneBoundaries"
       ]
     },
-    "de.bmw.environmentalmodel.LaneBoundariesLegacy": {
-      "instances": "1",
-      "broadcasts": [
-        "LaneMarkingEGOLeftHandGeometry",
-        "LaneMarkingEGORightHandGeometry",
-        "LaneMarkingEGOLeftHandProperty",
-        "LaneMarkingEGORightHandProperty"
-      ]
-    },
-    "de.bmw.environmentalmodel.LaneBoundariesLegacy2": {
-      "instances": "1",
-      "broadcasts": [
-        "laneMarkingEgoLeftHandGeometry"
-      ]
-    },
     "de.bmw.infotainment.navigation.foresight.MapApiLinksSD": {
       "instances": "1",
       "broadcasts": [
@@ -229,14 +214,6 @@
       "broadcasts": [
         "linksFrame"
       ]
-    },
-    "de.bmw.dass.GapVehicleAhead": {
-      "instances": "1",
-      "attributes": {
-        "GapVehicleDrivingAhead": "s",
-        "DataFrontVehicle": "s",
-        "DataFrontVehicleExtended": "s"
-      }
     },
     "de.bmw.dass.pad.communication.ObjectListSuAAR": {
       "instances": "1",

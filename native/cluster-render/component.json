@@ -1,7 +1,7 @@
 {
   "id": "cluster-render",
   "kind": "tool",
-  "version": "0.11.24",
+  "version": "0.11.25",
   "title": "Cluster renderer",
   "description": "Draws every app's layers on the instrument cluster and the HUD, sharing the display slots and one upload budget",
   "mguHmi": [
@@ -29,6 +29,11 @@
       "mode": "0755"
     },
     {
+      "path": "cluster-render-level",
+      "from": "files/cluster-render-level",
+      "mode": "0755"
+    },
+    {
       "path": "cluster-render.conf",
       "from": "files/cluster-render.conf",
       "mode": "0644"
@@ -52,16 +57,29 @@
     {
       "name": "cluster-render.service",
       "from": "units/cluster-render.service"
+    },
+    {
+      "name": "cluster-render-level.socket",
+      "from": "units/cluster-render-level.socket"
+    },
+    {
+      "name": "cluster-render-level.service",
+      "from": "units/cluster-render-level.service"
     }
   ],
   "enable": [
     {
       "unit": "cluster-render.socket",
       "target": "sockets.target"
+    },
+    {
+      "unit": "cluster-render-level.socket",
+      "target": "sockets.target"
     }
   ],
   "recmgr": [
-    "cluster-render"
+    "cluster-render",
+    "cluster-render-level"
   ],
   "restart": [
     "cluster-render.service"

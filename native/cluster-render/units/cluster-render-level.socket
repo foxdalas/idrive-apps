@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Robert Nisipeanu
+[Unit]
+Description=cluster-render-level socket: the G65 HUD app asks for its processor share
+
+[Socket]
+ListenStream=/dev/shm/cluster-render/level.sock
+DirectoryMode=0755
+SocketMode=0660
+SocketGroup=tm_oap_app
+
+[Install]
+WantedBy=sockets.target

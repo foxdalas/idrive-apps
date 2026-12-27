@@ -31,9 +31,12 @@ const PLACE_MS = 3000, PULL = 0.3, SNAP = 12;
 // One query at a time: links without points, up to BATCH, no sooner than
 // ASK_MS after the last, FAIL_MS after one that failed or said nothing.
 const ASK_MS = 700, FAIL_MS = 8000, CALL_MS = 500, BATCH = 4, KEEP = 60, MOST = 400;
+const FORKS = 60;                       // side roads asked for in a run, for the log
 
 const list = (x) => (Array.isArray(x) ? x : []);
 const obj = (x) => (x && typeof x === 'object' ? x : {});
+// The same link, the same way.
+const same = (a, b) => a.key === b.key && a.positive === b.positive;
 const turnBy = (a, b) => { const d = b - a; return d - 2 * Math.PI * Math.round(d / (2 * Math.PI)); };
 const apart = (a, b) => Math.sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]));
 
@@ -101,7 +104,22 @@ function sections(line, s) {
     const h = EDGES.map((e) => (s + e <= line.length - 1 ? line.heading(s + e) : null));
     return EDGES.slice(1).map((e, i) => (h[i] === null || h[i + 1] === null ? 0 : -turnBy(h[i], h[i + 1]) / (e - EDGES[i])));
 }
-// opts: now(), log, speed() (m/s or null), watch(name, instance, handlers,
+// What the map gives of a road that leaves the path: a, b the links before
+// and after the fork, side the other one, each its points in metres. How far
+// its nearer end is from the fork, the degrees it turns off by (left
+// positive) and its length.
+function forkOf(a, b, side) {
+    const ends = (p) => [p[0], p[p.length - 1]];
+    let at = null, d = Infinity;
+    for (const p of ends(a)) for (const q of ends(b)) if (apart(p, q) < d) { d = apart(p, q); at = p; }
+    const from = (p) => new Line(join([{ points: p, positive: apart(p[0], at) <= apart(p[p.length - 1], at) }]));
+    const way = (l) => { const e = l.point(Math.min(l.length, 2 * CHORD)); return Math.atan2(e[0] - l.points[0][0], e[1] - l.points[0][1]); };
+    const l = from(side), back = from(a), on = from(b);
+    if ([l, back, on].some((x) => x.points.length < 2)) return null;
+    const come = way(back) + Math.PI;
+    return { gap: apart(l.points[0], at), turn: -turnBy(come, way(l)) / RAD, main: -turnBy(come, way(on)) / RAD, metres: l.length };
+}
+// opts: forks() (the recording side roads are asked for, or null), now(), log, speed() (m/s or null), watch(name, instance, handlers,
 // reset, periodic, up) and call(iface, method, params, ms).
 class RoadAhead030 {
     constructor(opts) {
@@ -115,6 +133,8 @@ class RoadAhead030 {
         this.epoch = 0;
         this.said = '';
         this.lines = 0;
+        this.forks = 0;                 // side roads asked for, and by link
+        this.sides = new Set();
         this._lost();
         this.stops = [
             opts.watch(IFACE.path, 'Main_Instance', { [EVENT.path]: (v) => this.path(v) }, () => this._lost(), true),
@@ -142,17 +162,21 @@ class RoadAhead030 {
         let metres = 0;
         for (const l of main) {
             if (metres > AHEAD) break;
-            next.push({ key: linkKey(l.linkDescriptor), desc: l.linkDescriptor, positive: l.isPositiveDirection === true });
+            next.push({ key: linkKey(l.linkDescriptor), desc: l.linkDescriptor, positive: l.isPositiveDirection === true,
+                next: list(l.nextLinks).filter((n) => n && n.linkDescriptor).map((n) => ({ key: linkKey(n.linkDescriptor), desc: n.linkDescriptor, positive: n.isPositiveDirection === true })) });
             metres += Number.isFinite(l.length) && l.length > 0 ? l.length / 100 : 0;
         }
         // The path moves on to the next link a little before or after the
         // position does: the link just left stays in front of it.
         // Not once the car has turned round.
-        const same = (a, b) => a.key === b.key && a.positive === b.positive;
         const was = this.links, i = next.length ? was.findIndex((l) => same(l, next[0])) : -1;
         const back = i > 0 && !next.some((l) => l.key === was[i - 1].key) ? was[i - 1] : null;
         const links = back ? [back].concat(next) : next;
-        if (links.length === was.length && links.every((l, n) => same(l, was[n]))) return;
+        if (links.length === was.length && links.every((l, n) => same(l, was[n]))) {
+            // The same line; the ways on at its forks may have come or gone.
+            links.forEach((l, n) => { was[n].next = l.next; });
+            return;
+        }
         this.links = links;
         this._join();
     }
@@ -207,7 +231,7 @@ class RoadAhead030 {
     _ask(now) {
         if (this.asking || this.closed || !this.o.call || (now >= this.askAt && now - this.askAt < this.wait)) return;
         const want = this.links.filter((l) => !this.shapes.has(l.key)).slice(0, BATCH);
-        if (!want.length) return;
+        if (!want.length) return this._fork(now);
         this.asking = true;
         this.askAt = now;
         const epoch = this.epoch;
@@ -216,25 +240,71 @@ class RoadAhead030 {
             this.asking = false;
             this.wait = this._take(reply, want) ? ASK_MS : FAIL_MS;
         };
-        Promise.resolve().then(() => epoch !== this.epoch ? null : this.o.call(IFACE.path, METHOD, {
-            linkFilter: want.map((l) => ({ linkDescriptor: l.desc, hasRange: false, range: { start: 0, end: 0 }, isPositiveDirection: l.positive })),
-            attributeFilter: [{ attributeId: SHAPE_ID, liveLayerProductIds: [] }]
-        }, CALL_MS)).then(done, () => done(null));
+        Promise.resolve().then(() => epoch !== this.epoch ? null : this._query(want)).then(done, () => done(null));
     }
-    // Each value of the attribute carries one point of the line, in turn.
-    _take(reply, want) {
-        const keys = new Set(want.map((l) => l.key));
+    // The G65 draws the start of a road that leaves its own (5 m, fading). The
+    // map names such links; whether it gives their points no drive has shown
+    // yet. While road data is recorded: ask for one at a time, once all of
+    // the path is there, and log what came. Nothing is drawn from it.
+    _fork(now) {
+        const recording = this.o.forks && this.o.forks(), on = () => this.o.forks() === recording;
+        if (!recording || this.forks >= FORKS || this.links.length < 2) return;
+        for (let i = 0; i + 1 < this.links.length; i++) {
+            const a = this.links[i], b = this.links[i + 1], next = a.next;
+            // Only of a list that has the path's own next link in it.
+            if (!next.some((n) => same(n, b))) continue;
+            const side = next.find((n) => n.key !== b.key && n.key !== a.key && !this.sides.has(n.key));
+            if (!side) continue;
+            this.sides.add(side.key);
+            this.forks++;
+            this.asking = true;
+            this.askAt = now;
+            const epoch = this.epoch;
+            const done = (reply) => {
+                if (epoch !== this.epoch) return;
+                this.asking = false;
+                this.wait = ASK_MS;
+                if (!on()) return;      // the recording it was for is over
+                const got = new Map([[side.key, null]]);
+                this._points(reply, got);
+                const p = got.get(side.key), pa = this.shapes.get(a.key), pb = this.shapes.get(b.key);
+                let what = p ? p.length + ' points' : reply ? 'no points' : 'no answer';
+                if (p && pa && pb) {
+                    const o = [pa[0].longitude, pa[0].latitude], f = forkOf(...[pa, pb, p].map((l) => l.map((q) => place(q, o))));
+                    if (f) what += ', ' + f.gap.toFixed(1) + ' m off the fork, turns ' + Math.round(f.turn) + ' deg where the path turns ' + Math.round(f.main) + ', ' + Math.round(f.metres) + ' m long';
+                }
+                if (this.o.log) this.o.log.info('side road from the map: ' + next.length + ' ways on, ' + what);
+            };
+            Promise.resolve().then(() => epoch !== this.epoch || !on() ? null : this._query([side])).then(done, () => done(null));
+            return;
+        }
+    }
+    _query(links) {
+        return this.o.call(IFACE.path, METHOD, {
+            linkFilter: links.map((l) => ({ linkDescriptor: l.desc, hasRange: false, range: { start: 0, end: 0 }, isPositiveDirection: l.positive })),
+            attributeFilter: [{ attributeId: SHAPE_ID, liveLayerProductIds: [] }]
+        }, CALL_MS);
+    }
+    // The points of the links that are keys of into, where there are two or more.
+    _points(reply, into) {
         let any = false;
         for (const a of list(obj(reply).linksAttributes)) {
             const key = linkKey(obj(a).linkDescriptor), points = [];
-            if (!keys.has(key) || this.shapes.has(key)) continue;
+            if (!into.has(key) || into.get(key)) continue;
             for (const x of attribute(obj(a).attributeMap, SHAPE_ID))
                 for (const p of list(obj(obj(x).value).coordinateListValue))
                     if (usable(p) && points.length < MOST) points.push({ longitude: p.longitude, latitude: p.latitude });
             if (points.length < 2) continue;
-            this.shapes.set(key, points);
+            into.set(key, points);
             any = true;
         }
+        return any;
+    }
+    // Each value of the attribute carries one point of the line, in turn.
+    _take(reply, want) {
+        const got = new Map(want.filter((l) => !this.shapes.has(l.key)).map((l) => [l.key, null]));
+        const any = this._points(reply, got);
+        got.forEach((points, key) => { if (points) this.shapes.set(key, points); });
         while (this.shapes.size > KEEP) this.shapes.delete(this.shapes.keys().next().value);
         if (any) this._join();
         return any;
@@ -263,4 +333,4 @@ class RoadAhead030 {
         return null;
     }
 }
-module.exports = { RoadAhead030, Line, join, sections };
+module.exports = { RoadAhead030, Line, join, sections, forkOf };

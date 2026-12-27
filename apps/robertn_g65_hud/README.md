@@ -1269,6 +1269,16 @@ app and renderer on a bench. Optical timing on the glass is unverified.
   conditions still hold. A genuine withdrawal or priority message still
   gives way to BMW. Other active HUD apps and an explicit map take priority.
 
+### The app's share of the processor
+
+BMW gives all Store apps together about a quarter of the weight of its
+standard services. While the G65 projection is on, the app asks Cluster
+renderer 0.11.25 or newer to put its process on the level of Maps on cluster
+(`level030.js`; the renderer's README, "The HUD app's processor share"). It
+looks every 10 s whether it is still there. The log says `processor group: …`
+with the group, its weight and the answer. With an older renderer the app
+stays in BMW's group and asks again every 5 minutes.
+
 ## Bend chevron artwork
 
 The app includes SlopeHud's eight bend chevron rasters in

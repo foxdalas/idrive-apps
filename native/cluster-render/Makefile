@@ -84,7 +84,7 @@ CPP_TESTS = $(H)/log_test $(H)/stage_times_test $(H)/slots_test $(H)/governor_te
 	$(H)/service_test $(H)/idle_memory_test \
 	$(H)/dcsm2_port_test $(H)/ramses_console_test $(H)/ramses_dlt_test $(H)/dcsm27_port_test $(H)/generation_test $(H)/holds_test \
 	$(H)/head_unit_test $(H)/refused_test $(H)/recv_buffer_test $(H)/scene_test $(H)/settings_test $(H)/text_gl_check $(H)/pipeline_gl_check \
-	$(H)/loss_guard_test
+	$(H)/loss_guard_test $(H)/level_test
 
 all: test
 
@@ -117,6 +117,9 @@ run-idle_memory.%: $(H)/idle_memory_test
 
 run-head_unit: $(H)/head_unit_test
 	$(H)/head_unit_test test/head_unit_cases.jsonl
+
+run-level: $(H)/level_test
+	$(H)/level_test $(H)/cluster-render-level
 
 run-refused: $(H)/refused_test
 	$(H)/refused_test $(H)/cluster-render
@@ -218,6 +221,12 @@ $(H)/refused_test: $(O)/test/refused_test.o $(O)/client/protocol.o $(H)/cluster-
 $(H)/holds_test: $(O)/test/holds_test.o $(O)/src/holds.o
 	$(CXX) $(CXXFLAGS) -o $@ $^
 
+$(H)/cluster-render-level: $(O)/src/level_main.o $(O)/src/level.o
+	$(CXX) $(CXXFLAGS) -o $@ $^
+
+$(H)/level_test: $(O)/test/level_test.o $(O)/src/level.o $(H)/cluster-render-level
+	$(CXX) $(CXXFLAGS) -o $@ $(O)/test/level_test.o $(O)/src/level.o
+
 $(H)/loss_guard_test: $(O)/test/loss_guard_test.o $(O)/src/loss_guard.o $(O)/src/log.o
 
 $(H)/recv_buffer_test: $(O)/test/recv_buffer_test.o $(O)/src/recv_buffer.o $(O)/client/protocol.o
@@ -285,7 +294,7 @@ target:
 	docker run --rm --platform linux/amd64 --user "$$(id -u):$$(id -g)" -v "$(CURDIR):/w/cluster-render" -w /w/cluster-render $(IMAGE) \
 		make -s -j$(JOBS) BUILD=$(BUILD) target-in-docker
 
-target-in-docker: $(T)/cluster-render $(T)/cluster-render-idrive7 $(T)/cluster-render-idrive8 \
+target-in-docker: $(T)/cluster-render $(T)/cluster-render-idrive7 $(T)/cluster-render-idrive8 $(T)/cluster-render-level \
 	$(T)/libcluster_render_client.a
 
 $(T)/stub/$(RAMSES_SONAME): abi/libramses19.symbols
@@ -354,6 +363,10 @@ $(T)/cluster-render: $(addprefix $(T)/launch/,$(LAUNCH_SRC:.cpp=.o))
 	g++ $(LAUNCH_FLAGS) $(LD_UNIT) -o $@ $^
 	strip $@
 	$(PYTHON) tools/ramses_abi.py check-imports $@ abi/libramses19.symbols
+
+$(T)/cluster-render-level: $(T)/launch/src/level_main.o $(T)/launch/src/level.o
+	g++ $(LAUNCH_FLAGS) $(LD_UNIT) -o $@ $^
+	strip $@
 
 # Exports dlt_register_log_level_changed_callback for libramses to bind to
 # (src/ramses_dlt.h).

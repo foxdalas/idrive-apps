@@ -1,7 +1,7 @@
 {
   "id": "cluster-render",
   "kind": "tool",
-  "version": "0.11.24",
+  "version": "0.11.25",
   "title": "Cluster renderer",
   "description": "Draws every app's layers on the instrument cluster and the HUD, sharing the display slots and one upload budget",
   "mguHmi": ["ID7", "ID8"],
@@ -12,15 +12,21 @@
     { "path": "cluster-render", "from": "build/target/cluster-render", "mode": "0755" },
     { "path": "cluster-render-idrive7", "from": "build/target/cluster-render-idrive7", "mode": "0755" },
     { "path": "cluster-render-idrive8", "from": "build/target/cluster-render-idrive8", "mode": "0755" },
+    { "path": "cluster-render-level", "from": "build/target/cluster-render-level", "mode": "0755" },
     { "path": "cluster-render.conf", "from": "cluster-render.conf", "mode": "0644" },
     { "path": "cluster_render_client.js", "from": "js/cluster_render_client.js", "mode": "0644" },
     { "path": "cluster_render_text.js", "from": "js/cluster_render_text.js", "mode": "0644" }
   ],
   "units": [
     { "name": "cluster-render.socket", "from": "systemd/cluster-render.socket" },
-    { "name": "cluster-render.service", "from": "systemd/cluster-render.service" }
+    { "name": "cluster-render.service", "from": "systemd/cluster-render.service" },
+    { "name": "cluster-render-level.socket", "from": "systemd/cluster-render-level.socket" },
+    { "name": "cluster-render-level.service", "from": "systemd/cluster-render-level.service" }
   ],
-  "enable": [{ "unit": "cluster-render.socket", "target": "sockets.target" }],
-  "recmgr": ["cluster-render"],
+  "enable": [
+    { "unit": "cluster-render.socket", "target": "sockets.target" },
+    { "unit": "cluster-render-level.socket", "target": "sockets.target" }
+  ],
+  "recmgr": ["cluster-render", "cluster-render-level"],
   "restart": ["cluster-render.service"]
 }

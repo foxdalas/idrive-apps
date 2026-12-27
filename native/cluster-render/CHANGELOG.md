@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.11.25
+
+- **The G65 HUD app gets the processor share of Maps on cluster.** BMW runs
+  Store apps in a group that a loaded head unit gives little, and the app that
+  draws the road waited up to 2.2 s for its turn on the drive of 27 Dec 2026.
+  A small helper (`cluster-render-level`) moves that one app's process to
+  the level of this service and of Maps on cluster when the app asks
+  (G65 HUD 0.6.22), and no higher. Other apps are refused. The app's memory
+  limit stays BMW's. Not on iDrive 8.
+
+Restart the head unit once after the update. Not yet tried on a car.
+
 ## 0.11.24
 
 - **Animations go on where they are.** An animation may say which moment its

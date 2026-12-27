@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Robert Nisipeanu
+[Unit]
+Description=cluster-render-level: the G65 HUD app on the services' processor share
+RequiresMountsFor=/var/opt
+Requires=cluster-render-level.socket
+After=cluster-render-level.socket
+# One start an ask, the app asks at most every 10 s; a limit hit would take
+# the socket down with it.
+StartLimitIntervalSec=0
+
+[Service]
+# root: only root may move another user's process to a group. It keeps the
+# rights to read the Store's record of the app and to set nice, no others.
+ExecStart=/var/opt/cluster-render/current/cluster-render-level
+# Where cluster-render and waze-on-cluster run: the app goes beside this
+# service, so to their level.
+Slice=standard.slice
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_SYS_NICE
+NoNewPrivileges=yes
+ProtectHome=yes
+MemoryLimit=16M
+TasksMax=4
+LimitCORE=0

@@ -8,7 +8,8 @@ const { Art030 } = require('./art030');
 const { HudClaim } = require('./kit/hud_claim');
 const { navKey } = require('./hud_nav');
 const { Trace } = require('./trace030');
-const { Load030, group } = require('./load030');
+const { Load030 } = require('./load030');
+const { Level030 } = require('./level030');
 const { tally } = require('./kit/signals');
 const { stalls, TICK } = require('./stall030');
 const { RoadIcons } = require('./roadicons030');
@@ -134,6 +135,7 @@ class Projection {
     constructor(ctx) {
         this.ctx = ctx;
         this.log = ctx.log;
+        this.level = new Level030(() => Nav.mono(), this.log);
         this.art = new Art030();
         this.log.info('bend chevrons: ' + (this.art.chevrons ? 'SlopeHud pack' : 'own art, ' + this.art.chevronSource));
         this.programme = { state: 'connecting' };
@@ -323,7 +325,6 @@ class Projection {
             wanted: () => this.client.g65 && this.setting('projection') && this.setting('navDirections') !== 'off'
         });
         this.sources.start();
-        this.log.info('processor group: ' + group((f) => require('fs').readFileSync(f, 'utf8')));
         this._calls();
         this.ctx.settings.onChange(() => { this.nextClaim = 0; this._tick(); });
         this.client.overStock = this.setting('overStock');
@@ -378,6 +379,7 @@ class Projection {
         this.tickTimer = null;
         if (this.navTick) clearImmediate(this.navTick);
         this.navTick = null;
+        if (this.level) this.level.close();
         this.sources.stop();
         this.calls.stop();
         this.adas.stop();
@@ -429,7 +431,10 @@ class Projection {
             const now = Nav.mono();
             this.roadTick = undefined;
             if (this.load) this.load.begin();
-            if (this.setting('projection')) this._prepare();
+            if (this.setting('projection')) {
+                this._prepare();
+                this.level.tick();
+            }
             if (!this.nextClaim || now >= this.nextClaim) {
                 this.claimBy = HudClaim.others(this.ctx.spec.id)[0];
                 HudClaim.standing(this.ctx.spec.id, this.client.g65 && this.setting('projection'));

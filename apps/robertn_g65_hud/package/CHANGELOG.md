@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.6.22
+
+The app now gets as much of the processor as Maps on cluster, no more, while
+the G65 projection is on. Before, a busy head unit let it wait for up to 2.2 s
+and the road stood still. Needs Cluster renderer 0.11.25; restart the head unit
+once after the update. The log says whether it worked (`processor group: …`).
+Not yet tested on a car.
+
 ## 0.6.21
 
 From the drive of 27 Dec 2026, on which the picture stuttered, went out three

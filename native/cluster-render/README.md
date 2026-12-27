@@ -658,6 +658,26 @@ with it (`Conflicts=`). One systemd unit serves both generations: it runs
 `cluster-render`, which starts `cluster-render-idrive7` or
 `cluster-render-idrive8` in its place.
 
+### The HUD app's processor share
+
+Store apps run in BMW's `oap.slice` (CPUShares 80 for all of them together);
+this service and Maps on cluster run in `standard.slice` (350). With the
+head unit loaded the G65 HUD app stood still for up to 2.2 s. So
+`cluster-render-level`, a small root program, puts that app's process beside
+the two services: in the cpu controller's `standard.slice`, in a group of its
+own with the weight of one service (or in the slice itself if the head unit
+gives services no groups), its threads at nice 0. No higher, and nothing
+else: the memory group and the unit it belongs to stay as BMW set them.
+
+Its socket (`/dev/shm/cluster-render/level.sock`, for Store apps) starts it
+when the app connects. It reads nothing from there: the kernel says which
+process connected, and only the user the Store runs `robertn_g65_hud` as is
+served, only out of `oap.slice`. The answer is one line, `ok` with the
+groups or `no` with the reason; after 10 s without another it ends. BMW's app
+manager moves an app between its own groups when the app's page opens or
+closes, so the app looks every 10 s and asks again. On a head unit without
+these groups (iDrive 8) nothing is moved.
+
 ### Supported head units
 
 Every iDrive 7 and iDrive 8 head-unit variant, on head-unit software with

@@ -19,6 +19,18 @@ async function until(what, fn) {
     throw new Error('timed out waiting for ' + what);
 }
 
+(function () {
+    var clock = Date.now, wall = 3600000;
+    try {
+        Date.now = function () { return wall; };
+        var limiter = new jk.Limiter(100);
+        wall = 0;
+        assert(limiter.take(100), 'a wall clock rollback does not empty a full bucket');
+        wall = 3600000;
+        assert(!limiter.take(100), 'a forward jump does not refill it');
+    } finally { Date.now = clock; }
+})();
+
 /* rotation: never more than `files` files, none past fileMax, oldest dropped */
 (function () {
     var dir = fresh('caps'), ring = new jk.Ring(dir, { files: 4, fileMax: 1000 });
@@ -394,7 +406,6 @@ var USEFUL = [
     stat(500, 'node', 'S', 300, 0, 12210, '/oap.slice/oap-foreground.slice/oapcontroller.service'); stat(501, 'node', 'S', 150, 0, 12201, '/oap.slice/oapcontroller.service'); stat(400, 'reused', 'S', 30, 2000); stat(1, 'systemd', 'S', 53); stat(902, 'idle', 'S', 0);
     var l = s.line();
     assert(/^load 28\.14 25\.39 19\.08; MemAvailable 812 MiB; D state 2; CPU over 30 s: cluster-render\[1152\] 80\.0% 1152M, carplay\[812\] 30\.0% 812M, node\(my_app\)\[500\] 10\.0% 500M, node\(oapcontroller\)\[501\] 5\.0% 501M, reused\[400\] 1\.0% 400M, systemd\[1\] 0\.1% 1M; sampled in \d+ ms$/.test(l), l);
-    assert(l.indexOf('SECRET') < 0 && l.indexOf('--token') < 0, 'no command line');
     assert(l.length < jk.LINE_MAX, 'one short line');
     /* the cost on this machine's /proc, where there is one */
     if (fs.existsSync('/proc/self/stat')) {

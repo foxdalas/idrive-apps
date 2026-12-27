@@ -247,18 +247,22 @@ function get(url, opts) {
     if (fdBefore !== null) assert(fds() <= fdBefore + 1, 'no file left open: ' + fdBefore + ' -> ' + fds());
     console.log('ok   aborted downloads free their count and their file' + (fdBefore === null ? ' (open files not checked here)' : ''));
 
-    var hang = path.join(tmp, 'hang.sh'), pids = path.join(tmp, 'pids');
-    fs.writeFileSync(hang, 'n=woc-logs-20260101T000009Z.tar.gz\n(echo $$ >> ' + pids + '; exec sleep 30) &\n' +
-        'echo partial > "$2/.$n.part"\nsleep 30\n');
+    var hang = path.join(tmp, 'hang.sh'), pidFile = path.join(tmp, 'child.pid');
+    fs.writeFileSync(hang, 'n=woc-logs-20260101T000009Z.tar.gz\nsleep 30 &\necho $! > "' + pidFile + '"\n' +
+        'mkdir "$2/.woc-logs-20260101T000009Z.lock" || exit 1\necho partial > "$2/.$n.part"\nsleep 30\n');
     var h = start('hang', { WOC_LOGS_COLLECT: hang, WOC_LOGS_SAVE_TIMEOUT_MS: '500' });
     var ha = await connect(h.sock);
     ha.send({ cmd: 'save' });
     await until('timed out', function () { return ha.state.error === 'failed' && !ha.state.saving; });
     await delay(200);
     assert(!fs.readdirSync(h.dir).some(function (n) { return /\.part$/.test(n); }), 'the partial archive removed');
-    fs.readFileSync(pids, 'utf8').trim().split('\n').forEach(function (pid) {
-        assert.throws(function () { process.kill(Number(pid), 0); }, /ESRCH/, 'child ' + pid + ' killed');
-    });
+    assert(!fs.existsSync(path.join(h.dir, '.woc-logs-20260101T000009Z.lock')), 'the reservation removed');
+    var pid = Number(fs.readFileSync(pidFile, 'utf8'));
+    assert(Number.isInteger(pid) && pid > 0);
+    // A killed grandchild can still have a PID until its new parent reaps it.
+    var child = cp.spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' });
+    if (child.status === 0) assert(/^Z/.test(child.stdout.trim()), 'child ' + pid + ' still alive');
+    else assert.throws(function () { process.kill(pid, 0); }, /ESRCH/, 'child ' + pid + ' killed');
     console.log('ok   a save past its time: its whole process group killed, the partial archive removed');
     ha.close();
     oa.close();

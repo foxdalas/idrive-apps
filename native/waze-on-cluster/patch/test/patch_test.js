@@ -88,7 +88,6 @@ function withRanges(R, buf, i) { var b = Buffer.from(buf); R.forEach(function (m
 function mapUrlBytes(buf) { return rangeBytes(MAPURL, buf); }
 function mapUrlIs(buf, i) { return rangesAre(MAPURL, buf, i); }
 function showUiIs(buf, i) { return rangesAre(SHOWUI, buf, i); }
-function inMapUrl(x) { return inRanges(MAPURL, x); }
 /* In either URL edit's ranges. */
 function inUrls(x) { return inRanges(MAPURL, x) || inRanges(SHOWUI, x); }
 /* A copy of `buf` with the map URL ranges in form i (MAPURL's index). */
@@ -98,9 +97,6 @@ function withShowUi(buf, i) { return withRanges(SHOWUI, buf, i); }
  * release wrote them: 'none' (before 0.9.11), 'map' (0.9.11-0.10.1), 'eta'
  * (0.10.2-0.10.3). */
 function asRelease(buf, rel) { return withMapUrl(withShowUi(buf, 1), rel === 'none' ? 1 : rel === 'map' ? 2 : 3); }
-function withoutMapUrl(buf) { return asRelease(buf, 'none'); }
-/* The geometry 0.10.6 wrote, in place of the one there. */
-function safe0106(b) { RES_OFFS.forEach(function (o, i) { Buffer.from(RES_0106[i], 'hex').copy(b, o); }); return b; }
 /* A copy with the res immediates `res` (RES_DEFAULT, ...). */
 function withRes(buf, res) { var b = Buffer.from(buf); RES_OFFS.forEach(function (o, i) { Buffer.from(res[i], 'hex').copy(b, o); }); return b; }
 /* Build an "older patch" binary: variant + sink applied, self-start still
@@ -124,7 +120,6 @@ function run(args) {
     return require('./fast_cli.js').invoke(argv);
 }
 function diffs(a, b) { var d = []; for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) d.push(i); return d; }
-function inRegion(d, off, len) { return d.every(function (x) { return x >= off && x < off + len; }); }
 
 if (!fs.existsSync(SRC)) { process.stdout.write('SKIP: set CARPLAY_BIN to a copy of the unit\'s /usr/bin/carplay (carplay 22.28.3)\n'); process.exit(0); }
 ok('source is the known pristine build', sha256(SRC) === ORIG_SHA, sha256(SRC));
@@ -150,8 +145,7 @@ function plan(target, args) {
 function overlaid(target, args) {
     var p = plan(target, args);
     if (p.code !== 0 || !p.plan) return { code: p.code === 0 ? 1 : p.code, out: p.out };
-    var o = run(['overlay', '--target', target, '--plan', p.plan]);
-    return { code: o.code, out: o.out };
+    return run(['overlay', '--target', target, '--plan', p.plan]);
 }
 
 try {
@@ -190,35 +184,7 @@ try {
     ok('the app\'s plan laid over stock reads the max FPS patched', /^fps:\s+PATCHED \(the phone may send the cluster map 30 frames a second\)$/m.test(ov.out) &&
         /^overlay:\s+ok$/m.test(ov.out), ov.out);
 
-    /* The cp-layouts line, with Cinemo's CarPlay library of carplay
-     * 22.28.3 (CINEMO_CP_LIB; PATCH.md "CarPlay's cluster map layouts"). */
-    var CP_LIB = process.env.CINEMO_CP_LIB || '';
-    if (fs.existsSync(CP_LIB)) {
-        var LAY = 'cp-layouts /var/opt/waze-on-cluster/layouts /run/waze-on-cluster/layouts /run/waze-on-cluster/view.sock 7eaabb0fd9fdb8450394dea0a9367f46a2de9c59 ' +
-            '440 1e0 8a 3d 8 170 216 48 38 40 70 28 18 20 40 48 20 10 18 50 58 60 c8 0 8 10 a8';
-        process.env.WOC_CINEMO_CP = CP_LIB;
-        r = plan(tgt, ['--panel', 'high']);
-        var pl = r.plan ? fs.readFileSync(r.plan, 'utf8').split('\n') : [];
-        ok('the app\'s plan with the library: the cp-layouts line before its end, after the cp-view line, record 5', pl[pl.length - 3] === LAY && /^cp-view /.test(pl[pl.length - 4]) && /^end \d+$/.test(pl[pl.length - 2]) &&
-            /"layouts":"located"/.test(r.out) && /"record":5/.test(r.out), r.out + pl.slice(-3).join('|'));
-        ov = r.plan ? run(['overlay', '--target', tgt, '--plan', r.plan]) : { out: '' };
-        ok('a plan with the line lays over stock', /^overlay:\s+ok$/m.test(ov.out), ov.out);
-        r = plan(tgt, ['--panel', 'high', '--safe', '8x368+530+72']);
-        pl = r.plan ? fs.readFileSync(r.plan, 'utf8').split('\n') : [];
-        ok('another safe area: the line carries it', pl[pl.length - 3] === LAY.replace(' 8 170 216 48 ', ' 8 170 212 48 '), pl.slice(-3).join('|'));
-        r = plan(tgt, ['--panel', 'high', '--res', '1280x480']);
-        ok('another size: no line, said', r.code === 0 && r.plan && fs.readFileSync(r.plan, 'utf8').indexOf('cp-layouts') < 0 &&
-            /"layouts":"the plan advertises 1280x480, not the map's 1088x480"/.test(r.out) && /"record":4/.test(r.out), r.out);
-        r = plan(tgt, ['--panel', 'mid']);
-        ok('the mid panel: no line', r.code === 0 && r.plan && fs.readFileSync(r.plan, 'utf8').indexOf('cp-layouts') < 0, r.out);
-        process.env.WOC_CINEMO_CP = path.join(dir, 'no-such-lib');
-        r = plan(tgt, ['--panel', 'high']);
-        ok('no library: no line, said', r.code === 0 && r.plan && fs.readFileSync(r.plan, 'utf8').indexOf('cp-layouts') < 0 && /"layouts":"[^"]*ENOENT"/.test(r.out), r.out);
-        process.env.WOC_CINEMO_CP = process.execPath;
-        r = plan(tgt, ['--panel', 'high']);
-        ok('a library not located: no line, said', r.code === 0 && r.plan && fs.readFileSync(r.plan, 'utf8').indexOf('cp-layouts') < 0 && /"layouts":"/.test(r.out), r.out);
-        delete process.env.WOC_CINEMO_CP;
-    } else process.stdout.write('note: CINEMO_CP_LIB not set: the cp-layouts line is not tested\n');
+    cinemoPlans();
 
     /* An earlier release's patch of the file. */
     r = run(['apply', '--target', tgt, '--panel', 'high', '--yes']);
@@ -230,7 +196,7 @@ try {
         '035c35a40fae0af00ef4bd5ff69d3ce7ff00202d6ad99d770d8b6f1fdc8bed05');
     ok('the app\'s patch with the URL with ETA: the patch 0.10.2-0.10.3 wrote', shaOf(asRelease(fs.readFileSync(tgt), 'eta')) ===
         '99aefe0b40be8c607f077d643086ac52e7d35d99b33fcdbcc757706cf228ba91');
-    ok('the app\'s patch with the safe area 476x306: the patch 0.10.6 wrote', shaOf(safe0106(fs.readFileSync(tgt))) ===
+    ok('the app\'s patch with the safe area 476x306: the patch 0.10.6 wrote', shaOf(withRes(fs.readFileSync(tgt), RES_0106)) ===
         'dcc5f89c3d8b27ae0a8873f08b2d40dafe57a19018c9f3450b396629a25d5356');
     ok('backup is pristine', fs.readFileSync(tgt + '.woc-orig').equals(SRCBUF));
     var d = diffs(SRCBUF, fs.readFileSync(tgt));
@@ -254,8 +220,7 @@ try {
     ok('plan refuses a patched file: it needs the pristine build on disk, no plan written', r.code !== 0 && /in memory needs the pristine build on disk/.test(r.out) && !r.plan, r.out);
 
     r = run(['revert', '--target', tgt, '--yes']);
-    ok('revert restores byte-exact original (every edit)', r.code === 0 && fs.readFileSync(tgt).equals(SRCBUF) && callBytes(fs.readFileSync(tgt)) === CALL_STOCK &&
-        JSON.stringify(resImmediates(fs.readFileSync(tgt))) === JSON.stringify(RES_STOCK) && mapUrlIs(fs.readFileSync(tgt), 1) && showUiIs(fs.readFileSync(tgt), 1));
+    ok('revert restores byte-exact original (every edit)', r.code === 0 && fs.readFileSync(tgt).equals(SRCBUF) && callBytes(fs.readFileSync(tgt)) === CALL_STOCK);
 
     /* Without a backup, the URL edits' ranges are rebuilt from the proven
      * build's shipped bytes with the rest. */
@@ -451,11 +416,7 @@ try {
     var e123 = path.join(dir, 'carplay_edit123');
     fs.writeFileSync(e123, SRCBUF);
     run(['apply', '--target', e123, '--panel', 'high', '--yes']);
-    var b123 = Buffer.from(fs.readFileSync(e123));
-    [0x20ca30, 0x20ca52, 0x20ca64, 0x20ca72].forEach(function (o, i) {
-        Buffer.from(RES_STOCK[i], 'hex').copy(b123, o);   /* geometry back to stock, the rest patched */
-    });
-    fs.writeFileSync(e123, b123);
+    fs.writeFileSync(e123, withRes(fs.readFileSync(e123), RES_STOCK));
     r = run(['status', '--target', e123]);
     ok('pre-resolution patch: SELF-START but res ORIGINAL', /selfstart:\s+SELF-START/.test(r.out) && /res:\s+ORIGINAL/.test(r.out), r.out);
     r = run(['verify', '--target', e123]);
@@ -612,11 +573,7 @@ try {
     var fs1 = path.join(dir, 'carplay_fullsafe');
     fs.writeFileSync(fs1, SRCBUF);
     run(['apply', '--target', fs1, '--panel', 'high', '--yes']);
-    var bfs = Buffer.from(fs.readFileSync(fs1));
-    [0x20ca30, 0x20ca52, 0x20ca64, 0x20ca72].forEach(function (o, i) {
-        Buffer.from(RES_FULLSAFE[i], 'hex').copy(bfs, o);
-    });
-    fs.writeFileSync(fs1, bfs);
+    fs.writeFileSync(fs1, withRes(fs.readFileSync(fs1), RES_FULLSAFE));
     r = run(['status', '--target', fs1]);
     ok('full-frame safe: status PATCHED 1088x480 with safe 1088x480 at 0,0',
         /res:\s+PATCHED \(IC_HIGH advertises 1088x480 at 138x61mm, safe 1088x480 at 0,0\)/.test(r.out) && /known:\s+yes/.test(r.out), r.out);
@@ -630,7 +587,7 @@ try {
     var rel = path.join(dir, 'carplay_0106_safe');
     fs.writeFileSync(rel, SRCBUF);
     run(['apply', '--target', rel, '--panel', 'high', '--yes']);
-    var brel = safe0106(Buffer.from(fs.readFileSync(rel)));
+    var brel = withRes(fs.readFileSync(rel), RES_0106);
     fs.writeFileSync(rel, brel);
     r = run(['status', '--target', rel]);
     ok('0.10.6 safe: status PATCHED 1088x480 with safe 476x306 at 306,72, known',
@@ -742,7 +699,7 @@ function codingAndRecord() {
         [ct, ct + '.woc-orig', ct + '.woc-orig.json', record.recordPath(ct)].forEach(function (f) { try { fs.unlinkSync(f); } catch (e) {} });
         fs.writeFileSync(ct, SRCBUF);
     }
-    function rec() { var x = record.current(ct); return x ? JSON.stringify({ patched: x.patched, proven: x.proven, trial: x.trial, healthy: x.healthy, mapurl: x.mapurl, showui: x.showui, res: x.res }) : 'none'; }
+    function rec() { var x = record.current(ct); return x ? want(x) : 'none'; }
     function want(o) { return JSON.stringify({ patched: o.patched, proven: o.proven, trial: o.trial, healthy: o.healthy, mapurl: o.mapurl, showui: o.showui, res: o.res }); }
     function summaryOf(out) { try { return JSON.parse(out.trim().split('\n').pop()); } catch (e) { return null; } }
     /* The patch of an earlier release ('none': no URL edits, 'map': the map
@@ -824,7 +781,7 @@ function codingAndRecord() {
          * revert's record keeps the geometry it held. */
         fresh();
         run(['apply', '--target', ct, '--panel', 'high', '--yes']);
-        fs.writeFileSync(ct + '.tmp', safe0106(fs.readFileSync(ct)), { mode: 0o755 });
+        fs.writeFileSync(ct + '.tmp', withRes(fs.readFileSync(ct), RES_0106), { mode: 0o755 });
         fs.renameSync(ct + '.tmp', ct);
         record.write(ct, { patched: true, proven: true });
         r = run(['revert', '--target', ct, '--yes']);
@@ -836,36 +793,50 @@ function codingAndRecord() {
     }
 }
 
-/* The plan's cp-view line: with Cinemo's CarPlay library of 22.28.3
- * (CINEMO_CP_LIB) the plan names it and its facts, and asks for a v 4
- * record (v 5 with the map's geometry, which adds the cp-layouts line); without a library it locates, the plan has no such line. */
-(function () {
-    var vd = tmp.dir(), pt = path.join(vd, 'carplay'), saved = process.env.WOC_CINEMO_CP;
-    PLAN_OUT = path.join(vd, 'carplay.plan');
-    fs.writeFileSync(pt, SRCBUF, { mode: 0o755 });
-    car.coding(7);
+function cinemoPlans() {
+    var saved = process.env.WOC_CINEMO_CP;
     try {
-        process.env.WOC_CINEMO_CP = path.join(vd, 'no-such-lib.so');
-        var r0 = plan(pt, ['--panel', 'high']), t0 = r0.plan ? fs.readFileSync(r0.plan, 'utf8') : '';
-        ok('plan without the library: no cp-view line, its record as before', r0.code === 0 && t0.indexOf('cp-view') < 0 &&
-            JSON.parse(r0.out.trim().split('\n').pop()).record === undefined, r0.out);
-        if (!process.env.CINEMO_CP_LIB) { process.stdout.write('ok   (the cp-view line with the library: skipped, CINEMO_CP_LIB not set)\n'); return; }
+        process.env.WOC_CINEMO_CP = path.join(dir, 'no-such-lib');
+        var r = plan(tgt, ['--panel', 'high']);
+        ok('no library: no cp-view or cp-layouts, no record version', r.code === 0 && r.plan &&
+            !/cp-view|cp-layouts/.test(fs.readFileSync(r.plan, 'utf8')) && /"layouts":"[^"]*ENOENT"/.test(r.out) &&
+            JSON.parse(r.out.trim().split('\n').pop()).record === undefined, r.out);
+        process.env.WOC_CINEMO_CP = process.execPath;
+        r = plan(tgt, ['--panel', 'high']);
+        ok('a library not located: no line, said', r.code === 0 && r.plan && fs.readFileSync(r.plan, 'utf8').indexOf('cp-layouts') < 0 && /"layouts":"/.test(r.out), r.out);
+
+        if (!process.env.CINEMO_CP_LIB) {
+            process.stdout.write('note: CINEMO_CP_LIB not set: skipping plans with the library\n');
+            return;
+        }
         process.env.WOC_CINEMO_CP = process.env.CINEMO_CP_LIB;
-        var r1 = plan(pt, ['--panel', 'high']), t1 = r1.plan ? fs.readFileSync(r1.plan, 'utf8') : '', sum = JSON.parse(r1.out.trim().split('\n').pop());
-        var line = t1.split('\n').filter(function (l) { return /^cp-view /.test(l); });
-        ok('plan with the library: one cp-view line, its files, the build-id and 30 facts, then the cp-layouts line, a v 5 record', r1.code === 0 && line.length === 1 &&
-            line[0].indexOf('cp-view /run/woc-preload/carplay-view /run/woc-preload/carplay-view.state 7eaabb0fd9fdb8450394dea0a9367f46a2de9c59 151b0 48 7a8 ') === 0 &&
-            line[0].split(' ').length === 34 && sum.record === 5 && sum.view === 'located' && /\ncp-view [^\n]*\ncp-layouts [^\n]*\nend \d+\n$/.test(t1), r1.out + t1);
-        var r2 = plan(pt, ['--panel', 'high', '--res', '1280x480']), t2 = r2.plan ? fs.readFileSync(r2.plan, 'utf8') : '';
-        ok('plan with the library at another size: the cp-view line alone, a v 4 record', r2.code === 0 && /\ncp-view [^\n]*\nend \d+\n$/.test(t2) &&
-            JSON.parse(r2.out.trim().split('\n').pop()).record === 4, r2.out + t2);
-        var o = run(['overlay', '--target', pt, '--plan', r1.plan]);
-        ok('plan with the library: the overlay reads it', o.code === 0 && /^overlay:\s+ok$/m.test(o.out), o.out);
+        var VIEW = 'cp-view /run/woc-preload/carplay-view /run/woc-preload/carplay-view.state 7eaabb0fd9fdb8450394dea0a9367f46a2de9c59 ' +
+            '151b0 48 7a8 7d8 7e0 4c1 4c0 89e50 3f270 3098e0 3098a0 3f3b0 3e710 30d7f0 30d7e8 7f670 80693 3f360 3f6e0 3f880 ' +
+            '4c050 3e8a0 309920 40db0 4a970 3e940 49cb0 4a7d0 3e790 3f1b0';
+        var LAY = 'cp-layouts /var/opt/waze-on-cluster/layouts /run/waze-on-cluster/layouts /run/waze-on-cluster/view.sock 7eaabb0fd9fdb8450394dea0a9367f46a2de9c59 ' +
+            '440 1e0 8a 3d 8 170 216 48 38 40 70 28 18 20 40 48 20 10 18 50 58 60 c8 0 8 10 a8';
+        function checkPlan(args, lines, record, layouts) {
+            var p = plan(tgt, ['--panel', 'high'].concat(args));
+            var text = p.plan ? fs.readFileSync(p.plan, 'utf8') : '';
+            var end = text.match(/\nend \d+\n$/);
+            var sum = p.code === 0 ? JSON.parse(p.out.trim().split('\n').pop()) : {};
+            ok('record ' + record + ': the Cinemo lines in order before the end', p.code === 0 && sum.record === record &&
+                sum.view === 'located' && sum.layouts === layouts && (text.match(/^cp-(view|layouts) /gm) || []).length === lines.length &&
+                end && text.endsWith('\n' + lines.join('\n') + end[0]), p.out + text);
+            var overlay = p.plan && run(['overlay', '--target', tgt, '--plan', p.plan]);
+            ok('record ' + record + ': the plan lays over stock', overlay && overlay.code === 0 && /^overlay:\s+ok$/m.test(overlay.out), overlay && overlay.out);
+        }
+        checkPlan([], [VIEW, LAY], 5, 'located');
+        checkPlan(['--res', '1280x480'], [VIEW], 4, "the plan advertises 1280x480, not the map's 1088x480");
+        r = plan(tgt, ['--panel', 'high', '--safe', '8x368+530+72']);
+        var pl = r.plan ? fs.readFileSync(r.plan, 'utf8').split('\n') : [];
+        ok('another safe area: the line carries it', pl[pl.length - 3] === LAY.replace(' 8 170 216 48 ', ' 8 170 212 48 '), pl.slice(-3).join('|'));
+        r = plan(tgt, ['--panel', 'mid']);
+        ok('the mid panel: no line', r.code === 0 && r.plan && fs.readFileSync(r.plan, 'utf8').indexOf('cp-layouts') < 0, r.out);
     } finally {
         if (saved === undefined) delete process.env.WOC_CINEMO_CP; else process.env.WOC_CINEMO_CP = saved;
-        try { fs.unlinkSync(pt); } catch (e) {}
     }
-})();
+}
 
 process.stdout.write(fails ? ('\n' + fails + ' check(s) failed\n') : '\nall checks passed\n');
 process.exit(fails ? 1 : 0);

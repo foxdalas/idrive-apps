@@ -34,16 +34,9 @@
 #include "hud_art.h"
 #include "turn_card.h"
 #include "turn_card_setting.h"
+#include "check.h"
 
 using namespace woc;
-
-static int failures;
-
-static void ok(const char *name, bool cond)
-{
-    std::printf("%-4s %s\n", cond ? "ok" : "FAIL", name);
-    if (!cond) failures++;
-}
 
 static const uint8_t *at(const std::vector<uint8_t> &c, unsigned x, unsigned y)
 {
@@ -105,14 +98,6 @@ static std::vector<uint32_t> points(const std::vector<CardRun> &runs)
     return out;
 }
 
-static bool none_mapped()
-{
-    for (int p = 0; p < (int)CardPack::Count; p++)
-        if (card_pack_mapped((CardPack)p))
-            return false;
-    return true;
-}
-
 static bool only_mapped(std::initializer_list<CardPack> packs)
 {
     for (int p = 0; p < (int)CardPack::Count; p++) {
@@ -128,7 +113,11 @@ static bool only_mapped(std::initializer_list<CardPack> packs)
 static std::string scratch_dir()
 {
     char d[] = "/tmp/woc-card-packs-XXXXXX";
-    return mkdtemp(d) ? d : "";
+    if (!mkdtemp(d)) {
+        std::perror("mkdtemp");
+        std::exit(1);
+    }
+    return d;
 }
 
 static void write_file(const std::string &path, const std::string &data)
@@ -157,9 +146,9 @@ static void scripts_test()
     m.road = u8"Av. São José – Αθήνα / Москва «1»";
     render_turn_card(m, &card);
     render_turn_card(m, &card, true);
-    ok("packs: none mapped for Latin, Greek and Cyrillic road names", none_mapped());
+    ok("packs: none mapped for Latin, Greek and Cyrillic road names", only_mapped({}));
     card_line(dist, u8"테헤란로", 999, nullptr);
-    ok("packs: none for the distance's font", none_mapped());
+    ok("packs: none for the distance's font", only_mapped({}));
     m.road = u8"테헤란로 123";
     render_turn_card(m, &card);
     ok("packs: a Korean road name maps the Korean one alone", only_mapped({CardPack::Ko}));
@@ -307,10 +296,10 @@ static void scripts_test()
         card_pack_dir(dir);
         ok("packs: missing, a Korean road name as ?",
            points(card_line(road, u8"테헤란로", 999, nullptr)) == std::vector<uint32_t>({'?', '?', '?', '?'}) &&
-               none_mapped());
+               only_mapped({}));
         write_file(dir + "/card-ko.font", read_file(std::string(WOC_FONTS) + "/card-ko.font"));
         ok("packs: tried once, not again while the program runs",
-           points(card_line(road, u8"테", 999, nullptr)) == std::vector<uint32_t>({'?'}) && none_mapped());
+           points(card_line(road, u8"테", 999, nullptr)) == std::vector<uint32_t>({'?'}) && only_mapped({}));
         card_pack_dir(dir);
         ok("packs: there at the next start, used", points(card_line(road, u8"테", 999, nullptr)) ==
                                                          std::vector<uint32_t>({0xD14C}));

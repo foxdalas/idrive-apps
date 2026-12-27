@@ -14,7 +14,6 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
 const keeper = require('./keeper.js');
 const tmp = require('./tmp.js');
 
@@ -26,7 +25,7 @@ async function until(fn, ms, what) {
 
 /* A seeded generator, so every run feeds the same journal. */
 let seed = 7;
-function rnd(n) { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; }
+function rnd(n) { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return Math.floor(seed / 0x80000000 * n); }
 function pick(list) { return list[rnd(list.length)]; }
 
 const T0 = Date.UTC(2026, 10, 3, 7) * 1000;
@@ -73,7 +72,7 @@ function journal(n, liveOnly) {
         }
     }
     for (let k = 0; k < n; k++) {
-        const r = rnd(20);
+        const r = k % 20;
         const unit = pick(UNITS), ident = unit.replace(/\.service$/, '');
         if (r === 0) out.push(entry({ _TRANSPORT: 'kernel', MESSAGE: rnd(3) ? pick(KERNEL_NOISE) : rnd(2) ? pick(FAILS) : words(5) }));
         else if (r === 1) out.push(entry({ _PID: '1', _SYSTEMD_UNIT: 'init.scope', UNIT: pick(UNITS.concat(OTHER_UNITS)), SYSLOG_IDENTIFIER: 'systemd',
@@ -83,7 +82,7 @@ function journal(n, liveOnly) {
         else if (r === 3) out.push(entry({ _SYSTEMD_UNIT: unit, SYSLOG_IDENTIFIER: ident, _PID: '42', MESSAGE: pick(TRIGGERS) }));
         else if (r === 4) out.push(entry({ _SYSTEMD_UNIT: unit, SYSLOG_IDENTIFIER: ident, _PID: '7', MESSAGE: 'line one\r\nline two\n\nthree ' + words(3) }));
         else if (r === 5) {
-            const b = Buffer.concat([Buffer.from('bin '), crypto.randomBytes(0), Buffer.from([0xff, 0xc3, 0x28, 0xe2, 0x82, 0x41, 0xf0, 0x9f, 0x92, 0xa5, 0xed, 0xa0, 0x80, 0x0a, 0x7a])]);
+            const b = Buffer.concat([Buffer.from('bin '), Buffer.from([0xff, 0xc3, 0x28, 0xe2, 0x82, 0x41, 0xf0, 0x9f, 0x92, 0xa5, 0xed, 0xa0, 0x80, 0x0a, 0x7a])]);
             out.push(entry({ _SYSTEMD_UNIT: unit, SYSLOG_IDENTIFIER: [0x63, 0x70], _PID: '8', MESSAGE: Array.from(b) }));
         } else if (r === 6) {
             /* past LINE_MAX, a multi-byte character across the cut */
@@ -93,6 +92,15 @@ function journal(n, liveOnly) {
         else if (r === 8) out.push(entry({ UNIT: 'hmi.service', _PID: '1', SYSLOG_IDENTIFIER: 'systemd', MESSAGE: 'hmi.service: Failed with result \'timeout\'.' }));
         else if (r === 9) out.push(Object.assign(entry({ _SYSTEMD_UNIT: unit, MESSAGE: 'no time' }), { __REALTIME_TIMESTAMP: undefined }));
         else out.push(entry({ _SYSTEMD_UNIT: unit, SYSLOG_IDENTIFIER: ident, _PID: String(100 + rnd(900)), MESSAGE: 'I ' + ident + ': ' + words(1 + rnd(8)) }));
+    }
+    if (n) {
+        const jk = require('../journal_keep.js');
+        assert(out.some(e => NOISE.includes(e.MESSAGE) && !jk.format(e).tool), 'generated service noise');
+        const candidates = out.filter(e => TRIGGERS.includes(e.MESSAGE));
+        assert(candidates.some(jk.trigger) && candidates.some(e => !jk.trigger(e)), 'generated triggers and near misses');
+        assert(out.some(e => typeof e.MESSAGE === 'string' && e.MESSAGE.includes('日本語💥') &&
+            jk.format(e).line.toString().endsWith('\ufffd\n')), 'generated line cut within a multibyte character');
+        assert(out.some(e => e._SYSTEMD_UNIT && !e._PID && /^no pid /.test(e.MESSAGE)), 'generated service line without PID');
     }
     return out.map((e) => JSON.stringify(e));
 }
@@ -283,7 +291,7 @@ test('keep shutdown over the same files: the same file kept, condensed, windowed
         fs.writeFileSync(path.join(kept, 'journal-20261101T000000Z-shutdown-2.log'), 'old');
         fs.writeFileSync(path.join(kept, 'other.txt'), 'kept');
         const env = Object.assign({}, process.env, { WOC_JOURNAL_DIR: ram, WOC_JOURNAL_KEPT: kept });
-        const r = keeper.implementations().find((x) => x.name === impl.name).command(['keep', 'shutdown']);
+        const r = impl.command(['keep', 'shutdown']);
         const res = require('child_process').spawnSync(r.file, r.args, { env, encoding: 'utf8' });
         assert.strictEqual(res.status, 0, impl.name + ': ' + res.stderr);
         assert(/^journal-keep: kept journal-\d{8}T\d{6}Z-shutdown\.log$/.test(res.stdout.trim()), impl.name + ': ' + res.stdout);

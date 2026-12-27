@@ -25,11 +25,9 @@
 'use strict';
 
 var fs = require('fs');
-var crypto = require('crypto');
 var L = require('../cinemo_layouts_locate.js');
 var E = require('../carplay_locate.js').elf;
 
-var REF_SHA = 'a4ead81b5c57b29e66079f12784d2ede363f220f99a836022112b05741e8508f';
 var FACTS_22 = { displays: 0x38, ndisplays: 0x40, dstride: 0x70, uuid: 0x28, px: 0x18, mm: 0x20, areas: 0x40, nareas: 0x48, astride: 0x20,
     asafe: 0x10, atrans: 0x18, init: 0x50, adj: 0x58, nadj: 0x60, cbsize: 0xc8, cbinit: 0, cbfinal: 8, cbstarted: 0x10, cbview: 0xa8 };
 var KNOWN = {
@@ -39,35 +37,14 @@ var KNOWN = {
     '92b581bb4a1be00d4d18d4e9df887cc77517c610': FACTS_22,
 };
 
-var fails = 0;
-function ok(name, cond, detail) {
-    process.stdout.write((cond ? 'ok   ' : 'FAIL ') + name + (detail !== undefined && !cond ? '  — ' + detail : '') + '\n');
-    if (!cond) fails++;
-}
+var ok = require('./checks.js')();
 function hexFacts(f) { var o = {}; L.FACTS.forEach(function (k) { if (f && k in f) o[k] = f[k].toString(16); }); return JSON.stringify(o); }
-function sha(b) { return crypto.createHash('sha256').update(b).digest('hex'); }
 
 ok('a file that is not an ELF is refused', !L.lib(Buffer.from('not an elf')).ok);
 ok('the facts are the plan line\'s 19', L.FACTS.length === 19);
 
-var SRC = process.env.CINEMO_CP_LIB || '';
-var others = (process.env.CINEMO_CP_LIBS || '').split(':').filter(Boolean);
-if (!fs.existsSync(SRC)) {
-    process.stdout.write('SKIP: set CINEMO_CP_LIB to a copy of the unit\'s /usr/lib/cinemo/libNmeCarPlay.so (carplay 22.28.3)\n');
-    process.exit(fails ? 1 : 0);
-}
-var REF = fs.readFileSync(SRC);
-if (sha(REF) !== REF_SHA) { process.stdout.write('SKIP: CINEMO_CP_LIB is not carplay 22.28.3\'s libNmeCarPlay.so\n'); process.exit(fails ? 1 : 0); }
-var ref = L.lib(REF);
-ok('the reference locates to the recorded facts', ref.ok && ref.buildId === '7eaabb0fd9fdb8450394dea0a9367f46a2de9c59' &&
-   hexFacts(ref.facts) === hexFacts(FACTS_22), (ref.reason || '') + ' ' + hexFacts(ref.facts));
+var { REF, refused } = require('./cinemo_cp_fixture.js')(ok, L.lib, hexFacts, KNOWN);
 ok('another ELF (node) is refused', !L.lib(fs.readFileSync(process.execPath)).ok);
-
-others.forEach(function (p) {
-    var b = fs.readFileSync(p), r = L.lib(b);
-    if (!KNOWN[r.buildId]) { process.stdout.write('note ' + p + ': build ' + r.buildId + ' (' + sha(b) + '): ' + (r.ok ? 'located ' + hexFacts(r.facts) : r.reason) + '\n'); return; }
-    ok(p + ' (' + r.buildId + ') locates to its recorded facts', r.ok && hexFacts(r.facts) === hexFacts(KNOWN[r.buildId]), r.reason || hexFacts(r.facts));
-});
 
 /* ---- perturbations of the reference ---- */
 var im = new E.Image(REF, E.parseElf(REF));
@@ -76,12 +53,6 @@ function at(b, va, hex) {
     var o = im.off(va);
     if (o === null || b.toString('hex', o, o + hex.length / 2) !== hex) throw new Error('perturbation anchor 0x' + va.toString(16) + ' does not read ' + hex);
     return o;
-}
-function refused(name, mutate) {
-    var b = Buffer.from(REF);
-    mutate(b);
-    var r = L.lib(b);
-    ok(name + ': refused', !r.ok, 'located ' + hexFacts(r.facts));
 }
 function bytes(b, o, hex) { Buffer.from(hex, 'hex').copy(b, o); }
 
@@ -129,5 +100,5 @@ refused('SetInitialInfoResponse\'s log text twice', function (b) {
     bytes(b, o2, Buffer.from('[0x%p]->SetInitialInfoResponse()', 'latin1').slice(0, u.length - 1).toString('hex'));
 });
 
-process.stdout.write(fails ? fails + ' failed\n' : 'all passed\n');
-process.exit(fails ? 1 : 0);
+process.stdout.write(ok.fails ? ok.fails + ' failed\n' : 'all passed\n');
+process.exit(ok.fails ? 1 : 0);

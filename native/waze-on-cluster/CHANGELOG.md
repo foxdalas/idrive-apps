@@ -32,6 +32,13 @@ The exported log holds all of the G65 HUD app's display events again: the
 3D scene's (made, shown, lapsed, refused), the manoeuvre's phases, camera
 views, panels and how long the HUD was held were left out. Its new
 events of the route card and of the speed-cover test are in it too.
+## 0.21.3
+
+Clear stale directions when Android Auto restarts. Keep map layout registration consistent when saving a layout fails.
+
+## 0.21.2
+
+Maintenance update for video playback and map positioning. Your map size and position stay the same.
 
 ## 0.21.1
 

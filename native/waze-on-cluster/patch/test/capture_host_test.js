@@ -42,11 +42,7 @@ var HELPER = path.join(__dirname, '..', 'dlt_capture.js');
 var PATCHD = path.join(__dirname, '..', 'patchd.js');
 var UNIT = path.join(__dirname, '..', '..', 'systemd', 'waze-on-cluster-patchd.service');
 
-var fails = 0;
-function ok(name, cond, detail) {
-    process.stdout.write((cond ? 'ok   ' : 'FAIL ') + name + (detail !== undefined && !cond ? '  — ' + detail : '') + '\n');
-    if (!cond) fails++;
-}
+var ok = require('./checks.js')();
 
 var dir = tmp.dir();
 
@@ -164,19 +160,7 @@ async function failingCapture() {
     fs.writeFileSync(path.join(BIN, 'systemctl'), '#!/bin/sh\ncat ' + JSON.stringify(UNIT_STATE) + ' 2>/dev/null || echo inactive\n', { mode: 0o755 });
     /* systemctl -q is-active <unit>: 0 while UNIT_STATE says active */
     fs.writeFileSync(path.join(BIN, 'systemctl-q'), '#!/bin/sh\ngrep -qx active ' + JSON.stringify(UNIT_STATE) + ' 2>/dev/null\n', { mode: 0o755 });
-    PENV = Object.assign({}, ENV, {
-        PATH: BIN + path.delimiter + process.env.PATH,
-        WOC_PATCH_SOCK: PSOCK, WOC_PATCH_GROUP: '', WOC_PATCH_LOGS_GROUP: '',
-        WOC_STATE_DIR: path.join(PD, 'state'), WOC_LOCAL_CONF: path.join(PD, 'state', 'local.conf'),
-        WOC_CARPLAY: path.join(PD, 'no-carplay'), WOC_AAPD: path.join(PD, 'no-aapd'),
-        WOC_RECMGR_CONF: path.join(PD, 'no-recmgr'), WOC_RECMGR_AT_BOOT: path.join(PD, 'no-recmgr-at-boot.json'),
-        WOC_PROC_STAT: path.join(PD, 'no-stat'), WOC_PROC: path.join(PD, 'no-proc'), WOC_BOOT_ID: path.join(PD, 'no-boot-id'),
-        WOC_MOUNT: '/usr/bin/false', WOC_PROC_MOUNTS: path.join(PD, 'no-mounts'),
-        WOC_DLT_RECEIVE: path.join(PD, 'no-dlt-receive'), WOC_DLT_RETRY_MS: '600000',
-        WOC_REMOUNT_LOCK: path.join(PD, 'remount.lock'), WOC_RECOVERY_STATE: path.join(PD, 'recovery.json'),
-        WOC_CAPTURE_UNIT: CAPTURE_UNIT, WOC_SYSTEMCTL: path.join(BIN, 'systemctl'),
-        WOC_CAPTURE_RECHECK_MS: '200',
-    });
+    PENV = require('./capture_env.js')(ENV, PD, BIN, CAPTURE_UNIT);
     var failing = failingCapture();
 
     /* 1. Hosted: the same protocol and lifecycle. */
@@ -203,36 +187,26 @@ async function failingCapture() {
     fs.rmdirSync(STATE);
     ok('hosted: once it can start, it answers', await until(async function () { return !!(await command('status')); }) && alive(h), h.out.slice(-300));
 
-    /* 4. A restore that throws with a capture open: the service starts
-     * again until it can, then restores the capture it left. */
-    ok('hosted: a capture open before its restore fails', await openCapture(command));
-    var before = (h.out.match(/starts again/g) || []).length;
-    fs.mkdirSync(STATE + '.tmp');
-    await command('stop');
-    await until(function () { return (h.out.match(/starts again/g) || []).length >= before + 2; });
-    ok('hosted: a restore that throws: the service starts again, the daemon stays up, DLT still as the capture left it',
-        alive(h) && (h.out.match(/starts again/g) || []).length >= before + 2 && state().owned === true && !!tcpOpen(), h.out.slice(-400));
-    fs.rmdirSync(STATE + '.tmp');
     // The restore can publish 'closed' before the new socket is listening.
     async function restored() {
         return state().state === 'closed' && !tcpOpen() && !!(await command('status'));
     }
-    ok('hosted: started again, it restores the capture it left', await until(restored) &&
-        modes[modes.length - 1] === 2 && alive(h), JSON.stringify(state()) + ' ' + h.out.slice(-300));
-
-    /* 4b. A restore that keeps failing past 20 restarts: the service keeps
-     * trying, and restores the capture once it can. */
-    ok('hosted: a capture open before a long restore failure', await openCapture(command));
-    before = (h.out.match(/starts again/g) || []).length;
-    fs.mkdirSync(STATE + '.tmp');
-    await command('stop');
-    await until(function () { return (h.out.match(/starts again/g) || []).length >= before + 25; }, 20000);
-    ok('hosted: 25 restarts and more with the restore failing, the waits bounded, the capture still left',
-        alive(h) && (h.out.match(/starts again/g) || []).length >= before + 25 && state().owned === true && !!tcpOpen() &&
-        !/stays off/.test(h.out), h.out.slice(-300));
-    fs.rmdirSync(STATE + '.tmp');
-    ok('hosted: after them it restores the capture it left', await until(restored) &&
-        modes[modes.length - 1] === 2 && alive(h), JSON.stringify(state()) + ' ' + h.out.slice(-300));
+    function restarts() { return (h.out.match(/starts again/g) || []).length; }
+    async function failedRestore(count, timeout) {
+        var label = 'hosted: ' + count + ' restarts during restore';
+        ok(label + ': capture opens', await openCapture(command));
+        var before = restarts();
+        fs.mkdirSync(STATE + '.tmp');
+        await command('stop');
+        var retried = await until(function () { return restarts() >= before + count; }, timeout);
+        ok(label + ': the daemon stays up, the capture still owned', retried && alive(h) &&
+            state().owned === true && tcpOpen() && !/stays off/.test(h.out), h.out.slice(-400));
+        fs.rmdirSync(STATE + '.tmp');
+        ok(label + ': the capture restored', await until(restored) && modes[modes.length - 1] === 2 && alive(h),
+            JSON.stringify(state()) + ' ' + h.out.slice(-300));
+    }
+    await failedRestore(2);
+    await failedRestore(25, 20000);
     h.kill('SIGTERM');
     await h.done;
 
@@ -374,6 +348,6 @@ async function failingCapture() {
         r.code === 0 && /result true true/.test(probe.out), JSON.stringify(r) + ' ' + probe.out);
 
     await failing;
-    process.stdout.write(fails ? ('\n' + fails + ' check(s) failed\n') : '\nall checks passed\n');
-    process.exit(fails ? 1 : 0);
+    process.stdout.write(ok.fails ? ('\n' + ok.fails + ' check(s) failed\n') : '\nall checks passed\n');
+    process.exit(ok.fails ? 1 : 0);
 })().catch(function (e) { process.stdout.write('FAIL ' + (e.stack || e) + '\n'); process.exit(1); });

@@ -166,7 +166,6 @@ private:
     struct State {
         int pid = 0;
         bool guiding = false;
-        int64_t at = 0;
         std::vector<Maneuver> list;
     };
     void rebuild_carplay();

@@ -520,6 +520,18 @@ Resume High3 HUD navigation after a BMW pop-up when both the map change
 and the slot table confirm the compact roadbook is parked again.
 Report the active pop-up or list while waiting. Accept bounded timing
 and target change counts from G65 HUD for troubleshooting.
+## 0.11.3
+
+Recover from a failed overlay and keep other layers visible when an app sends an invalid frame or display setting.
+
+## 0.11.2
+
+Route shutdown signals through the renderer’s event loop even when logging is enabled, so the renderer can release its display slots and disconnect cleanly.
+
+## 0.11.1
+
+On iDrive 7, the map can still appear when the instrument cluster refuses
+a different panel and a display reply is missing or delayed.
 
 ## 0.11.0
 

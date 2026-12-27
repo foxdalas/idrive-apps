@@ -159,6 +159,7 @@ session hooked guidance hooked" ] && ok "CarPlay: Open and every callback still 
     && echo "$out" | grep -q '^maneuver 8 type 12 road  dist 50 exit -$' && ok "CarPlay: six manoeuvres sent, each as the SDK passed it" || bad "manoeuvres: '$out'"
 echo "$out" | grep -q '^update state 1 dist 300 units 2 road Rua Atual list 3,4,5,6,7,8$' && ok "CarPlay: the update with the current list" || bad "update: '$out'"
 grep -q 'guidance hook cinemo to' "$W/err" && ok "CarPlay: stderr names the hook" || bad "stderr: $(cat "$W/err")"
+! grep -q 'keyframe' "$W/err" && ok "keyframe: silent in a program without CinemoCreateCarPlay" || bad "keyframe in guide: $(cat "$W/err")"
 out=$(grun "$W/pg" cinemo "$GUIDE" twice)
 [ "$(echo "$out" | grep '^open' | sed -n 2p)" = "open 59 update 2 maneuver 12 lane 2" ] && [ "$(echo "$out" | grep -c '^update ')" -eq 2 ] \
     && ok "CarPlay: a second session hooked as well, the vtable copies reused" || bad "second session: '$out'"
@@ -320,16 +321,14 @@ out=$(WOC_KEYFRAME_DIR=$KD LD_PRELOAD=$LIB "$KF" stream main 600 "100:req=keyfra
 out=$(kfrun "$W/pg" stream main 600 "100:req=keyframe 1")
 [ "$out" = "vtable stock forces 1 shows 1 uuid $UUID url $URL showuuid $UUID" ] && [ ! -s "$W/err" ] \
     && ok "keyframe: another program's plan: stock, silent" || bad "keyframe other plan: '$out' $(cat "$W/err")"
-out=$(grun "$W/pg" cinemo "$GUIDE")
-! grep -q 'keyframe' "$W/err" && ok "keyframe: silent in a program without CinemoCreateCarPlay" || bad "keyframe in guide: $(cat "$W/err")"
 
 # The cluster's map colours and view: carplay's hooks against the Cinemo
 # CarPlay stand-in (cinemo_cp.c), only with the plan's cp-view line for the
 # library build loaded.
 VIEW=$D/view CPLIB=$D/libcinemocp.so
 export WOC_TEST_CONF=$W/view.conf WOC_TEST_STATE=$W/view.state
-vplan() {   # vplan <file> [library build-id]: a plan for view with a cp-view line
-    { echo "wocplan 1"; echo "build-id $(readelf -n "$VIEW" | sed -n 's/.*Build ID: *\([0-9a-f]*\).*/\1/p')"
+vplan() {   # vplan <file> [library build-id] [executable]: a plan for view with a cp-view line
+    { echo "wocplan 1"; echo "build-id $(readelf -n "${3:-$VIEW}" | sed -n 's/.*Build ID: *\([0-9a-f]*\).*/\1/p')"
       echo "edit header 0 7f454c46 7f454c46"
       echo "cp-view $W/view.conf $W/view.state ${2:-$(readelf -n "$CPLIB" | sed -n 's/.*Build ID: *\([0-9a-f]*\).*/\1/p')} $("$VIEW" facts)"
       echo "end 1"; } > "$1"
@@ -396,10 +395,7 @@ night 0 -> 0" ] && grep -q '^hooks off libNmeCarPlay is not the build the plan w
 # request's (on with the glib stand-in, view-kf) makes the vtable copy, the
 # cluster view sets its slot in it.
 VIEWKF=$D/view-kf
-{ echo "wocplan 1"; echo "build-id $(readelf -n "$VIEWKF" | sed -n 's/.*Build ID: *\([0-9a-f]*\).*/\1/p')"
-  echo "edit header 0 7f454c46 7f454c46"
-  echo "cp-view $W/view.conf $W/view.state $(readelf -n "$CPLIB" | sed -n 's/.*Build ID: *\([0-9a-f]*\).*/\1/p') $("$VIEW" facts)"
-  echo "end 1"; } > "$W/pvk"
+vplan "$W/pvk" "" "$VIEWKF"
 mkdir -p "$KD"; : > "$W/result"; : > "$W/view.state"
 out=$(WOC_PATCH_PLAN=$W/pvk WOC_PATCH_RESULT=$W/result WOC_KEYFRAME_DIR=$KD LD_PRELOAD=$LIB "$VIEWKF" slots auto wait info night0 state2 wait commands 2> "$W/err")
 [ "$(echo "$out" | sed -n 1p)" = "slots 7 ours 9 ours 11 ours" ] && echo "$out" | grep -q "^command setNightMode nightMode false uuid $CL\$" \
@@ -595,6 +591,9 @@ case "$out" in "ret 0 cb 0 0 0 sir 1 areas 1 px 1088x480"*) grep -q 'of carplay.
 out=$(lrun "$W/plb" 300)
 [ "$(echo "$out" | head -1 | cut -c1-30)" = "ret 0 cb 0 0 0 sir 1 areas 1 p" ] && grep -q 'bad cp-layouts line' "$W/err" \
     && ok "layouts: a line out of range refuses the plan" || bad "layouts bad line: '$out' $(cat "$W/err")"
+awk '$1 == "cp-layouts" { $4 = "view.sock" } { print }' "$W/pl" > "$W/plb"
+out=$(lrun "$W/plb" 100)
+grep -q 'bad cp-layouts line' "$W/err" && ok "layouts: a relative view socket refuses the plan" || bad "layouts relative path: $(cat "$W/err")"
 for c in "Acme/x 1632 720 1000 560 316 80" "-acme/x 1632 720 1000 560 316 80" "ooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo/x 1632 720 1000 560 316 80" "acme/x 1634 720 1000 560 316 80"; do
     out=$(lrun "$W/pl" 300 "0:cat=woclayouts 1\ngen 0123456789abcdef\nlayout $c\nend\n")
     case "$out" in *"sir 1 areas 3"*) ok "layouts: a catalogue layout '$c' refused: the built-ins alone";; *) bad "layouts id/width '$c': '$out' $(cat "$W/err")";; esac
@@ -633,6 +632,10 @@ SetStableContentInsets() 84 48 336 352 -> 0'
 PANEL='0 360 0 0 -> 0
 SetContentInsets() 0 0 0 0 -> 0
 SetStableContentInsets() 0 0 0 0 -> 0'
+areset
+aplan "$W/pab" "$ACORE" abc
+out=$(arun "$W/pab" 100)
+grep -q 'bad aa-layouts line' "$W/err" && ok "aa layouts: an odd-length build-id refuses the plan" || bad "aa layouts malformed build-id: $(cat "$W/err")"
 areset
 out=$(arun "$W/pa" 1600 "100:ready" "300:req=select 2 1" "900:req=select 3 0")
 [ "$out" = "SetMargins() $PANEL

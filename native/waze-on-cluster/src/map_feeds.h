@@ -87,7 +87,6 @@ public:
      * cluster feed made later. */
     void set_turn_card(bool on, bool top, unsigned size_pct = 100);
     void set_maneuver(const Maneuver &m);
-    const Maneuver &maneuver() const { return maneuver_; }
 
     /* For poll(): each feed's renderer socket and scale-worker wakeup fd, appended. */
     size_t poll_fds(std::vector<pollfd> *fds) const;

@@ -12,16 +12,9 @@
 #include "hud_sources.h"
 #include "hud_events.h"
 #include "event_payload.h"
+#include "check.h"
 
 using namespace woc;
-
-static int failures;
-
-static void ok(const char *name, bool cond)
-{
-    std::printf("%-4s %s\n", cond ? "ok" : "FAIL", name);
-    if (!cond) failures++;
-}
 
 static void hud_sources()
 {

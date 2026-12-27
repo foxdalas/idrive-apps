@@ -212,7 +212,6 @@ console.log('ok   no band file, no P2P interface, no kernel line: each "(none)"'
  * the list of kept core dumps, and none of the secrets. */
 var SECRETS = ['ghp_FAKEtoken0123456789abcdefghijklmnop', 'hunter2-wifi-passphrase', 'BEGIN PRIVATE KEY', 'WBA8E9C50GK123456',
     'GK12345', '48.137154', '11.576124', 'CORE-DUMP-BYTES'];
-var VINS = ['WBA8E9C50GK123456', 'GK12345'];
 var hudUid = process.getuid(), hudApp = 'var/opt/public/oap/oap_12201/data/apps/robertn_g65_hud.json';
 var hudFile = 'var/opt/public/oap/oap_' + hudUid + '/data/robertn_g65_hud.log';
 var hudAt = '2026-12-22T16:04:12.250Z HUD 0.1.4 ';
@@ -779,5 +778,3 @@ function kombiNet() {
     assert(fs.existsSync(path.join(to, 'samples.log.5')) && !fs.existsSync(path.join(to, 'left-out.txt')), 'all scrubbed');
     console.log('ok   the scrub: the samples last, newest first; 3 MiB of samples scrubbed in ' + ms + ' ms on this host');
 })();
-
-try { fs.rmSync ? fs.rmSync(dir, { recursive: true, force: true }) : null; } catch (e) { /* left in tmp */ }

@@ -19,15 +19,9 @@
 
 #include "../include/waze_on_cluster/map_pictures.h"
 #include "../src/picture_share.h"
+#include "check.h"
 
 using namespace woc;
-
-static int failures;
-static void ok(const char *name, bool cond)
-{
-    std::printf("%-4s %s\n", cond ? "ok" : "FAIL", name);
-    if (!cond) failures++;
-}
 
 static void turn(PictureShare *s)
 {
@@ -181,7 +175,12 @@ int main()
         close(open(base.c_str(), O_CREAT | O_WRONLY, 0600));
         close(open(sock.c_str(), O_CREAT | O_WRONLY, 0600));
         PictureShare s(base, "");
-        ok("the next run clears what a killed one left", s.listen(&err) && !there(base));
+        if (!s.listen(&err)) {
+            std::fprintf(stderr, "second listener: %s\n", err.c_str());
+            rmdir(dir);
+            return 1;
+        }
+        ok("the next run clears what a killed one left", !there(base));
 
         /* A reader as fast as it can against a writer as fast as it can:
          * what intact() lets through is one picture's. */
@@ -191,11 +190,10 @@ int main()
             MapPictures r;
             MapPicture m;
             std::vector<uint8_t> copy;
-            while (!r.connect(sock.c_str()))
-                usleep(1000);
             while (!stop) {
                 if (!r.connected()) {
-                    r.connect(sock.c_str());
+                    if (!r.connect(sock.c_str()))
+                        usleep(1000);
                     continue;
                 }
                 if (!r.read(&m))

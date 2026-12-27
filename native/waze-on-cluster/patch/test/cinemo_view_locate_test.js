@@ -23,12 +23,9 @@
  */
 'use strict';
 
-var fs = require('fs');
-var crypto = require('crypto');
 var L = require('../cinemo_view_locate.js');
 var E = require('../carplay_locate.js').elf;
 
-var REF_SHA = 'a4ead81b5c57b29e66079f12784d2ede363f220f99a836022112b05741e8508f';
 var KNOWN = {
     /* carplay 22.28.3's (swfl_000056e5.bin.030_016_002) */
     '7eaabb0fd9fdb8450394dea0a9367f46a2de9c59': { night: 0x151b0, impl: 0x48, mutex: 0x7a8, state: 0x7d8, session: 0x7e0, valid: 0x4c1,
@@ -44,44 +41,18 @@ var KNOWN = {
         dicttype: 0x375c0 },
 };
 
-var fails = 0;
-function ok(name, cond, detail) {
-    process.stdout.write((cond ? 'ok   ' : 'FAIL ') + name + (detail !== undefined && !cond ? '  — ' + detail : '') + '\n');
-    if (!cond) fails++;
-}
+var ok = require('./checks.js')();
 function hexFacts(f) { var o = {}; Object.keys(f || {}).forEach(function (k) { o[k] = f[k].toString(16); }); return JSON.stringify(o); }
-function sha(b) { return crypto.createHash('sha256').update(b).digest('hex'); }
 
 ok('a file that is not an ELF is refused', !L.lib(Buffer.from('not an elf')).ok);
 ok('an unknown check name throws', (function () { try { L.lib(Buffer.alloc(0), { off: ['nope'] }); return false; } catch (e) { return true; } })());
 ok('the facts are the plan line\'s 30, the fields among them', L.FACTS.length === 30 && L.FIELDS.every(function (k) { return L.FACTS.indexOf(k) >= 0; }));
 
-var SRC = process.env.CINEMO_CP_LIB || '';
-var others = (process.env.CINEMO_CP_LIBS || '').split(':').filter(Boolean);
-if (!fs.existsSync(SRC)) {
-    process.stdout.write('SKIP: set CINEMO_CP_LIB to a copy of the unit\'s /usr/lib/cinemo/libNmeCarPlay.so (carplay 22.28.3)\n');
-    process.exit(fails ? 1 : 0);
-}
-var REF = fs.readFileSync(SRC), ref = L.lib(REF);
-if (sha(REF) !== REF_SHA) { process.stdout.write('SKIP: CINEMO_CP_LIB is not carplay 22.28.3\'s libNmeCarPlay.so\n'); process.exit(fails ? 1 : 0); }
-ok('the reference locates to the recorded facts', ref.ok && ref.buildId === '7eaabb0fd9fdb8450394dea0a9367f46a2de9c59' &&
-   hexFacts(ref.facts) === hexFacts(KNOWN[ref.buildId]), (ref.reason || '') + ' ' + hexFacts(ref.facts));
-
-others.forEach(function (p) {
-    var b = fs.readFileSync(p), r = L.lib(b);
-    if (!KNOWN[r.buildId]) { process.stdout.write('note ' + p + ': build ' + r.buildId + ' (' + sha(b) + '): ' + (r.ok ? 'located ' + hexFacts(r.facts) : r.reason) + '\n'); return; }
-    ok(p + ' (' + r.buildId + ') locates to its recorded facts', r.ok && hexFacts(r.facts) === hexFacts(KNOWN[r.buildId]), r.reason || hexFacts(r.facts));
-});
+var { REF, refused, facts: f } = require('./cinemo_cp_fixture.js')(ok, L.lib, hexFacts, KNOWN);
 
 /* ---- perturbations of the reference ---- */
-var im = new E.Image(REF, E.parseElf(REF)), f = ref.facts;
+var im = new E.Image(REF, E.parseElf(REF));
 function off(va) { return im.off(va); }
-function refused(name, mutate) {
-    var b = Buffer.from(REF);
-    mutate(b);
-    var r = L.lib(b);
-    ok(name + ': refused', !r.ok, 'located ' + hexFacts(r.facts));
-}
 /* the first instruction from `fn` (a VA) whose bytes match `re` (hex) */
 function find(fn, re, span) {
     var o = off(fn), h = REF.toString('hex', o, o + (span || 0x200)), m = new RegExp(re).exec(h);
@@ -124,5 +95,5 @@ refused('no session handed the command through its first word', function (b) {
     b[at + 1] = 0x89; b[at + 2] = 0xff;   /* mov rdi,rdi */
 });
 
-process.stdout.write(fails ? fails + ' failed\n' : 'all passed\n');
-process.exit(fails ? 1 : 0);
+process.stdout.write(ok.fails ? ok.fails + ' failed\n' : 'all passed\n');
+process.exit(ok.fails ? 1 : 0);

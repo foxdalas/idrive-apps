@@ -21,7 +21,7 @@ const TOP = path.resolve(__dirname, '../../../..');
 const COMPONENT = path.resolve(__dirname, '../..');
 const DRIVERS = ['Makefile', 'patch/test/incremental.js', 'patch/test/history.js', 'patch/test/reuse_scan.js',
     'patch/test/fast_cli.js'].map(rel => path.join(COMPONENT, rel));
-const FIXTURES = ['CARPLAY_BIN', 'CARPLAY_BINS', 'AAPD_BIN', 'AAPD_BINS', 'AAPD_CONF',
+const FIXTURES = ['CARPLAY_BIN', 'CARPLAY_BINS', 'CARPLAY8_BIN', 'AAPD_BIN', 'AAPD_BINS', 'AAPD_CONF',
     'CINEMO_CP_LIB', 'CINEMO_CP_LIBS', 'CINEMO_AA_LIB', 'CINEMO_AA_LIBS'];
 // A stored scan depends on the locators, what they require, the release
 // tags and the scan format.

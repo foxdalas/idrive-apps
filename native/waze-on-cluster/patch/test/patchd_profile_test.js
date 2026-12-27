@@ -21,90 +21,14 @@
  * profile's own setting like the others; a profiles.json saved before it is
  * taken, giving way. */
 'use strict';
-var cp = require('child_process');
 var fs = require('fs');
-var request = require('./patchd_request.js');
-var path = require('path');
-var tmp = require('./tmp.js');
+var fixture = require('./profile_fixture.js');
+var { CONF, LOCAL, SAVE_MS, sleep, STATE, PROFILES, start, stop, ask, askAll, state, profiles, settings, same, saved, when } = fixture;
 
-var PATCHD = path.join(__dirname, '..', 'patchd.js');
-var dir = tmp.dir();
 /* the cases up to the cut-short writes, and those from them on */
 var part = require('./part.js')(['earlier', 'later']);
-var SOCK = path.join(dir, 'sock', 'patch.sock');
-var CONF = path.join(dir, 'waze-on-cluster.local.conf');
-var STATE = path.join(dir, 'map.state.conf');
-var PROFILES = path.join(dir, 'profiles.json');
-var SAVE_MS = 200;
-var LOCAL = 'upload_kb_per_s = 3000\n';
-fs.writeFileSync(CONF, LOCAL);
 fs.writeFileSync(STATE, 'hud = 1\nhud_width_pct = 70\n');
 
-var ENV = Object.assign({}, process.env, {
-    WOC_PATCH_SOCK: SOCK,
-    WOC_PATCH_GROUP: '',
-    WOC_LOCAL_CONF: CONF,
-    WOC_STATE_DIR: dir,
-    WOC_CARPLAY: path.join(dir, 'no-carplay'),
-    WOC_STREAM_STATE: path.join(dir, 'no-stream.json'),
-    WOC_RESYNC_FILE: path.join(dir, 'resync.json'),
-    WOC_RECMGR_CONF: path.join(dir, 'no-recmgr'),
-    WOC_RECMGR_AT_BOOT: path.join(dir, 'no-recmgr-at-boot.json'),
-    WOC_PROC_STAT: path.join(dir, 'no-stat'),
-    WOC_BOOT_ID: path.join(dir, 'no-boot-id'),
-    WOC_MOUNT: path.join(dir, 'no-mount'),
-    WOC_PROC_MOUNTS: path.join(dir, 'no-mounts'),
-    WOC_CAPTURE_SOCK: path.join(dir, 'no-capture.sock'),
-    WOC_DLT_RECEIVE: path.join(dir, 'no-dlt-receive'),
-    WOC_DLT_RETRY_MS: '600000',
-    WOC_REMOUNT_LOCK: path.join(dir, 'remount.lock'),
-    WOC_MAP_SAVE_MS: String(SAVE_MS),
-    WOC_SAVE_RETRY_MS: '300',
-});
-var out = '';
-var p = null;
-function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-async function start() {
-    var n = out.split('patchd listening').length;
-    p = cp.spawn(process.execPath, [PATCHD], { env: ENV, stdio: ['ignore', 'pipe', 'pipe'] });
-    p.stdout.on('data', function (d) { out += d; });
-    p.stderr.on('data', function (d) { out += d; });
-    for (var t = 0; t < 5000 && out.split('patchd listening').length <= n; t += 50) await sleep(50);
-}
-async function stop(signal) {
-    var c = p;
-    c.kill(signal);
-    await new Promise(function (resolve) { c.on('exit', resolve); });
-}
-
-function askAll(list) { return request(SOCK, list); }
-function ask(obj) { return askAll([obj]).then(function (r) { return r[0]; }); }
-/* The settings the render reads: map.state.conf as key -> number, and its keys in order. */
-function state() {
-    var s = {};
-    fs.readFileSync(STATE, 'utf8').split('\n').forEach(function (l) {
-        var m = /^(\w+) = (-?\d+)$/.exec(l);
-        if (m) s[m[1]] = Number(m[2]);
-    });
-    return s;
-}
-function profiles() { var t = fs.readFileSync(PROFILES, 'utf8'); try { return JSON.parse(t); } catch (e) { throw new Error(e.message + ': ' + t); } }
-function settings(cluster, hud, pct, x, y, keep) {
-    return { cluster: cluster, hud: hud, hud_width_pct: pct, hud_offset_x: x, hud_offset_y: y, hud_keep_shown: keep || 0 };
-}
-function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
-/* For a check that nothing is written: past the save's delay. */
-function saved() { return sleep(SAVE_MS + 150); }
-/* For a check that something is written: until it holds, at most 10 s
- * (a save syncs the disk, which can take long on a busy machine). */
-async function when(cond) {
-    for (var end = Date.now() + 10000; ;) {
-        var v = false;
-        try { v = !!cond(); } catch (e) {}
-        if (v || Date.now() > end) return v;
-        await sleep(20);
-    }
-}
 /* A folder where f's temporary file goes, so f's write fails; a temporary
  * file a killed patchd left goes first. */
 function block(f) {
@@ -224,7 +148,7 @@ async function earlier() {
     await when(function () { return state().hud_width_pct === 40 && profiles().own[A].hud_width_pct === 40; });
     await saved();
     var pIno = ino(PROFILES);
-    var sIno = ino(STATE), writes = out.split('(saved for the next start)').length;
+    var sIno = ino(STATE), writes = fixture.log.split('(saved for the next start)').length;
     t0 = Date.now();
     var burst = await askAll([{ cmd: 'profile', id: B }, { cmd: 'profile', id: A }, { cmd: 'profile', id: B }]);
     await sleep(SAVE_MS / 2);
@@ -234,10 +158,10 @@ async function earlier() {
     ok('a burst of switches: written after the last, as it ends', await when(function () {
         pf = profiles();
         return ino(PROFILES) !== pIno && ino(STATE) !== sIno && pf.active === null && same(pf.own[A], settings(0, 1, 40, 40, -20)) &&
-            same(state(), settings(0, 1, 70, 40, -20)) && out.split('(saved for the next start)').length - writes >= 1;
+            same(state(), settings(0, 1, 70, 40, -20)) && fixture.log.split('(saved for the next start)').length - writes >= 1;
     }), JSON.stringify(pf));
     await saved();
-    ok('a burst of switches: map.state.conf written once', out.split('(saved for the next start)').length - writes === 1);
+    ok('a burst of switches: map.state.conf written once', fixture.log.split('(saved for the next start)').length - writes === 1);
 
     /* A stop writes what waits. */
     r = await ask({ cmd: 'profile', id: A });
@@ -251,10 +175,10 @@ async function earlier() {
     r = await ask({ cmd: 'profile', id: A });
     await saved();
     ok('a corrupt profiles.json: a warning, the settings in effect are the shared ones, nothing written', r.ok && r.own === false &&
-        r.changed === false && /WARNING: driver profiles: .* unreadable/.test(out) && fs.readFileSync(STATE, 'utf8') === before &&
+        r.changed === false && /WARNING: driver profiles: .* unreadable/.test(fixture.log) && fs.readFileSync(STATE, 'utf8') === before &&
         fs.readFileSync(PROFILES, 'utf8').indexOf('{"own"') === 0);
     r = await ask({ cmd: 'profile', id: A });
-    ok('patchd still answers', r.ok && p.exitCode === null);
+    ok('patchd still answers', r.ok && fixture.child.exitCode === null);
     r = await ask({ cmd: 'profile-own', id: A, on: 1 });
     ok('ticked again: a new profiles.json in place of the corrupt one', r.ok && r.own && await when(function () { return profiles().active === A; }));
     await stop();
@@ -265,13 +189,13 @@ async function earlier() {
     await start();
     r = await ask({ cmd: 'profile', id: A });
     ok('entries with a bad id or bad settings left out with a warning: A has no own settings, the shared ones kept in effect',
-        r.ok && r.own === false && /WARNING: driver profiles: 3 unreadable profile\(s\)/.test(out) && same(state(), settings(1, 0, 0, 0, 0)) &&
+        r.ok && r.own === false && /WARNING: driver profiles: 3 unreadable profile\(s\)/.test(fixture.log) && same(state(), settings(1, 0, 0, 0, 0)) &&
         profiles().shared === null);
     await stop();
     fs.writeFileSync(PROFILES, '[1,2]');
     await start();
     r = await ask({ cmd: 'profile', id: A });
-    ok('a profiles.json of another shape: a warning, the shared settings', r.ok && r.own === false && /is not a profiles file/.test(out));
+    ok('a profiles.json of another shape: a warning, the shared settings', r.ok && r.own === false && /is not a profiles file/.test(fixture.log));
     await stop();
 
     /* Unreadable (a folder in its place): a warning, saving fails with a log line, patchd keeps running. */
@@ -279,10 +203,10 @@ async function earlier() {
     fs.mkdirSync(PROFILES);
     await start();
     r = await ask({ cmd: 'profile', id: B });
-    ok('an unreadable profiles.json: a warning, the shared settings', r.ok && r.own === false && /unreadable \(EISDIR/.test(out));
+    ok('an unreadable profiles.json: a warning, the shared settings', r.ok && r.own === false && /unreadable \(EISDIR/.test(fixture.log));
     r = await ask({ cmd: 'profile-own', id: B, on: 1 });
-    ok('saving into it fails with a log line; patchd keeps running', r.ok && await when(function () { return /saving the driver profiles failed/.test(out); }) &&
-        p.exitCode === null);
+    ok('saving into it fails with a log line; patchd keeps running', r.ok && await when(function () { return /saving the driver profiles failed/.test(fixture.log); }) &&
+        fixture.child.exitCode === null);
     await stop();
     fs.rmdirSync(PROFILES);
 }
@@ -305,35 +229,35 @@ async function later() {
     block(STATE);
     r = await ask({ cmd: 'profile', id: A });
     ok('map.state.conf\'s write fails: profiles.json has A in effect and both sets, map.state.conf as it was',
-        r.ok && r.changed && await when(function () { return /saving driver profile .* failed/.test(out); }) && profiles().active === A && both() &&
+        r.ok && r.changed && await when(function () { return /saving driver profile .* failed/.test(fixture.log); }) && profiles().active === A && both() &&
         state().hud_width_pct === 40);
     fs.rmdirSync(STATE + '.tmp');
     ok('tried again: map.state.conf A\'s', await when(function () { return state().hud_width_pct === 60 && both(); }));
     /* killed between the two writes */
     block(STATE);
-    var failures = out.split('saving driver profile').length;
+    var failures = fixture.log.split('saving driver profile').length;
     await ask({ cmd: 'profile', id: B });
-    await when(function () { return out.split('saving driver profile').length > failures; });
+    await when(function () { return fixture.log.split('saving driver profile').length > failures; });
     await stop('SIGKILL');
     fs.rmdirSync(STATE + '.tmp');
     ok('killed between the writes: profiles.json has B in effect, map.state.conf still A\'s', profiles().active === B && state().hud_width_pct === 60 && both());
     await start();
     ok('at the start: map.state.conf written again from profiles.json (B\'s), both sets kept', state().hud_width_pct === 40 && both() &&
-        /written again from/.test(out));
+        /written again from/.test(fixture.log));
     r = await ask({ cmd: 'profile', id: B });
     ok('the first profile command after it: changed, so the render is moved', r.ok && r.changed && r.own && r.settings.hud_width_pct === 40);
     /* profiles.json's write fails: map.state.conf left too; killed then: the two still agree */
     block(PROFILES);
-    failures = out.split('saving the driver profiles failed').length;
+    failures = fixture.log.split('saving the driver profiles failed').length;
     r = await ask({ cmd: 'profile', id: A });
-    var failed = await when(function () { return out.split('saving the driver profiles failed').length > failures; });
+    var failed = await when(function () { return fixture.log.split('saving the driver profiles failed').length > failures; });
     await saved();
     ok('profiles.json\'s write fails: map.state.conf not written either', failed && state().hud_width_pct === 40 && profiles().active === B);
     await stop('SIGKILL');
     fs.rmdirSync(PROFILES + '.tmp');
-    var n = out.split('written again from').length;
+    var n = fixture.log.split('written again from').length;
     await start();
-    ok('killed then: started with B in effect, nothing to write again, both sets kept', out.split('written again from').length === n &&
+    ok('killed then: started with B in effect, nothing to write again, both sets kept', fixture.log.split('written again from').length === n &&
         state().hud_width_pct === 40 && both());
     r = await ask({ cmd: 'profile', id: A });
     ok('A told again: its own settings', r.changed && await when(function () { return state().hud_width_pct === 60 && profiles().active === A && both(); }));
@@ -354,10 +278,10 @@ async function later() {
     }
     await aOwn();
     block(STATE);
-    failures = out.split('saving driver profile').length;
+    failures = fixture.log.split('saving driver profile').length;
     r = await ask({ cmd: 'profile-own', id: A, on: 0 });
     ok('the last untick, map.state.conf\'s write fails: profiles.json keeps the shared settings, none own, A\'s still in map.state.conf',
-        r.ok && r.changed && await when(function () { return out.split('saving driver profile').length > failures; }) &&
+        r.ok && r.changed && await when(function () { return fixture.log.split('saving driver profile').length > failures; }) &&
         same(profiles(), { shared: SHARED, own: {}, active: null }) && state().hud_width_pct === 60);
     await stop('SIGKILL');
     fs.rmdirSync(STATE + '.tmp');
@@ -370,9 +294,9 @@ async function later() {
 
     await aOwn();
     block(STATE);
-    failures = out.split('saving driver profile').length;
+    failures = fixture.log.split('saving driver profile').length;
     await ask({ cmd: 'profile-own', id: A, on: 0 });
-    await when(function () { return out.split('saving driver profile').length > failures; });
+    await when(function () { return fixture.log.split('saving driver profile').length > failures; });
     fs.rmdirSync(STATE + '.tmp');
     ok('the last untick, map.state.conf\'s write fails and is tried again: the shared settings in it, profiles.json without them',
         await when(function () { return same(state(), SHARED) && same(profiles(), { shared: null, own: {}, active: null }); }));
@@ -467,11 +391,11 @@ async function later() {
     var OLD_SHARED = { cluster: 1, hud: 1, hud_width_pct: 0, hud_offset_x: 0, hud_offset_y: 0 };
     fs.writeFileSync(PROFILES, JSON.stringify({ shared: OLD_SHARED, own: { [A]: OLD }, active: A }));
     fs.writeFileSync(STATE, 'cluster = 1\nhud = 1\nhud_width_pct = 50\nhud_offset_x = 0\nhud_offset_y = 0\n');
-    var mark = out.length;
+    var mark = fixture.log.length;
     await start();
     r = await ask({ cmd: 'profile', id: A });
     ok('a profiles.json from before hud_keep_shown: A keeps its own settings, giving way', r.ok && r.own &&
-        same(r.settings, settings(1, 1, 50, 0, 0, 0)) && !/WARNING: driver profiles/.test(out.slice(mark)), JSON.stringify(r));
+        same(r.settings, settings(1, 1, 50, 0, 0, 0)) && !/WARNING: driver profiles/.test(fixture.log.slice(mark)), JSON.stringify(r));
     r = await ask({ cmd: 'hud-keep-shown', on: 1, profile: A, own: 1 });
     ok('kept shown as A\'s own: in A\'s copy and map.state.conf', r.ok && r.hud_keep_shown === 1 && await when(function () {
         return state().hud_keep_shown === 1 && profiles().own[A].hud_keep_shown === 1;
@@ -487,9 +411,8 @@ async function later() {
 (part.name === 'earlier' ? earlier() : later()).catch(function (e) {
     ok('no error: ' + e.message, false);
 }).then(async function () {
-    if (p) p.kill();
-    try { fs.rmSync ? fs.rmSync(dir, { recursive: true, force: true }) : null; } catch (e) {}
+    if (fixture.child) fixture.child.kill();
     process.stdout.write(passed + '/' + total + ' passed\n');
-    if (passed !== total) { process.stdout.write(out); process.exitCode = 1; }
+    if (passed !== total) { process.stdout.write(fixture.log); process.exitCode = 1; }
     if (!await part.others) process.exitCode = 1;
 });

@@ -109,7 +109,6 @@ MapFeed::MapFeed(const FeedConfig &cfg)
         target_states_[t] = state;
         if (t != drawn_target())
             return;
-        target_state_ = state;
         holder_ = holder;
     };
     client_.on_host = [this](const cr::Host &h) {
@@ -167,7 +166,6 @@ void MapFeed::make_layer()
     refused_.clear();
     layer_state_ = "stalled";
     layer_reason_.clear();
-    target_state_.clear();
     holder_.clear();
     /* Hidden by its host: no layer anywhere, nothing sent. */
     if (hosted() && !host_.shown)
@@ -1143,28 +1141,22 @@ FeedStatus MapFeed::status(const std::string &decode, const std::string &stream)
     if (!refused_.empty()) {
         s.state = "error";
         s.reason = refused_;
-        s.page = decode;
     } else if (!client_.connected()) {
         s.state = down_long_ ? "error" : "starting";
         s.reason = down_long_ ? "cluster renderer not reachable" : "waiting for the cluster renderer";
-        s.page = decode;
     } else if (frozen_ && live_) {
         s.state = "frozen";
         s.reason = "the phone's cluster stream froze";
-        s.page = decode;
     } else if (!live_) {
         s.state = "idle";
-        s.page = decode;
     } else if (picture_ != Picture::Shown) {
         s.state = "idle";   /* the layer hidden: the stock map shows */
-        s.page = decode;
         s.reason = stream;
         s.stream_reason = !stream.empty();
         if (stream.empty() && picture_ == Picture::Blank)
             s.reason = kWaiting;
     } else if (hosted() && !host_.shown) {
         s.state = "idle";   /* no layer: nothing sent */
-        s.page = decode;
         s.reason = kHostHidden;
     } else if (layer_state_ == "shown") {
         s.state = "showing";
@@ -1175,7 +1167,6 @@ FeedStatus MapFeed::status(const std::string &decode, const std::string &stream)
         s.stream_reason = !stream.empty();
     } else if (layer_state_ == "waiting" || layer_state_ == "suspended") {
         s.state = "starting";
-        s.page = decode;
         if (layer_state_ == "suspended")
             s.reason = "under an alert on the cluster";
         else if (holder_ == "stock")
@@ -1187,13 +1178,13 @@ FeedStatus MapFeed::status(const std::string &decode, const std::string &stream)
     } else if (layer_state_ == "error") {
         s.state = "error";
         s.reason = layer_reason_;
-        s.page = decode;
     } else {
         s.state = "idle";   /* stalled: no frames yet, or none for idle_ms */
-        s.page = decode;
         s.reason = stream;
         s.stream_reason = !stream.empty();
     }
+    if (s.page.empty())
+        s.page = decode;
     return s;
 }
 

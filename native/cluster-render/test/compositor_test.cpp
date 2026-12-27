@@ -63,16 +63,9 @@
 #include "../src/compositor.h"
 #include "../src/curves.h"
 #include "fake_graph.h"
+#include "test_ok.h"
 
 using namespace crs;
-
-static int failures;
-
-static void ok(const char *name, bool cond)
-{
-    std::printf("%-4s %s\n", cond ? "ok" : "FAIL", name);
-    if (!cond) failures++;
-}
 
 struct CountingPort : Port {
     int requests = 0, releases = 0, remaps = 0;
@@ -210,7 +203,7 @@ static Rect R(int x, int y, uint32_t w, uint32_t h)
  * Returns the map's flushes' bytes, one entry a flush, and the HUD's bytes. */
 struct ShareRun {
     std::vector<uint64_t> map_flushes;
-    uint64_t map_age_ms = 0, map_frames = 0, map_bytes = 0;
+    uint64_t map_bytes = 0;
     uint64_t hud_bytes = 0;
     int hud_flushes = 0;
 };
@@ -270,8 +263,6 @@ static ShareRun share_run(bool hud, bool still, bool hud_shown = true, bool map 
     out.hud_bytes = hud_seen;
     out.hud_flushes = hud_seen_flushes;
     out.map_bytes = gm_total(r);
-    out.map_age_ms = r.comp->write_stats(r.map).age_ms;
-    out.map_frames = r.comp->write_stats(r.map).frames;
     return out;
 }
 
@@ -852,7 +843,6 @@ static void failure_hold()
     il->update({}, px.data(), px.size(), &err);
     r.step(10);
     FakeGraph *g = r.g("panel");
-    VideoView v = video_view(g);
     ok("video and image drawn in one flush", g->flushes == 1 && g->visible().size() == 2);
     g->write_budget = 1000;   /* the next video write is refused part way */
     vl->offer(b.data(), r.now);
@@ -863,7 +853,7 @@ static void failure_hold()
     il->update({}, px.data(), px.size(), &err);
     g->written = 0;   /* the video's whole rewrites are refused too */
     r.run(100);
-    v = video_view(g);
+    VideoView v = video_view(g);
     ok("until the video's whole rewrite goes the target holds: the cluster keeps the last frame",
        g->flushes == f0 && g->shown.quads[v.atlas_quad].visible && v.atlas->px == rounded(a));
     g->write_budget = -1;
@@ -1113,15 +1103,13 @@ static void held_videos_together()
        g->flushes > f0 && g->visible().size() == 2 && !r.comp->composite(r.panel));
 }
 
-static void refusals_lower_the_cap()
+static auto warm_map(Rig &r)
 {
-    Rig r(6000 * 1024);
     std::string err;
     VideoParams vp;
     const uint32_t id = r.comp->add_video(1, r.map, params(Klass::Content, R(0, 0, W, H)), vp, r.now, &err);
     VideoLayer *vl = static_cast<VideoLayer *>(r.comp->layer(1, id));
-    int seed = 0;
-    auto motion = [&](int64_t ms) {
+    auto motion = [&r, vl, seed = 0](int64_t ms) mutable {
         for (int64_t t = 0; t < ms; t += 33) {
             const std::vector<uint8_t> f = frame(++seed);
             vl->offer(f.data(), r.now);
@@ -1130,6 +1118,13 @@ static void refusals_lower_the_cap()
     };
     motion(2000);
     r.slots.on_shown(0x010004f0, r.now);
+    return motion;
+}
+
+static void refusals_lower_the_cap()
+{
+    Rig r(6000 * 1024);
+    auto motion = warm_map(r);
     FakeGraph *g = r.g("map");
     g->fail_flush = true;
     motion(20000);
@@ -1143,20 +1138,7 @@ static void remembered_ceiling_paces()
 {
     const uint64_t max = 6000 * 1024, start = 2000 * 1024;
     Rig r(max, CompositorLimits(), false, false, start);
-    std::string err;
-    VideoParams vp;
-    const uint32_t id = r.comp->add_video(1, r.map, params(Klass::Content, R(0, 0, W, H)), vp, r.now, &err);
-    VideoLayer *vl = static_cast<VideoLayer *>(r.comp->layer(1, id));
-    int seed = 0;
-    auto motion = [&](int64_t ms) {
-        for (int64_t t = 0; t < ms; t += 33) {
-            const std::vector<uint8_t> f = frame(++seed);
-            vl->offer(f.data(), r.now);
-            r.run(33, 11);
-        }
-    };
-    motion(2000);
-    r.slots.on_shown(0x010004f0, r.now);
+    auto motion = warm_map(r);
     FakeGraph *g = r.g("map");
     const uint64_t b0 = g->flushed_bytes;
     motion(10000);
@@ -1556,8 +1538,6 @@ static const char *const kLevelFs = "#version 100\nprecision mediump float;\nuni
                                     " u_bars[0] * u_tint * vec4(u_near + u_far, 1.0); }";
 static const char *const kFlatVs = "#version 100\nattribute vec3 a_position;\nuniform mat4 u_mvp;\n"
                                    "void main() { gl_Position = u_mvp * vec4(a_position, 1.0); }";
-static const char *const kPartFs = "#version 100\nprecision mediump float;\nuniform vec4 u_color;\n"
-                                   "void main() { gl_FragColor = u_color; }";
 
 /* A triangle fan of n triangles, normals when asked. */
 static MeshData fan(uint32_t n, bool normals)
@@ -1572,6 +1552,19 @@ static MeshData fan(uint32_t n, bool normals)
     for (uint32_t i = 0; i < n; i++)
         d.index.insert(d.index.end(), {0, (uint16_t)(i + 1), (uint16_t)(i + 2)});
     return d;
+}
+
+static Animation alternating_keys(Animated property, uint32_t count)
+{
+    Animation a;
+    a.property = property;
+    if (property == Animated::Uniform)
+        a.uniform = "u_level";
+    for (uint32_t k = 0; k < count; k++) {
+        a.t.push_back(k * 4);
+        a.v.push_back((float)(k % 2));
+    }
+    return a;
 }
 
 static Animation keys(Animated prop, uint32_t width, std::vector<uint32_t> t, std::vector<float> v,
@@ -1722,7 +1715,8 @@ static void republish_rebuilds()
     pose.r[1] = 30;
     m->set_pose(1, pose);
     const float red[4] = {1, 0, 0, 1};
-    m->set_uniform(1, "u_color", red, 4);
+    Uniforms *u = m->uniforms_of(1);
+    ok("set the mesh colour", u && u->set("u_color", red, 4));
     r.comp->bind(1, mesh, 1, "u_atlas", atlas, &err);
     m->animate(2, 1, keys(Animated::Rotate, 3, {0, 3000}, {0, 0, 0, 0, 360, 0}), &err);
     r.run(50);
@@ -1936,15 +1930,15 @@ static void meshes()
     MeshParams mp;
     const uint32_t id = r.comp->add_mesh(1, r.panel, params(Klass::Content, R(0, 0, 640, 480)), mp, r.now, &err);
     ok("a part's vertex shader must read a_position",
-       !r.comp->add_part(1, id, 1, "#version 100\nvoid main(){gl_Position=vec4(0.0);}", kPartFs, PartLook(), 0, &err));
+       !r.comp->add_part(1, id, 1, "#version 100\nvoid main(){gl_Position=vec4(0.0);}", kFill, PartLook(), 0, &err));
     PartLook glow;
     glow.depth = false;
     glow.cull = Cull::None;
     glow.blend = Blend::Add;
     ok("parts with their own shaders and looks",
-       r.comp->add_part(1, id, 1, kLitVs, kPartFs, PartLook(), 0, &err) &&
-           r.comp->add_part(1, id, 2, kFlatVs, kPartFs, glow, 0, &err));
-    ok("a part number once", !r.comp->add_part(1, id, 2, kFlatVs, kPartFs, glow, 0, &err));
+       r.comp->add_part(1, id, 1, kLitVs, kFill, PartLook(), 0, &err) &&
+           r.comp->add_part(1, id, 2, kFlatVs, kFill, glow, 0, &err));
+    ok("a part number once", !r.comp->add_part(1, id, 2, kFlatVs, kFill, glow, 0, &err));
     r.run(100);
     std::string why;
     ok("no geometry yet: stalled, nothing asked", r.comp->state(id, &why) == LayerState::Stalled &&
@@ -1986,7 +1980,7 @@ static void meshes()
     lim.pixel_bytes = 64 * 1024;
     Rig small(0, lim);
     const uint32_t sid = small.comp->add_mesh(1, small.panel, params(Klass::Content, R(0, 0, 64, 64)), mp, small.now, &err);
-    small.comp->add_part(1, sid, 1, kFlatVs, kPartFs, PartLook(), 0, &err);
+    small.comp->add_part(1, sid, 1, kFlatVs, kFill, PartLook(), 0, &err);
     ok("geometry counts in the service's memory", !small.comp->geometry(1, sid, 1, fan(6000, false), small.now, &err) &&
                                                      err.find("memory") != std::string::npos);
 }
@@ -2000,17 +1994,17 @@ static void pass_order()
         LayerParams lp = params(k, R(0, 0, 400, 300));
         lp.z = z;
         const uint32_t id = r.comp->add_mesh(1, r.panel, lp, mp, r.now, &err);
-        r.comp->add_part(1, id, 1, kFlatVs, kPartFs, PartLook(), 0, &err);
+        r.comp->add_part(1, id, 1, kFlatVs, kFill, PartLook(), 0, &err);
         r.comp->geometry(1, id, 1, fan(2, false), r.now, &err);
         return id;
     };
-    const uint32_t a = r.comp->add_effect(1, r.panel, params(Klass::Content, R(0, 0, 8, 8)), "", kFill, 0, r.now, &err);
+    r.comp->add_effect(1, r.panel, params(Klass::Content, R(0, 0, 8, 8)), "", kFill, 0, r.now, &err);
     const uint32_t m1 = mesh(Klass::Content, 1);
     const uint32_t img = r.comp->add_image(1, r.panel, params(Klass::Overlay, R(0, 0, 8, 8)), 8, 8, 30,
                                            Sampling::Nearest, r.now, &err);
     std::vector<uint8_t> px(8 * 8 * 4, 1);
     static_cast<ImageLayer *>(r.comp->layer(1, img))->update({}, px.data(), px.size(), &err);
-    const uint32_t m2 = mesh(Klass::Overlay, 1);
+    mesh(Klass::Overlay, 1);
     r.step(10);
     FakeGraph *g = r.g("panel");
     auto kinds = [&]() {
@@ -2026,14 +2020,14 @@ static void pass_order()
         return plan_passes(v);
     };
     ok("views and quads in the stack's order", kinds() == "qvqv" && passes() == std::vector<int>({0, 1, 2, 3}));
-    const uint32_t b = r.comp->add_effect(1, r.panel, params(Klass::Content, R(0, 0, 8, 8)), "", kFill, 0, r.now, &err);
+    r.comp->add_effect(1, r.panel, params(Klass::Content, R(0, 0, 8, 8)), "", kFill, 0, r.now, &err);
     r.step(10);
     ok("quads between the same views share a pass", kinds() == "qqvqv" &&
                                                       passes() == std::vector<int>({0, 0, 1, 2, 3}));
     LayerParams xp = params(Klass::Alert, R(0, 0, 400, 300));
     xp.exclusive = true;
     const uint32_t alert = r.comp->add_mesh(2, r.panel, xp, mp, r.now, &err);
-    r.comp->add_part(2, alert, 1, kFlatVs, kPartFs, PartLook(), 0, &err);
+    r.comp->add_part(2, alert, 1, kFlatVs, kFill, PartLook(), 0, &err);
     r.comp->geometry(2, alert, 1, fan(2, false), r.now, &err);
     r.step(10);
     std::string why;
@@ -2049,9 +2043,6 @@ static void pass_order()
     r.step(10);
     ok("a view moved to the top of the stack is drawn last", kinds() == "qqqvv" &&
                                                                passes() == std::vector<int>({0, 0, 0, 1, 2}));
-    (void)a;
-    (void)b;
-    (void)m2;
 }
 
 static void animations()
@@ -2088,7 +2079,7 @@ static void animations()
     MeshParams mp;
     const uint32_t mid = r.comp->add_mesh(1, r.panel, params(Klass::Content, R(0, 0, 64, 64)), mp, r.now, &err);
     Layer *m = r.comp->layer(1, mid);
-    r.comp->add_part(1, mid, 1, kFlatVs, kPartFs, PartLook(), 0, &err);
+    r.comp->add_part(1, mid, 1, kFlatVs, kFill, PartLook(), 0, &err);
     ok("a mesh layer's camera moves", m->animate(1, 0, keys(Animated::Translate, 3, {0, 1000}, {0, 0, 0, 0, 0, 5}), &err));
     ok("but has no scale", !m->animate(2, 0, keys(Animated::Scale, 3, {0}, {1, 1, 1}), &err));
     ok("a part turns in 3D", m->animate(2, 1, keys(Animated::Rotate, 3, {0, 1000}, {0, 0, 0, 0, 360, 0}), &err));
@@ -2109,20 +2100,7 @@ static void adaptive_budget()
     Rig r(6000 * 1024);
     r.comp->set_clock(fake_clock);
     r.gpu.clock_us = &g_clock_us;
-    std::string err;
-    VideoParams vp;
-    const uint32_t id = r.comp->add_video(1, r.map, params(Klass::Content, R(0, 0, W, H)), vp, r.now, &err);
-    VideoLayer *vl = static_cast<VideoLayer *>(r.comp->layer(1, id));
-    int seed = 0;
-    auto motion = [&](int64_t ms) {
-        for (int64_t t = 0; t < ms; t += 33) {
-            const std::vector<uint8_t> f = frame(++seed);
-            vl->offer(f.data(), r.now);
-            r.run(33, 11);
-        }
-    };
-    motion(2000);
-    r.slots.on_shown(0x010004f0, r.now);
+    auto motion = warm_map(r);
     ok("starts at the 6000 KB/s ceiling", r.comp->governor().cap() == 6000u * 1024);
     r.gpu.flush_cost_us = 300000;   /* every flush now takes 300 ms */
     motion(3000);
@@ -2549,8 +2527,7 @@ static void render_state()
 {
     Rig r;
     std::string err;
-    const uint32_t plain = r.comp->add_effect(1, r.panel, params(Klass::Overlay, R(0, 0, 64, 64)), "", kSample, 0,
-                                              r.now, &err);
+    r.comp->add_effect(1, r.panel, params(Klass::Overlay, R(0, 0, 64, 64)), "", kSample, 0, r.now, &err);
     const uint32_t glow = r.comp->add_effect(1, r.panel, params(Klass::Overlay, R(64, 0, 64, 64)), "", kSample, 0,
                                              r.now, &err);
     PartLook add = quad_look();
@@ -2597,7 +2574,7 @@ static void render_state()
     decal.custom.op = BlendOp::Max;
     decal.color_mask = kMaskA;
     ok("render state: a part with its own depth test, blending and mask",
-       r.comp->add_part(1, mesh, 1, kLitVs, kPartFs, decal, 0, &err) &&
+       r.comp->add_part(1, mesh, 1, kLitVs, kFill, decal, 0, &err) &&
            r.comp->geometry(1, mesh, 1, fan(4, true), r.now, &err));
     r.run(200);
     const FakePart *part = nullptr;
@@ -2614,9 +2591,8 @@ static void render_state()
        !r.comp->add_effect(1, r.panel, params(Klass::Overlay, R(0, 0, 8, 8)), "", huge + kSample, 0, r.now, &err) &&
            err.find("at most 65536 bytes") != std::string::npos && r.gpu.next_effect == effects);
     ok("render state: and a part's vertex shader",
-       !r.comp->add_part(1, mesh, 2, huge + kLitVs, kPartFs, PartLook(), 0, &err) &&
+       !r.comp->add_part(1, mesh, 2, huge + kLitVs, kFill, PartLook(), 0, &err) &&
            err.find("at most 65536 bytes") != std::string::npos && r.gpu.next_effect == effects);
-    (void)plain;
 }
 
 /* Assets sampled with mipmaps (PROTOCOL.md "Mipmaps"): an rgba8 asset's
@@ -2826,7 +2802,7 @@ static void canvases()
     LayerParams min = params(Klass::Content, R(0, 0, 256, 128));
     min.canvas = cv;
     const uint32_t mesh = r.comp->add_mesh(1, r.panel, min, mp, r.now, &err);
-    r.comp->add_part(1, mesh, 1, kLitVs, kPartFs, PartLook(), 0, &err);
+    r.comp->add_part(1, mesh, 1, kLitVs, kFill, PartLook(), 0, &err);
     r.comp->geometry(1, mesh, 1, fan(4, true), r.now, &err);
     r.run(200);
     bool view_in = false;
@@ -3116,10 +3092,10 @@ static void hierarchies()
     const uint32_t id = r.comp->add_mesh(1, r.panel, params(Klass::Content, R(0, 0, 640, 480)), mp, r.now, &err);
     MeshLayer *m = static_cast<MeshLayer *>(r.comp->layer(1, id));
     ok("hierarchy: a pivot", r.comp->add_part(1, id, 9, "", "", PartLook(), 0, &err));
-    ok("hierarchy: a part following it", r.comp->add_part(1, id, 1, kLitVs, kPartFs, PartLook(), 9, &err));
-    ok("hierarchy: a part following that part", r.comp->add_part(1, id, 2, kLitVs, kPartFs, PartLook(), 1, &err));
+    ok("hierarchy: a part following it", r.comp->add_part(1, id, 1, kLitVs, kFill, PartLook(), 9, &err));
+    ok("hierarchy: a part following that part", r.comp->add_part(1, id, 2, kLitVs, kFill, PartLook(), 1, &err));
     ok("hierarchy: a parent that is not there refused, nothing made",
-       !r.comp->add_part(1, id, 3, kLitVs, kPartFs, PartLook(), 7, &err) && !m->has_part(3) &&
+       !r.comp->add_part(1, id, 3, kLitVs, kFill, PartLook(), 7, &err) && !m->has_part(3) &&
            err == "a part's parent is another part of the layer, made before it");
     ok("hierarchy: a part that is there refused", !r.comp->add_part(1, id, 1, "", "", PartLook(), 0, &err) &&
                                                       err == "part 1 exists");
@@ -3171,7 +3147,7 @@ static void hierarchies()
     const uint32_t cm = cr.comp->add_mesh(1, cr.panel, in, mp, cr.now, &err);
     ok("hierarchy in a canvas: a pivot and a part following it, the canvas in no scene yet",
        cm && cr.comp->add_part(1, cm, 1, "", "", PartLook(), 0, &err) &&
-           cr.comp->add_part(1, cm, 2, kLitVs, kPartFs, PartLook(), 1, &err));
+           cr.comp->add_part(1, cm, 2, kLitVs, kFill, PartLook(), 1, &err));
     cr.comp->geometry(1, cm, 2, fan(4, true), cr.now, &err);
     const uint32_t shown = cr.comp->add_effect(1, cr.panel, params(Klass::Overlay, R(0, 0, 64, 64)), "", kSample, 0,
                                                cr.now, &err);
@@ -3193,7 +3169,7 @@ static void hierarchies()
        followed(&pairs) && pairs == 1 && cr.comp->state(cm, &why) == LayerState::Shown);
     ok("hierarchy in a canvas: another pivot and part made in the scene",
        cr.comp->add_part(1, cm, 3, "", "", PartLook(), 0, &err) &&
-           cr.comp->add_part(1, cm, 4, kLitVs, kPartFs, PartLook(), 3, &err) && (cr.run(300), followed(&pairs)) &&
+           cr.comp->add_part(1, cm, 4, kLitVs, kFill, PartLook(), 3, &err) && (cr.run(300), followed(&pairs)) &&
            pairs == 2 && cr.comp->state(cm, &why) == LayerState::Shown);
 
     /* A playing animation replaced (a needle sent to a new value): in place,
@@ -3458,13 +3434,7 @@ static void replacements_waiting()
     FakeGraph *g = r.g("panel");
     /* playing: 1,009 keys on u_level, which leave the bucket in debt for
      * about 3 s */
-    Animation big;
-    big.property = Animated::Uniform;
-    big.uniform = "u_level";
-    for (uint32_t k = 0; k < 1009; k++) {
-        big.t.push_back(k * 4);
-        big.v.push_back((float)(k % 2));
-    }
+    Animation big = alternating_keys(Animated::Uniform, 1009);
     el->animate(1, 0, big, &err);
     r.comp->touch(el);
     for (int k = 0; k < 50 && r.comp->key_bucket(r.panel) >= 0; k++)
@@ -3564,13 +3534,7 @@ static void writes_and_keys_within_cap()
                 b += g->flushed_bytes + g->animation_taken;
         return b;
     };
-    Animation a;
-    a.property = Animated::Uniform;
-    a.uniform = "u_level";
-    for (uint32_t k = 0; k < 500; k++) {   /* 4,000 bytes, about what a bucket holds */
-        a.t.push_back(k * 4);
-        a.v.push_back((float)(k % 2));
-    }
+    Animation a = alternating_keys(Animated::Uniform, 500);   /* 4,000 bytes, about one bucket */
     const uint64_t before = total();
     const uint64_t keys_before = r.g("map") ? r.g("map")->animation_taken : 0;
     const int secs = 20;
@@ -3619,13 +3583,7 @@ static void pacer_settled_at_its_old_rate()
     r.run(200);
     r.slots.on_shown(0x01000400, r.now);
     r.run(6000);   /* the first frame written, the pacer full again */
-    Animation big;
-    big.property = Animated::Uniform;
-    big.uniform = "u_level";
-    for (uint32_t k = 0; k < 1009; k++) {
-        big.t.push_back(k * 4);
-        big.v.push_back((float)(k % 2));
-    }
+    Animation big = alternating_keys(Animated::Uniform, 1009);
     el->animate(1, 0, big, &err);
     r.comp->touch(el);
     for (int k = 0; k < 50 && r.comp->key_bucket(r.panel) >= 0; k++)
@@ -3713,11 +3671,11 @@ static void draw_modes()
     ok("draw: instances on by default", r.comp->instancing());
     r.comp->set_instancing(false);
     ok("draw: instances off refuses a part of instances above 1",
-       !r.comp->add_part(1, id, 2, kLitVs, kPartFs, many, 0, &err) &&
+       !r.comp->add_part(1, id, 2, kLitVs, kFill, many, 0, &err) &&
            err == "instances are off on this cluster (cluster-render.conf)");
     r.comp->set_instancing(true);
     ok("draw: a part of lines, one of 200 instances",
-       r.comp->add_part(1, id, 1, kLitVs, kPartFs, lines, 0, &err) && r.comp->add_part(1, id, 2, kLitVs, kPartFs, many, 0, &err));
+       r.comp->add_part(1, id, 1, kLitVs, kFill, lines, 0, &err) && r.comp->add_part(1, id, 2, kLitVs, kFill, many, 0, &err));
     MeshData odd = fan(4, true);
     odd.index.pop_back();
     ok("draw: lines take whole lines", !r.comp->geometry(1, id, 1, std::move(odd), r.now, &err) &&
@@ -3746,31 +3704,30 @@ static void draw_modes()
             d.index.insert(d.index.end(), {0, 1, 2});
         return d;
     };
-    r.comp->set_instancing(true);
     PartLook lots;
     lots.instances = 256;
-    r.comp->add_part(1, id, 3, kLitVs, kPartFs, lots, 0, &err);
+    r.comp->add_part(1, id, 3, kLitVs, kFill, lots, 0, &err);
     ok("bound: a part of 65535 triangles drawn 256 times refused",
        !r.comp->geometry(1, id, 3, tris(65535), r.now, &err) &&
            err == "a part draws at most 196605 indices: its indices times its instances drawn");
     ok("bound: of 255 triangles 256 times (195840 indices) taken", r.comp->geometry(1, id, 3, tris(255), r.now, &err));
-    r.comp->add_part(1, id, 4, kLitVs, kPartFs, PartLook(), 0, &err);
+    r.comp->add_part(1, id, 4, kLitVs, kFill, PartLook(), 0, &err);
     ok("bound: a layer's parts past 393216 indices together refused",
        !r.comp->geometry(1, id, 4, tris(65535), r.now, &err) &&
            err == "a mesh layer's parts draw at most 393216 indices together");
     ok("bound: within them taken", r.comp->geometry(1, id, 4, tris(60000), r.now, &err));
     const uint32_t id2 = r.comp->add_mesh(2, r.panel, params(Klass::Content, R(0, 0, 64, 64)), mp, r.now, &err);
-    r.comp->add_part(2, id2, 1, kLitVs, kPartFs, PartLook(), 0, &err);
-    r.comp->add_part(2, id2, 2, kLitVs, kPartFs, PartLook(), 0, &err);
+    r.comp->add_part(2, id2, 1, kLitVs, kFill, PartLook(), 0, &err);
+    r.comp->add_part(2, id2, 2, kLitVs, kFill, PartLook(), 0, &err);
     ok("bound: another client's layer of 393210 indices taken",
        r.comp->geometry(2, id2, 1, tris(65535), r.now, &err) && r.comp->geometry(2, id2, 2, tris(65535), r.now, &err));
     const uint32_t id3 = r.comp->add_mesh(2, r.panel, params(Klass::Content, R(0, 0, 64, 64)), mp, r.now, &err);
-    r.comp->add_part(2, id3, 1, kLitVs, kPartFs, PartLook(), 0, &err);
+    r.comp->add_part(2, id3, 1, kLitVs, kFill, PartLook(), 0, &err);
     ok("bound: the target's mesh layers past 786432 indices together refused",
        !r.comp->geometry(2, id3, 1, tris(10000), r.now, &err) &&
            err == "a target's mesh layers draw at most 786432 indices together");
     const uint32_t id4 = r.comp->add_mesh(2, r.map, params(Klass::Content, R(0, 0, 64, 64)), mp, r.now, &err);
-    r.comp->add_part(2, id4, 1, kLitVs, kPartFs, PartLook(), 0, &err);
+    r.comp->add_part(2, id4, 1, kLitVs, kFill, PartLook(), 0, &err);
     ok("bound: another target's are its own", r.comp->geometry(2, id4, 1, tris(10000), r.now, &err));
 }
 
@@ -4074,7 +4031,6 @@ static void shared_values()
            blind && !q.comp->link(1, blind, 0, "u_level", lv, &err) &&
                err == "the display cannot describe this shader's uniforms: no link to it" &&
                !q.comp->linked(1, blind, 0, "u_level"));
-        q.gpu.no_inputs = false;
     }
     ok("values: a uniform an animation plays refused", !r.comp->link(1, a, 0, "u_fade", level, &err) &&
                                                            err == "an animation plays the uniform: stop it first");
@@ -4147,12 +4103,7 @@ static void value_keys()
     r.run(200);
     r.slots.on_shown(0x01000400, r.now);
     r.run(200);
-    Animation big;
-    big.property = Animated::Value;
-    for (uint32_t k = 0; k < 1009; k++) {
-        big.t.push_back(k * 4);
-        big.v.push_back((float)(k % 2));
-    }
+    Animation big = alternating_keys(Animated::Value, 1009);
     r.comp->animate_value(1, v, 1, big, &err);
     for (int k = 0; k < 20 && r.comp->key_bucket(r.panel) >= 0; k++)
         r.step(10);

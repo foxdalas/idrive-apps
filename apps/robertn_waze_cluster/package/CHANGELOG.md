@@ -68,6 +68,13 @@ turns on the 030 head-up display. Fix Cyrillic distance units.
 On iDrive 7 with CarPlay 030.016.002, show the projection state and add
 a G65 position marker between routes. Turn it on under Head-up display
 with the map set to Cluster only. BMW still draws speed and warnings.
+## 0.11.5
+
+Keep the map destination in sync with quick selections. Refresh driver settings and restart status when you return to the page.
+
+## 0.11.4
+
+Maintenance update for the map controls. Your driver profiles and map settings stay as you set them.
 
 ## 0.11.3
 

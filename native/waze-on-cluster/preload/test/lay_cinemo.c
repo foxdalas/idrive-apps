@@ -54,7 +54,7 @@ static const struct ti_vmi2 other_ti = { TI_VMI, "11CinemoOther", 1, 2, { { &ifa
 static void *vtable[2 + SLOTS + 1];
 static unsigned char cbs[0xc8];
 static void *cb_ctx;
-static int state;                 /* 0 none, 1 initialising, 2 started */
+static _Atomic int state;         /* 0 none, 1 initialising, 2 started */
 
 /* what SetInitialInfoResponse got for the cluster */
 struct area { uint32_t w, h, x, y, sw, sh, sx, sy; };

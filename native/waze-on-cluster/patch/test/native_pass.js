@@ -76,7 +76,7 @@ function plan(args, store, tools) {
                 key = sha(cpp, inputs(['../cluster-render/Makefile', 'test/kit.mk', ...files]));
             } else {
                 const files = target === 'run-linux'
-                    ? binaries.filter(f => /\/(refused|video_producer)_test$/.test(f))
+                    ? (env.HOST_LINUX_TESTS || '').split(/\s+/).filter(Boolean)
                     : binaries.filter(f => f === 'build/host/' + target.slice(4) + '_test');
                 if (!files.length) continue;
                 // keys_test reads the source tree at run time.

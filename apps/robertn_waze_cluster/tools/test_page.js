@@ -9,7 +9,7 @@ const EventEmitter = require('events');
 const fs = require('fs');
 const net = require('net');
 const path = require('path');
-const { FakeRender, FakePatch, FakeLogs, RENDER_PAGE, RENDER_FPS } = require('./fakes.js');
+const { testDir, sleep, until, FakeRender, FakePatch, FakeLogs, RENDER_PAGE, RENDER_FPS } = require('./fakes.js');
 const { RENDER_PATH, PATCH_PATH, PENDING_PATH, SIZE, HUD_SIZE_STEPS } = require('../src/waze_cluster_control.js');
 const { MAIN, LOGS, HINTS } = require('../src/previews.js');
 const { LOGS_PATH } = require('../src/logs_control.js');
@@ -23,30 +23,20 @@ const UI = JSON.parse(fs.readFileSync(path.join(UI_DIR, 'uiDescription.json'), '
 const XML = fs.readFileSync(path.join(UI_DIR, 'application.xml'), 'utf8');
 const APP_JSON = JSON.parse(fs.readFileSync(path.join(PKG, 'rhmiData', 'application.json'), 'utf8'));
 
-/* short: macOS limits a socket path to 104 bytes */
-const RSOCK = `/tmp/woc-pr-${process.pid}.sock`;
-const PSOCK = `/tmp/woc-pp-${process.pid}.sock`;
-const PENDING = `/tmp/woc-ppend-${process.pid}.json`;
-const LSOCK = `/tmp/woc-pl-${process.pid}.sock`;
+const dir = testDir();
+const qrRoot = path.join(dir, 'qr');
+fs.mkdirSync(qrRoot);
+process.prependOnceListener('exit', () => fs.rmSync(qrRoot, { recursive: true, force: true }));
+const RSOCK = `${dir}/render.sock`;
+const PSOCK = `${dir}/patch.sock`;
+const PENDING = `${dir}/pending.json`;
+const LSOCK = `${dir}/logs.sock`;
 const SOCKETS = { [RENDER_PATH]: RSOCK, [PATCH_PATH]: PSOCK, [LOGS_PATH]: LSOCK };
 const realConnect = net.connect;
 const exit = process.exit.bind(process);
 net.connect = (p, ...rest) => realConnect.call(net, SOCKETS[p] || p, ...rest);
 const realRead = fs.readFileSync;
 fs.readFileSync = (p, ...rest) => realRead.call(fs, p === PENDING_PATH ? PENDING : p, ...rest);
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-function until(what, check) {
-    const deadline = Date.now() + 2000;
-    return new Promise((resolve, reject) => {
-        const poll = () => {
-            if (check()) resolve();
-            else if (Date.now() > deadline) reject(new Error(`timed out waiting for ${what}`));
-            else setTimeout(poll, 10);
-        };
-        poll();
-    });
-}
 
 /* ---- fake HMI, from the shipped uiDescription ----------------------------- */
 
@@ -225,10 +215,16 @@ const FAKE_MODULES = {
 function runSource() {
     const Module = require('module');
     const load = Module._load;
+    const entry = path.join(__dirname, '..', MANIFEST.modules[0]);
     Module._load = function (request, parent, isMain) {
+        // Keep startup's stale-code sweep away from other runs and the user's files.
+        if (parent && parent.filename === entry) {
+            if (request === 'fs') return { ...fs, existsSync: (p) => p !== '/dev/shm' && fs.existsSync(p) };
+            if (request === 'os') return { tmpdir: () => qrRoot };
+        }
         return FAKE_MODULES[request] || load.call(this, request, parent, isMain);
     };
-    require(path.join(__dirname, '..', MANIFEST.modules[0]));
+    require(entry);
 }
 
 /* ---- scenario ----------------------------------------------------------------- */
@@ -266,7 +262,6 @@ async function main() {
     assert.deepStrictEqual(['wocHeadGeneral', 'wocHeadHud', 'wocHeadCarPlay', 'wocHeadAa'].map((n) => [focus[n], components[Object.keys(components)
         .find((id) => components[id].name === n)].properties.Focusable.value]), Array(4).fill(['0', 0]), 'the section headers take no focus');
     assert.strictEqual(main.find(([, , name]) => focus[name] === '3')[2], 'wocShowOn', 'the first row the controller stops on: Show on');
-    assert(!main.some(([, , name]) => /^wocRow|^wocSetup|^wocCapture/.test(name)), 'no log rows, setup line or capture on the main page');
     assert.deepStrictEqual([widgets.wocGuide, widgets.wocProfile], Array(2).fill('LT_CheckBox_2Row_1TextDyn'));
     assert.deepStrictEqual([widgets.wocAaCard, widgets.wocHudKeep, widgets.wocCpSameView], Array(3).fill('LT_CheckBox_3Row_1TextDyn'),
         'room for long translations and pending changes');
@@ -328,7 +323,6 @@ async function main() {
     await render.listen();
     await patch.listen();
     patch.res = SIZE;
-    patch.safe = null;
     patch.announce('patched', 'high', null);
     render.stream(true);
     await until('fake showing', () => render.state === 'showing');
@@ -352,6 +346,29 @@ async function main() {
         }
         await until('first selection', () => byName.wocShowOn.shown() === 'Show on: Cluster');
         expectPreview(MAIN.wocShowOn.choices[0]);
+        const button = byName.wocEnable;
+        const fail = () => Promise.reject(new Error('write refused'));
+        const setValue = button.setValue, setEnabled = button.setEnabled;
+        button.text = button.enabled = null;
+        button.setValue = button.setEnabled = fail;
+        rhmi.emit('restoreHmi');
+        await Promise.resolve();
+        button.setValue = setValue;
+        button.setEnabled = setEnabled;
+        OnlineApp.instance._render();
+        assert.deepStrictEqual([button.text, button.enabled], ['Patch', false], 'retry rejected cell and property on an identical render');
+        let rejectOld;
+        button.setValue = () => new Promise((resolve, reject) => { rejectOld = reject; });
+        rhmi.emit('restoreHmi');
+        let writes = 0;
+        button.setValue = (...args) => { writes++; return setValue.apply(button, args); };
+        rhmi.emit('restoreHmi');
+        rejectOld(new Error('late rejection'));
+        await Promise.resolve();
+        OnlineApp.instance._render();
+        assert.strictEqual(writes, 1, 'a stale failure cannot invalidate a successful restore');
+        button.setValue = setValue;
+        console.log('ok   rejected RHMI writes retry, a later restore survives an older rejection');
         const beforeBrowse = [render.received.length, patch.received.length];
         for (const [name, item] of Object.entries(MAIN)) {
             const row = byName[name];
@@ -713,7 +730,6 @@ async function main() {
         showOn.pick(3);
         await until('Off, saved without a profile', () => render.cluster === 0 && patch.map.cluster === 0 &&
             JSON.stringify(mapWrites().slice(-1)) === JSON.stringify([{ cmd: 'cluster', on: 0 }]));
-        await sleep(450);
         showOn.pick(0);
         await until('the cluster again', () => render.cluster === 1 && patch.map.cluster === 1 && showOn.shown() === 'Show on: Cluster');
         console.log('ok   no driver with own settings: Show on acts with no driver profile read, its writes name none');
@@ -1008,6 +1024,26 @@ async function main() {
         assert.strictEqual(patch.count('reboot'), 2, 'a greyed button pressed sends nothing');
         console.log('ok   pressing the restart button restarts the unit once; pressed again while greyed, nothing');
 
+        const reopen = async (failure) => {
+            OnlineApp.instance.emit('changeVisibility', { visible: false });
+            await until('page closed', () => !patch._clients.size);
+            if (failure) {
+                patch.restart = { state: 'failed', code: failure };
+                patch._rebooting = false;
+                patch._broadcast({ ev: 'reboot-reply', ok: false, reason: failure });
+                patch._broadcast(patch._status());
+            }
+            byName.ST_OnlineApps_WazeCluster.emit('visible', { visible: true });
+            await until('restart status received', () => OnlineApp.instance._control.restartNeeded() && byName.wocRestartStatus.visible);
+        };
+        await reopen();
+        assert.strictEqual(byName.wocRestartStatus.text, 'Restart: In progress');
+        assert(!byName.wocRestart.enabled && !byName.wocCapture.enabled);
+        await reopen('refused');
+        assert.strictEqual(byName.wocRestartStatus.text, 'Restart: Failed, not accepted');
+        assert(byName.wocRestart.enabled && byName.wocCapture.enabled);
+        console.log('ok   reopening during a restart follows the daemon, including a failure missed while hidden');
+
         /* CarPlay's cluster map colours: a value list, greyed with a dash in
          * place of Auto from a patchd without them and while its hooks do not
          * run; each pick shows at once and goes to patchd. */
@@ -1020,7 +1056,8 @@ async function main() {
         await sleep(50);
         assert.deepStrictEqual([colours.shown(), colours.enabled], ['Cluster map colours: \u2014', false], 'the hooks not known: greyed');
         colours.pick(2);
-        await until('a greyed value list picked: back where it was', () => colours.cells.SelectedItem === 0);
+        colours.pick(1);
+        await until('both picks while greyed go back to the saved row', () => colours.cells.SelectedItem === 0);
         await sleep(450);
         assert.strictEqual(patch.count('carplay-view'), 0, 'a greyed value list picked sends nothing');
         patch.setCarplayView({ supported: true });
@@ -1032,7 +1069,6 @@ async function main() {
             colours.pick(row);
             assert.strictEqual(colours.shown(), `Cluster map colours: ${name}`, `${name} at once`);
             await until(name, () => colours.shown() === `Cluster map colours: ${name}` && patch.carplayView.colours === value);
-            await sleep(450);
         }
         colours.pick(0);
         await sleep(450);
@@ -1082,7 +1118,6 @@ async function main() {
         assert.deepStrictEqual([wifi.visible, hint.visible], [false, false], 'no band: neither row');
         patch.setWifi({ band: '5', iface: 'p2p-wlan0-0', freq: 5785 });
         await until('5 GHz', () => wifi.visible === true && wifi.text === 'CarPlay Wi-Fi: 5 GHz' && hint.visible === false);
-        assert(/^[A-Z][A-Za-z -]+: [0-9]/.test(wifi.text), 'CarPlay Wi-Fi as Name: Value');
         patch.setWifi({ band: '2.4', iface: 'p2p-wlan0-1', freq: 2462 });
         await until('2.4 GHz', () => wifi.text === 'CarPlay Wi-Fi: 2.4 GHz' && wifi.visible === true && hint.visible === true &&
             hint.text === 'Audio may cut out. On your iPhone, turn Wi-Fi off and on.');
@@ -1150,6 +1185,7 @@ async function main() {
         assert.strictEqual(logsPreview['0:Description'], LOGS.save);
         assert.strictEqual(byName.wocLogsRow1.visible, false, 'no empty archives in the list');
         assert(qr1 && rhmi.handles.has(qr1), 'the QR code shown through a resource handle');
+        assert(qr1.startsWith(qrRoot + path.sep));
         const png = fs.readFileSync(qr1);
         assert.strictEqual(png.toString('ascii', 1, 4), 'PNG');
         assert.deepStrictEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [957, 639]);
@@ -1237,7 +1273,6 @@ async function main() {
         assert.strictEqual(lserver._clients.size, 0, 'a tile launch opens no logs socket');
         assert.strictEqual(patch._clients.size, 1, 'the main page\'s sockets are open');
         console.log('ok   launched from the tile after leaving on the Logs page: the main page, no logs socket');
-        assert.strictEqual(patch._clients.size, 1, 'the main page keeps its sockets');
         console.log('ok   leaving the Logs page closes the logs socket');
 
         /* the display language: every row in its words, English for a word it lacks */
@@ -1274,7 +1309,7 @@ async function main() {
     } finally {
         await render.close();
         await patch.close();
-        [RSOCK, PSOCK, PENDING, LSOCK].forEach((p) => { try { fs.unlinkSync(p); } catch (e) { /* gone */ } });
+        if (fs.existsSync(PENDING)) fs.unlinkSync(PENDING);
     }
 }
 
@@ -1303,8 +1338,6 @@ async function mainId8() {
     await render.listen();
     await patch.listen();
     await lserver.listen();
-    patch.res = null;
-    patch.safe = null;
     patch.announce('patched', 'high', null);
     render.idrive8();
     try {
@@ -1316,7 +1349,7 @@ async function mainId8() {
         assert.strictEqual(byName.wocEnable.cells['0:Text'], 'Patch', 'button text in Text');
         assert.strictEqual(byName.wocHeadGeneral.cells['0:Text'], 'General', 'header text in Text');
         const showOn = byName.wocShowOn;
-        const rows = Object.values(UI.containers).map((c) => Object.values(c.components).find((d) => d.name === 'wocShowOn')).find(Boolean).rows;
+        const rows = showOn.desc.rows;
         assert.deepStrictEqual(rows.map((r) => r.ItemText.value), ['Cluster', 'Cluster and HUD (experimental)'], 'Show on: two choices');
         await until('Show on: Cluster (closed label refreshed)', () => showOn.shown() === 'Show on: Cluster' &&
             showOn.closedLabel === 'Cluster' && showOn.enabled === true && showOn.cells['1:ItemText'] === 'Cluster and HUD (experimental)' &&
@@ -1341,7 +1374,6 @@ async function mainId8() {
         assert(keep.enabled === false && guide.enabled === false && guide.selected === false,
             'Keep HUD map over BMW\'s pop-ups and Hide BMW\'s turn box unavailable');
         console.log('ok   iDrive 8: Size from Standard (85 %) and Position act; Keep over pop-ups and the turn box greyed');
-        await sleep(400);
         showOn.pick(0);
         await until('the HUD off again', () => render.hud === 0 && render.cluster === 1 && showOn.shown() === 'Show on: Cluster' &&
             size.enabled === false);
@@ -1361,6 +1393,7 @@ async function mainId8() {
         await until('logs QR rendered', () => typeof byName.wocLogsPreview.cells['0:Graphic'] === 'string' &&
             rhmi.handles.has(byName.wocLogsPreview.cells['0:Graphic']));
         const file = byName.wocLogsPreview.cells['0:Graphic'];
+        assert(file.startsWith(qrRoot + path.sep));
         const qr = fs.readFileSync(file);
         assert.strictEqual(qr.readUInt32BE(16), qr.readUInt32BE(20), 'Hmi8 QR preview is square');
         lserver.url = null;
@@ -1380,7 +1413,7 @@ async function mainId8() {
         await lserver.close();
         await render.close();
         await patch.close();
-        [RSOCK, PSOCK, PENDING, LSOCK].forEach((p) => { try { fs.unlinkSync(p); } catch (e) { /* gone */ } });
+        if (fs.existsSync(PENDING)) fs.unlinkSync(PENDING);
     }
 }
 

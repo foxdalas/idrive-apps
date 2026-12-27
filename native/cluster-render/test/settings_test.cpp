@@ -36,16 +36,9 @@
 #include <vector>
 
 #include "../src/settings.h"
+#include "test_ok.h"
 
 using namespace crs;
-
-static int failures;
-
-static void ok(const char *name, bool cond)
-{
-    std::printf("%-4s %s\n", cond ? "ok" : "FAIL", name);
-    if (!cond) failures++;
-}
 
 static std::string dir;
 
@@ -210,9 +203,10 @@ int main()
     }
 
     {
-        /* The iDrive 7 hud target with the shipped conf (or the defaults)
+        /* The iDrive 7 target name with the shipped conf (or the defaults)
          * and pairs over it, as from the local conf. */
-        const auto hud = [&err](bool shipped_conf, const std::vector<std::string> &pairs, TargetSpec *out, bool preview030 = false) {
+        const auto target = [&err](const char *name, bool shipped_conf, const std::vector<std::string> &pairs,
+                                   TargetSpec *out, bool preview030 = false) {
             cld::Config c;
             define_keys(&c);
             if (shipped_conf && !c.load("cluster-render.conf", &err))
@@ -224,7 +218,7 @@ int main()
             if (!load_targets(c, 7, &t, &err, preview030))
                 return false;
             for (const TargetSpec &s : t)
-                if (s.name == "hud") {
+                if (s.name == name) {
                     *out = s;
                     return true;
                 }
@@ -234,64 +228,36 @@ int main()
         TargetSpec h;
         ok("hud_slot = auto as shipped: 0x323 at 800x480 giving way to 0x321,0x322, the F Series HUD's 0x373 at 480x240 "
            "giving way to 0x371,0x372 its alternate",
-           hud(true, {}, &h) && h.slot == 0x323 && h.width == 800 && h.height == 480 && h.yield_slots == standard_yield &&
+           target("hud", true, {}, &h) && h.slot == 0x323 && h.width == 800 && h.height == 480 && h.yield_slots == standard_yield &&
                h.alt_slot == 0x373 && h.alt_width == 480 && h.alt_height == 240 && h.alt_yield_slots == f_yield);
         h = TargetSpec();
-        ok("030 preview pins the guarded standard HUD", hud(true, {}, &h, true) && h.guarded_hud());
+        ok("030 preview pins the guarded standard HUD", target("hud", true, {}, &h, true) && h.guarded_hud());
         h = TargetSpec();
-        ok("030 guard can be disabled", hud(true, {"hud_guard_030 = 0"}, &h, true) && !h.guarded_hud() && h.alt_slot == 0x373);
+        ok("030 guard can be disabled", target("hud", true, {"hud_guard_030 = 0"}, &h, true) && !h.guarded_hud() && h.alt_slot == 0x373);
         h = TargetSpec();
-        ok("030 respects custom popup slots", hud(true, {"hud_yield_slots = 0x322"}, &h, true) &&
+        ok("030 respects custom popup slots", target("hud", true, {"hud_yield_slots = 0x322"}, &h, true) &&
            !h.guarded_hud() && h.yield_slots == std::vector<uint64_t>{0x322});
         h = TargetSpec();
-        ok("hud_slot = auto by default as well", hud(false, {}, &h) && h.slot == 0x323 && h.alt_slot == 0x373);
+        ok("hud_slot = auto by default as well", target("hud", false, {}, &h) && h.slot == 0x323 && h.alt_slot == 0x373);
         h = TargetSpec();
         ok("the F Series HUD's three lines in the local conf: taken as they are, no alternate",
-           hud(true, {"hud_slot = 0x373", "hud_size = 480x240", "hud_yield_slots = 0x371,0x372"}, &h) &&
+           target("hud", true, {"hud_slot = 0x373", "hud_size = 480x240", "hud_yield_slots = 0x371,0x372"}, &h) &&
                h.slot == 0x373 && h.width == 480 && h.height == 240 && h.yield_slots == f_yield && !h.alt_slot);
-        h = TargetSpec();
         ok("hud_slot = 0x323 in the local conf: the standard HUD, no alternate",
-           hud(true, {"hud_slot = 0x323"}, &h) && h.slot == 0x323 && h.width == 800 && !h.alt_slot);
-        h = TargetSpec();
+           target("hud", true, {"hud_slot = 0x323"}, &h) && h.slot == 0x323 && h.width == 800 && !h.alt_slot);
         ok("a hud_size of its own in the local conf: 0x323 at that size, no alternate, as before auto",
-           hud(true, {"hud_size = 640x320"}, &h) && h.slot == 0x323 && h.width == 640 && !h.alt_slot);
-        h = TargetSpec();
+           target("hud", true, {"hud_size = 640x320"}, &h) && h.slot == 0x323 && h.width == 640 && !h.alt_slot);
         ok("hud_yield_slots of its own in the local conf: 0x323, no alternate, as before auto",
-           hud(true, {"hud_yield_slots = 0x322"}, &h) && h.slot == 0x323 &&
+           target("hud", true, {"hud_yield_slots = 0x322"}, &h) && h.slot == 0x323 &&
                h.yield_slots == (std::vector<uint64_t>{0x322}) && !h.alt_slot);
-    }
 
-    {
-        /* The iDrive 7 map target's yield slots: the assisted driving view's
-         * 0x111 as shipped and by default, none when the local conf empties
-         * them. */
-        const auto map = [&err](bool shipped_conf, const std::vector<std::string> &pairs, TargetSpec *out) {
-            cld::Config c;
-            define_keys(&c);
-            if (shipped_conf && !c.load("cluster-render.conf", &err))
-                return false;
-            for (const std::string &p : pairs)
-                if (!c.set_pair(p, &err))
-                    return false;
-            std::vector<TargetSpec> t;
-            if (!load_targets(c, 7, &t, &err))
-                return false;
-            for (const TargetSpec &s : t)
-                if (s.name == "map") {
-                    *out = s;
-                    return true;
-                }
-            return false;
-        };
         const std::vector<uint64_t> adv = {0x111};
         TargetSpec m;
         ok("map_yield_slots as shipped: 0x111, 1500 ms",
-           map(true, {}, &m) && m.slot == 0x100 && m.yield_slots == adv && m.yield_ms == 1500);
-        m = TargetSpec();
-        ok("map_yield_slots by default: 0x111", map(false, {}, &m) && m.yield_slots == adv);
-        m = TargetSpec();
+           target("map", true, {}, &m) && m.slot == 0x100 && m.yield_slots == adv && m.yield_ms == 1500);
+        ok("map_yield_slots by default: 0x111", target("map", false, {}, &m) && m.yield_slots == adv);
         ok("map_yield_slots = (empty) in the local conf: no yield slots",
-           map(true, {"map_yield_slots ="}, &m) && m.yield_slots.empty());
+           target("map", true, {"map_yield_slots ="}, &m) && m.yield_slots.empty());
     }
 
     {

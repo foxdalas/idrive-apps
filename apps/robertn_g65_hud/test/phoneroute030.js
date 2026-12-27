@@ -59,7 +59,9 @@ const turn = (more) => Object.assign({ kind: 'roundabout', dir: 'NONE', exit: 2,
     play('silent, and the car stands', [first, [RIGHT(1), 60, 60000, null, 1, 60]]);
     play('old when it is first heard', [[RIGHT(1), 60, 0, Object.assign({}, one, { age_ms: 5000 }), undefined, 60], [RIGHT(1), 60, 100, line(57, one.steps), 1, 57]]);
     play('news of the steps, not of the metres', [first, [RIGHT(1), 60, 1500, line(60, [step(1, 80), step(2, 40)]), 1, 60], [RIGHT(1), 10, 1500, null, 1, 10]]);
-    play('the step put right by another', [first, [RIGHT(1), 60, 500, line(58, [step(7, 60)]), 7, 58]]);
+    play('the list cut short, then the next one', [first, [RIGHT(1), 60, 500, line(60, [step(1, 85)]), 1, 60], [RIGHT(1), 55, 500, line(62, [step(2, 40)]), 1, 55], [RIGHT(2), 60, 500, null, 2, 62]]);
+    play("BMW's service corrects the turn", [first, [Object.assign(RIGHT(1), { dir: 'HARD_RIGHT' }), 60, 500, null, 1, 60]]);
+    play("BMW's service names the turn anew", [first, [Object.assign(RIGHT(1), { dir: 'SLIGHT_RIGHT' }), 60, 500, line(58, [step(7, 60)]), 7, 58]]);
     play('the next step, not named before', [first, [RIGHT(1), 60, 500, line(95, [step(7, 60)]), 1, 60], [RIGHT(2), 90, 500, null, 7, 95]]);
     play('the step is no right turn any more', [first, [RIGHT(1), 60, 500, line(58, [Object.assign(step(1, -85), { type: 1 })]), undefined, 60]]);
     play("no number of BMW's", [[RIGHT(undefined), 60, 0, one, undefined, 60]]);
